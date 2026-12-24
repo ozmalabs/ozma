@@ -1,0 +1,274 @@
+{
+  "components": {
+    "message-list": {
+      "source": "sha256:55c761b41940e981b51d57f5fbf4cc8656614ec62cbda077733103747a9c39b9",
+      "bundle": "sha256:57508024f0fc7888bf74d3deae56bc5e6daa527538307ac41caa67e1c92c3c66",
+      "candidates": [
+        {
+          "span": [
+            6,
+            870
+          ],
+          "component_bytes": "sha256:a929204357b49e1e74454aae682220d230bcbe100922950908c035e3d502ad31",
+          "dependency_names": [
+            "Math",
+            "String",
+            "document",
+            "window"
+          ],
+          "syntax_equal": false,
+          "ordered_view_equal": true,
+          "flow": {
+            "counts": {
+              "binding_writes": 0,
+              "branch_scopes": 5,
+              "call_effects": 16,
+              "callback_effects": 0,
+              "captured_uses": 9,
+              "captures": 7,
+              "closures": 7,
+              "definitions": 21,
+              "dom_effects": 11,
+              "dynamic": 2,
+              "edges": 573,
+              "effects": 21,
+              "free_uses": 8,
+              "member_writes": 9,
+              "network_effects": 0,
+              "nodes": 527,
+              "storage_effects": 0,
+              "throw_effects": 0,
+              "unsupported": 0,
+              "uses": 47
+            },
+            "flags": [
+              {
+                "branch_path": [
+                  449
+                ],
+                "end": 759,
+                "function_id": 368,
+                "kind": "dynamic",
+                "reason": "dynamic_callee_binding",
+                "scope_id": 449,
+                "source_id": 465,
+                "start": 758
+              },
+              {
+                "branch_path": [
+                  477
+                ],
+                "end": 773,
+                "function_id": 368,
+                "kind": "dynamic",
+                "reason": "dynamic_callee_binding",
+                "scope_id": 368,
+                "source_id": 481,
+                "start": 772
+              }
+            ],
+            "unsupported": []
+          }
+        },
+        {
+          "span": [
+            870,
+            1970
+          ],
+          "component_bytes": "sha256:8431465d8a2e32da396c0d38ba825616028fc4b25acef66f8edf265049970b3b",
+          "dependency_names": [
+            "Math",
+            "String",
+            "document",
+            "window"
+          ],
+          "syntax_equal": false,
+          "ordered_view_equal": false,
+          "flow": null
+        }
+      ]
+    },
+    "pager": {
+      "source": "sha256:126ca2a09705a0c6b5b7647872e2a4f7712d0ae7654b1d778159c18917d14759",
+      "bundle": "sha256:57508024f0fc7888bf74d3deae56bc5e6daa527538307ac41caa67e1c92c3c66",
+      "candidates": [
+        {
+          "span": [
+            6,
+            870
+          ],
+          "component_bytes": "sha256:a929204357b49e1e74454aae682220d230bcbe100922950908c035e3d502ad31",
+          "dependency_names": [
+            "Math",
+            "String",
+            "document",
+            "window"
+          ],
+          "syntax_equal": false,
+          "ordered_view_equal": false,
+          "flow": null
+        },
+        {
+          "span": [
+            870,
+            1970
+          ],
+          "component_bytes": "sha256:8431465d8a2e32da396c0d38ba825616028fc4b25acef66f8edf265049970b3b",
+          "dependency_names": [
+            "Math",
+            "String",
+            "document",
+            "window"
+          ],
+          "syntax_equal": false,
+          "ordered_view_equal": true,
+          "flow": {
+            "counts": {
+              "binding_writes": 6,
+              "branch_scopes": 6,
+              "call_effects": 25,
+              "callback_effects": 3,
+              "captured_uses": 27,
+              "captures": 16,
+              "closures": 8,
+              "definitions": 23,
+              "dom_effects": 17,
+              "dynamic": 1,
+              "edges": 791,
+              "effects": 32,
+              "free_uses": 11,
+              "member_writes": 14,
+              "network_effects": 0,
+              "nodes": 722,
+              "storage_effects": 0,
+              "throw_effects": 0,
+              "unsupported": 0,
+              "uses": 70
+            },
+            "flags": [
+              {
+                "branch_path": [
+                  521,
+                  546
+                ],
+                "end": 870,
+                "function_id": 488,
+                "kind": "dynamic",
+                "reason": "dynamic_callback_target",
+                "scope_id": 488,
+                "source_id": 547,
+                "start": 869
+              }
+            ],
+            "unsupported": []
+          }
+        }
+      ]
+    },
+    "disclosure": {
+      "source": "sha256:ed60a9c43e3affd7535ae56e4735e4b204d5b05e67866f24a1689950ecae0e46",
+      "bundle": "sha256:d649ad13dd4b10bdf21a76ae81e5fb5e7a05cac35988c8a3eae6bf4946087018",
+      "candidates": [
+        {
+          "span": [
+            6,
+            1026
+          ],
+          "ordered_view_equal": false,
+          "reason": "dependency change",
+          "required": [
+            "Boolean",
+            "String",
+            "document",
+            "window"
+          ],
+          "observed": [
+            "String",
+            "document",
+            "window"
+          ]
+        }
+      ]
+    }
+  },
+  "separated": [
+    "guard_direction",
+    "callback_order",
+    "receiver",
+    "storage",
+    "exception",
+    "network",
+    "value_used",
+    "equality",
+    "captured_binding",
+    "mutated_const",
+    "guarded_assignment",
+    "storage_order",
+    "callback_target",
+    "return_value",
+    "throw_order",
+    "return_short_circuit",
+    "argument_sequence",
+    "storage_property",
+    "shadow_capture",
+    "branch_order",
+    "strict_directive",
+    "closure_write",
+    "read_order",
+    "return_guard",
+    "ternary_arms",
+    "ternary_value",
+    "closure_identity",
+    "loop_direction",
+    "getter_order",
+    "callback_registration"
+  ],
+  "guard_cases": 36,
+  "optimized_mutations": [
+    [
+      ".textContent=",
+      ".innerHTML="
+    ],
+    [
+      ".author;",
+      ".text;"
+    ],
+    [
+      "\"Pagination\"",
+      "\"Tabs\""
+    ],
+    [
+      "\"click\"",
+      "\"focus\""
+    ]
+  ],
+  "transfer": {
+    "report": {
+      "same_view": true,
+      "compiled": "(()=>{(function(e){function n(t,u){return t.setAttribute(\"role\",\"status\"),t.textContent=u,t}e.example={update:n}})(window);})();"
+    },
+    "conditional": {
+      "same_view": true,
+      "compiled": "(()=>{(function(n){function u(e,c){c&&(e.focus(),e.select())}n.example={update:u}})(window);})();"
+    },
+    "early_exit": {
+      "same_view": true,
+      "compiled": "(()=>{(function(n){function u(e,t){t&&(e.focus(),e.select())}n.example={update:u}})(window);})();"
+    },
+    "control": {
+      "same_view": true,
+      "compiled": "(()=>{(function(u){function n(e,f){f?e.focus():e.blur()}u.example={update:n}})(window);})();"
+    }
+  },
+  "equivalent_controls": [
+    "sequence",
+    "unused_condition",
+    "guard_exit",
+    "unchanged_local",
+    "typed_comparison",
+    "ternary_effect",
+    "loop_block",
+    "captured_read"
+  ],
+  "live_access": false
+}

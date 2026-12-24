@@ -1,0 +1,490 @@
+{
+  "controls": {
+    "aborts": 6,
+    "build": {
+      "ms": 526.48,
+      "pins": {
+        "kernel_store": "91a4bd2bbbf8939236e1ea63ac0a59d837f70fe89dafbb2a9f064cc8cf436264",
+        "kernel_view": "3edbd8b677c6d54b8f6f3271a0f89fcf461765ac9c3da1093c2589fa632fcc73",
+        "main": "da2e3a83e0d5e93e469dd5dc97d7ccec9991fd620b1de6ff8148be6cde3e5f15"
+      },
+      "rebuilt": [
+        "main"
+      ],
+      "reused": [
+        "kernel_store",
+        "kernel_view"
+      ]
+    },
+    "edit": {
+      "acquire_ms": 63.46,
+      "catalog": {
+        "authorized": false,
+        "dependencies": {
+          "kernel_store": [],
+          "kernel_view": [],
+          "main": [
+            "kernel_store",
+            "kernel_view"
+          ]
+        },
+        "domain": "collection/1",
+        "plan": {
+          "callbacks": [
+            163,
+            206,
+            261
+          ],
+          "descending": true,
+          "effects": [
+            23,
+            96
+          ],
+          "factor": 7,
+          "layout": {
+            "id": "id",
+            "integer_array": "tags",
+            "numeric": "score",
+            "record": "meta"
+          },
+          "table": "rows"
+        },
+        "schema": "ozma.shared/1",
+        "sources": {
+          "kernel_store": "05516000ef00c0a0cccdded0c1b91320c577ff3cef7437ed94d237f491c40b07",
+          "kernel_view": "073efd48886ee30cbd780f57c42bce30e24cc06a54bf6e76bfad60489521066a",
+          "main": "ac500ae06582a96959db271d60e0bb479f897843892b297294499fcd6e640030"
+        }
+      },
+      "graph_sha256": "745515a615a3fad2590d9b505eab11b29b7b10bc30dfa9e40f88ba03d96fc5bb"
+    },
+    "rejected": [
+      {
+        "edit": [
+          ">=",
+          ">"
+        ],
+        "reason": "Error: \"token\""
+      },
+      {
+        "edit": [
+          "a.id - b.id",
+          "b.id - a.id"
+        ],
+        "reason": "Error: \"unstable sort\""
+      },
+      {
+        "edit": [
+          "row.meta.tags.includes",
+          "row.meta.score.includes"
+        ],
+        "reason": "Error: \"record field path\""
+      },
+      {
+        "edit": [
+          " * 2",
+          " * 1001"
+        ],
+        "reason": "Error: \"scale range\""
+      },
+      {
+        "edit": [
+          "slice(0",
+          "slice(1"
+        ],
+        "reason": "Error: \"slice offset\""
+      },
+      {
+        "edit": [
+          "event[1], meta",
+          "event[2], meta"
+        ],
+        "reason": "Error: \"event slot\""
+      },
+      {
+        "edit": [
+          "rows.delete",
+          "rows.has"
+        ],
+        "reason": "Error: \"collection method\""
+      },
+      {
+        "edit": [
+          "row.id, row.meta",
+          "row.id,, row.meta"
+        ],
+        "reason": "Error: \"sparse projection\""
+      },
+      {
+        "edit": [
+          "row.meta.score >=",
+          "event[2] >="
+        ],
+        "reason": "Error: \"expected member_expression at 168\""
+      },
+      {
+        "edit": [
+          "tags: event[3]",
+          "tags: event[2]"
+        ],
+        "reason": "Error: \"event slot\""
+      }
+    ]
+  },
+  "products": {
+    "acquire_ms": 62.444,
+    "bytes": [
+      56999,
+      136720
+    ],
+    "catalog": {
+      "authorized": false,
+      "dependencies": {
+        "kernel_store": [],
+        "kernel_view": [],
+        "main": [
+          "kernel_store",
+          "kernel_view"
+        ]
+      },
+      "domain": "collection/1",
+      "plan": {
+        "callbacks": [
+          163,
+          206,
+          261
+        ],
+        "descending": false,
+        "effects": [
+          23,
+          96
+        ],
+        "factor": 100,
+        "layout": {
+          "id": "sku",
+          "integer_array": "categories",
+          "numeric": "price",
+          "record": "details"
+        },
+        "table": "products"
+      },
+      "schema": "ozma.shared/1",
+      "sources": {
+        "kernel_store": "05516000ef00c0a0cccdded0c1b91320c577ff3cef7437ed94d237f491c40b07",
+        "kernel_view": "073efd48886ee30cbd780f57c42bce30e24cc06a54bf6e76bfad60489521066a",
+        "main": "63882d40b0f346d30249ac6c75aa3969f958bb5adab7a2c41babcb8a840c3cff"
+      }
+    },
+    "cold": {
+      "ms": 606.715,
+      "pins": {
+        "kernel_store": "9d5324a18cdfb2bf4eaa6c5d4a7529ca6fc4b789b7573e2e7196fc582af253b3",
+        "kernel_view": "d63b4e1d933735e91a3f53578b043e36b86af6f4f9356d7c7703c03a207f2742",
+        "main": "688e9667e0a7ff467069b0c397f230abbb6d9a82d8f4be456b3f277b7c4eedaa"
+      },
+      "rebuilt": [
+        "main"
+      ],
+      "reused": [
+        "kernel_store",
+        "kernel_view"
+      ]
+    },
+    "graph_sha256": "592ce1837ea94984ec211b595ba0d1d7fa589d74a43a172d100339b92c1bb874",
+    "local": {
+      "ms": 455.334,
+      "pins": {
+        "kernel_store": "91a4bd2bbbf8939236e1ea63ac0a59d837f70fe89dafbb2a9f064cc8cf436264",
+        "kernel_view": "3edbd8b677c6d54b8f6f3271a0f89fcf461765ac9c3da1093c2589fa632fcc73",
+        "main": "688e9667e0a7ff467069b0c397f230abbb6d9a82d8f4be456b3f277b7c4eedaa"
+      },
+      "rebuilt": [
+        "main"
+      ],
+      "reused": [
+        "kernel_store",
+        "kernel_view"
+      ]
+    },
+    "pss": {
+      "bun": [
+        27568,
+        27275,
+        27312
+      ],
+      "native": [
+        516,
+        516,
+        520
+      ],
+      "node": [
+        38968,
+        38964,
+        38949
+      ]
+    },
+    "timing": {
+      "input": "8a6d13e01567d1f33f747887c3074779b8c69ce90fa5e6760e3b59b4160a0850",
+      "median_ms": {
+        "bun": 49.305,
+        "native": 11.339,
+        "node": 63.5645
+      },
+      "runs_ms": {
+        "bun": [
+          48.971,
+          50.37,
+          48.854,
+          51.477,
+          50.117,
+          49.639,
+          48.673,
+          49.883,
+          48.236,
+          47.591,
+          47.511,
+          51.046
+        ],
+        "native": [
+          10.927,
+          11.326,
+          11.39,
+          11.352,
+          11.612,
+          12.13,
+          10.956,
+          11.996,
+          11.521,
+          11.064,
+          11.125,
+          10.714
+        ],
+        "node": [
+          61.956,
+          64.576,
+          65.076,
+          66.942,
+          62.752,
+          67.121,
+          62.16,
+          66.065,
+          61.673,
+          64.004,
+          60.078,
+          63.125
+        ]
+      },
+      "stdout": "f81635fa141f1648dea69de83e417173453b6f4e83174d2828ccbc4f40060c63"
+    },
+    "traces": [
+      {
+        "input": "8a6d13e01567d1f33f747887c3074779b8c69ce90fa5e6760e3b59b4160a0850",
+        "lines": 3072,
+        "output": "f81635fa141f1648dea69de83e417173453b6f4e83174d2828ccbc4f40060c63"
+      },
+      {
+        "input": "bfefdcbfa1e324303cca5cae44fd32ffd42d90f2c2164268e02863a7781f990d",
+        "lines": 768,
+        "output": "1138b06c82a6461ab457e74574f0d2132693b49068264fb2e252fd66c480bf9e"
+      },
+      {
+        "input": "7addcdb358e54e731baa70c12933b48d41d705ee20cbcb9078a4f70cb2ece7be",
+        "lines": 6,
+        "output": "ecaada6396860978c94c74cd37d57d299af6a5314560a8de56b42b83b83fbfee"
+      }
+    ],
+    "warm": {
+      "ms": 54.539,
+      "pins": {
+        "kernel_store": "9d5324a18cdfb2bf4eaa6c5d4a7529ca6fc4b789b7573e2e7196fc582af253b3",
+        "kernel_view": "d63b4e1d933735e91a3f53578b043e36b86af6f4f9356d7c7703c03a207f2742",
+        "main": "688e9667e0a7ff467069b0c397f230abbb6d9a82d8f4be456b3f277b7c4eedaa"
+      },
+      "rebuilt": [],
+      "reused": [
+        "kernel_store",
+        "kernel_view",
+        "main"
+      ]
+    }
+  },
+  "queue": {
+    "acquire_ms": 62.412,
+    "bytes": [
+      56941,
+      125943
+    ],
+    "catalog": {
+      "authorized": false,
+      "dependencies": {
+        "kernel_store": [],
+        "kernel_view": [],
+        "main": [
+          "kernel_store",
+          "kernel_view"
+        ]
+      },
+      "domain": "collection/1",
+      "plan": {
+        "callbacks": [
+          163,
+          206,
+          261
+        ],
+        "descending": true,
+        "effects": [
+          23,
+          96
+        ],
+        "factor": 2,
+        "layout": {
+          "id": "id",
+          "integer_array": "tags",
+          "numeric": "score",
+          "record": "meta"
+        },
+        "table": "rows"
+      },
+      "schema": "ozma.shared/1",
+      "sources": {
+        "kernel_store": "05516000ef00c0a0cccdded0c1b91320c577ff3cef7437ed94d237f491c40b07",
+        "kernel_view": "073efd48886ee30cbd780f57c42bce30e24cc06a54bf6e76bfad60489521066a",
+        "main": "28eb810026e12d19cbabca0c43b3869b5864a4c337dbaf258b57f43a67e70a67"
+      }
+    },
+    "cold": {
+      "ms": 2938.375,
+      "pins": {
+        "kernel_store": "9d5324a18cdfb2bf4eaa6c5d4a7529ca6fc4b789b7573e2e7196fc582af253b3",
+        "kernel_view": "d63b4e1d933735e91a3f53578b043e36b86af6f4f9356d7c7703c03a207f2742",
+        "main": "612e7d95154aeefddf4a5e1728b5a226596def392820ef5847fa7d9d1a4df18d"
+      },
+      "rebuilt": [
+        "kernel_store",
+        "kernel_view",
+        "main"
+      ],
+      "reused": []
+    },
+    "graph_sha256": "270a9791771bec0e06e1b5b8365137cb5f0fc3e27b64f8803cc3bb3f42bfe75b",
+    "local": {
+      "ms": 2868.095,
+      "pins": {
+        "kernel_store": "91a4bd2bbbf8939236e1ea63ac0a59d837f70fe89dafbb2a9f064cc8cf436264",
+        "kernel_view": "3edbd8b677c6d54b8f6f3271a0f89fcf461765ac9c3da1093c2589fa632fcc73",
+        "main": "612e7d95154aeefddf4a5e1728b5a226596def392820ef5847fa7d9d1a4df18d"
+      },
+      "rebuilt": [
+        "kernel_store",
+        "kernel_view",
+        "main"
+      ],
+      "reused": []
+    },
+    "pss": {
+      "bun": [
+        27452,
+        27293,
+        27605
+      ],
+      "native": [
+        516,
+        513,
+        500
+      ],
+      "node": [
+        38944,
+        38964,
+        38954
+      ]
+    },
+    "timing": {
+      "input": "00bfa254dd780916833edb4c6de7320d36ec17cfd1a3674461bf25de09957c86",
+      "median_ms": {
+        "bun": 48.227999999999994,
+        "native": 11.135,
+        "node": 62.7445
+      },
+      "runs_ms": {
+        "bun": [
+          47.891,
+          46.117,
+          46.087,
+          48.565,
+          47.02,
+          46.298,
+          49.419,
+          48.743,
+          47.843,
+          49.202,
+          58.541,
+          49.171
+        ],
+        "native": [
+          11.168,
+          11.213,
+          11.139,
+          11.487,
+          11.799,
+          10.991,
+          11.012,
+          10.909,
+          11.008,
+          11.131,
+          11.046,
+          11.189
+        ],
+        "node": [
+          61.353,
+          66.612,
+          60.56,
+          62.86,
+          59.748,
+          64.077,
+          62.596,
+          62.629,
+          64.072,
+          61.943,
+          63.204,
+          63.091
+        ]
+      },
+      "stdout": "b5e6182091f2a4eb88f4905f776af267e142029bf64692dbf021cf20a77aacbd"
+    },
+    "traces": [
+      {
+        "input": "00bfa254dd780916833edb4c6de7320d36ec17cfd1a3674461bf25de09957c86",
+        "lines": 3072,
+        "output": "b5e6182091f2a4eb88f4905f776af267e142029bf64692dbf021cf20a77aacbd"
+      },
+      {
+        "input": "120a55563f3fe0724bca7263d5ad56670849b81418c0cb795cb023a92b64e926",
+        "lines": 768,
+        "output": "cf8c82df72b7a4082d50a2fba5bcc38b2cbec0adb2da8415a0862648a37fb28c"
+      },
+      {
+        "input": "7addcdb358e54e731baa70c12933b48d41d705ee20cbcb9078a4f70cb2ece7be",
+        "lines": 6,
+        "output": "41a35bb4cdc49d2bcd7e855a8b29761bd79baedbbe17ee6e68f6fea7ad831358"
+      }
+    ],
+    "warm": {
+      "ms": 53.661,
+      "pins": {
+        "kernel_store": "9d5324a18cdfb2bf4eaa6c5d4a7529ca6fc4b789b7573e2e7196fc582af253b3",
+        "kernel_view": "d63b4e1d933735e91a3f53578b043e36b86af6f4f9356d7c7703c03a207f2742",
+        "main": "612e7d95154aeefddf4a5e1728b5a226596def392820ef5847fa7d9d1a4df18d"
+      },
+      "rebuilt": [],
+      "reused": [
+        "kernel_store",
+        "kernel_view",
+        "main"
+      ]
+    }
+  },
+  "versions": {
+    "bun": "1.5.0",
+    "node": "v20.5.1"
+  }
+}

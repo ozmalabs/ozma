@@ -1,0 +1,62 @@
+{
+  "bun": {
+    "median_total": 53772,
+    "pss_kib": [
+      {
+        "products": 26828,
+        "queue": 26944,
+        "total": 53772
+      },
+      {
+        "products": 26781,
+        "queue": 26900,
+        "total": 53681
+      },
+      {
+        "products": 27130,
+        "queue": 26942,
+        "total": 54072
+      }
+    ]
+  },
+  "native": {
+    "median_total": 1246,
+    "pss_kib": [
+      {
+        "products": 621,
+        "queue": 629,
+        "total": 1250
+      },
+      {
+        "products": 617,
+        "queue": 629,
+        "total": 1246
+      },
+      {
+        "products": 613,
+        "queue": 629,
+        "total": 1242
+      }
+    ]
+  },
+  "node": {
+    "median_total": 61046,
+    "pss_kib": [
+      {
+        "products": 29821,
+        "queue": 31192,
+        "total": 61013
+      },
+      {
+        "products": 30303,
+        "queue": 31268,
+        "total": 61571
+      },
+      {
+        "products": 29789,
+        "queue": 31257,
+        "total": 61046
+      }
+    ]
+  }
+}

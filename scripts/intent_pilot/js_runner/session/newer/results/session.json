@@ -1,0 +1,322 @@
+{
+  "documented_byok": {
+    "api_key_optional_for_local_providers": true,
+    "base_url_activates_byok": true,
+    "conclusion": "supported by documented BYOK; GitHub login/token not required",
+    "documented_account_free_loopback_byok": true,
+    "documented_env_names": [
+      "COLORFGBG",
+      "COPILOT_ALLOW_ALL",
+      "COPILOT_AUTO_UPDATE",
+      "CI",
+      "BUILD_NUMBER",
+      "RUN_ID",
+      "SYSTEM_COLLECTIONURI",
+      "COPILOT_CUSTOM_INSTRUCTIONS_DIRS",
+      "COPILOT_EDITOR",
+      "VISUAL",
+      "EDITOR",
+      "COPILOT_GITHUB_TOKEN",
+      "GH_TOKEN",
+      "GITHUB_TOKEN",
+      "COPILOT_HOME",
+      "COPILOT_MODEL",
+      "COPILOT_OFFLINE",
+      "COPILOT_PROVIDER_BASE_URL",
+      "COPILOT_PROVIDER_TYPE",
+      "COPILOT_PROVIDER_API_KEY",
+      "COPILOT_PROVIDER_BEARER_TOKEN",
+      "COPILOT_PROVIDER_WIRE_API",
+      "COPILOT_PROVIDER_AZURE_API_VERSION",
+      "COPILOT_PROVIDER_MODEL_ID",
+      "COPILOT_PROVIDER_WIRE_MODEL",
+      "COPILOT_PROVIDER_MAX_PROMPT_TOKENS",
+      "COPILOT_PROVIDER_MAX_OUTPUT_TOKENS",
+      "GH_HOST",
+      "COPILOT_GH_HOST",
+      "HTTP_PROXY",
+      "HTTPS_PROXY",
+      "NO_COLOR",
+      "NO_PROXY",
+      "PLAIN_DIFF",
+      "USE_BUILTIN_RIPGREP",
+      "USE_TGREP",
+      "USE_TGREP_WARM_START",
+      "COPILOT_OTEL_ENABLED",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "COPILOT_OTEL_EXPORTER_TYPE",
+      "OTEL_EXPORTER_OTLP_PROTOCOL",
+      "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
+      "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL",
+      "COPILOT_OTEL_FILE_EXPORTER_PATH",
+      "COPILOT_OTEL_SOURCE_NAME",
+      "OTEL_SERVICE_NAME",
+      "OTEL_RESOURCE_ATTRIBUTES",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_CERTIFICATE",
+      "OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE",
+      "OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE",
+      "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE",
+      "OTEL_EXPORTER_OTLP_CLIENT_KEY",
+      "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
+      "OTEL_LOG_LEVEL"
+    ],
+    "documented_provider_env_vars": [
+      "COPILOT_PROVIDER_BASE_URL",
+      "COPILOT_PROVIDER_TYPE",
+      "COPILOT_PROVIDER_API_KEY",
+      "COPILOT_PROVIDER_BEARER_TOKEN",
+      "COPILOT_PROVIDER_WIRE_API",
+      "COPILOT_PROVIDER_AZURE_API_VERSION",
+      "COPILOT_PROVIDER_MODEL_ID",
+      "COPILOT_PROVIDER_WIRE_MODEL",
+      "COPILOT_PROVIDER_MAX_PROMPT_TOKENS",
+      "COPILOT_PROVIDER_MAX_OUTPUT_TOKENS"
+    ],
+    "environment_help_sha256": "79c5f4994f77b35c9aab73af401384502b5aa1d5f8b834bf32842361096e0597",
+    "github_auth_not_required": true,
+    "help_providers_topic_listed": true,
+    "help_topics": [
+      "billing",
+      "commands",
+      "config",
+      "environment",
+      "logging",
+      "monitoring",
+      "permissions",
+      "providers"
+    ],
+    "main_help_sha256": "1d5f4d3d9d5b6f7007b6d8e4881f2e7eb079f90a533c9cf13b556bc994cf3f30",
+    "model_required_for_byok": true,
+    "offline_requires_local_provider": true,
+    "provider_help_sha256": "d4e983adc8dcd20b46898d6e4a17f8108bf3ccfda40757c3899c0b53d4704950",
+    "provider_types": [
+      "openai",
+      "azure",
+      "anthropic"
+    ]
+  },
+  "embedded_js_runs": {
+    "acp_boundary": {
+      "agent_version": "1.0.63",
+      "auth_methods": [
+        "copilot-login"
+      ],
+      "authentication_required": true,
+      "disposable_cleaned": true,
+      "embedded_node_version": "v22.22.3",
+      "initialize_ok": true,
+      "provider_requests": 0,
+      "session_new_error": "Authentication required",
+      "session_new_error_code": -32000,
+      "session_new_ok": false
+    },
+    "embedded_node_version": "v22.22.3",
+    "help": {
+      "--help": {
+        "clean_exit": true,
+        "disposable_cleaned": true,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 14033,
+        "stdout_sha256": "1d5f4d3d9d5b6f7007b6d8e4881f2e7eb079f90a533c9cf13b556bc994cf3f30"
+      },
+      "--version": {
+        "clean_exit": true,
+        "disposable_cleaned": true,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 70,
+        "stdout_sha256": "5d8d141ad2320cbe220ca8aef874cb9aa45a5924c1ddcf28c97aa7f31c3181aa"
+      },
+      "help commands": {
+        "clean_exit": true,
+        "disposable_cleaned": true,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 4436,
+        "stdout_sha256": "5b6918a1119435bef31905f1393d9ff402e16571069e14e89052b11936db7773"
+      },
+      "help config": {
+        "clean_exit": true,
+        "disposable_cleaned": true,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 10774,
+        "stdout_sha256": "89646c840dce4ca3ead67d288c47ac59feffada94ee5a96f1ccbd434a62479c4"
+      },
+      "help environment": {
+        "clean_exit": true,
+        "disposable_cleaned": true,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 6670,
+        "stdout_sha256": "79c5f4994f77b35c9aab73af401384502b5aa1d5f8b834bf32842361096e0597"
+      },
+      "help providers": {
+        "clean_exit": true,
+        "disposable_cleaned": true,
+        "exit_status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 3391,
+        "stdout_sha256": "d4e983adc8dcd20b46898d6e4a17f8108bf3ccfda40757c3899c0b53d4704950"
+      }
+    },
+    "host_entry": "ozma-js calling official index.js",
+    "npm_loader_boundary": {
+      "blocked_by_node_version_check": true,
+      "disposable_cleaned": true,
+      "embedded_node_version": "v22.22.3",
+      "entry": "npm-loader.js",
+      "exit_status": 1,
+      "node_major_required": 24,
+      "optional_native_package_present": false,
+      "requires_node_24_message": true,
+      "stderr_bytes": 77,
+      "stderr_sha256": "73a697d66ed7d1444d985333202ff0839c3fa50ae133243e18db6c907bc2ecb1",
+      "stdout_bytes": 0
+    }
+  },
+  "limits": [
+    "Separate research only: preview pins, package trees and sibling files were not edited or replaced.",
+    "Official npm-loader.js still requires Node.js v24 or higher and refuses embedded libnode v22.22.3 when optional native packages are omitted; direct official index.js is the tested JS fallback entry.",
+    "ACP mode's session/new still requires GitHub authentication in 1.0.63 despite documented BYOK; the successful account-free provider exercise uses noninteractive -p prompt mode.",
+    "The synthetic provider is deterministic and loopback-only (Anthropic Messages format matching the earlier context.py Model); no real inference, GitHub login, GitHub token or provider credential was used.",
+    "Network denial is enforced by this probe's private user/network namespace only; it is not a production sandboxing claim.",
+    "No interactive TUI, tools, edits or multi-turn conversation were exercised in this separate 1.0.63 provider probe.",
+    "Results are one Linux x86-64 sample against this pinned pre-release package and do not establish update compatibility or performance."
+  ],
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "package": {
+    "commit": "c440c72e8c",
+    "file_count": 316,
+    "files": {
+      "app.js": {
+        "bytes": 9904363,
+        "sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03"
+      },
+      "index.js": {
+        "bytes": 16030,
+        "sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d"
+      },
+      "npm-loader.js": {
+        "bytes": 1310,
+        "sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b"
+      }
+    },
+    "install_command": "npm install --ignore-scripts --omit=optional --no-audit --no-fund @github/copilot@1.0.63",
+    "name": "@github/copilot",
+    "optional_native_package_present": false,
+    "package_tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "package_tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "provider_session": {
+    "cli": {
+      "exit_status": 0,
+      "local_usage_stats_seen": true,
+      "login_prompt_seen": false,
+      "reply_ok_seen": true,
+      "signal": null,
+      "stderr_sha256": "c80840d072478eb223809dd32a8fbab272a399b9e2583f6a3835abd632e5d8d7",
+      "stdout_sha256": "586cba78dd0cf4b8ef8f078201b85f4a875bc1c419df0a01001810db2f68c841"
+    },
+    "credentials": {
+      "github_token_env_present": false,
+      "provider_api_key_env_present": false,
+      "provider_bearer_token_env_present": false,
+      "request_auth_headers": []
+    },
+    "disposable_cleaned": true,
+    "ephemeral_port": true,
+    "home_files_created": 7,
+    "listen_address": "127.0.0.1",
+    "log_markers": {
+      "custom_provider_anthropic_logged": true,
+      "github_login_logged": false,
+      "offline_mode_logged": true,
+      "provider_auth_warning_logged": true
+    },
+    "mode": "noninteractive -p prompt through official index.js",
+    "model": "claude-sonnet-4.6",
+    "offline_mode": true,
+    "proc_proof": {
+      "all_exe_hashes_match_ozma_js": true,
+      "all_executables_same_as_ozma_js": true,
+      "copilot_related_mapping_basenames": [
+        "runtime.node",
+        "session-store.db-shm"
+      ],
+      "copilot_related_mappings": 6,
+      "entry_script_basenames": [
+        "index.js"
+      ],
+      "exe_basenames": [
+        "ozma-js"
+      ],
+      "external_copilot_binary_seen": false,
+      "libnode_basenames": [
+        "libnode.so.127"
+      ],
+      "libnode_mapped": true,
+      "native_copilot_mappings": 0,
+      "ozma_js_sha256": "de9338f1909a9a6e142512913c3134570e93d8a9ff4c9481cf49611a0243e928",
+      "process_count": 1,
+      "sample_while_model_waiting": true
+    },
+    "provider_type": "anthropic",
+    "server_requests": [
+      {
+        "auth_headers": [],
+        "bytes": 53287,
+        "messages": 1,
+        "method": "POST",
+        "model": "claude-sonnet-4.6",
+        "path": "/v1/messages",
+        "stream": true
+      }
+    ],
+    "trusted_folder_persisted": false,
+    "workdir_unchanged": true
+  },
+  "requirements": {
+    "acp_session_new_requires_github_auth": true,
+    "ambient_user_home_used": false,
+    "documented_account_free_loopback_byok": true,
+    "external_network_allowed": false,
+    "github_login_or_token_used": false,
+    "local_synthetic_provider_used": true,
+    "network_denial_enforced": true,
+    "no_external_copilot_binary": true,
+    "no_upstream_edits": true,
+    "npm_loader_requires_node_24_or_native_optional": true,
+    "official_entry_hashes_verified": true,
+    "official_js_entry_runs_under_embedded_ozma_js": true,
+    "official_package_version": "1.0.63",
+    "preview_pins_replaced": false,
+    "proc_proof_captured": true,
+    "provider_credentials_used": false,
+    "provider_request_succeeded": true
+  },
+  "research": "Copilot 1.0.63 official JS fallback and documented BYOK loopback",
+  "scope": "Separate research only under session/newer using the npm-installed official package in an isolated temporary research prefix; preview pins and sibling files are not edited."
+}

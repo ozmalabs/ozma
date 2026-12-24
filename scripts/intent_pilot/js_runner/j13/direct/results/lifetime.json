@@ -1,0 +1,34 @@
+{
+  "suite": "lifetime",
+  "ok": true,
+  "checks": 34,
+  "categories": [
+    "live-accounting-and-gc",
+    "gc-keeps-live-values-valid",
+    "duplicate-content-charged-separately",
+    "650-replies-release",
+    "atomic-live-byte-cap"
+  ],
+  "capacity": {
+    "max_live_bytes": 41943040,
+    "live_bytes_at_cap": 41899192,
+    "live_strings_at_cap": 807,
+    "generated_replies_at_cap": 807,
+    "generated_bytes_at_cap": 41899192,
+    "error_name": "RangeError"
+  },
+  "final_stats": {
+    "live_bytes": 0,
+    "live_strings": 0,
+    "max_live_bytes": 41943040,
+    "max_live_strings": 4096,
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536,
+    "total_generated": 1482,
+    "total_generated_bytes": 42398622,
+    "total_released": 1482,
+    "copied_events": 0
+  },
+  "error": null
+}

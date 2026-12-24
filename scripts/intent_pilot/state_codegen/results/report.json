@@ -1,0 +1,389 @@
+{
+  "build_ms": {
+    "extract": 89.407,
+    "lower": 18.828,
+    "initial": 832.997,
+    "unchanged": 19.597,
+    "edited": 829.804,
+    "restored": 847.427
+  },
+  "timing": {
+    "launch_to_exit_ms": [
+      {
+        "node": 41.849,
+        "manual": 4.392,
+        "generated": 19.427,
+        "retained": 46.643
+      },
+      {
+        "node": 42.436,
+        "manual": 4.554,
+        "retained": 45.308,
+        "generated": 20.115
+      },
+      {
+        "node": 41.333,
+        "generated": 19.758,
+        "manual": 4.221,
+        "retained": 44.874
+      },
+      {
+        "node": 43.445,
+        "generated": 20.664,
+        "retained": 46.504,
+        "manual": 4.641
+      },
+      {
+        "node": 41.103,
+        "retained": 45.648,
+        "manual": 4.241,
+        "generated": 20.353
+      },
+      {
+        "node": 42.261,
+        "retained": 48.611,
+        "generated": 19.993,
+        "manual": 4.295
+      },
+      {
+        "manual": 4.51,
+        "node": 41.942,
+        "generated": 19.94,
+        "retained": 46.341
+      },
+      {
+        "manual": 4.341,
+        "node": 41.664,
+        "retained": 47.818,
+        "generated": 18.885
+      },
+      {
+        "manual": 4.478,
+        "generated": 19.883,
+        "node": 41.185,
+        "retained": 44.167
+      },
+      {
+        "manual": 4.09,
+        "generated": 20.178,
+        "retained": 46.339,
+        "node": 41.484
+      },
+      {
+        "manual": 4.344,
+        "retained": 49.034,
+        "node": 41.612,
+        "generated": 20.066
+      },
+      {
+        "manual": 4.702,
+        "retained": 50.22,
+        "generated": 19.291,
+        "node": 42.031
+      },
+      {
+        "generated": 25.35,
+        "node": 45.873,
+        "manual": 4.459,
+        "retained": 44.499
+      },
+      {
+        "generated": 19.63,
+        "node": 41.813,
+        "retained": 43.352,
+        "manual": 4.175
+      },
+      {
+        "generated": 19.614,
+        "manual": 4.131,
+        "node": 42.235,
+        "retained": 47.378
+      },
+      {
+        "generated": 20.053,
+        "manual": 4.449,
+        "retained": 48.133,
+        "node": 42.597
+      },
+      {
+        "generated": 19.514,
+        "retained": 47.229,
+        "node": 39.91,
+        "manual": 5.434
+      },
+      {
+        "generated": 21.225,
+        "retained": 46.819,
+        "manual": 4.136,
+        "node": 41.894
+      },
+      {
+        "retained": 44.88,
+        "node": 40.342,
+        "manual": 4.882,
+        "generated": 19.378
+      },
+      {
+        "retained": 45.891,
+        "node": 41.256,
+        "generated": 19.655,
+        "manual": 4.117
+      },
+      {
+        "retained": 44.395,
+        "manual": 4.136,
+        "node": 40.692,
+        "generated": 19.518
+      },
+      {
+        "retained": 46.177,
+        "manual": 4.154,
+        "generated": 19.117,
+        "node": 42.701
+      },
+      {
+        "retained": 44.77,
+        "generated": 20.468,
+        "node": 42.27,
+        "manual": 4.382
+      },
+      {
+        "retained": 45.043,
+        "generated": 18.93,
+        "manual": 4.275,
+        "node": 41.798
+      }
+    ],
+    "median_ms": {
+      "node": 41.831,
+      "manual": 4.3425,
+      "generated": 19.8205,
+      "retained": 46.257999999999996
+    },
+    "pss_kib": {
+      "node": [
+        44568,
+        44820,
+        44842
+      ],
+      "manual": [
+        548,
+        543,
+        553
+      ],
+      "generated": [
+        759,
+        775,
+        747
+      ],
+      "retained": [
+        43504,
+        43443,
+        43432
+      ]
+    },
+    "median_kib": {
+      "node": 44820,
+      "manual": 548,
+      "generated": 759,
+      "retained": 43443
+    }
+  },
+  "new_stream_timing": {
+    "launch_to_exit_ms": [
+      {
+        "node": 35.444,
+        "manual": 3.078,
+        "generated": 11.221,
+        "retained": 35.307
+      },
+      {
+        "node": 35.394,
+        "manual": 3.005,
+        "retained": 35.957,
+        "generated": 11.949
+      },
+      {
+        "node": 35.587,
+        "generated": 11.055,
+        "manual": 3.208,
+        "retained": 39.22
+      },
+      {
+        "node": 35.115,
+        "generated": 12.595,
+        "retained": 37.713,
+        "manual": 3.809
+      },
+      {
+        "node": 34.933,
+        "retained": 37.006,
+        "manual": 2.971,
+        "generated": 11.76
+      },
+      {
+        "node": 37.803,
+        "retained": 37.986,
+        "generated": 10.95,
+        "manual": 2.883
+      },
+      {
+        "manual": 2.859,
+        "node": 34.746,
+        "generated": 11.193,
+        "retained": 36.026
+      },
+      {
+        "manual": 3.36,
+        "node": 33.766,
+        "retained": 36.187,
+        "generated": 10.784
+      },
+      {
+        "manual": 2.69,
+        "generated": 10.774,
+        "node": 35.009,
+        "retained": 36.39
+      },
+      {
+        "manual": 3.059,
+        "generated": 11.101,
+        "retained": 34.709,
+        "node": 35.124
+      },
+      {
+        "manual": 3.239,
+        "retained": 35.779,
+        "node": 35.15,
+        "generated": 11.146
+      },
+      {
+        "manual": 3.214,
+        "retained": 35.938,
+        "generated": 11.095,
+        "node": 34.761
+      },
+      {
+        "generated": 11.62,
+        "node": 36.267,
+        "manual": 3.076,
+        "retained": 36.399
+      },
+      {
+        "generated": 11.005,
+        "node": 34.397,
+        "retained": 40.709,
+        "manual": 2.853
+      },
+      {
+        "generated": 11.01,
+        "manual": 3.234,
+        "node": 35.055,
+        "retained": 35.268
+      },
+      {
+        "generated": 11.068,
+        "manual": 2.926,
+        "retained": 35.991,
+        "node": 32.446
+      },
+      {
+        "generated": 13.246,
+        "retained": 34.852,
+        "node": 34.837,
+        "manual": 3.483
+      },
+      {
+        "generated": 11.381,
+        "retained": 34.926,
+        "manual": 3.142,
+        "node": 33.783
+      },
+      {
+        "retained": 35.963,
+        "node": 36.505,
+        "manual": 3.185,
+        "generated": 10.827
+      },
+      {
+        "retained": 34.756,
+        "node": 34.411,
+        "generated": 11.208,
+        "manual": 2.928
+      },
+      {
+        "retained": 35.285,
+        "manual": 3.23,
+        "node": 34.268,
+        "generated": 10.819
+      },
+      {
+        "retained": 35.488,
+        "manual": 3.306,
+        "generated": 10.888,
+        "node": 39.516
+      },
+      {
+        "retained": 35.143,
+        "generated": 10.731,
+        "node": 35.414,
+        "manual": 2.96
+      },
+      {
+        "retained": 40.18,
+        "generated": 10.928,
+        "manual": 2.741,
+        "node": 35.103
+      }
+    ],
+    "median_ms": {
+      "node": 35.079,
+      "manual": 3.077,
+      "generated": 11.0815,
+      "retained": 35.96
+    },
+    "pss_kib": {
+      "node": [
+        44379,
+        44384,
+        44376
+      ],
+      "manual": [
+        584,
+        580,
+        584
+      ],
+      "generated": [
+        712,
+        704,
+        724
+      ],
+      "retained": [
+        39185,
+        39144,
+        39288
+      ]
+    },
+    "median_kib": {
+      "node": 44379,
+      "manual": 584,
+      "generated": 712,
+      "retained": 39185
+    }
+  },
+  "new_stream_sha256": "6539ae0fd974351cc0fa0a45e8393906f2154a8f03323efb97617e53637876eb",
+  "graph_nodes": 1950,
+  "changed_version_output": "9dc9ea62e99b8ad0ec61dda88f277b7f2970ed652c2380521e456fe7e26cf025",
+  "rejections": 5,
+  "manifest_sha256": "af91d20418e43707ad69a8f5bbab669789ca3e9066c3f206bbca20cb353ff0e6",
+  "tamper_rejections": 4,
+  "verify_reuse_ms": [
+    17.324,
+    14.974,
+    14.941,
+    15.132,
+    14.991
+  ],
+  "output_lines": 7436,
+  "streams": 9
+}

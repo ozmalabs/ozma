@@ -1,0 +1,27 @@
+{
+  "suite": "workers",
+  "ok": true,
+  "node": "24.22.1",
+  "napi": "10",
+  "workers": 4,
+  "workers_ready": 4,
+  "strings_created": 48,
+  "message_checks": 1,
+  "graceful_drops": 2,
+  "terminated_with_live_strings": 2,
+  "unlink_while_mapped": true,
+  "global_final": {
+    "open_handles": 0,
+    "live_backings": 0,
+    "mapped_bytes": 0,
+    "total_backings": 5,
+    "unmapped_backings": 5,
+    "strings": 56,
+    "external": 56,
+    "copied": 0,
+    "copied_units": 0,
+    "finalized": 56,
+    "live_external": 0
+  },
+  "error": null
+}

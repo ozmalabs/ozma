@@ -1,0 +1,2012 @@
+{
+  "engines": {
+    "chromium": {
+      "engine": "chromium 145.0.7632.6",
+      "scenarios": {
+        "baseline": {
+          "diagnostics": {
+            "bindingAttempts": 0,
+            "callbacksEmitted": 14,
+            "errors": [],
+            "fallbackCalls": 0,
+            "localCalls": 14,
+            "nativeSuccess": 0,
+            "sources": [
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 92
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 84
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 76
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 0
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": -4
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": -5
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 55
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 1
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 157
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": -3
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 33
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "84",
+                  "value": "84"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "76",
+                  "value": "76"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "-4",
+                  "value": "-4"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "-5",
+                  "value": "-5"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "55",
+                  "value": "55"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "1",
+                  "value": "1"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "157",
+                  "value": "157"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "-3",
+                  "value": "-3"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "33",
+                  "value": "33"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "991",
+                  "value": "991"
+                }
+              ],
+              "outputText": "991",
+              "outputValueAttr": "991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        },
+        "changed_operation": {
+          "diagnostics": {
+            "bindingAttempts": 14,
+            "callbacksEmitted": 14,
+            "errors": [],
+            "fallbackCalls": 0,
+            "localCalls": 0,
+            "nativeSuccess": 14,
+            "sources": [
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 108
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 100
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 92
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 10
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": 2
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": 25
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 69
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 3
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 177
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": 37
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 57
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 2991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "108",
+                  "value": "108"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "100",
+                  "value": "100"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "10",
+                  "value": "10"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "2",
+                  "value": "2"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "25",
+                  "value": "25"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "69",
+                  "value": "69"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "3",
+                  "value": "3"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "177",
+                  "value": "177"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "37",
+                  "value": "37"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "57",
+                  "value": "57"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "2991",
+                  "value": "2991"
+                }
+              ],
+              "outputText": "2991",
+              "outputValueAttr": "2991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        },
+        "delegated": {
+          "diagnostics": {
+            "bindingAttempts": 14,
+            "callbacksEmitted": 14,
+            "errors": [],
+            "fallbackCalls": 0,
+            "localCalls": 0,
+            "nativeSuccess": 14,
+            "sources": [
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 92
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 84
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 76
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 0
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": -4
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": -5
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 55
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 1
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 157
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": -3
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 33
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "84",
+                  "value": "84"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "76",
+                  "value": "76"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "-4",
+                  "value": "-4"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "-5",
+                  "value": "-5"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "55",
+                  "value": "55"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "1",
+                  "value": "1"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "157",
+                  "value": "157"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "-3",
+                  "value": "-3"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "33",
+                  "value": "33"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "991",
+                  "value": "991"
+                }
+              ],
+              "outputText": "991",
+              "outputValueAttr": "991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        },
+        "disabled": {
+          "diagnostics": {
+            "bindingAttempts": 0,
+            "callbacksEmitted": 14,
+            "errors": [],
+            "fallbackCalls": 0,
+            "localCalls": 14,
+            "nativeSuccess": 0,
+            "sources": [
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 92
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 84
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 76
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 0
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": -4
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": -5
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 55
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 1
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 157
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": -3
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 33
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "84",
+                  "value": "84"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "76",
+                  "value": "76"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "-4",
+                  "value": "-4"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "-5",
+                  "value": "-5"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "55",
+                  "value": "55"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "1",
+                  "value": "1"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "157",
+                  "value": "157"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "-3",
+                  "value": "-3"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "33",
+                  "value": "33"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "991",
+                  "value": "991"
+                }
+              ],
+              "outputText": "991",
+              "outputValueAttr": "991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        },
+        "failure_fallback": {
+          "diagnostics": {
+            "bindingAttempts": 14,
+            "callbacksEmitted": 14,
+            "errors": [
+              "injected binding failure at operation 2",
+              "injected binding failure at operation 5",
+              "injected binding failure at operation 8",
+              "injected binding failure at operation 11"
+            ],
+            "fallbackCalls": 4,
+            "localCalls": 0,
+            "nativeSuccess": 10,
+            "sources": [
+              "native",
+              "native",
+              "fallback",
+              "native",
+              "native",
+              "fallback",
+              "native",
+              "native",
+              "fallback",
+              "native",
+              "native",
+              "fallback",
+              "native",
+              "native"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 92
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 84
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 76
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 0
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": -4
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": -5
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 55
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 1
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 157
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": -3
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 33
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "84",
+                  "value": "84"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "76",
+                  "value": "76"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "-4",
+                  "value": "-4"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "-5",
+                  "value": "-5"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "55",
+                  "value": "55"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "1",
+                  "value": "1"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "157",
+                  "value": "157"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "-3",
+                  "value": "-3"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "33",
+                  "value": "33"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "991",
+                  "value": "991"
+                }
+              ],
+              "outputText": "991",
+              "outputValueAttr": "991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        }
+      }
+    },
+    "firefox": {
+      "engine": "firefox 146.0.1",
+      "scenarios": {
+        "baseline": {
+          "diagnostics": {
+            "bindingAttempts": 0,
+            "callbacksEmitted": 14,
+            "errors": [],
+            "fallbackCalls": 0,
+            "localCalls": 14,
+            "nativeSuccess": 0,
+            "sources": [
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 92
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 84
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 76
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 0
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": -4
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": -5
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 55
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 1
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 157
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": -3
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 33
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "84",
+                  "value": "84"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "76",
+                  "value": "76"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "-4",
+                  "value": "-4"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "-5",
+                  "value": "-5"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "55",
+                  "value": "55"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "1",
+                  "value": "1"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "157",
+                  "value": "157"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "-3",
+                  "value": "-3"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "33",
+                  "value": "33"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "991",
+                  "value": "991"
+                }
+              ],
+              "outputText": "991",
+              "outputValueAttr": "991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        },
+        "changed_operation": {
+          "diagnostics": {
+            "bindingAttempts": 14,
+            "callbacksEmitted": 14,
+            "errors": [],
+            "fallbackCalls": 0,
+            "localCalls": 0,
+            "nativeSuccess": 14,
+            "sources": [
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 108
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 100
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 92
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 10
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": 2
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": 25
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 69
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 3
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 177
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": 37
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 57
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 2991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "108",
+                  "value": "108"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "100",
+                  "value": "100"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "10",
+                  "value": "10"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "2",
+                  "value": "2"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "25",
+                  "value": "25"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "69",
+                  "value": "69"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "3",
+                  "value": "3"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "177",
+                  "value": "177"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "37",
+                  "value": "37"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "57",
+                  "value": "57"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "2991",
+                  "value": "2991"
+                }
+              ],
+              "outputText": "2991",
+              "outputValueAttr": "2991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        },
+        "delegated": {
+          "diagnostics": {
+            "bindingAttempts": 14,
+            "callbacksEmitted": 14,
+            "errors": [],
+            "fallbackCalls": 0,
+            "localCalls": 0,
+            "nativeSuccess": 14,
+            "sources": [
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native",
+              "native"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 92
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 84
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 76
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 0
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": -4
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": -5
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 55
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 1
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 157
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": -3
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 33
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "84",
+                  "value": "84"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "76",
+                  "value": "76"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "-4",
+                  "value": "-4"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "-5",
+                  "value": "-5"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "55",
+                  "value": "55"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "1",
+                  "value": "1"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "157",
+                  "value": "157"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "-3",
+                  "value": "-3"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "33",
+                  "value": "33"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "991",
+                  "value": "991"
+                }
+              ],
+              "outputText": "991",
+              "outputValueAttr": "991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        },
+        "disabled": {
+          "diagnostics": {
+            "bindingAttempts": 0,
+            "callbacksEmitted": 14,
+            "errors": [],
+            "fallbackCalls": 0,
+            "localCalls": 14,
+            "nativeSuccess": 0,
+            "sources": [
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local",
+              "local"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 92
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 84
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 76
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 0
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": -4
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": -5
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 55
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 1
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 157
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": -3
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 33
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "84",
+                  "value": "84"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "76",
+                  "value": "76"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "-4",
+                  "value": "-4"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "-5",
+                  "value": "-5"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "55",
+                  "value": "55"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "1",
+                  "value": "1"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "157",
+                  "value": "157"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "-3",
+                  "value": "-3"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "33",
+                  "value": "33"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "991",
+                  "value": "991"
+                }
+              ],
+              "outputText": "991",
+              "outputValueAttr": "991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        },
+        "failure_fallback": {
+          "diagnostics": {
+            "bindingAttempts": 14,
+            "callbacksEmitted": 14,
+            "errors": [
+              "injected binding failure at operation 2",
+              "injected binding failure at operation 5",
+              "injected binding failure at operation 8",
+              "injected binding failure at operation 11"
+            ],
+            "fallbackCalls": 4,
+            "localCalls": 0,
+            "nativeSuccess": 10,
+            "sources": [
+              "native",
+              "native",
+              "fallback",
+              "native",
+              "native",
+              "fallback",
+              "native",
+              "native",
+              "fallback",
+              "native",
+              "native",
+              "fallback",
+              "native",
+              "native"
+            ]
+          },
+          "trace": {
+            "callbacks": [
+              {
+                "op": 0,
+                "seq": 1,
+                "value": 92
+              },
+              {
+                "op": 1,
+                "seq": 2,
+                "value": 84
+              },
+              {
+                "op": 2,
+                "seq": 3,
+                "value": 76
+              },
+              {
+                "op": 3,
+                "seq": 4,
+                "value": 0
+              },
+              {
+                "op": 4,
+                "seq": 5,
+                "value": 0
+              },
+              {
+                "op": 5,
+                "seq": 6,
+                "value": -4
+              },
+              {
+                "op": 6,
+                "seq": 7,
+                "value": -5
+              },
+              {
+                "op": 7,
+                "seq": 8,
+                "value": 55
+              },
+              {
+                "op": 8,
+                "seq": 9,
+                "value": 1
+              },
+              {
+                "op": 9,
+                "seq": 10,
+                "value": 0
+              },
+              {
+                "op": 10,
+                "seq": 11,
+                "value": 157
+              },
+              {
+                "op": 11,
+                "seq": 12,
+                "value": -3
+              },
+              {
+                "op": 12,
+                "seq": 13,
+                "value": 33
+              },
+              {
+                "op": 13,
+                "seq": 14,
+                "value": 991
+              }
+            ],
+            "dom": {
+              "callbackItems": [
+                {
+                  "op": "0",
+                  "seq": "1",
+                  "text": "92",
+                  "value": "92"
+                },
+                {
+                  "op": "1",
+                  "seq": "2",
+                  "text": "84",
+                  "value": "84"
+                },
+                {
+                  "op": "2",
+                  "seq": "3",
+                  "text": "76",
+                  "value": "76"
+                },
+                {
+                  "op": "3",
+                  "seq": "4",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "4",
+                  "seq": "5",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "5",
+                  "seq": "6",
+                  "text": "-4",
+                  "value": "-4"
+                },
+                {
+                  "op": "6",
+                  "seq": "7",
+                  "text": "-5",
+                  "value": "-5"
+                },
+                {
+                  "op": "7",
+                  "seq": "8",
+                  "text": "55",
+                  "value": "55"
+                },
+                {
+                  "op": "8",
+                  "seq": "9",
+                  "text": "1",
+                  "value": "1"
+                },
+                {
+                  "op": "9",
+                  "seq": "10",
+                  "text": "0",
+                  "value": "0"
+                },
+                {
+                  "op": "10",
+                  "seq": "11",
+                  "text": "157",
+                  "value": "157"
+                },
+                {
+                  "op": "11",
+                  "seq": "12",
+                  "text": "-3",
+                  "value": "-3"
+                },
+                {
+                  "op": "12",
+                  "seq": "13",
+                  "text": "33",
+                  "value": "33"
+                },
+                {
+                  "op": "13",
+                  "seq": "14",
+                  "text": "991",
+                  "value": "991"
+                }
+              ],
+              "outputText": "991",
+              "outputValueAttr": "991",
+              "title": "browser generated window bounds pilot"
+            }
+          }
+        }
+      }
+    }
+  },
+  "fail_indices": [
+    2,
+    5,
+    8,
+    11
+  ],
+  "inputs": [
+    [
+      0,
+      8,
+      100
+    ],
+    [
+      8,
+      8,
+      100
+    ],
+    [
+      16,
+      8,
+      100
+    ],
+    [
+      0,
+      5,
+      5
+    ],
+    [
+      5,
+      0,
+      5
+    ],
+    [
+      10,
+      3,
+      9
+    ],
+    [
+      90,
+      15,
+      100
+    ],
+    [
+      2,
+      7,
+      64
+    ],
+    [
+      1,
+      1,
+      3
+    ],
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      33,
+      10,
+      200
+    ],
+    [
+      0,
+      20,
+      17
+    ],
+    [
+      -5,
+      12,
+      40
+    ],
+    [
+      9007199254739000,
+      1000,
+      9007199254740991
+    ]
+  ]
+}

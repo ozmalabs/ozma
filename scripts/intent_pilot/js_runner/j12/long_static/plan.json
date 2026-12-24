@@ -1,0 +1,70 @@
+{
+  "candidate": {
+    "name": "hgp50_mss8",
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "other_candidates": false,
+    "source": "frozen hgp50_mss8 flags from primary/alternate policy work",
+    "tuning": false
+  },
+  "comparison_requirements": [
+    "sampled peak tree PSS, PSS anonymous and RSS",
+    "total elapsed",
+    "same-turn visible/prompt/response markers and request/response bytes",
+    "compaction events and truncation events reported separately",
+    "app child flag inheritance observed from /proc cmdlines",
+    "cleanup evidence and clean /exit",
+    "concurrent host load samples",
+    "single-run limitations and no live-release claim"
+  ],
+  "constraints": {
+    "no_default_rerun": true,
+    "no_forced_full_gc": true,
+    "no_live_release_claim": true,
+    "no_native_ownership_claim": true,
+    "no_other_candidates": true,
+    "one_long_run_only": true
+  },
+  "frozen_utc": "2026-12-24T02:21:31Z",
+  "label": "independent_long_validation_hgp50_mss8",
+  "relationship_to_existing": {
+    "new_directory_only": "j12/long_static",
+    "no_commits": true,
+    "no_sibling_edits": true,
+    "pty_engine24_sha256": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "reference_default": {
+      "note": "Existing completed 650-turn default arm is compared read-only; default is not rerun.",
+      "path": "../sustained/results/sustained_default.json",
+      "rerun_default": false,
+      "sha256": "842210dddb3c9d5398ffd2e84e0482a1d71347a1fa711d1d966527ff5cf8689f"
+    },
+    "reuse_sustained_py_read_only": "../sustained/sustained.py",
+    "sibling_files": [
+      "j12/sustained/sustained.py",
+      "j12/sustained/results/sustained_default.json",
+      "session/newer/pty_engine24.py"
+    ],
+    "sibling_manifest": "results/sibling_files_before.json",
+    "sibling_manifest_sha256": "09e921dddf9bf21bcc4b1e9b62a248dabd3e97d968f60f91da6ba12410c404b3",
+    "sustained_py_sha256": "e2a538e3ab789c03bb6634099c425e847522becffa4acea9e61484ceb370a8ca"
+  },
+  "schema": "ozma-j12-long-static-plan-v1",
+  "title": "Independent single long validation: frozen hgp50_mss8 flags, 650 turns x 1,000 lines, 1,000,000-token ceiling",
+  "workload": {
+    "arm_limit_s": 4500,
+    "checkpoint_every": 10,
+    "credentials": false,
+    "engine": "unchanged embedded Node24 ozma-js host",
+    "isolation": "unshare -Urn disposable loopback-only namespace per arm",
+    "lines_per_response": 1000,
+    "loader": "unchanged official Copilot 1.0.63 npm-loader.js via ../../session/newer/pty_engine24.py loopback-only environment",
+    "max_output_tokens_env": 32000,
+    "max_prompt_tokens_env": 1000000,
+    "method": "reuse ../sustained/sustained.py run_arm read-only in-process (constants configured in memory only; sibling file unchanged)",
+    "settle_s": 0.02,
+    "tool_grants": false,
+    "turns": 650
+  }
+}

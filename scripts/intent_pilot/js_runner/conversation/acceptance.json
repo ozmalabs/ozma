@@ -1,0 +1,28 @@
+{
+  "schema": "ozma.conversation.acceptance/1",
+  "platform": "linux-x64-gnu",
+  "package": "@github/copilot",
+  "version": "1.0.63",
+  "required_file_sha256": {
+    "package.json": "0891333133e93d0f81dead37b6d07ae9117c13bbdcc3670478e2e9c325d4e661",
+    "index.js": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "app.js": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "npm-loader.js": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "prebuilds/linux-x64/runtime.node": "ac6f36a82c72c552a2927b1b06c6b297ccdf6072d52b879ab365e6090f523150"
+  },
+  "rc1_archive_sha256": "038f8946ac7233ad0ce33ddb5a8a6820fc66f10f7a7cfa38b67c57e0db614614",
+  "demo": {
+    "network_interfaces": ["lo"],
+    "auth_headers": [],
+    "provider_requests_per_single_prompt": 1,
+    "external_copilot_executables": 0,
+    "minimum_direct_rust_calls_for_attribution": 1
+  },
+  "sustained": {
+    "turns_per_arm": 650,
+    "lines_per_turn": 1000,
+    "required_visible_reply_markers_per_arm": 650,
+    "required_clean_exits_per_arm": 1,
+    "maximum_tool_executions": 0
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "suite": "invalid",
+  "ok": true,
+  "checks": 101,
+  "categories": [
+    "argument-count-and-types",
+    "bounded-integers",
+    "errors-do-not-mutate-stats",
+    "valid-boundaries-and-copy-accounting"
+  ],
+  "rejected": 26,
+  "final_copy_stats": {
+    "live_box_bytes": 0,
+    "live_box_strings": 0,
+    "peak_temp_box_bytes": 53056,
+    "copy_calls": 3,
+    "total_copied_bytes": 53145,
+    "total_generated": 3,
+    "total_generated_bytes": 53145,
+    "total_released": 3,
+    "copied_events": 0,
+    "max_live_bytes": 41943040,
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536
+  },
+  "error": null
+}

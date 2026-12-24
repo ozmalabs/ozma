@@ -1,0 +1,68 @@
+{
+  "changed_operation_control": {
+    "adapter": {
+      "adapter": "ozagia.index.js_graph.aperture_input",
+      "edges": 32,
+      "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+      "nodes": 30,
+      "ok": true,
+      "schema": "ozagia.js-component/2",
+      "source_bytes": 283,
+      "source_sha256": "21d5f0125bbe370329575c27e4bef0c8d231de334aad008442128425a8784488"
+    },
+    "generation": {
+      "arity": 3,
+      "expression_nodes": 6,
+      "generated_bytes": 1690,
+      "generated_fnv1a64": "6e24525156cb8612",
+      "ok": true,
+      "schema": "ozagia.js-component/2",
+      "stats": {
+        "add": 0,
+        "literals": 0,
+        "max_expr_depth": 3,
+        "mul": 0,
+        "neg": 0,
+        "param_uses": 3,
+        "sub": 2
+      }
+    },
+    "graph_sha256": "fc4dd8a1c9ce04db9cf8ebc8545e8812737895569bc5c343184b15da0a64d4c7",
+    "rust_sha256": "278bdb17ef0086d94ccb125e3857ad75b4e6c53141919f1c760ae1681ccb50d5",
+    "source": "js/window_changed.js",
+    "source_sha256": "21d5f0125bbe370329575c27e4bef0c8d231de334aad008442128425a8784488"
+  },
+  "window": {
+    "adapter": {
+      "adapter": "ozagia.index.js_graph.aperture_input",
+      "edges": 32,
+      "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+      "nodes": 30,
+      "ok": true,
+      "schema": "ozagia.js-component/2",
+      "source_bytes": 290,
+      "source_sha256": "c72f311aba59f9d9395423fd1196363ade5b7fb92c658320793f8d05f69f38d0"
+    },
+    "generation": {
+      "arity": 3,
+      "expression_nodes": 6,
+      "generated_bytes": 1690,
+      "generated_fnv1a64": "f7135fe1b7689579",
+      "ok": true,
+      "schema": "ozagia.js-component/2",
+      "stats": {
+        "add": 1,
+        "literals": 0,
+        "max_expr_depth": 3,
+        "mul": 0,
+        "neg": 0,
+        "param_uses": 3,
+        "sub": 1
+      }
+    },
+    "graph_sha256": "096cb634b83240af2e22983aaa256b42ade1b53968b6684c72b0ec69e3cfce75",
+    "rust_sha256": "d9ff413fc1d85bfed383acdf4faf9c3499efc7f3ffef5e78f1c5d5ad4adac879",
+    "source": "js/window_remaining.js",
+    "source_sha256": "c72f311aba59f9d9395423fd1196363ade5b7fb92c658320793f8d05f69f38d0"
+  }
+}

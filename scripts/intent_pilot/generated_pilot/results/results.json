@@ -1,0 +1,145 @@
+{
+  "adapter": {
+    "adapter": "ozagia.index.js_graph.aperture_input",
+    "edges": 66,
+    "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+    "nodes": 61,
+    "ok": true,
+    "schema": "ozagia.js-component/2",
+    "source_bytes": 223,
+    "source_sha256": "9afb3871465dfabbcb318c3b136c68c8b39f8a5c900d78878d7e1edb71d00347"
+  },
+  "differential": {
+    "all_equal": true,
+    "engines": {
+      "firefox": "firefox 146.0.1",
+      "node": "node v20.5.1",
+      "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+    },
+    "firefox_values_sha256": "b0e0871b4491fffbcb42605d8ece0b81553bac89e989f06f5dd6e99173930aea",
+    "grid_inputs": 2197,
+    "grid_values": [
+      -1000000,
+      -999983,
+      -137,
+      -8,
+      -1,
+      0,
+      1,
+      2,
+      7,
+      13,
+      257,
+      999983,
+      1000000
+    ],
+    "inputs": 3221,
+    "invoice": {
+      "graph_sha256": "20bbed08aa09835f65031395471ab039435f4e89191a1162885075c6ff2ec8cf",
+      "mismatches": 0,
+      "orders": 1200,
+      "rust_sha256": "1c64f81a24728020889f28e56831e56087e830fcbcd6eb97808cd1c408fbb386",
+      "source_sha256": "5af876719d1dd1857199c78ef6a04aa5d08b79f5d669ce2b64cf1fcfc2a7cf40"
+    },
+    "node_firefox_mismatches": 0,
+    "node_values_sha256": "b0e0871b4491fffbcb42605d8ece0b81553bac89e989f06f5dd6e99173930aea",
+    "ok": true,
+    "prng": "xorshift64 seeded 0x9e3779b97f4a7c15, values in [-1000000,1000000]",
+    "random_inputs": 1024,
+    "rust_node_mismatches": 0,
+    "rust_values_sha256": "b0e0871b4491fffbcb42605d8ece0b81553bac89e989f06f5dd6e99173930aea",
+    "sample": [
+      {
+        "firefox": 1000003000000,
+        "input": [
+          -1000000,
+          -1000000,
+          -1000000
+        ],
+        "node": 1000003000000,
+        "rust": 1000003000000
+      },
+      {
+        "firefox": 999986000034,
+        "input": [
+          -1000000,
+          -1000000,
+          -999983
+        ],
+        "node": 999986000034,
+        "rust": 999986000034
+      },
+      {
+        "firefox": -2,
+        "input": [
+          1,
+          1,
+          1
+        ],
+        "node": -2,
+        "rust": -2
+      },
+      {
+        "firefox": 999997000000,
+        "input": [
+          1000000,
+          1000000,
+          1000000
+        ],
+        "node": 999997000000,
+        "rust": 999997000000
+      },
+      {
+        "firefox": -82152845257,
+        "input": [
+          775540,
+          -89611,
+          916807
+        ],
+        "node": -82152845257,
+        "rust": -82152845257
+      }
+    ]
+  },
+  "generation": {
+    "arity": 3,
+    "deterministic_repeat": true,
+    "expression_nodes": 23,
+    "generated_bytes": 3053,
+    "generated_fnv1a64": "2b07aa7891fc0888",
+    "generated_sha256": "6d208eb7152af8c85b14010278132c5751e4438d4377c8bd3bb6a89c1632534e",
+    "generator_stdout_repeat_equal": true,
+    "graph_sha256": "68ecc942921ad686d1f07912714d2ff6312b6c21d1498d530621d8fe01836e79",
+    "ok": true,
+    "schema": "ozagia.js-component/2",
+    "source_paste_checks": {
+      "contains_js_body": false,
+      "contains_js_function_signature": false,
+      "contains_js_source_identifier_names": false,
+      "uses_canonical_param_slots": true,
+      "uses_checked_arithmetic": true
+    },
+    "stats": {
+      "add": 2,
+      "literals": 3,
+      "max_expr_depth": 6,
+      "mul": 3,
+      "neg": 2,
+      "param_uses": 6,
+      "sub": 3
+    }
+  },
+  "graph": {
+    "edges": 66,
+    "nodes": 61,
+    "path": "results/graph.json",
+    "sha256": "68ecc942921ad686d1f07912714d2ff6312b6c21d1498d530621d8fe01836e79"
+  },
+  "mutations": {
+    "all_rejected_without_output": true,
+    "rejected": 23,
+    "total": 23
+  },
+  "ok": true,
+  "pilot": "H7/H8 bounded graph-derived Rust code generation"
+}

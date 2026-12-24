@@ -1,0 +1,512 @@
+{
+  "costs_kib": {
+    "node": 44473,
+    "native": 555
+  },
+  "sessions": {
+    "approved": {
+      "blocked": [],
+      "components": [
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "native",
+      "plan": {
+        "released": [
+          "node"
+        ],
+        "saved_kib": 43918,
+        "selected": [
+          "reducer",
+          "worker"
+        ]
+      }
+    },
+    "disabled": {
+      "blocked": [
+        "disabled"
+      ],
+      "components": [
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "retained": {
+      "blocked": [],
+      "components": [
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "reducer_drift": {
+      "blocked": [
+        "reducer"
+      ],
+      "components": [
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "worker_drift": {
+      "blocked": [
+        "worker"
+      ],
+      "components": [
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "module_drift": {
+      "blocked": [
+        "imports",
+        "worker"
+      ],
+      "components": [
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "dynamic_module": {
+      "mode": "engine",
+      "blocked": [
+        "selection unavailable"
+      ]
+    },
+    "binary_drift": {
+      "blocked": [
+        "binary"
+      ],
+      "components": [
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "source_drift": {
+      "blocked": [
+        "native_source"
+      ],
+      "components": [
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "extractor_drift": {
+      "blocked": [
+        "extractor"
+      ],
+      "components": [
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "no_savings": {
+      "blocked": [],
+      "components": [
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 44474,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "no_catalog": {
+      "mode": "engine",
+      "blocked": [
+        "selection unavailable"
+      ]
+    },
+    "no_selector": {
+      "mode": "engine",
+      "blocked": [
+        "selection unavailable"
+      ]
+    },
+    "restored": {
+      "blocked": [],
+      "components": [
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "native",
+      "plan": {
+        "released": [
+          "node"
+        ],
+        "saved_kib": 43918,
+        "selected": [
+          "reducer",
+          "worker"
+        ]
+      }
+    },
+    "launch_failure": {
+      "mode": "engine",
+      "blocked": [
+        "native launch"
+      ]
+    },
+    "post_launch_failure": {
+      "mode": "abort",
+      "replayed": false
+    },
+    "empty_output": {
+      "mode": "abort",
+      "replayed": false
+    },
+    "missing_binary": {
+      "blocked": [
+        "binary"
+      ],
+      "components": [
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    },
+    "input_drift": {
+      "blocked": [
+        "workload"
+      ],
+      "components": [
+        {
+          "eligible": false,
+          "host": "node",
+          "id": "worker",
+          "native_kib": 555,
+          "requires": [
+            "reducer"
+          ]
+        },
+        {
+          "eligible": true,
+          "host": "node",
+          "id": "reducer",
+          "native_kib": 0,
+          "requires": []
+        }
+      ],
+      "imports": [
+        "./reducer.js",
+        "node:fs"
+      ],
+      "mode": "engine",
+      "plan": {
+        "released": [],
+        "saved_kib": 0,
+        "selected": []
+      }
+    }
+  },
+  "synthetic_groups": {
+    "both": {
+      "released": [
+        "compute",
+        "ui"
+      ],
+      "saved_kib": 530,
+      "selected": [
+        "a",
+        "b",
+        "state"
+      ]
+    },
+    "shared_ui": {
+      "released": [
+        "compute"
+      ],
+      "saved_kib": 70,
+      "selected": [
+        "state"
+      ]
+    },
+    "shared_compute": {
+      "released": [
+        "ui"
+      ],
+      "saved_kib": 430,
+      "selected": [
+        "a",
+        "b",
+        "state"
+      ]
+    },
+    "blocked_dependency": {
+      "released": [],
+      "saved_kib": 0,
+      "selected": []
+    }
+  },
+  "verified_output_sha256": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69"
+}

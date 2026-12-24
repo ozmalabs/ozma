@@ -1,0 +1,77 @@
+{
+  "cases": [
+    {
+      "mode": "native",
+      "pending": "a",
+      "early_reply": true,
+      "cleared": true,
+      "disabled": true,
+      "exact_requests": true,
+      "clean_exit": true
+    },
+    {
+      "mode": "native",
+      "pending": "older",
+      "early_reply": true,
+      "cleared": true,
+      "disabled": true,
+      "exact_requests": true,
+      "clean_exit": true
+    },
+    {
+      "mode": "native",
+      "pending": "events",
+      "early_reply": true,
+      "cleared": true,
+      "disabled": true,
+      "exact_requests": true,
+      "clean_exit": true
+    },
+    {
+      "mode": "native",
+      "pending": "b",
+      "early_reply": true,
+      "cleared": true,
+      "disabled": true,
+      "exact_requests": true,
+      "clean_exit": true
+    },
+    {
+      "mode": "package",
+      "pending": "a",
+      "early_reply": true,
+      "cleared": true,
+      "disabled": true,
+      "exact_requests": true,
+      "clean_exit": true
+    },
+    {
+      "mode": "package",
+      "pending": "older",
+      "early_reply": true,
+      "cleared": true,
+      "disabled": true,
+      "exact_requests": true,
+      "clean_exit": true
+    },
+    {
+      "mode": "package",
+      "pending": "events",
+      "early_reply": true,
+      "cleared": true,
+      "disabled": true,
+      "exact_requests": true,
+      "clean_exit": true
+    },
+    {
+      "mode": "package",
+      "pending": "b",
+      "early_reply": true,
+      "cleared": true,
+      "disabled": true,
+      "exact_requests": true,
+      "clean_exit": true
+    }
+  ],
+  "passed": true
+}

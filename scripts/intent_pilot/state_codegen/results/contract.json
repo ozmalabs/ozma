@@ -1,0 +1,3782 @@
+{
+  "constraints": {
+    "command_shape": {
+      "checks": [
+        {
+          "check": "non_null",
+          "evidence": [
+            465,
+            466,
+            468
+          ],
+          "field": "$command",
+          "kind": "shape",
+          "node_id": 465,
+          "operator": "==="
+        },
+        {
+          "evidence": [
+            470,
+            471,
+            473,
+            475
+          ],
+          "field": "$command",
+          "kind": "field_type",
+          "node_id": 470,
+          "operator": "!==",
+          "value": "object"
+        },
+        {
+          "call": "Array.isArray",
+          "evidence": [
+            480,
+            487,
+            481
+          ],
+          "field": "$command",
+          "kind": "array_rejection",
+          "node_id": 480,
+          "subject": "$command"
+        }
+      ],
+      "error_code": "bad_request",
+      "evidence": [
+        459,
+        461,
+        465,
+        466,
+        468,
+        470,
+        471,
+        475,
+        480,
+        481,
+        487,
+        490,
+        504,
+        505,
+        508
+      ],
+      "guard_node_id": 459,
+      "must_be": "non-null object (typeof object)",
+      "non_null": true,
+      "reject_array": true,
+      "subject": "command"
+    },
+    "field_constraints": {
+      "key": {
+        "error_code": "bad_key",
+        "evidence": [
+          9,
+          10,
+          12,
+          14,
+          94,
+          100,
+          107,
+          108,
+          112,
+          117,
+          118,
+          119,
+          124,
+          1023,
+          1025,
+          1029,
+          1030,
+          1033,
+          1036,
+          1050,
+          1051,
+          1054
+        ],
+        "field": "key",
+        "guard_node_id": 1023,
+        "helper": "isKey",
+        "helper_function_id": 94,
+        "max": null,
+        "min": null,
+        "pattern": "^[A-Za-z0-9_.-]{1,32}$",
+        "regex_constant": "KEY_PATTERN",
+        "regex_constant_node_id": 10,
+        "regex_node_id": 12,
+        "regex_pattern_node_id": 14,
+        "type": "string"
+      },
+      "op": {
+        "error_code": "bad_request",
+        "evidence": [
+          530,
+          532,
+          534,
+          535,
+          537,
+          539,
+          544,
+          558,
+          559,
+          562,
+          574,
+          576,
+          578,
+          579,
+          581,
+          586,
+          627,
+          629,
+          631,
+          632,
+          634,
+          639,
+          864,
+          866,
+          868,
+          869,
+          871,
+          876,
+          944,
+          946,
+          951,
+          952,
+          954,
+          959,
+          960,
+          962,
+          967,
+          968,
+          970,
+          975,
+          976,
+          978,
+          983,
+          997,
+          998,
+          1001,
+          1066,
+          1068,
+          1070,
+          1071,
+          1073,
+          1078,
+          1282,
+          1284,
+          1287,
+          1288,
+          1290,
+          1295,
+          1296,
+          1298,
+          1303,
+          1404,
+          1406,
+          1408,
+          1409,
+          1411,
+          1416,
+          1574,
+          1576,
+          1578,
+          1579,
+          1581,
+          1586
+        ],
+        "field": "op",
+        "guard_node_id": 530,
+        "helper": null,
+        "helper_function_id": null,
+        "max": null,
+        "min": null,
+        "pattern": null,
+        "type": "string"
+      },
+      "seq": {
+        "builtin": "Number.isSafeInteger",
+        "error_code": "bad_seq",
+        "evidence": [
+          19,
+          20,
+          22,
+          24,
+          28,
+          29,
+          31,
+          127,
+          133,
+          142,
+          143,
+          147,
+          152,
+          153,
+          159,
+          162,
+          163,
+          165,
+          167,
+          168,
+          170,
+          1239,
+          1241,
+          1245,
+          1246,
+          1249,
+          1252,
+          1266,
+          1267,
+          1270
+        ],
+        "field": "seq",
+        "guard_node_id": 1239,
+        "helper": "isSafeInteger",
+        "helper_function_id": 127,
+        "max": 9007199254740991,
+        "max_constant": "SAFE_MAX",
+        "max_node_id": 170,
+        "min": -9007199254740991,
+        "min_constant": "SAFE_MIN",
+        "min_node_id": 165,
+        "pattern": null,
+        "type": "number"
+      },
+      "value": {
+        "builtin": "Number.isSafeInteger",
+        "error_code": "bad_value",
+        "evidence": [
+          19,
+          20,
+          22,
+          24,
+          28,
+          29,
+          31,
+          127,
+          133,
+          142,
+          143,
+          147,
+          152,
+          153,
+          159,
+          162,
+          163,
+          165,
+          167,
+          168,
+          170,
+          1315,
+          1317,
+          1321,
+          1322,
+          1325,
+          1328,
+          1342,
+          1343,
+          1346
+        ],
+        "field": "value",
+        "guard_node_id": 1315,
+        "helper": "isSafeInteger",
+        "helper_function_id": 127,
+        "max": 9007199254740991,
+        "max_constant": "SAFE_MAX",
+        "max_node_id": 170,
+        "min": -9007199254740991,
+        "min_constant": "SAFE_MIN",
+        "min_node_id": 165,
+        "pattern": null,
+        "type": "number"
+      }
+    },
+    "guards": [
+      {
+        "checks": [
+          {
+            "check": "non_null",
+            "evidence": [
+              465,
+              466,
+              468
+            ],
+            "field": "$command",
+            "kind": "shape",
+            "node_id": 465,
+            "operator": "==="
+          },
+          {
+            "evidence": [
+              470,
+              471,
+              473,
+              475
+            ],
+            "field": "$command",
+            "kind": "field_type",
+            "node_id": 470,
+            "operator": "!==",
+            "value": "object"
+          },
+          {
+            "call": "Array.isArray",
+            "evidence": [
+              480,
+              487,
+              481
+            ],
+            "field": "$command",
+            "kind": "array_rejection",
+            "node_id": 480,
+            "subject": "$command"
+          }
+        ],
+        "condition_node_id": 461,
+        "consequence_node_id": 490,
+        "error_call_node_id": 504,
+        "error_code": "bad_request",
+        "error_string_node_id": 508,
+        "evidence": [
+          459,
+          461,
+          465,
+          466,
+          468,
+          470,
+          471,
+          475,
+          480,
+          481,
+          487,
+          490,
+          504,
+          505,
+          508
+        ],
+        "fields": [
+          "$command"
+        ],
+        "node_id": 459,
+        "order": 0,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              534,
+              535,
+              537,
+              539
+            ],
+            "field": "op",
+            "kind": "field_type",
+            "node_id": 534,
+            "operator": "!==",
+            "value": "string"
+          }
+        ],
+        "condition_node_id": 532,
+        "consequence_node_id": 544,
+        "error_call_node_id": 558,
+        "error_code": "bad_request",
+        "error_string_node_id": 562,
+        "evidence": [
+          530,
+          532,
+          534,
+          535,
+          539,
+          544,
+          558,
+          559,
+          562
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 530,
+        "order": 1,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              578,
+              579,
+              581
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 578,
+            "operator": "===",
+            "value": "ready"
+          }
+        ],
+        "condition_node_id": 576,
+        "consequence_node_id": 586,
+        "error_call_node_id": null,
+        "error_code": null,
+        "error_string_node_id": null,
+        "evidence": [
+          574,
+          576,
+          578,
+          579,
+          581,
+          586
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 574,
+        "order": 2,
+        "outcome": "branch"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              631,
+              632,
+              634
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 631,
+            "operator": "===",
+            "value": "snapshot"
+          }
+        ],
+        "condition_node_id": 629,
+        "consequence_node_id": 639,
+        "error_call_node_id": null,
+        "error_code": null,
+        "error_string_node_id": null,
+        "evidence": [
+          627,
+          629,
+          631,
+          632,
+          634,
+          639
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 627,
+        "order": 3,
+        "outcome": "branch"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              868,
+              869,
+              871
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 868,
+            "operator": "===",
+            "value": "shutdown"
+          }
+        ],
+        "condition_node_id": 866,
+        "consequence_node_id": 876,
+        "error_call_node_id": null,
+        "error_code": null,
+        "error_string_node_id": null,
+        "evidence": [
+          864,
+          866,
+          868,
+          869,
+          871,
+          876
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 864,
+        "order": 4,
+        "outcome": "branch"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              951,
+              952,
+              954
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 951,
+            "operator": "!==",
+            "value": "add"
+          },
+          {
+            "evidence": [
+              959,
+              960,
+              962
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 959,
+            "operator": "!==",
+            "value": "set"
+          },
+          {
+            "evidence": [
+              967,
+              968,
+              970
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 967,
+            "operator": "!==",
+            "value": "del"
+          },
+          {
+            "evidence": [
+              975,
+              976,
+              978
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 975,
+            "operator": "!==",
+            "value": "get"
+          }
+        ],
+        "condition_node_id": 946,
+        "consequence_node_id": 983,
+        "error_call_node_id": 997,
+        "error_code": "unknown_op",
+        "error_string_node_id": 1001,
+        "evidence": [
+          944,
+          946,
+          951,
+          952,
+          954,
+          959,
+          960,
+          962,
+          967,
+          968,
+          970,
+          975,
+          976,
+          978,
+          983,
+          997,
+          998,
+          1001
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 944,
+        "order": 5,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "callee_node_id": 1030,
+            "evidence": [
+              94,
+              1029,
+              1030,
+              1033
+            ],
+            "field": "key",
+            "function": "isKey",
+            "kind": "helper_call",
+            "negated": true,
+            "node_id": 1029
+          }
+        ],
+        "condition_node_id": 1025,
+        "consequence_node_id": 1036,
+        "error_call_node_id": 1050,
+        "error_code": "bad_key",
+        "error_string_node_id": 1054,
+        "evidence": [
+          94,
+          1023,
+          1025,
+          1029,
+          1030,
+          1033,
+          1036,
+          1050,
+          1051,
+          1054
+        ],
+        "fields": [
+          "key"
+        ],
+        "node_id": 1023,
+        "order": 6,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1070,
+              1071,
+              1073
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 1070,
+            "operator": "===",
+            "value": "get"
+          }
+        ],
+        "condition_node_id": 1068,
+        "consequence_node_id": 1078,
+        "error_call_node_id": null,
+        "error_code": null,
+        "error_string_node_id": null,
+        "evidence": [
+          1066,
+          1068,
+          1070,
+          1071,
+          1073,
+          1078
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 1066,
+        "order": 7,
+        "outcome": "branch"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1085,
+              1086,
+              1102,
+              1103,
+              1105
+            ],
+            "field": "key",
+            "kind": "state_lookup",
+            "method": "get",
+            "node_id": 1102,
+            "operator": "===",
+            "other": "undefined",
+            "path": "state.rows.get"
+          }
+        ],
+        "condition_node_id": 1100,
+        "consequence_node_id": 1107,
+        "error_call_node_id": null,
+        "error_code": null,
+        "error_string_node_id": null,
+        "evidence": [
+          1098,
+          1100,
+          1102,
+          1103,
+          1105,
+          1107
+        ],
+        "fields": [
+          "key"
+        ],
+        "node_id": 1098,
+        "order": 8,
+        "outcome": "branch"
+      },
+      {
+        "checks": [
+          {
+            "callee_node_id": 1246,
+            "evidence": [
+              127,
+              1245,
+              1246,
+              1249
+            ],
+            "field": "seq",
+            "function": "isSafeInteger",
+            "kind": "helper_call",
+            "negated": true,
+            "node_id": 1245
+          }
+        ],
+        "condition_node_id": 1241,
+        "consequence_node_id": 1252,
+        "error_call_node_id": 1266,
+        "error_code": "bad_seq",
+        "error_string_node_id": 1270,
+        "evidence": [
+          127,
+          1239,
+          1241,
+          1245,
+          1246,
+          1249,
+          1252,
+          1266,
+          1267,
+          1270
+        ],
+        "fields": [
+          "seq"
+        ],
+        "node_id": 1239,
+        "order": 9,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1287,
+              1288,
+              1290
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 1287,
+            "operator": "===",
+            "value": "add"
+          },
+          {
+            "evidence": [
+              1295,
+              1296,
+              1298
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 1295,
+            "operator": "===",
+            "value": "set"
+          }
+        ],
+        "condition_node_id": 1284,
+        "consequence_node_id": 1303,
+        "error_call_node_id": null,
+        "error_code": null,
+        "error_string_node_id": null,
+        "evidence": [
+          1282,
+          1284,
+          1287,
+          1288,
+          1290,
+          1295,
+          1296,
+          1298,
+          1303
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 1282,
+        "order": 10,
+        "outcome": "branch"
+      },
+      {
+        "checks": [
+          {
+            "callee_node_id": 1322,
+            "evidence": [
+              127,
+              1321,
+              1322,
+              1325
+            ],
+            "field": "value",
+            "function": "isSafeInteger",
+            "kind": "helper_call",
+            "negated": true,
+            "node_id": 1321
+          }
+        ],
+        "condition_node_id": 1317,
+        "consequence_node_id": 1328,
+        "error_call_node_id": 1342,
+        "error_code": "bad_value",
+        "error_string_node_id": 1346,
+        "evidence": [
+          127,
+          1315,
+          1317,
+          1321,
+          1322,
+          1325,
+          1328,
+          1342,
+          1343,
+          1346
+        ],
+        "fields": [
+          "value"
+        ],
+        "node_id": 1315,
+        "order": 11,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "counter_path": "state.seq",
+            "evidence": [
+              1363,
+              1364,
+              1366
+            ],
+            "field": "seq",
+            "kind": "counter_sequence",
+            "node_id": 1363,
+            "operator": "!==",
+            "step": 1
+          }
+        ],
+        "condition_node_id": 1361,
+        "consequence_node_id": 1374,
+        "error_call_node_id": 1388,
+        "error_code": "seq_mismatch",
+        "error_string_node_id": 1392,
+        "evidence": [
+          1359,
+          1361,
+          1363,
+          1364,
+          1366,
+          1374,
+          1388,
+          1389,
+          1392
+        ],
+        "fields": [
+          "seq"
+        ],
+        "node_id": 1359,
+        "order": 12,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1408,
+              1409,
+              1411
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 1408,
+            "operator": "===",
+            "value": "add"
+          }
+        ],
+        "condition_node_id": 1406,
+        "consequence_node_id": 1416,
+        "error_call_node_id": null,
+        "error_code": null,
+        "error_string_node_id": null,
+        "evidence": [
+          1404,
+          1406,
+          1408,
+          1409,
+          1411,
+          1416
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 1404,
+        "order": 13,
+        "outcome": "branch"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1422,
+              1432,
+              1423
+            ],
+            "field": "key",
+            "kind": "state_method",
+            "method": "has",
+            "negated": false,
+            "node_id": 1422,
+            "path": "state.rows.has"
+          }
+        ],
+        "condition_node_id": 1420,
+        "consequence_node_id": 1435,
+        "error_call_node_id": 1449,
+        "error_code": "key_exists",
+        "error_string_node_id": 1453,
+        "evidence": [
+          1418,
+          1420,
+          1422,
+          1423,
+          1432,
+          1435,
+          1449,
+          1450,
+          1453
+        ],
+        "fields": [
+          "key"
+        ],
+        "node_id": 1418,
+        "order": 14,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1578,
+              1579,
+              1581
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 1578,
+            "operator": "===",
+            "value": "set"
+          }
+        ],
+        "condition_node_id": 1576,
+        "consequence_node_id": 1586,
+        "error_call_node_id": null,
+        "error_code": null,
+        "error_string_node_id": null,
+        "evidence": [
+          1574,
+          1576,
+          1578,
+          1579,
+          1581,
+          1586
+        ],
+        "fields": [
+          "op"
+        ],
+        "node_id": 1574,
+        "order": 15,
+        "outcome": "branch"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1593,
+              1594,
+              1610,
+              1611,
+              1613
+            ],
+            "field": "key",
+            "kind": "state_lookup",
+            "method": "get",
+            "node_id": 1610,
+            "operator": "===",
+            "other": "undefined",
+            "path": "state.rows.get"
+          }
+        ],
+        "condition_node_id": 1608,
+        "consequence_node_id": 1615,
+        "error_call_node_id": 1629,
+        "error_code": "key_missing",
+        "error_string_node_id": 1633,
+        "evidence": [
+          1606,
+          1608,
+          1610,
+          1611,
+          1613,
+          1615,
+          1629,
+          1630,
+          1633
+        ],
+        "fields": [
+          "key"
+        ],
+        "node_id": 1606,
+        "order": 16,
+        "outcome": "error"
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1772,
+              1773,
+              1789,
+              1790,
+              1792
+            ],
+            "field": "key",
+            "kind": "state_lookup",
+            "method": "get",
+            "node_id": 1789,
+            "operator": "===",
+            "other": "undefined",
+            "path": "state.rows.get"
+          }
+        ],
+        "condition_node_id": 1787,
+        "consequence_node_id": 1794,
+        "error_call_node_id": 1808,
+        "error_code": "key_missing",
+        "error_string_node_id": 1812,
+        "evidence": [
+          1785,
+          1787,
+          1789,
+          1790,
+          1792,
+          1794,
+          1808,
+          1809,
+          1812
+        ],
+        "fields": [
+          "key"
+        ],
+        "node_id": 1785,
+        "order": 17,
+        "outcome": "error"
+      }
+    ],
+    "helpers": [
+      {
+        "bounds": [],
+        "builtin": null,
+        "builtin_node_id": null,
+        "evidence": [
+          9,
+          10,
+          12,
+          14,
+          94,
+          100,
+          107,
+          108,
+          112,
+          117,
+          118,
+          119,
+          124
+        ],
+        "function_id": 94,
+        "max": null,
+        "max_constant": null,
+        "max_node_id": null,
+        "min": null,
+        "min_constant": null,
+        "min_node_id": null,
+        "name": "isKey",
+        "parameter": {
+          "name": null,
+          "symbol": 100
+        },
+        "pattern": "^[A-Za-z0-9_.-]{1,32}$",
+        "regex_constant": "KEY_PATTERN",
+        "regex_constant_node_id": 10,
+        "regex_node_id": 12,
+        "regex_pattern_node_id": 14,
+        "type": "string"
+      },
+      {
+        "bounds": [
+          {
+            "bound": "min",
+            "constant": "SAFE_MIN",
+            "evidence": [
+              19,
+              20,
+              22,
+              24,
+              162,
+              163,
+              165
+            ],
+            "expression_node_id": 165,
+            "inclusive": true,
+            "node_id": 162,
+            "operator": ">=",
+            "value": -9007199254740991,
+            "value_node_id": 24
+          },
+          {
+            "bound": "max",
+            "constant": "SAFE_MAX",
+            "evidence": [
+              28,
+              29,
+              31,
+              167,
+              168,
+              170
+            ],
+            "expression_node_id": 170,
+            "inclusive": true,
+            "node_id": 167,
+            "operator": "<=",
+            "value": 9007199254740991,
+            "value_node_id": 31
+          }
+        ],
+        "builtin": "Number.isSafeInteger",
+        "builtin_node_id": 152,
+        "evidence": [
+          19,
+          20,
+          22,
+          24,
+          28,
+          29,
+          31,
+          127,
+          133,
+          142,
+          143,
+          147,
+          152,
+          153,
+          159,
+          162,
+          163,
+          165,
+          167,
+          168,
+          170
+        ],
+        "function_id": 127,
+        "max": 9007199254740991,
+        "max_constant": "SAFE_MAX",
+        "max_node_id": 170,
+        "min": -9007199254740991,
+        "min_constant": "SAFE_MIN",
+        "min_node_id": 165,
+        "name": "isSafeInteger",
+        "parameter": {
+          "name": null,
+          "symbol": 133
+        },
+        "pattern": null,
+        "regex_constant": null,
+        "regex_constant_node_id": null,
+        "regex_node_id": null,
+        "regex_pattern_node_id": null,
+        "type": "number"
+      }
+    ],
+    "key_pattern": {
+      "error_code": "bad_key",
+      "evidence": [
+        9,
+        10,
+        12,
+        14,
+        94,
+        100,
+        107,
+        108,
+        112,
+        117,
+        118,
+        119,
+        124,
+        1023,
+        1025,
+        1029,
+        1030,
+        1033,
+        1036,
+        1050,
+        1051,
+        1054
+      ],
+      "field": "key",
+      "guard_node_id": 1023,
+      "helper": "isKey",
+      "helper_function_id": 94,
+      "pattern": "^[A-Za-z0-9_.-]{1,32}$",
+      "regex_constant": "KEY_PATTERN",
+      "regex_constant_node_id": 10,
+      "regex_node_id": 12,
+      "regex_pattern_node_id": 14,
+      "type": "string"
+    },
+    "operation_field": "op",
+    "operations": {
+      "allowed": [
+        "add",
+        "del",
+        "get",
+        "ready",
+        "set",
+        "shutdown",
+        "snapshot"
+      ],
+      "allowlists": [
+        {
+          "condition_node_id": 946,
+          "error_code": "unknown_op",
+          "evidence": [
+            944,
+            946,
+            951,
+            952,
+            954,
+            959,
+            960,
+            962,
+            967,
+            968,
+            970,
+            975,
+            976,
+            978,
+            983,
+            997,
+            998,
+            1001
+          ],
+          "guard_node_id": 944,
+          "values": [
+            "add",
+            "set",
+            "del",
+            "get"
+          ]
+        }
+      ],
+      "dispatch_equalities": [
+        {
+          "error_code": null,
+          "evidence": [
+            578,
+            579,
+            581
+          ],
+          "guard_node_id": 574,
+          "node_id": 578,
+          "outcome": "branch",
+          "value": "ready"
+        },
+        {
+          "error_code": null,
+          "evidence": [
+            631,
+            632,
+            634
+          ],
+          "guard_node_id": 627,
+          "node_id": 631,
+          "outcome": "branch",
+          "value": "snapshot"
+        },
+        {
+          "error_code": null,
+          "evidence": [
+            868,
+            869,
+            871
+          ],
+          "guard_node_id": 864,
+          "node_id": 868,
+          "outcome": "branch",
+          "value": "shutdown"
+        },
+        {
+          "error_code": null,
+          "evidence": [
+            1070,
+            1071,
+            1073
+          ],
+          "guard_node_id": 1066,
+          "node_id": 1070,
+          "outcome": "branch",
+          "value": "get"
+        },
+        {
+          "error_code": null,
+          "evidence": [
+            1287,
+            1288,
+            1290
+          ],
+          "guard_node_id": 1282,
+          "node_id": 1287,
+          "outcome": "branch",
+          "value": "add"
+        },
+        {
+          "error_code": null,
+          "evidence": [
+            1295,
+            1296,
+            1298
+          ],
+          "guard_node_id": 1282,
+          "node_id": 1295,
+          "outcome": "branch",
+          "value": "set"
+        },
+        {
+          "error_code": null,
+          "evidence": [
+            1408,
+            1409,
+            1411
+          ],
+          "guard_node_id": 1404,
+          "node_id": 1408,
+          "outcome": "branch",
+          "value": "add"
+        },
+        {
+          "error_code": null,
+          "evidence": [
+            1578,
+            1579,
+            1581
+          ],
+          "guard_node_id": 1574,
+          "node_id": 1578,
+          "outcome": "branch",
+          "value": "set"
+        }
+      ],
+      "rejection": {
+        "condition_node_id": 946,
+        "error_code": "unknown_op",
+        "evidence": [
+          944,
+          946,
+          951,
+          952,
+          954,
+          959,
+          960,
+          962,
+          967,
+          968,
+          970,
+          975,
+          976,
+          978,
+          983,
+          997,
+          998,
+          1001
+        ],
+        "guard_node_id": 944
+      }
+    },
+    "safe_integer": {
+      "evidence": [
+        19,
+        20,
+        22,
+        24,
+        28,
+        29,
+        31,
+        127,
+        133,
+        142,
+        143,
+        147,
+        152,
+        153,
+        159,
+        162,
+        163,
+        165,
+        167,
+        168,
+        170,
+        1239,
+        1241,
+        1245,
+        1246,
+        1249,
+        1252,
+        1266,
+        1267,
+        1270,
+        1315,
+        1317,
+        1321,
+        1322,
+        1325,
+        1328,
+        1342,
+        1343,
+        1346
+      ],
+      "fields": [
+        {
+          "builtin": "Number.isSafeInteger",
+          "error_code": "bad_seq",
+          "evidence": [
+            19,
+            20,
+            22,
+            24,
+            28,
+            29,
+            31,
+            127,
+            133,
+            142,
+            143,
+            147,
+            152,
+            153,
+            159,
+            162,
+            163,
+            165,
+            167,
+            168,
+            170,
+            1239,
+            1241,
+            1245,
+            1246,
+            1249,
+            1252,
+            1266,
+            1267,
+            1270
+          ],
+          "field": "seq",
+          "guard_node_id": 1239,
+          "helper": "isSafeInteger",
+          "helper_function_id": 127,
+          "max": 9007199254740991,
+          "max_constant": "SAFE_MAX",
+          "max_node_id": 170,
+          "min": -9007199254740991,
+          "min_constant": "SAFE_MIN",
+          "min_node_id": 165,
+          "type": "number"
+        },
+        {
+          "builtin": "Number.isSafeInteger",
+          "error_code": "bad_value",
+          "evidence": [
+            19,
+            20,
+            22,
+            24,
+            28,
+            29,
+            31,
+            127,
+            133,
+            142,
+            143,
+            147,
+            152,
+            153,
+            159,
+            162,
+            163,
+            165,
+            167,
+            168,
+            170,
+            1315,
+            1317,
+            1321,
+            1322,
+            1325,
+            1328,
+            1342,
+            1343,
+            1346
+          ],
+          "field": "value",
+          "guard_node_id": 1315,
+          "helper": "isSafeInteger",
+          "helper_function_id": 127,
+          "max": 9007199254740991,
+          "max_constant": "SAFE_MAX",
+          "max_node_id": 170,
+          "min": -9007199254740991,
+          "min_constant": "SAFE_MIN",
+          "min_node_id": 165,
+          "type": "number"
+        }
+      ],
+      "max": 9007199254740991,
+      "max_constant": "SAFE_MAX",
+      "min": -9007199254740991,
+      "min_constant": "SAFE_MIN"
+    },
+    "state": {
+      "initial_fields": [
+        {
+          "evidence": [
+            33,
+            41,
+            43,
+            45,
+            46,
+            48
+          ],
+          "field": "seq",
+          "node_id": 46,
+          "value": {
+            "kind": "number",
+            "token": "0"
+          },
+          "value_node_id": 48
+        },
+        {
+          "evidence": [
+            33,
+            41,
+            43,
+            50,
+            51,
+            53
+          ],
+          "field": "rows",
+          "node_id": 51,
+          "value": {
+            "constructor": "Map",
+            "kind": "new_expression"
+          },
+          "value_node_id": 53
+        }
+      ],
+      "sequence_rule": {
+        "condition_node_id": 1361,
+        "counter_path": "state.seq",
+        "error_code": "seq_mismatch",
+        "evidence": [
+          1359,
+          1361,
+          1363,
+          1364,
+          1366,
+          1374,
+          1388,
+          1389,
+          1392
+        ],
+        "field": "seq",
+        "guard_node_id": 1359,
+        "operator": "!==",
+        "step": 1
+      },
+      "write_targets": [
+        {
+          "evidence": [
+            1466,
+            1467,
+            1468,
+            1473,
+            1476,
+            1478,
+            1659,
+            1660,
+            1661,
+            1666,
+            1669,
+            1671,
+            1835,
+            1836,
+            1837,
+            1842,
+            1845
+          ],
+          "operations": [
+            "delete",
+            "set"
+          ],
+          "sites": 3,
+          "target": "state.rows"
+        },
+        {
+          "evidence": [
+            1493,
+            1494,
+            1499,
+            1686,
+            1687,
+            1692,
+            1849,
+            1850,
+            1855
+          ],
+          "operations": [
+            "assign"
+          ],
+          "sites": 3,
+          "target": "state.seq"
+        }
+      ]
+    },
+    "validation_order": [
+      {
+        "checks": [
+          {
+            "check": "non_null",
+            "evidence": [
+              465,
+              466,
+              468
+            ],
+            "field": "$command",
+            "kind": "shape",
+            "node_id": 465,
+            "operator": "==="
+          },
+          {
+            "evidence": [
+              470,
+              471,
+              473,
+              475
+            ],
+            "field": "$command",
+            "kind": "field_type",
+            "node_id": 470,
+            "operator": "!==",
+            "value": "object"
+          },
+          {
+            "call": "Array.isArray",
+            "evidence": [
+              480,
+              487,
+              481
+            ],
+            "field": "$command",
+            "kind": "array_rejection",
+            "node_id": 480,
+            "subject": "$command"
+          }
+        ],
+        "condition_node_id": 461,
+        "error_code": "bad_request",
+        "evidence": [
+          459,
+          461,
+          465,
+          466,
+          468,
+          470,
+          471,
+          475,
+          480,
+          481,
+          487,
+          490,
+          504,
+          505,
+          508
+        ],
+        "fields": [
+          "$command"
+        ],
+        "guard_node_id": 459,
+        "step": 0
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              534,
+              535,
+              537,
+              539
+            ],
+            "field": "op",
+            "kind": "field_type",
+            "node_id": 534,
+            "operator": "!==",
+            "value": "string"
+          }
+        ],
+        "condition_node_id": 532,
+        "error_code": "bad_request",
+        "evidence": [
+          530,
+          532,
+          534,
+          535,
+          539,
+          544,
+          558,
+          559,
+          562
+        ],
+        "fields": [
+          "op"
+        ],
+        "guard_node_id": 530,
+        "step": 1
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              951,
+              952,
+              954
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 951,
+            "operator": "!==",
+            "value": "add"
+          },
+          {
+            "evidence": [
+              959,
+              960,
+              962
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 959,
+            "operator": "!==",
+            "value": "set"
+          },
+          {
+            "evidence": [
+              967,
+              968,
+              970
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 967,
+            "operator": "!==",
+            "value": "del"
+          },
+          {
+            "evidence": [
+              975,
+              976,
+              978
+            ],
+            "field": "op",
+            "kind": "literal_compare",
+            "negated": false,
+            "node_id": 975,
+            "operator": "!==",
+            "value": "get"
+          }
+        ],
+        "condition_node_id": 946,
+        "error_code": "unknown_op",
+        "evidence": [
+          944,
+          946,
+          951,
+          952,
+          954,
+          959,
+          960,
+          962,
+          967,
+          968,
+          970,
+          975,
+          976,
+          978,
+          983,
+          997,
+          998,
+          1001
+        ],
+        "fields": [
+          "op"
+        ],
+        "guard_node_id": 944,
+        "step": 2
+      },
+      {
+        "checks": [
+          {
+            "callee_node_id": 1030,
+            "evidence": [
+              94,
+              1029,
+              1030,
+              1033
+            ],
+            "field": "key",
+            "function": "isKey",
+            "kind": "helper_call",
+            "negated": true,
+            "node_id": 1029
+          }
+        ],
+        "condition_node_id": 1025,
+        "error_code": "bad_key",
+        "evidence": [
+          94,
+          1023,
+          1025,
+          1029,
+          1030,
+          1033,
+          1036,
+          1050,
+          1051,
+          1054
+        ],
+        "fields": [
+          "key"
+        ],
+        "guard_node_id": 1023,
+        "step": 3
+      },
+      {
+        "checks": [
+          {
+            "callee_node_id": 1246,
+            "evidence": [
+              127,
+              1245,
+              1246,
+              1249
+            ],
+            "field": "seq",
+            "function": "isSafeInteger",
+            "kind": "helper_call",
+            "negated": true,
+            "node_id": 1245
+          }
+        ],
+        "condition_node_id": 1241,
+        "error_code": "bad_seq",
+        "evidence": [
+          127,
+          1239,
+          1241,
+          1245,
+          1246,
+          1249,
+          1252,
+          1266,
+          1267,
+          1270
+        ],
+        "fields": [
+          "seq"
+        ],
+        "guard_node_id": 1239,
+        "step": 4
+      },
+      {
+        "checks": [
+          {
+            "callee_node_id": 1322,
+            "evidence": [
+              127,
+              1321,
+              1322,
+              1325
+            ],
+            "field": "value",
+            "function": "isSafeInteger",
+            "kind": "helper_call",
+            "negated": true,
+            "node_id": 1321
+          }
+        ],
+        "condition_node_id": 1317,
+        "error_code": "bad_value",
+        "evidence": [
+          127,
+          1315,
+          1317,
+          1321,
+          1322,
+          1325,
+          1328,
+          1342,
+          1343,
+          1346
+        ],
+        "fields": [
+          "value"
+        ],
+        "guard_node_id": 1315,
+        "step": 5
+      },
+      {
+        "checks": [
+          {
+            "counter_path": "state.seq",
+            "evidence": [
+              1363,
+              1364,
+              1366
+            ],
+            "field": "seq",
+            "kind": "counter_sequence",
+            "node_id": 1363,
+            "operator": "!==",
+            "step": 1
+          }
+        ],
+        "condition_node_id": 1361,
+        "error_code": "seq_mismatch",
+        "evidence": [
+          1359,
+          1361,
+          1363,
+          1364,
+          1366,
+          1374,
+          1388,
+          1389,
+          1392
+        ],
+        "fields": [
+          "seq"
+        ],
+        "guard_node_id": 1359,
+        "step": 6
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1422,
+              1432,
+              1423
+            ],
+            "field": "key",
+            "kind": "state_method",
+            "method": "has",
+            "negated": false,
+            "node_id": 1422,
+            "path": "state.rows.has"
+          }
+        ],
+        "condition_node_id": 1420,
+        "error_code": "key_exists",
+        "evidence": [
+          1418,
+          1420,
+          1422,
+          1423,
+          1432,
+          1435,
+          1449,
+          1450,
+          1453
+        ],
+        "fields": [
+          "key"
+        ],
+        "guard_node_id": 1418,
+        "step": 7
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1593,
+              1594,
+              1610,
+              1611,
+              1613
+            ],
+            "field": "key",
+            "kind": "state_lookup",
+            "method": "get",
+            "node_id": 1610,
+            "operator": "===",
+            "other": "undefined",
+            "path": "state.rows.get"
+          }
+        ],
+        "condition_node_id": 1608,
+        "error_code": "key_missing",
+        "evidence": [
+          1606,
+          1608,
+          1610,
+          1611,
+          1613,
+          1615,
+          1629,
+          1630,
+          1633
+        ],
+        "fields": [
+          "key"
+        ],
+        "guard_node_id": 1606,
+        "step": 8
+      },
+      {
+        "checks": [
+          {
+            "evidence": [
+              1772,
+              1773,
+              1789,
+              1790,
+              1792
+            ],
+            "field": "key",
+            "kind": "state_lookup",
+            "method": "get",
+            "node_id": 1789,
+            "operator": "===",
+            "other": "undefined",
+            "path": "state.rows.get"
+          }
+        ],
+        "condition_node_id": 1787,
+        "error_code": "key_missing",
+        "evidence": [
+          1785,
+          1787,
+          1789,
+          1790,
+          1792,
+          1794,
+          1808,
+          1809,
+          1812
+        ],
+        "fields": [
+          "key"
+        ],
+        "guard_node_id": 1785,
+        "step": 9
+      }
+    ]
+  },
+  "graph": {
+    "edge_count": 2095,
+    "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+    "node_count": 1950,
+    "root_id": 0,
+    "schema": "ozagia.js-component/2"
+  },
+  "observations": {
+    "command_field_names": [
+      "key",
+      "op",
+      "seq",
+      "value"
+    ],
+    "command_fields": [
+      {
+        "accesses": [
+          {
+            "evidence": [
+              1018,
+              1019,
+              1021
+            ],
+            "field": "key",
+            "node_id": 1018,
+            "object": null,
+            "object_node_id": 1019,
+            "property_node_id": 1021
+          }
+        ],
+        "evidence": [
+          1018,
+          1019,
+          1021
+        ],
+        "field": "key"
+      },
+      {
+        "accesses": [
+          {
+            "evidence": [
+              525,
+              526,
+              528
+            ],
+            "field": "op",
+            "node_id": 525,
+            "object": null,
+            "object_node_id": 526,
+            "property_node_id": 528
+          }
+        ],
+        "evidence": [
+          525,
+          526,
+          528
+        ],
+        "field": "op"
+      },
+      {
+        "accesses": [
+          {
+            "evidence": [
+              1234,
+              1235,
+              1237
+            ],
+            "field": "seq",
+            "node_id": 1234,
+            "object": null,
+            "object_node_id": 1235,
+            "property_node_id": 1237
+          }
+        ],
+        "evidence": [
+          1234,
+          1235,
+          1237
+        ],
+        "field": "seq"
+      },
+      {
+        "accesses": [
+          {
+            "evidence": [
+              1310,
+              1311,
+              1313
+            ],
+            "field": "value",
+            "node_id": 1310,
+            "object": null,
+            "object_node_id": 1311,
+            "property_node_id": 1313
+          }
+        ],
+        "evidence": [
+          1310,
+          1311,
+          1313
+        ],
+        "field": "value"
+      }
+    ],
+    "error_call_sites": [
+      {
+        "call_node_id": 504,
+        "callee_node_id": 505,
+        "evidence": [
+          61,
+          504,
+          505,
+          508,
+          510
+        ],
+        "guard_node_id": 459,
+        "helper": "errorReply",
+        "string_node_id": 510,
+        "value": "bad_request"
+      },
+      {
+        "call_node_id": 558,
+        "callee_node_id": 559,
+        "evidence": [
+          61,
+          558,
+          559,
+          562,
+          564
+        ],
+        "guard_node_id": 530,
+        "helper": "errorReply",
+        "string_node_id": 564,
+        "value": "bad_request"
+      },
+      {
+        "call_node_id": 997,
+        "callee_node_id": 998,
+        "evidence": [
+          61,
+          997,
+          998,
+          1001,
+          1003
+        ],
+        "guard_node_id": 944,
+        "helper": "errorReply",
+        "string_node_id": 1003,
+        "value": "unknown_op"
+      },
+      {
+        "call_node_id": 1050,
+        "callee_node_id": 1051,
+        "evidence": [
+          61,
+          1050,
+          1051,
+          1054,
+          1056
+        ],
+        "guard_node_id": 1023,
+        "helper": "errorReply",
+        "string_node_id": 1056,
+        "value": "bad_key"
+      },
+      {
+        "call_node_id": 1266,
+        "callee_node_id": 1267,
+        "evidence": [
+          61,
+          1266,
+          1267,
+          1270,
+          1272
+        ],
+        "guard_node_id": 1239,
+        "helper": "errorReply",
+        "string_node_id": 1272,
+        "value": "bad_seq"
+      },
+      {
+        "call_node_id": 1342,
+        "callee_node_id": 1343,
+        "evidence": [
+          61,
+          1342,
+          1343,
+          1346,
+          1348
+        ],
+        "guard_node_id": 1315,
+        "helper": "errorReply",
+        "string_node_id": 1348,
+        "value": "bad_value"
+      },
+      {
+        "call_node_id": 1388,
+        "callee_node_id": 1389,
+        "evidence": [
+          61,
+          1388,
+          1389,
+          1392,
+          1394
+        ],
+        "guard_node_id": 1359,
+        "helper": "errorReply",
+        "string_node_id": 1394,
+        "value": "seq_mismatch"
+      },
+      {
+        "call_node_id": 1449,
+        "callee_node_id": 1450,
+        "evidence": [
+          61,
+          1449,
+          1450,
+          1453,
+          1455
+        ],
+        "guard_node_id": 1418,
+        "helper": "errorReply",
+        "string_node_id": 1455,
+        "value": "key_exists"
+      },
+      {
+        "call_node_id": 1629,
+        "callee_node_id": 1630,
+        "evidence": [
+          61,
+          1629,
+          1630,
+          1633,
+          1635
+        ],
+        "guard_node_id": 1606,
+        "helper": "errorReply",
+        "string_node_id": 1635,
+        "value": "key_missing"
+      },
+      {
+        "call_node_id": 1808,
+        "callee_node_id": 1809,
+        "evidence": [
+          61,
+          1808,
+          1809,
+          1812,
+          1814
+        ],
+        "guard_node_id": 1785,
+        "helper": "errorReply",
+        "string_node_id": 1814,
+        "value": "key_missing"
+      }
+    ],
+    "error_code_values": [
+      "bad_request",
+      "unknown_op",
+      "bad_key",
+      "bad_seq",
+      "bad_value",
+      "seq_mismatch",
+      "key_exists",
+      "key_missing"
+    ],
+    "error_codes": [
+      {
+        "evidence": [
+          61,
+          504,
+          505,
+          508,
+          510,
+          558,
+          559,
+          562,
+          564
+        ],
+        "occurrences": [
+          {
+            "call_node_id": 504,
+            "callee_node_id": 505,
+            "evidence": [
+              61,
+              504,
+              505,
+              508,
+              510
+            ],
+            "guard_node_id": 459,
+            "helper": "errorReply",
+            "string_node_id": 510,
+            "value": "bad_request"
+          },
+          {
+            "call_node_id": 558,
+            "callee_node_id": 559,
+            "evidence": [
+              61,
+              558,
+              559,
+              562,
+              564
+            ],
+            "guard_node_id": 530,
+            "helper": "errorReply",
+            "string_node_id": 564,
+            "value": "bad_request"
+          }
+        ],
+        "value": "bad_request"
+      },
+      {
+        "evidence": [
+          61,
+          997,
+          998,
+          1001,
+          1003
+        ],
+        "occurrences": [
+          {
+            "call_node_id": 997,
+            "callee_node_id": 998,
+            "evidence": [
+              61,
+              997,
+              998,
+              1001,
+              1003
+            ],
+            "guard_node_id": 944,
+            "helper": "errorReply",
+            "string_node_id": 1003,
+            "value": "unknown_op"
+          }
+        ],
+        "value": "unknown_op"
+      },
+      {
+        "evidence": [
+          61,
+          1050,
+          1051,
+          1054,
+          1056
+        ],
+        "occurrences": [
+          {
+            "call_node_id": 1050,
+            "callee_node_id": 1051,
+            "evidence": [
+              61,
+              1050,
+              1051,
+              1054,
+              1056
+            ],
+            "guard_node_id": 1023,
+            "helper": "errorReply",
+            "string_node_id": 1056,
+            "value": "bad_key"
+          }
+        ],
+        "value": "bad_key"
+      },
+      {
+        "evidence": [
+          61,
+          1266,
+          1267,
+          1270,
+          1272
+        ],
+        "occurrences": [
+          {
+            "call_node_id": 1266,
+            "callee_node_id": 1267,
+            "evidence": [
+              61,
+              1266,
+              1267,
+              1270,
+              1272
+            ],
+            "guard_node_id": 1239,
+            "helper": "errorReply",
+            "string_node_id": 1272,
+            "value": "bad_seq"
+          }
+        ],
+        "value": "bad_seq"
+      },
+      {
+        "evidence": [
+          61,
+          1342,
+          1343,
+          1346,
+          1348
+        ],
+        "occurrences": [
+          {
+            "call_node_id": 1342,
+            "callee_node_id": 1343,
+            "evidence": [
+              61,
+              1342,
+              1343,
+              1346,
+              1348
+            ],
+            "guard_node_id": 1315,
+            "helper": "errorReply",
+            "string_node_id": 1348,
+            "value": "bad_value"
+          }
+        ],
+        "value": "bad_value"
+      },
+      {
+        "evidence": [
+          61,
+          1388,
+          1389,
+          1392,
+          1394
+        ],
+        "occurrences": [
+          {
+            "call_node_id": 1388,
+            "callee_node_id": 1389,
+            "evidence": [
+              61,
+              1388,
+              1389,
+              1392,
+              1394
+            ],
+            "guard_node_id": 1359,
+            "helper": "errorReply",
+            "string_node_id": 1394,
+            "value": "seq_mismatch"
+          }
+        ],
+        "value": "seq_mismatch"
+      },
+      {
+        "evidence": [
+          61,
+          1449,
+          1450,
+          1453,
+          1455
+        ],
+        "occurrences": [
+          {
+            "call_node_id": 1449,
+            "callee_node_id": 1450,
+            "evidence": [
+              61,
+              1449,
+              1450,
+              1453,
+              1455
+            ],
+            "guard_node_id": 1418,
+            "helper": "errorReply",
+            "string_node_id": 1455,
+            "value": "key_exists"
+          }
+        ],
+        "value": "key_exists"
+      },
+      {
+        "evidence": [
+          61,
+          1629,
+          1630,
+          1633,
+          1635,
+          1808,
+          1809,
+          1812,
+          1814
+        ],
+        "occurrences": [
+          {
+            "call_node_id": 1629,
+            "callee_node_id": 1630,
+            "evidence": [
+              61,
+              1629,
+              1630,
+              1633,
+              1635
+            ],
+            "guard_node_id": 1606,
+            "helper": "errorReply",
+            "string_node_id": 1635,
+            "value": "key_missing"
+          },
+          {
+            "call_node_id": 1808,
+            "callee_node_id": 1809,
+            "evidence": [
+              61,
+              1808,
+              1809,
+              1812,
+              1814
+            ],
+            "guard_node_id": 1785,
+            "helper": "errorReply",
+            "string_node_id": 1814,
+            "value": "key_missing"
+          }
+        ],
+        "value": "key_missing"
+      }
+    ],
+    "helper_functions": [
+      {
+        "bounds": [],
+        "builtin": null,
+        "builtin_node_id": null,
+        "evidence": [
+          9,
+          10,
+          12,
+          14,
+          94,
+          100,
+          107,
+          108,
+          112,
+          117,
+          118,
+          119,
+          124
+        ],
+        "function_id": 94,
+        "max": null,
+        "max_constant": null,
+        "max_node_id": null,
+        "min": null,
+        "min_constant": null,
+        "min_node_id": null,
+        "name": "isKey",
+        "parameter": {
+          "name": null,
+          "symbol": 100
+        },
+        "pattern": "^[A-Za-z0-9_.-]{1,32}$",
+        "regex_constant": "KEY_PATTERN",
+        "regex_constant_node_id": 10,
+        "regex_node_id": 12,
+        "regex_pattern_node_id": 14,
+        "type": "string"
+      },
+      {
+        "bounds": [
+          {
+            "bound": "min",
+            "constant": "SAFE_MIN",
+            "evidence": [
+              19,
+              20,
+              22,
+              24,
+              162,
+              163,
+              165
+            ],
+            "expression_node_id": 165,
+            "inclusive": true,
+            "node_id": 162,
+            "operator": ">=",
+            "value": -9007199254740991,
+            "value_node_id": 24
+          },
+          {
+            "bound": "max",
+            "constant": "SAFE_MAX",
+            "evidence": [
+              28,
+              29,
+              31,
+              167,
+              168,
+              170
+            ],
+            "expression_node_id": 170,
+            "inclusive": true,
+            "node_id": 167,
+            "operator": "<=",
+            "value": 9007199254740991,
+            "value_node_id": 31
+          }
+        ],
+        "builtin": "Number.isSafeInteger",
+        "builtin_node_id": 152,
+        "evidence": [
+          19,
+          20,
+          22,
+          24,
+          28,
+          29,
+          31,
+          127,
+          133,
+          142,
+          143,
+          147,
+          152,
+          153,
+          159,
+          162,
+          163,
+          165,
+          167,
+          168,
+          170
+        ],
+        "function_id": 127,
+        "max": 9007199254740991,
+        "max_constant": "SAFE_MAX",
+        "max_node_id": 170,
+        "min": -9007199254740991,
+        "min_constant": "SAFE_MIN",
+        "min_node_id": 165,
+        "name": "isSafeInteger",
+        "parameter": {
+          "name": null,
+          "symbol": 133
+        },
+        "pattern": null,
+        "regex_constant": null,
+        "regex_constant_node_id": null,
+        "regex_node_id": null,
+        "regex_pattern_node_id": null,
+        "type": "number"
+      }
+    ],
+    "literal_comparisons": [
+      {
+        "evidence": [
+          578,
+          579,
+          581
+        ],
+        "field": "op",
+        "field_node_id": 579,
+        "negated": false,
+        "node_id": 578,
+        "operator": "===",
+        "string_node_id": 581,
+        "value": "ready"
+      },
+      {
+        "evidence": [
+          631,
+          632,
+          634
+        ],
+        "field": "op",
+        "field_node_id": 632,
+        "negated": false,
+        "node_id": 631,
+        "operator": "===",
+        "string_node_id": 634,
+        "value": "snapshot"
+      },
+      {
+        "evidence": [
+          868,
+          869,
+          871
+        ],
+        "field": "op",
+        "field_node_id": 869,
+        "negated": false,
+        "node_id": 868,
+        "operator": "===",
+        "string_node_id": 871,
+        "value": "shutdown"
+      },
+      {
+        "evidence": [
+          951,
+          952,
+          954
+        ],
+        "field": "op",
+        "field_node_id": 952,
+        "negated": false,
+        "node_id": 951,
+        "operator": "!==",
+        "string_node_id": 954,
+        "value": "add"
+      },
+      {
+        "evidence": [
+          959,
+          960,
+          962
+        ],
+        "field": "op",
+        "field_node_id": 960,
+        "negated": false,
+        "node_id": 959,
+        "operator": "!==",
+        "string_node_id": 962,
+        "value": "set"
+      },
+      {
+        "evidence": [
+          967,
+          968,
+          970
+        ],
+        "field": "op",
+        "field_node_id": 968,
+        "negated": false,
+        "node_id": 967,
+        "operator": "!==",
+        "string_node_id": 970,
+        "value": "del"
+      },
+      {
+        "evidence": [
+          975,
+          976,
+          978
+        ],
+        "field": "op",
+        "field_node_id": 976,
+        "negated": false,
+        "node_id": 975,
+        "operator": "!==",
+        "string_node_id": 978,
+        "value": "get"
+      },
+      {
+        "evidence": [
+          1070,
+          1071,
+          1073
+        ],
+        "field": "op",
+        "field_node_id": 1071,
+        "negated": false,
+        "node_id": 1070,
+        "operator": "===",
+        "string_node_id": 1073,
+        "value": "get"
+      },
+      {
+        "evidence": [
+          1287,
+          1288,
+          1290
+        ],
+        "field": "op",
+        "field_node_id": 1288,
+        "negated": false,
+        "node_id": 1287,
+        "operator": "===",
+        "string_node_id": 1290,
+        "value": "add"
+      },
+      {
+        "evidence": [
+          1295,
+          1296,
+          1298
+        ],
+        "field": "op",
+        "field_node_id": 1296,
+        "negated": false,
+        "node_id": 1295,
+        "operator": "===",
+        "string_node_id": 1298,
+        "value": "set"
+      },
+      {
+        "evidence": [
+          1408,
+          1409,
+          1411
+        ],
+        "field": "op",
+        "field_node_id": 1409,
+        "negated": false,
+        "node_id": 1408,
+        "operator": "===",
+        "string_node_id": 1411,
+        "value": "add"
+      },
+      {
+        "evidence": [
+          1578,
+          1579,
+          1581
+        ],
+        "field": "op",
+        "field_node_id": 1579,
+        "negated": false,
+        "node_id": 1578,
+        "operator": "===",
+        "string_node_id": 1581,
+        "value": "set"
+      }
+    ],
+    "op_literal_values": [
+      "ready",
+      "snapshot",
+      "shutdown",
+      "add",
+      "set",
+      "del",
+      "get"
+    ],
+    "op_literals": [
+      {
+        "evidence": [
+          578,
+          579,
+          581
+        ],
+        "field": "op",
+        "field_node_id": 579,
+        "negated": false,
+        "node_id": 578,
+        "operator": "===",
+        "string_node_id": 581,
+        "value": "ready"
+      },
+      {
+        "evidence": [
+          631,
+          632,
+          634
+        ],
+        "field": "op",
+        "field_node_id": 632,
+        "negated": false,
+        "node_id": 631,
+        "operator": "===",
+        "string_node_id": 634,
+        "value": "snapshot"
+      },
+      {
+        "evidence": [
+          868,
+          869,
+          871
+        ],
+        "field": "op",
+        "field_node_id": 869,
+        "negated": false,
+        "node_id": 868,
+        "operator": "===",
+        "string_node_id": 871,
+        "value": "shutdown"
+      },
+      {
+        "evidence": [
+          951,
+          952,
+          954
+        ],
+        "field": "op",
+        "field_node_id": 952,
+        "negated": false,
+        "node_id": 951,
+        "operator": "!==",
+        "string_node_id": 954,
+        "value": "add"
+      },
+      {
+        "evidence": [
+          959,
+          960,
+          962
+        ],
+        "field": "op",
+        "field_node_id": 960,
+        "negated": false,
+        "node_id": 959,
+        "operator": "!==",
+        "string_node_id": 962,
+        "value": "set"
+      },
+      {
+        "evidence": [
+          967,
+          968,
+          970
+        ],
+        "field": "op",
+        "field_node_id": 968,
+        "negated": false,
+        "node_id": 967,
+        "operator": "!==",
+        "string_node_id": 970,
+        "value": "del"
+      },
+      {
+        "evidence": [
+          975,
+          976,
+          978
+        ],
+        "field": "op",
+        "field_node_id": 976,
+        "negated": false,
+        "node_id": 975,
+        "operator": "!==",
+        "string_node_id": 978,
+        "value": "get"
+      },
+      {
+        "evidence": [
+          1070,
+          1071,
+          1073
+        ],
+        "field": "op",
+        "field_node_id": 1071,
+        "negated": false,
+        "node_id": 1070,
+        "operator": "===",
+        "string_node_id": 1073,
+        "value": "get"
+      },
+      {
+        "evidence": [
+          1287,
+          1288,
+          1290
+        ],
+        "field": "op",
+        "field_node_id": 1288,
+        "negated": false,
+        "node_id": 1287,
+        "operator": "===",
+        "string_node_id": 1290,
+        "value": "add"
+      },
+      {
+        "evidence": [
+          1295,
+          1296,
+          1298
+        ],
+        "field": "op",
+        "field_node_id": 1296,
+        "negated": false,
+        "node_id": 1295,
+        "operator": "===",
+        "string_node_id": 1298,
+        "value": "set"
+      },
+      {
+        "evidence": [
+          1408,
+          1409,
+          1411
+        ],
+        "field": "op",
+        "field_node_id": 1409,
+        "negated": false,
+        "node_id": 1408,
+        "operator": "===",
+        "string_node_id": 1411,
+        "value": "add"
+      },
+      {
+        "evidence": [
+          1578,
+          1579,
+          1581
+        ],
+        "field": "op",
+        "field_node_id": 1579,
+        "negated": false,
+        "node_id": 1578,
+        "operator": "===",
+        "string_node_id": 1581,
+        "value": "set"
+      }
+    ],
+    "reply_objects": [
+      {
+        "evidence": [
+          600,
+          602,
+          603,
+          607,
+          608,
+          610,
+          612,
+          615,
+          616
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "protocol"
+        ],
+        "object_node_id": 600,
+        "ok": true,
+        "type": "ready",
+        "type_node_id": 610,
+        "type_string_node_id": 612
+      },
+      {
+        "evidence": [
+          800,
+          802,
+          803,
+          807,
+          808,
+          810,
+          812,
+          815,
+          816,
+          818,
+          820,
+          823,
+          824,
+          831,
+          832,
+          839,
+          840,
+          844,
+          845
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "op",
+          "seq",
+          "count",
+          "items",
+          "checksum"
+        ],
+        "object_node_id": 800,
+        "ok": true,
+        "op": "snapshot",
+        "op_node_id": 818,
+        "type": "result",
+        "type_node_id": 810,
+        "type_string_node_id": 812
+      },
+      {
+        "evidence": [
+          890,
+          892,
+          893,
+          897,
+          898,
+          900,
+          902,
+          905,
+          906,
+          913,
+          914,
+          924,
+          925
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "seq",
+          "count",
+          "checksum"
+        ],
+        "object_node_id": 890,
+        "ok": true,
+        "type": "shutdown",
+        "type_node_id": 900,
+        "type_string_node_id": 902
+      },
+      {
+        "evidence": [
+          1121,
+          1123,
+          1124,
+          1128,
+          1129,
+          1131,
+          1133,
+          1136,
+          1137,
+          1139,
+          1141,
+          1144,
+          1145,
+          1149,
+          1150
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "op",
+          "key",
+          "exists"
+        ],
+        "object_node_id": 1121,
+        "ok": true,
+        "op": "get",
+        "op_node_id": 1139,
+        "type": "result",
+        "type_node_id": 1131,
+        "type_string_node_id": 1133
+      },
+      {
+        "evidence": [
+          1173,
+          1175,
+          1176,
+          1180,
+          1181,
+          1183,
+          1185,
+          1188,
+          1189,
+          1191,
+          1193,
+          1196,
+          1197,
+          1201,
+          1202,
+          1206,
+          1207,
+          1214,
+          1215
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "op",
+          "key",
+          "exists",
+          "value",
+          "version"
+        ],
+        "object_node_id": 1173,
+        "ok": true,
+        "op": "get",
+        "op_node_id": 1191,
+        "type": "result",
+        "type_node_id": 1183,
+        "type_string_node_id": 1185
+      },
+      {
+        "evidence": [
+          1513,
+          1515,
+          1516,
+          1520,
+          1521,
+          1523,
+          1525,
+          1528,
+          1529,
+          1531,
+          1533,
+          1536,
+          1537,
+          1541,
+          1542,
+          1546,
+          1547,
+          1551,
+          1552,
+          1556,
+          1557
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "op",
+          "key",
+          "seq",
+          "value",
+          "version",
+          "count"
+        ],
+        "object_node_id": 1513,
+        "ok": true,
+        "op": "add",
+        "op_node_id": 1531,
+        "type": "result",
+        "type_node_id": 1523,
+        "type_string_node_id": 1525
+      },
+      {
+        "evidence": [
+          1706,
+          1708,
+          1709,
+          1713,
+          1714,
+          1716,
+          1718,
+          1721,
+          1722,
+          1724,
+          1726,
+          1729,
+          1730,
+          1734,
+          1735,
+          1739,
+          1740,
+          1744,
+          1745,
+          1749,
+          1750
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "op",
+          "key",
+          "seq",
+          "value",
+          "version",
+          "count"
+        ],
+        "object_node_id": 1706,
+        "ok": true,
+        "op": "set",
+        "op_node_id": 1724,
+        "type": "result",
+        "type_node_id": 1716,
+        "type_string_node_id": 1718
+      },
+      {
+        "evidence": [
+          1869,
+          1871,
+          1872,
+          1876,
+          1877,
+          1879,
+          1881,
+          1884,
+          1885,
+          1887,
+          1889,
+          1892,
+          1893,
+          1897,
+          1898,
+          1902,
+          1903,
+          1907,
+          1908
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "op",
+          "key",
+          "seq",
+          "deleted_version",
+          "count"
+        ],
+        "object_node_id": 1869,
+        "ok": true,
+        "op": "del",
+        "op_node_id": 1887,
+        "type": "result",
+        "type_node_id": 1879,
+        "type_string_node_id": 1881
+      },
+      {
+        "evidence": [
+          73,
+          75,
+          76,
+          80,
+          81,
+          83,
+          85,
+          88,
+          89
+        ],
+        "fields": [
+          "ok",
+          "type",
+          "code"
+        ],
+        "object_node_id": 73,
+        "ok": false,
+        "type": "error",
+        "type_node_id": 83,
+        "type_string_node_id": 85
+      }
+    ],
+    "result_type_values": [
+      "ready",
+      "result",
+      "shutdown",
+      "error"
+    ],
+    "result_types": [
+      {
+        "evidence": [
+          600,
+          602,
+          603,
+          607,
+          608,
+          610,
+          612,
+          615,
+          616
+        ],
+        "object_ids": [
+          600
+        ],
+        "ops": [],
+        "value": "ready"
+      },
+      {
+        "evidence": [
+          800,
+          802,
+          803,
+          807,
+          808,
+          810,
+          812,
+          815,
+          816,
+          818,
+          820,
+          823,
+          824,
+          831,
+          832,
+          839,
+          840,
+          844,
+          845,
+          1121,
+          1123,
+          1124,
+          1128,
+          1129,
+          1131,
+          1133,
+          1136,
+          1137,
+          1139,
+          1141,
+          1144,
+          1145,
+          1149,
+          1150,
+          1173,
+          1175,
+          1176,
+          1180,
+          1181,
+          1183,
+          1185,
+          1188,
+          1189,
+          1191,
+          1193,
+          1196,
+          1197,
+          1201,
+          1202,
+          1206,
+          1207,
+          1214,
+          1215,
+          1513,
+          1515,
+          1516,
+          1520,
+          1521,
+          1523,
+          1525,
+          1528,
+          1529,
+          1531,
+          1533,
+          1536,
+          1537,
+          1541,
+          1542,
+          1546,
+          1547,
+          1551,
+          1552,
+          1556,
+          1557,
+          1706,
+          1708,
+          1709,
+          1713,
+          1714,
+          1716,
+          1718,
+          1721,
+          1722,
+          1724,
+          1726,
+          1729,
+          1730,
+          1734,
+          1735,
+          1739,
+          1740,
+          1744,
+          1745,
+          1749,
+          1750,
+          1869,
+          1871,
+          1872,
+          1876,
+          1877,
+          1879,
+          1881,
+          1884,
+          1885,
+          1887,
+          1889,
+          1892,
+          1893,
+          1897,
+          1898,
+          1902,
+          1903,
+          1907,
+          1908
+        ],
+        "object_ids": [
+          800,
+          1121,
+          1173,
+          1513,
+          1706,
+          1869
+        ],
+        "ops": [
+          "snapshot",
+          "get",
+          "add",
+          "set",
+          "del"
+        ],
+        "value": "result"
+      },
+      {
+        "evidence": [
+          890,
+          892,
+          893,
+          897,
+          898,
+          900,
+          902,
+          905,
+          906,
+          913,
+          914,
+          924,
+          925
+        ],
+        "object_ids": [
+          890
+        ],
+        "ops": [],
+        "value": "shutdown"
+      },
+      {
+        "evidence": [
+          73,
+          75,
+          76,
+          80,
+          81,
+          83,
+          85,
+          88,
+          89
+        ],
+        "object_ids": [
+          73
+        ],
+        "ops": [],
+        "value": "error"
+      }
+    ],
+    "state_initial_fields": [
+      {
+        "evidence": [
+          33,
+          41,
+          43,
+          45,
+          46,
+          48
+        ],
+        "field": "seq",
+        "node_id": 46,
+        "value": {
+          "kind": "number",
+          "token": "0"
+        },
+        "value_node_id": 48
+      },
+      {
+        "evidence": [
+          33,
+          41,
+          43,
+          50,
+          51,
+          53
+        ],
+        "field": "rows",
+        "node_id": 51,
+        "value": {
+          "constructor": "Map",
+          "kind": "new_expression"
+        },
+        "value_node_id": 53
+      }
+    ],
+    "state_write_targets": [
+      "state.rows",
+      "state.seq"
+    ],
+    "state_writes": [
+      {
+        "argument_fields": [
+          "key"
+        ],
+        "arguments": [
+          1476,
+          1478
+        ],
+        "evidence": [
+          1466,
+          1467,
+          1468,
+          1473,
+          1476,
+          1478
+        ],
+        "kind": "method_call",
+        "method": "set",
+        "method_node_id": 1473,
+        "node_id": 1466,
+        "operation": "set",
+        "receiver_node_id": 1468,
+        "target": "state.rows"
+      },
+      {
+        "evidence": [
+          1493,
+          1494,
+          1499
+        ],
+        "kind": "assignment",
+        "left_node_id": 1494,
+        "node_id": 1493,
+        "operation": "assign",
+        "target": "state.seq",
+        "value_field": "seq",
+        "value_node_id": 1499
+      },
+      {
+        "argument_fields": [
+          "key"
+        ],
+        "arguments": [
+          1669,
+          1671
+        ],
+        "evidence": [
+          1659,
+          1660,
+          1661,
+          1666,
+          1669,
+          1671
+        ],
+        "kind": "method_call",
+        "method": "set",
+        "method_node_id": 1666,
+        "node_id": 1659,
+        "operation": "set",
+        "receiver_node_id": 1661,
+        "target": "state.rows"
+      },
+      {
+        "evidence": [
+          1686,
+          1687,
+          1692
+        ],
+        "kind": "assignment",
+        "left_node_id": 1687,
+        "node_id": 1686,
+        "operation": "assign",
+        "target": "state.seq",
+        "value_field": "seq",
+        "value_node_id": 1692
+      },
+      {
+        "argument_fields": [
+          "key"
+        ],
+        "arguments": [
+          1845
+        ],
+        "evidence": [
+          1835,
+          1836,
+          1837,
+          1842,
+          1845
+        ],
+        "kind": "method_call",
+        "method": "delete",
+        "method_node_id": 1842,
+        "node_id": 1835,
+        "operation": "delete",
+        "receiver_node_id": 1837,
+        "target": "state.rows"
+      },
+      {
+        "evidence": [
+          1849,
+          1850,
+          1855
+        ],
+        "kind": "assignment",
+        "left_node_id": 1850,
+        "node_id": 1849,
+        "operation": "assign",
+        "target": "state.seq",
+        "value_field": "seq",
+        "value_node_id": 1855
+      }
+    ]
+  },
+  "schema": "ozma.state-contract/1",
+  "target": {
+    "command_parameter": {
+      "name": null,
+      "node_id": 455,
+      "role": "command",
+      "symbol": 455
+    },
+    "exports": [
+      "reduce",
+      "initialState",
+      "checksumOf"
+    ],
+    "function": "reduce",
+    "function_id": 446,
+    "state_parameter": {
+      "name": null,
+      "node_id": 452,
+      "role": "state",
+      "symbol": 452
+    }
+  }
+}

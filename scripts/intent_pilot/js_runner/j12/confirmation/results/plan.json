@@ -1,0 +1,90 @@
+{
+  "arms": [
+    {
+      "arm": "hgp50_mss8",
+      "node_options": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ],
+      "output": "results/confirmation_hgp50_mss8.json"
+    },
+    {
+      "arm": "default",
+      "node_options": [],
+      "output": "results/confirmation_default.json"
+    }
+  ],
+  "constraints": {
+    "no_commits": true,
+    "no_credentials": true,
+    "no_forced_full_gc": true,
+    "no_live_release_claim": true,
+    "no_native_ownership_claim": true,
+    "no_sibling_edits": true,
+    "no_tool_grants": true
+  },
+  "frozen_utc": "2026-12-24T02:43:32Z",
+  "label": "independent_static_confirmation_same_snapshot_hgp50_mss8_then_default",
+  "memory_hook": {
+    "breakdown_hook_requires_fresh_unconsumed_snapshot": true,
+    "historical_results_not_rewritten": true,
+    "method": "minimal in-process read-only reuse of ../sustained/sustained.py with in-memory hooks: one per-process smaps_rollup snapshot supplies both tree totals and corresponding breakdown for baseline and every checkpoint",
+    "process_breakdown_hook_no_stale_reuse": true,
+    "timestamps_recorded": true,
+    "whole_tree_and_breakdown_same_snapshot": true
+  },
+  "no_reroll": true,
+  "order": [
+    "hgp50_mss8",
+    "default"
+  ],
+  "other_arms": false,
+  "predeclared_both_included": true,
+  "purpose": "Resolve prior timeline audit invalid findings caused by startup tree totals and breakdown sampled separately differing by 1 KiB; validate new reports with existing strict timeline CLI without changing gates.",
+  "reuse": {
+    "pins": {
+      "j12/long_static/results/comparison.json": "9630904bfed9576a123872ac3cfde6756a0bda5aed5850b9a7e0f81400c62e34",
+      "j12/long_static/results/long_static_hgp50_mss8.json": "7221b5c43b4eab09c63590acdda5d7137a623c78e13d3590140c06ce0b4059af",
+      "j12/long_static/results/plan_freeze.json": "2b1d984a2988cc69e44f428b4e8141b5972e0dee30e1c65ffe23064713dc4923",
+      "j12/long_static/results/preflight.json": "3021e10ee40e38259c996d0d636665c8b737dab64a64427a9252d7d5ab0fa984",
+      "j12/sustained/results/sustained_default.json": "842210dddb3c9d5398ffd2e84e0482a1d71347a1fa711d1d966527ff5cf8689f",
+      "j12/sustained/sustained.py": "e2a538e3ab789c03bb6634099c425e847522becffa4acea9e61484ceb370a8ca",
+      "j12/timeline/Cargo.lock": "432bf423724a3a3a7f059272a32235c2238cd0c44168048e01d4afe35bdd5252",
+      "j12/timeline/Cargo.toml": "20bc7ff5a69aa12b97475b8e0d6f6e7bcf6b0236922c226c12f377985df6b257",
+      "j12/timeline/README.md": "256219a11e2a5647aecd68dc3e8100bec7ba3d5d6e90dfc4e549269ebc89a07e",
+      "j12/timeline/adaptive.json": "17e066f518cffbf7a2d260947e801a01eafff312a0a8214073fe9a29518cd279",
+      "j12/timeline/controls.json": "d8ad8337a132601377a53b14ba4a60428ffc9ccf43603df7fb2a6483bfcbf15d",
+      "j12/timeline/src/lib.rs": "1d0184f13c7e206ae75f353989267e2fba2f6f0add3db7d013853b6ab5737c86",
+      "j12/timeline/src/main.rs": "27ad3d6c887b0163f35aac395272d18de94e366d1652bc7c41a3ffcc72014d18",
+      "j12/timeline/static.json": "f2230778e6223c2b0a07b4a4fc5c16092b828422488121778641291c0774fd45",
+      "j12/timeline/target/release/ozma-j12-timeline": "72533c892287ade0140417e9a26a750286f6412a7795159481a77cade1b694f5",
+      "session/newer/pty_engine24.py": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8"
+    },
+    "pins_manifest": "results/pins_before.json",
+    "pins_manifest_sha256": "b5e7df18393d3c953a6829ba39965e5599172b7e16395072f5a8c999466109f2",
+    "pty_engine24": "../../session/newer/pty_engine24.py",
+    "sustained_py": "../sustained/sustained.py",
+    "timeline_cli": "../timeline/target/release/ozma-j12-timeline",
+    "timeline_criteria": "../timeline/src/lib.rs"
+  },
+  "schema": "ozma-j12-confirmation-plan-v1",
+  "sequential_reversed_order": true,
+  "timeline_audit": {
+    "base_input": "results/confirmation_hgp50_mss8.json",
+    "command": "../timeline/target/release/ozma-j12-timeline results/confirmation_hgp50_mss8.json results/confirmation_default.json",
+    "comparison_input": "results/confirmation_default.json",
+    "no_gate_changes": true,
+    "output": "results/timeline_audit.json"
+  },
+  "title": "New independent sequential reversed-order 650-turn static confirmation with same-snapshot tree totals and breakdown",
+  "workload": {
+    "arm_limit_s": 4500,
+    "checkpoint_every": 10,
+    "isolation": "separate unshare -Urn private user/network namespace per arm; disposable home/work; loopback only",
+    "lines_per_response": 1000,
+    "max_output_tokens_env": 32000,
+    "max_prompt_tokens_env": 1000000,
+    "settle_s": 0.02,
+    "turns": 650
+  }
+}

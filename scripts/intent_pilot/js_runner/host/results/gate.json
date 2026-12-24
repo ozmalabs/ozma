@@ -1,0 +1,362 @@
+{
+  "gate": "J3/J4 initial gate",
+  "scope": "Node 22 compatibility fallback via embedded libnode; not native graph execution",
+  "compatibility_only": true,
+  "native_graph_execution": false,
+  "sanitized": true,
+  "status": "pass",
+  "summary": {
+    "checks_expected": [
+      "artifact",
+      "environment",
+      "argv",
+      "esm",
+      "worker_threads",
+      "fork",
+      "tty",
+      "status_signals",
+      "proc_maps",
+      "execve",
+      "copilot_parity"
+    ],
+    "checks_passed": [
+      "artifact",
+      "environment",
+      "argv",
+      "esm",
+      "worker_threads",
+      "fork",
+      "tty",
+      "status_signals",
+      "proc_maps",
+      "execve",
+      "copilot_parity"
+    ],
+    "all_passed": true
+  },
+  "artifact": {
+    "crate": "standalone ([workspace], binary ozma-js)",
+    "binary": "target/release/ozma-js",
+    "exists": true,
+    "executable": true,
+    "size_bytes": 443264,
+    "sha256": "de9338f1909a9a6e142512913c3134570e93d8a9ff4c9481cf49611a0243e928",
+    "elf_machine": "Advanced Micro Devices X86-64",
+    "needed_libnode": "libnode.so.127",
+    "runpath_matches_libnode_directory": true,
+    "ldd_resolves_libnode": true,
+    "bridge": "csrc/bridge.cc extern \"C\" node::Start(int, char**)",
+    "external_runtime_execs": false
+  },
+  "environment": {
+    "embedded": {
+      "version": "v22.22.3",
+      "modules": "127",
+      "v8": "12.4.254.21-node.56"
+    },
+    "reference": {
+      "version": "v22.22.0",
+      "modules": "127",
+      "v8": "12.4.254.21-node.33"
+    },
+    "host_abi_matches_reference": true
+  },
+  "checks": {
+    "argv": {
+      "absolute_entry": {
+        "exit_code": 0,
+        "args_preserved": true,
+        "arg1_matches_entry": true,
+        "entry_matches": true,
+        "argv0_equals_exec_path": true,
+        "proc_exe_equals_exec_path": true,
+        "exec_argv_empty": true,
+        "reference_parity": {
+          "args": true,
+          "arg1": true,
+          "entry": true,
+          "execArgv": true,
+          "argv0EqualsExecPath": true,
+          "exeEqualsExecPath": true
+        }
+      },
+      "relative_entry": {
+        "exit_code": 0,
+        "args_preserved": true,
+        "arg1_ends_with_fixture": true,
+        "argv0_equals_exec_path": true,
+        "reference_parity": true
+      },
+      "node_option_before_entry": {
+        "exit_code": 0,
+        "exec_argv_no_warnings": true,
+        "args_preserved_without_option": true,
+        "reference_parity": true
+      }
+    },
+    "esm": {
+      "exit_code": 0,
+      "stderr_empty": true,
+      "stdout_matches_reference_node": true,
+      "module": "esm",
+      "top_level_await": true,
+      "dynamic_import": true,
+      "cjs_default_interop": true,
+      "create_require": true,
+      "parsed_matches_reference": true
+    },
+    "worker_threads": {
+      "cjs_worker_threads": {
+        "exit_code": 0,
+        "stderr_empty": true,
+        "stdout_matches_reference_node": true,
+        "mechanism_ok": true,
+        "worker_count": 2,
+        "shared_array_buffer_atomics": true
+      },
+      "esm_worker_threads": {
+        "exit_code": 0,
+        "stderr_empty": true,
+        "stdout_matches_reference_node": true,
+        "mechanism_ok": true,
+        "worker_count": 1,
+        "shared_array_buffer_atomics": false
+      }
+    },
+    "fork": {
+      "exit_code": 0,
+      "stderr_empty": true,
+      "stdout_matches_reference_node": true,
+      "spawned_by_process_exec_path": true,
+      "ipc_roundtrip": true,
+      "args_preserved": true,
+      "exec_argv_option_passed": true,
+      "child_stdio_preserved": true,
+      "child_exit": {
+        "code": 0,
+        "signal": null
+      }
+    },
+    "tty": {
+      "pipe": {
+        "exit_code": 0,
+        "stdout_matches_reference_node": true,
+        "isatty_false": true,
+        "raw_mode_unavailable": true,
+        "dimensions_null": true
+      },
+      "tty": {
+        "exit_code": 0,
+        "ready_is_tty": true,
+        "initial_dimensions": {
+          "cols": 90,
+          "rows": 30
+        },
+        "raw_mode_supported": true,
+        "resize_event_delivered": true,
+        "raw_input_roundtrip": true,
+        "raw_mode_disabled_after": true,
+        "termios_restored": true,
+        "matches_reference_node": true
+      }
+    },
+    "status_signals": {
+      "exit_code_7": {
+        "host_rc": 7,
+        "reference_rc": 7,
+        "rc_matches_reference": true,
+        "stdout_matches_reference": true,
+        "stderr_matches_reference": true
+      },
+      "exit_code_property_9": {
+        "host_rc": 9,
+        "reference_rc": 9,
+        "rc_matches_reference": true,
+        "stdout_matches_reference": true,
+        "stderr_matches_reference": true
+      },
+      "uncaught_exception": {
+        "host_rc": 1,
+        "reference_rc": 1,
+        "rc_matches_reference": true,
+        "stdout_matches_reference": true,
+        "has_error": true,
+        "error_matches_reference": true
+      },
+      "unhandled_rejection": {
+        "host_rc": 1,
+        "reference_rc": 1,
+        "rc_matches_reference": true,
+        "stdout_matches_reference": true,
+        "has_error": true,
+        "error_matches_reference": true
+      },
+      "sigint_handler": {
+        "host_rc": 42,
+        "reference_rc": 42,
+        "rc_matches_reference": true,
+        "stdout_matches_reference": true,
+        "stderr_matches_reference": true
+      },
+      "sigterm_handler": {
+        "host_rc": 42,
+        "reference_rc": 42,
+        "rc_matches_reference": true,
+        "stdout_matches_reference": true,
+        "stderr_matches_reference": true
+      },
+      "sigint_default_termination": {
+        "host_rc": -2,
+        "reference_rc": -2,
+        "rc_matches_reference": true,
+        "stdout_matches_reference": true,
+        "stderr_matches_reference": true
+      },
+      "sigterm_default_termination": {
+        "host_rc": -15,
+        "reference_rc": -15,
+        "rc_matches_reference": true,
+        "stdout_matches_reference": true,
+        "stderr_matches_reference": true
+      },
+      "all_match_reference_node": true
+    },
+    "proc_maps": {
+      "host_process": {
+        "exe_is_expected_binary": true,
+        "exe_basename": "ozma-js",
+        "libnode_mapped": true,
+        "libnode_mapping_count": 6,
+        "libnode_soname": "libnode.so.127",
+        "libnode_path_matches_expected": true,
+        "external_runtime_mapped": [],
+        "external_runtime_mapped_absent": true,
+        "child_pids": [],
+        "child_pids_absent": true
+      },
+      "reference_node_control": {
+        "role": "standalone reference node binary (not embedded libnode)",
+        "exe_is_reference_node": true,
+        "libnode_mapped": false
+      },
+      "proof": "/proc/<pid>/maps lists the configured libnode.so.127 and no external node/bun/copilot executable mapping; /proc/<pid>/exe resolves to the ozma-js binary"
+    },
+    "execve": {
+      "available": true,
+      "normal_entry": {
+        "exit_code": 0,
+        "execve_count": 1,
+        "expected_execve_count": 1,
+        "all_execve_resolve_to_ozma_js": true,
+        "external_host_execve": false
+      },
+      "fork_parent": {
+        "exit_code": 0,
+        "execve_count": 2,
+        "expected_execve_count": 2,
+        "all_execve_resolve_to_ozma_js": true,
+        "external_host_execve": false
+      },
+      "copilot_version": {
+        "exit_code": 0,
+        "execve_count": 1,
+        "expected_execve_count": 1,
+        "all_execve_resolve_to_ozma_js": true,
+        "external_host_execve": false
+      }
+    },
+    "copilot_parity": {
+      "entry": {
+        "package": "@github/copilot",
+        "version": "0.0.369",
+        "entry_relative": "index.js"
+      },
+      "version": {
+        "exit_code": 0,
+        "reference_exit_code": 0,
+        "stdout_len": 24,
+        "stdout_sha256": "2805afb8326a92b1bdbe206d4c03e0a7a06defb1bd2b7041af1a02d9e0c45606",
+        "reference_stdout_sha256": "2805afb8326a92b1bdbe206d4c03e0a7a06defb1bd2b7041af1a02d9e0c45606",
+        "stderr_len": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_matches_reference_node": true,
+        "stderr_matches_reference_node": true,
+        "exit_code_matches_reference_node": true,
+        "private_home_isolated": true,
+        "private_tmpdir_isolated": true,
+        "credentials_absent": true,
+        "env_keys": [
+          "COPILOT_AUTO_UPDATE",
+          "COPILOT_OFFLINE",
+          "HOME",
+          "HTTPS_PROXY",
+          "HTTP_PROXY",
+          "LANG",
+          "PATH",
+          "TERM",
+          "TMPDIR",
+          "XDG_CACHE_HOME",
+          "XDG_CONFIG_HOME",
+          "XDG_DATA_HOME",
+          "XDG_STATE_HOME"
+        ],
+        "first_line": "0.0.369",
+        "version_output": [
+          "0.0.369",
+          "Commit: 83653a1"
+        ]
+      },
+      "help": {
+        "exit_code": 0,
+        "reference_exit_code": 0,
+        "stdout_len": 5610,
+        "stdout_sha256": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33",
+        "reference_stdout_sha256": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33",
+        "stderr_len": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_matches_reference_node": true,
+        "stderr_matches_reference_node": true,
+        "exit_code_matches_reference_node": true,
+        "private_home_isolated": true,
+        "private_tmpdir_isolated": true,
+        "credentials_absent": true,
+        "env_keys": [
+          "COPILOT_AUTO_UPDATE",
+          "COPILOT_OFFLINE",
+          "HOME",
+          "HTTPS_PROXY",
+          "HTTP_PROXY",
+          "LANG",
+          "PATH",
+          "TERM",
+          "TMPDIR",
+          "XDG_CACHE_HOME",
+          "XDG_CONFIG_HOME",
+          "XDG_DATA_HOME",
+          "XDG_STATE_HOME"
+        ],
+        "first_line": "Usage: copilot [options] [command]",
+        "option_lines": 23
+      },
+      "offline_env": {
+        "COPILOT_AUTO_UPDATE": "false",
+        "COPILOT_OFFLINE": "true",
+        "HTTP_PROXY": "http://127.0.0.1:1",
+        "HTTPS_PROXY": "http://127.0.0.1:1",
+        "credentials_present": false
+      },
+      "source_integrity": {
+        "entry_sha256_before": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+        "entry_sha256_after": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+        "entry_unchanged": true,
+        "package_root": "@github/copilot",
+        "package_files_hashed": 106,
+        "package_bytes_hashed": 139464699,
+        "package_tree_sha256_before": "a7a317d3d2d93dc8519804e6a03cbc2bfec5ee03a5c07482c46d57a59a7ddd62",
+        "package_tree_sha256_after": "a7a317d3d2d93dc8519804e6a03cbc2bfec5ee03a5c07482c46d57a59a7ddd62",
+        "package_tree_unchanged": true,
+        "unchanged": true
+      }
+    }
+  }
+}

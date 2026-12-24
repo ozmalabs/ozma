@@ -1,0 +1,440 @@
+{
+  "manifest_sha256": "8373bd48568c2ef797e76b5d1f9c26bb4889b40b199f6ede73c7cae6dd6ac6df",
+  "rejected": [
+    {
+      "edit": [
+        "keys.sort();",
+        ""
+      ],
+      "reason": "Error: \"arity 227\""
+    },
+    {
+      "edit": [
+        "current.version + 1",
+        "current.version / 2"
+      ],
+      "reason": "Error: \"unsupported or uncertain arithmetic mutation on record/sequence field at 1650\""
+    },
+    {
+      "edit": [
+        "state.seq = seq;",
+        "fetch(seq);"
+      ],
+      "reason": "Error: \"arity 1848\""
+    },
+    {
+      "edit": [
+        "keys.sort()",
+        "keys.reverse()"
+      ],
+      "reason": "Error: \"observable map order\""
+    },
+    {
+      "edit": [
+        "return hex;",
+        "return checksumOf(rows);"
+      ],
+      "reason": "Error: \"recursive or deep calls\""
+    },
+    {
+      "edit": [
+        "version: 1 });",
+        "other: 1 });"
+      ],
+      "reason": "Error: \"unstable row record shape at object 1671\""
+    },
+    {
+      "edit": [
+        "current === undefined",
+        "current !== undefined"
+      ],
+      "reason": "Error: \"version increment 1650 is not guarded by a non-undefined check on its row alias\""
+    },
+    {
+      "edit": [
+        "!isSafeInteger(value)",
+        "!isSafeInteger(seq)"
+      ],
+      "reason": "Error: \"no constraint for row field source value\""
+    },
+    {
+      "edit": "missing binding",
+      "reason": "Error: \"binding\""
+    },
+    {
+      "edit": "version + 2",
+      "reason": "Error: \"row field version mutation step 2 is not +1 at 1650\""
+    }
+  ],
+  "resident": {
+    "bridge": "placement",
+    "build.json": "candidate drift: build.json",
+    "disabled": "disabled or retained",
+    "exact": {
+      "cache": {
+        "invalidated": [],
+        "qualified": true,
+        "reused": [
+          "reducer",
+          "worker"
+        ]
+      },
+      "direct_ms": [
+        40.895,
+        39.321,
+        41.277,
+        43.961,
+        39.253,
+        41.386,
+        38.731
+      ],
+      "expected": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69",
+      "host_idle_pss_kib": 3123,
+      "implementation": "specialized",
+      "mode": "native",
+      "plan": {
+        "partitions": 1,
+        "released": [
+          "node"
+        ],
+        "saved_kib": 45226,
+        "saved_us": 31149,
+        "selected": [
+          "reducer",
+          "worker"
+        ]
+      },
+      "qualification": "exact",
+      "warm_ms": [
+        13.225,
+        13.52,
+        13.447,
+        13.574,
+        13.585,
+        13.132,
+        13.04
+      ]
+    },
+    "inference.json": "candidate drift: inference.json",
+    "manifest.json": "candidate manifest changed",
+    "negative_controls": {
+      "active_keys": "outside contract",
+      "bad_json": "outside contract",
+      "bad_key_char": "outside contract",
+      "crlf": "outside contract",
+      "duplicate_add": "outside contract",
+      "duplicate_field": "outside contract",
+      "duplicate_shutdown": "outside contract",
+      "empty": "outside contract",
+      "empty_key": "outside contract",
+      "empty_line": "outside contract",
+      "escaped_key": "outside contract",
+      "field_order": "outside contract",
+      "float_value": "outside contract",
+      "input_too_large": "stream budget",
+      "key_too_long": "outside contract",
+      "leading_zero": "outside contract",
+      "line_too_long": "outside contract",
+      "missing_del": "outside contract",
+      "missing_field": "outside contract",
+      "missing_set": "outside contract",
+      "missing_shutdown": "outside contract",
+      "negative_zero": "outside contract",
+      "no_final_lf": "outside contract",
+      "seq_mismatch": "outside contract",
+      "shutdown_not_last": "outside contract",
+      "trailing_space": "outside contract",
+      "unknown_field": "outside contract",
+      "unknown_op": "outside contract",
+      "value_overflow": "outside contract",
+      "whitespace": "outside contract"
+    },
+    "outside": "outside contract",
+    "post_launch": {
+      "error": "child failed; no replay",
+      "mode": "abort"
+    },
+    "retained": "disabled or retained",
+    "typed_runtime.rs": "candidate drift: typed_runtime.rs",
+    "unqualified": "candidate scope mismatch",
+    "unseen": {
+      "cache": {
+        "invalidated": [],
+        "qualified": true,
+        "reused": [
+          "reducer",
+          "worker"
+        ]
+      },
+      "direct_ms": [
+        31.265,
+        32.106,
+        32.559,
+        31.693,
+        30.373,
+        34.326,
+        32.085
+      ],
+      "expected": null,
+      "host_idle_pss_kib": 3131,
+      "implementation": "specialized",
+      "mode": "native",
+      "plan": {
+        "partitions": 1,
+        "released": [
+          "node"
+        ],
+        "saved_kib": 45226,
+        "saved_us": 16877,
+        "selected": [
+          "reducer",
+          "worker"
+        ]
+      },
+      "qualification": "contract",
+      "warm_ms": [
+        7.036,
+        7.166,
+        7.501,
+        8.079,
+        7.735,
+        7.276,
+        7.415
+      ]
+    },
+    "worker": "candidate executable drift",
+    "wrong_pin": "candidate manifest changed"
+  },
+  "timings": {
+    "40009": {
+      "median_kib": {
+        "generic": 529,
+        "manual": 585,
+        "node": 45287,
+        "retained": 39589,
+        "typed": 489
+      },
+      "median_ms": {
+        "generic": 11.084,
+        "manual": 2.902,
+        "node": 31.631999999999998,
+        "retained": 28.216,
+        "typed": 5.15
+      },
+      "pss_kib": {
+        "generic": [
+          529,
+          525,
+          529
+        ],
+        "manual": [
+          585,
+          585,
+          585
+        ],
+        "node": [
+          45311,
+          45287,
+          45283
+        ],
+        "retained": [
+          39614,
+          39589,
+          39581
+        ],
+        "typed": [
+          489,
+          485,
+          493
+        ]
+      },
+      "runs_ms": [
+        {
+          "generic": 10.882,
+          "manual": 2.959,
+          "node": 30.787,
+          "retained": 27.099,
+          "typed": 5.151
+        },
+        {
+          "generic": 11.091,
+          "manual": 4.021,
+          "node": 30.669,
+          "retained": 28.183,
+          "typed": 5.149
+        },
+        {
+          "generic": 12.674,
+          "manual": 2.845,
+          "node": 31.557,
+          "retained": 27.441,
+          "typed": 5.346
+        },
+        {
+          "generic": 11.077,
+          "manual": 3.107,
+          "node": 33.08,
+          "retained": 30.119,
+          "typed": 5.185
+        },
+        {
+          "generic": 10.749,
+          "manual": 2.831,
+          "node": 34.632,
+          "retained": 28.249,
+          "typed": 5.011
+        },
+        {
+          "generic": 11.136,
+          "manual": 3.853,
+          "node": 31.484,
+          "retained": 29.443,
+          "typed": 4.876
+        },
+        {
+          "generic": 11.157,
+          "manual": 2.808,
+          "node": 31.707,
+          "retained": 26.606,
+          "typed": 5.125
+        },
+        {
+          "generic": 10.613,
+          "manual": 2.721,
+          "node": 30.94,
+          "retained": 30.059,
+          "typed": 5.175
+        },
+        {
+          "generic": 10.778,
+          "manual": 3.278,
+          "node": 33.594,
+          "retained": 26.504,
+          "typed": 5.188
+        },
+        {
+          "generic": 11.799,
+          "manual": 2.791,
+          "node": 33.411,
+          "retained": 31.164,
+          "typed": 4.968
+        }
+      ]
+    },
+    "saved": {
+      "median_kib": {
+        "generic": 573,
+        "manual": 557,
+        "node": 45755,
+        "retained": 40007,
+        "typed": 529
+      },
+      "median_ms": {
+        "generic": 19.114,
+        "manual": 4.3235,
+        "node": 39.1505,
+        "retained": 32.158500000000004,
+        "typed": 8.002
+      },
+      "pss_kib": {
+        "generic": [
+          573,
+          577,
+          573
+        ],
+        "manual": [
+          557,
+          561,
+          553
+        ],
+        "node": [
+          45531,
+          45755,
+          45756
+        ],
+        "retained": [
+          40007,
+          39975,
+          40012
+        ],
+        "typed": [
+          529,
+          529,
+          524
+        ]
+      },
+      "runs_ms": [
+        {
+          "generic": 18.897,
+          "manual": 5.205,
+          "node": 38.874,
+          "retained": 32.588,
+          "typed": 7.796
+        },
+        {
+          "generic": 19.039,
+          "manual": 4.333,
+          "node": 39.981,
+          "retained": 32.016,
+          "typed": 7.541
+        },
+        {
+          "generic": 18.774,
+          "manual": 4.314,
+          "node": 37.989,
+          "retained": 31.922,
+          "typed": 8.089
+        },
+        {
+          "generic": 19.48,
+          "manual": 4.352,
+          "node": 43.939,
+          "retained": 30.268,
+          "typed": 7.645
+        },
+        {
+          "generic": 19.261,
+          "manual": 4.934,
+          "node": 43.817,
+          "retained": 33.527,
+          "typed": 9.07
+        },
+        {
+          "generic": 19.221,
+          "manual": 4.233,
+          "node": 38.951,
+          "retained": 33.064,
+          "typed": 8.123
+        },
+        {
+          "generic": 19.58,
+          "manual": 4.501,
+          "node": 39.35,
+          "retained": 30.831,
+          "typed": 7.922
+        },
+        {
+          "generic": 18.894,
+          "manual": 4.052,
+          "node": 38.077,
+          "retained": 33.407,
+          "typed": 7.447
+        },
+        {
+          "generic": 18.922,
+          "manual": 4.289,
+          "node": 37.296,
+          "retained": 30.232,
+          "typed": 8.099
+        },
+        {
+          "generic": 19.189,
+          "manual": 3.977,
+          "node": 40.112,
+          "retained": 32.301,
+          "typed": 8.082
+        }
+      ]
+    }
+  }
+}

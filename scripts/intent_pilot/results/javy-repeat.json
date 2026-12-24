@@ -1,0 +1,33 @@
+{
+  "node": "v20.5.1",
+  "shared_fixture_bytes": 307,
+  "shared_fixture_matched": true,
+  "javy": "javy 9.1.0",
+  "static_module_bytes": 1360153,
+  "process_wall_ms": {
+    "node": [
+      24.486,
+      21.272,
+      21.603,
+      23.019,
+      21.076,
+      22.875,
+      22.626,
+      21.177
+    ],
+    "javy_node_wasi": [
+      72.706,
+      70.481,
+      69.613,
+      67.584,
+      71.344,
+      75.061,
+      68.595,
+      70.377
+    ]
+  },
+  "median_ms": {
+    "node": 22.1145,
+    "javy_node_wasi": 70.429
+  }
+}

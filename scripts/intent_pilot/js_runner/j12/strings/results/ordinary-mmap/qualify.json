@@ -1,0 +1,51 @@
+{
+  "suite": "qualify",
+  "ok": true,
+  "checks": 9805,
+  "categories": [
+    "no-writable-mapping",
+    "primitive-equivalence",
+    "stats-invariants",
+    "range-and-handle-validation",
+    "invalid-backing-files",
+    "lifetime-and-finalization"
+  ],
+  "cases": [
+    "ascii",
+    "mixed_utf16",
+    "lone_high",
+    "lone_low",
+    "reversed_pair",
+    "combining_rtl",
+    "json_valid",
+    "json_bad",
+    "uri_space",
+    "uri_bad_percent",
+    "uri_lone_surrogate",
+    "text_with_lines",
+    "line",
+    "large_page_boundary"
+  ],
+  "node": "24.22.1",
+  "napi": "10",
+  "capabilities": {
+    "module_api_version": 10,
+    "external_string_utf16": true,
+    "max_backing_bytes": 268435456,
+    "max_range_units": 33554432,
+    "max_handles": 1024
+  },
+  "global_after_lifetime": {
+    "open_handles": 0,
+    "live_backings": 0,
+    "mapped_bytes": 0,
+    "total_backings": 3,
+    "unmapped_backings": 3,
+    "strings": 16,
+    "external": 16,
+    "copied": 0,
+    "copied_units": 0,
+    "finalized": 16,
+    "live_external": 0
+  }
+}

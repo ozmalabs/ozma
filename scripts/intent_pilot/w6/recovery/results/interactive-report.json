@@ -1,0 +1,1039 @@
+{
+  "artifact_scan": {
+    "marker_names": [
+      "content",
+      "draft",
+      "secret"
+    ],
+    "other_generated_files": {
+      "found": [],
+      "passed": true,
+      "scanned": [
+        {
+          "bytes": 121316,
+          "file": "results/e2-report.json",
+          "sha256": "7655bcc8ddc7d6d0d217c397bfa9877777a5b56110496046a8d01578a9f10c8c"
+        }
+      ]
+    },
+    "passed": true,
+    "report_markers_found": [],
+    "report_sanitized": true
+  },
+  "cases": [
+    {
+      "case": "restore_handoff_subsequent",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "handoff_hides_content_no_request": true,
+        "handoff_refusal_made_no_request": true,
+        "initial_older_events": true,
+        "initial_open": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_startup_request_or_greeting": true,
+        "refused_while_handed_off_no_request": true,
+        "restore_revalidates_fresh_not_stale": true,
+        "subsequent_events_after_restore": true,
+        "subsequent_older_after_restore": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "after_restore_ids": [
+          1,
+          2,
+          3,
+          5
+        ],
+        "error": "None",
+        "focus": {
+          "handoff": "Restore native view",
+          "open": "body",
+          "refused": "Restore native view",
+          "restore": "body"
+        },
+        "requests": [
+          "/history?channel=a",
+          "/history?channel=a&cursor=older",
+          "/events?channel=a&after=0",
+          "/history?channel=a",
+          "/history?channel=a&cursor=older",
+          "/events?channel=a&after=0"
+        ],
+        "restore_ids": [
+          3,
+          4
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "disable_restore_subsequent",
+      "checks": {
+        "cached_return_no_request": true,
+        "clean_quit": true,
+        "completed": true,
+        "disable_clears_without_request": true,
+        "exact_requests_no_retry": true,
+        "fresh_read_after_restore": true,
+        "initial_open": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_stale_rows_or_duplicates": true,
+        "refused_while_disabled_no_request": true,
+        "restore_from_disable_empty_shell": true,
+        "subsequent_channel_b": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "focus": {
+          "cached": "Channel a",
+          "disable": "Restore native view",
+          "restore": "Channel a"
+        },
+        "ids": {
+          "b": [
+            3,
+            4
+          ],
+          "cached": [
+            3,
+            4
+          ],
+          "fresh": [
+            3,
+            4
+          ]
+        },
+        "requests": [
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=b"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "failure_response_open",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "failure_rejected_no_snapshot": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_rows_after_failure": true,
+        "subsequent_a_fresh_no_stale": true,
+        "subsequent_other_channel_fresh": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "failure_reply": {
+          "elapsed_s": 0.004,
+          "error": "HTTP error status rejected (503)",
+          "focus": "body",
+          "ok": false,
+          "snapshot": null
+        },
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=a"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a"
+        ],
+        "subsequent_ids": {
+          "a": [
+            3,
+            4
+          ],
+          "b": [
+            3,
+            4
+          ]
+        }
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "failure_response_events",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "events_failure_keeps_previous_snapshot": true,
+        "events_failure_no_partial_rows": true,
+        "exact_requests": true,
+        "explicit_retry_succeeds": true,
+        "initial_load": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_or_duplicate_rows": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "after_success_ids": [
+          3,
+          5
+        ],
+        "failure_error": "HTTP error status rejected (401)",
+        "failure_snapshot_ids": [
+          3,
+          4
+        ],
+        "final_requests": [
+          "/history?channel=a",
+          "/events?channel=a&after=0",
+          "/events?channel=a&after=0"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a",
+          "/events?channel=a&after=0"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "duplicate_cursor",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "duplicate_cursor_rejected": true,
+        "exact_requests": true,
+        "explicit_fresh_read_succeeds": true,
+        "fresh_no_duplicate_rows": true,
+        "initial_load": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "previous_rows_kept_without_duplicates": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "failure_error": "older history must terminate pagination",
+        "failure_ids": [
+          3,
+          4
+        ],
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=a&cursor=older",
+          "/history?channel=a&cursor=older"
+        ],
+        "fresh_ids": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a",
+          "/history?channel=a&cursor=older"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "sequence_gap",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests": true,
+        "explicit_fresh_events_succeeds": true,
+        "initial_load": true,
+        "no_extra_reply": true,
+        "no_partial_rows_after_gap": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_or_duplicate_rows": true,
+        "sequence_gap_rejected_atomically": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "failure_error": "event sequence gap or duplicate",
+        "failure_ids": [
+          3,
+          4
+        ],
+        "final_requests": [
+          "/history?channel=a",
+          "/events?channel=a&after=0",
+          "/events?channel=a&after=0"
+        ],
+        "fresh_ids": [
+          3,
+          5
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a",
+          "/events?channel=a&after=0"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "malformed_json",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "expected_error_kind": true,
+        "fault_rejected_no_snapshot": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_rows": true,
+        "subsequent_a_fresh": true,
+        "subsequent_b_fresh": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "elapsed_s": 0.004,
+        "error": "invalid JSON response body: EOF while parsing an object at line 1 column 1",
+        "fault": "malformed-json",
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=a"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a"
+        ],
+        "subsequent_ids": {
+          "a": [
+            3,
+            4
+          ],
+          "b": [
+            3,
+            4
+          ]
+        }
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "malformed_shape",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "expected_error_kind": true,
+        "fault_rejected_no_snapshot": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_rows": true,
+        "subsequent_a_fresh": true,
+        "subsequent_b_fresh": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "elapsed_s": 0.004,
+        "error": "invalid history response: unknown field `extra`, expected one of `tenant`, `channel`, `seq`, `rows`, `next`",
+        "fault": "malformed-shape",
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=a"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a"
+        ],
+        "subsequent_ids": {
+          "a": [
+            3,
+            4
+          ],
+          "b": [
+            3,
+            4
+          ]
+        }
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "oversized",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "expected_error_kind": true,
+        "fault_rejected_no_snapshot": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_rows": true,
+        "subsequent_a_fresh": true,
+        "subsequent_b_fresh": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "elapsed_s": 0.004,
+        "error": "HTTP response body exceeds size limit",
+        "fault": "oversized",
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=a"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a"
+        ],
+        "subsequent_ids": {
+          "a": [
+            3,
+            4
+          ],
+          "b": [
+            3,
+            4
+          ]
+        }
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "restore_failure_then_fresh",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "initial_and_handoff": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_restore_failure": true,
+        "no_stale_rows_after_restore_failure": true,
+        "restore_failure_rejected_no_snapshot": true,
+        "subsequent_fresh_a": true,
+        "subsequent_interaction_older": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a&cursor=older"
+        ],
+        "fresh_ids": [
+          3,
+          4
+        ],
+        "older_ids": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "requests_before_explicit_fresh": [
+          "/history?channel=a",
+          "/history?channel=a"
+        ],
+        "restore_failure_error": "HTTP error status rejected (503)"
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "delayed_disable_restore",
+      "checks": {
+        "cancelled_b_no_snapshot": true,
+        "clean_quit": true,
+        "completed": true,
+        "disabled_reply_clears": true,
+        "exact_requests_no_retry": true,
+        "fresh_a_no_stale_b": true,
+        "initial_load": true,
+        "late_response_no_reply_or_request": true,
+        "no_extra_reply": true,
+        "no_extra_request_while_held": true,
+        "no_post": true,
+        "preempt_prompt_replies": true,
+        "refused_while_disabled_no_request": true,
+        "restore_from_disable_empty": true,
+        "subsequent_older": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "native",
+      "observations": {
+        "cancelled": {
+          "error": "disabled",
+          "focus": "body",
+          "handoff": true,
+          "ok": false
+        },
+        "disabled_focus": "Restore native view",
+        "fresh_ids": [
+          3,
+          4
+        ],
+        "older_ids": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "prompt_elapsed_s": 0.008,
+        "requests_after_release": [
+          "/history?channel=a",
+          "/history?channel=b"
+        ],
+        "requests_while_held": [
+          "/history?channel=a",
+          "/history?channel=b"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "restore_handoff_subsequent",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "handoff_hides_content_no_request": true,
+        "handoff_refusal_made_no_request": true,
+        "initial_older_events": true,
+        "initial_open": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_startup_request_or_greeting": true,
+        "refused_while_handed_off_no_request": true,
+        "restore_revalidates_fresh_not_stale": true,
+        "subsequent_events_after_restore": true,
+        "subsequent_older_after_restore": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "after_restore_ids": [
+          1,
+          2,
+          3,
+          5
+        ],
+        "error": "None",
+        "focus": {
+          "handoff": "Restore native view",
+          "open": "body",
+          "refused": "Restore native view",
+          "restore": "body"
+        },
+        "requests": [
+          "/history?channel=a",
+          "/history?channel=a&cursor=older",
+          "/events?channel=a&after=0",
+          "/history?channel=a",
+          "/history?channel=a&cursor=older",
+          "/events?channel=a&after=0"
+        ],
+        "restore_ids": [
+          3,
+          4
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "disable_restore_subsequent",
+      "checks": {
+        "cached_return_no_request": true,
+        "clean_quit": true,
+        "completed": true,
+        "disable_clears_without_request": true,
+        "exact_requests_no_retry": true,
+        "fresh_read_after_restore": true,
+        "initial_open": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_stale_rows_or_duplicates": true,
+        "refused_while_disabled_no_request": true,
+        "restore_from_disable_empty_shell": true,
+        "subsequent_channel_b": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "focus": {
+          "cached": "Channel a",
+          "disable": "Restore native view",
+          "restore": "Channel a"
+        },
+        "ids": {
+          "b": [
+            3,
+            4
+          ],
+          "cached": [
+            3,
+            4
+          ],
+          "fresh": [
+            3,
+            4
+          ]
+        },
+        "requests": [
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=b"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "failure_response_open",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "failure_rejected_no_snapshot": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_rows_after_failure": true,
+        "subsequent_a_fresh_no_stale": true,
+        "subsequent_other_channel_fresh": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "failure_reply": {
+          "elapsed_s": 0.003,
+          "error": "HTTP error status rejected (503)",
+          "focus": "body",
+          "ok": false,
+          "snapshot": null
+        },
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=a"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a"
+        ],
+        "subsequent_ids": {
+          "a": [
+            3,
+            4
+          ],
+          "b": [
+            3,
+            4
+          ]
+        }
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "failure_response_events",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "events_failure_keeps_previous_snapshot": true,
+        "events_failure_no_partial_rows": true,
+        "exact_requests": true,
+        "explicit_retry_succeeds": true,
+        "initial_load": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_or_duplicate_rows": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "after_success_ids": [
+          3,
+          5
+        ],
+        "failure_error": "HTTP error status rejected (401)",
+        "failure_snapshot_ids": [
+          3,
+          4
+        ],
+        "final_requests": [
+          "/history?channel=a",
+          "/events?channel=a&after=0",
+          "/events?channel=a&after=0"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a",
+          "/events?channel=a&after=0"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "duplicate_cursor",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "duplicate_cursor_rejected": true,
+        "exact_requests": true,
+        "explicit_fresh_read_succeeds": true,
+        "fresh_no_duplicate_rows": true,
+        "initial_load": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "previous_rows_kept_without_duplicates": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "failure_error": "older history must terminate pagination",
+        "failure_ids": [
+          3,
+          4
+        ],
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=a&cursor=older",
+          "/history?channel=a&cursor=older"
+        ],
+        "fresh_ids": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a",
+          "/history?channel=a&cursor=older"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "sequence_gap",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests": true,
+        "explicit_fresh_events_succeeds": true,
+        "initial_load": true,
+        "no_extra_reply": true,
+        "no_partial_rows_after_gap": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_or_duplicate_rows": true,
+        "sequence_gap_rejected_atomically": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "failure_error": "event sequence gap or duplicate",
+        "failure_ids": [
+          3,
+          4
+        ],
+        "final_requests": [
+          "/history?channel=a",
+          "/events?channel=a&after=0",
+          "/events?channel=a&after=0"
+        ],
+        "fresh_ids": [
+          3,
+          5
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a",
+          "/events?channel=a&after=0"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "malformed_json",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "expected_error_kind": true,
+        "fault_rejected_no_snapshot": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_rows": true,
+        "subsequent_a_fresh": true,
+        "subsequent_b_fresh": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "elapsed_s": 0.005,
+        "error": "invalid JSON response body: EOF while parsing an object at line 1 column 1",
+        "fault": "malformed-json",
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=a"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a"
+        ],
+        "subsequent_ids": {
+          "a": [
+            3,
+            4
+          ],
+          "b": [
+            3,
+            4
+          ]
+        }
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "malformed_shape",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "expected_error_kind": true,
+        "fault_rejected_no_snapshot": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_rows": true,
+        "subsequent_a_fresh": true,
+        "subsequent_b_fresh": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "elapsed_s": 0.003,
+        "error": "response fields do not match package shape",
+        "fault": "malformed-shape",
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=a"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a"
+        ],
+        "subsequent_ids": {
+          "a": [
+            3,
+            4
+          ],
+          "b": [
+            3,
+            4
+          ]
+        }
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "oversized",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "expected_error_kind": true,
+        "fault_rejected_no_snapshot": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_failure": true,
+        "no_stale_rows": true,
+        "subsequent_a_fresh": true,
+        "subsequent_b_fresh": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "elapsed_s": 0.004,
+        "error": "HTTP response body exceeds size limit",
+        "fault": "oversized",
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=a"
+        ],
+        "requests_before_explicit_retry": [
+          "/history?channel=a"
+        ],
+        "subsequent_ids": {
+          "a": [
+            3,
+            4
+          ],
+          "b": [
+            3,
+            4
+          ]
+        }
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "restore_failure_then_fresh",
+      "checks": {
+        "clean_quit": true,
+        "completed": true,
+        "exact_requests_no_retry": true,
+        "initial_and_handoff": true,
+        "no_extra_reply": true,
+        "no_post": true,
+        "no_retry_after_restore_failure": true,
+        "no_stale_rows_after_restore_failure": true,
+        "restore_failure_rejected_no_snapshot": true,
+        "subsequent_fresh_a": true,
+        "subsequent_interaction_older": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "final_requests": [
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a&cursor=older"
+        ],
+        "fresh_ids": [
+          3,
+          4
+        ],
+        "older_ids": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "requests_before_explicit_fresh": [
+          "/history?channel=a",
+          "/history?channel=a"
+        ],
+        "restore_failure_error": "HTTP error status rejected (503)"
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    },
+    {
+      "case": "delayed_disable_restore",
+      "checks": {
+        "cancelled_b_no_snapshot": true,
+        "clean_quit": true,
+        "completed": true,
+        "disabled_reply_clears": true,
+        "exact_requests_no_retry": true,
+        "fresh_a_no_stale_b": true,
+        "initial_load": true,
+        "late_response_no_reply_or_request": true,
+        "no_extra_reply": true,
+        "no_extra_request_while_held": true,
+        "no_post": true,
+        "preempt_prompt_replies": true,
+        "refused_while_disabled_no_request": true,
+        "restore_from_disable_empty": true,
+        "subsequent_older": true
+      },
+      "evidence_kind": "actual_w6_view_binary_xvfb",
+      "mode": "package",
+      "observations": {
+        "cancelled": {
+          "error": "disabled",
+          "focus": "body",
+          "handoff": true,
+          "ok": false
+        },
+        "disabled_focus": "Restore native view",
+        "fresh_ids": [
+          3,
+          4
+        ],
+        "older_ids": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "prompt_elapsed_s": 0.005,
+        "requests_after_release": [
+          "/history?channel=a",
+          "/history?channel=b"
+        ],
+        "requests_while_held": [
+          "/history?channel=a",
+          "/history?channel=b"
+        ]
+      },
+      "passed": true,
+      "scope": "interactive_view_binary_under_xvfb"
+    }
+  ],
+  "environment": {
+    "rust_cli_binary": "intent_pilot/rust/target/debug/intent-pilot",
+    "server": "recovery e2_server.py loopback fault-injection server",
+    "view_binary": "intent_pilot/w6/view/target/release/w6-view",
+    "view_binary_bytes": 1347344,
+    "view_binary_sha256": "sha256:63940ce30e4c7ac063ee417dfd67fa0e86742356bdf09b015e7e3a53c03d9c09",
+    "xvfb": "Xvfb 1024x768x24 private display"
+  },
+  "failures": [],
+  "generated_utc": "2026-12-23T23:24:33Z",
+  "l0_report_integrity": {
+    "failure_count": 15,
+    "path": "results/e2-report.json",
+    "sha256_after": "sha256:7655bcc8ddc7d6d0d217c397bfa9877777a5b56110496046a8d01578a9f10c8c",
+    "sha256_before": "sha256:7655bcc8ddc7d6d0d217c397bfa9877777a5b56110496046a8d01578a9f10c8c",
+    "unchanged": true
+  },
+  "modes": [
+    "native",
+    "package"
+  ],
+  "schema": "ozma.w6.e2-interactive-report.v1",
+  "scope": {
+    "evidence_kind": "actual_w6_view_binary_xvfb",
+    "not_tested": "not a browser L0 run; not the recovery policy crate; not the browser fixtures; not any sibling interactive view other than the actual w6-view binary; no edits outside recovery/",
+    "tested": "actual ../view/target/release/w6-view binary in both --mode native and --mode package under a real private Xvfb display, driven through its stdin/stdout JSON protocol against the recovery E2 loopback server"
+  },
+  "summary": {
+    "cases_failed": 0,
+    "cases_passed": 22,
+    "cases_total": 22,
+    "l0_report_intact": true,
+    "promotion_blocked": false
+  }
+}

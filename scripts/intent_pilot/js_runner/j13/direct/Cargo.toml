@@ -1,0 +1,20 @@
+[workspace]
+members = [".", "addon"]
+default-members = [".", "addon"]
+resolver = "2"
+
+[package]
+name = "j13_direct"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "j13_direct"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[profile.release]
+debug = false
+lto = "thin"
+codegen-units = 1

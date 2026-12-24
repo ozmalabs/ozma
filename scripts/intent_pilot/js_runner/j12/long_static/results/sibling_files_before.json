@@ -1,0 +1,10 @@
+{
+  "file_count": 3,
+  "files": {
+    "j12/sustained/results/sustained_default.json": "842210dddb3c9d5398ffd2e84e0482a1d71347a1fa711d1d966527ff5cf8689f",
+    "j12/sustained/sustained.py": "e2a538e3ab789c03bb6634099c425e847522becffa4acea9e61484ceb370a8ca",
+    "session/newer/pty_engine24.py": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8"
+  },
+  "note": "Only read-only reused dependencies are pinned; concurrently active sibling optimize arm files are not modified or claimed.",
+  "schema": "ozma-j12-long-static-sibling-manifest-v1"
+}

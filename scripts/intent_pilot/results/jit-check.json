@@ -1,0 +1,268 @@
+{
+  "reports": [
+    {
+      "args": {
+        "base": 4,
+        "rate": 5
+      },
+      "jit": {
+        "arity": 2,
+        "code_bytes": 123,
+        "compiled": true,
+        "interpreter_result": -12,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": -12
+      },
+      "root": 6,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "items": [
+          {
+            "items": [
+              {
+                "name": "base",
+                "type": "Var"
+              },
+              {
+                "type": "Lit",
+                "value": 2
+              }
+            ],
+            "type": "Plus"
+          },
+          {
+            "a": {
+              "type": "Lit",
+              "value": 3
+            },
+            "b": {
+              "name": "rate",
+              "type": "Var"
+            },
+            "type": "Minus"
+          }
+        ],
+        "type": "Times"
+      },
+      "term_nodes": 7,
+      "variables": [
+        "base",
+        "rate"
+      ]
+    },
+    {
+      "args": {},
+      "jit": {
+        "arity": 0,
+        "code_bytes": 78,
+        "compiled": true,
+        "interpreter_result": -6,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": -6
+      },
+      "root": 6,
+      "rule_where_jit_accepted": true,
+      "schema_version": 1,
+      "term": {
+        "arg": {
+          "items": [
+            {
+              "type": "Lit",
+              "value": 2
+            },
+            {
+              "type": "Lit",
+              "value": 3
+            }
+          ],
+          "type": "Times"
+        },
+        "type": "Neg"
+      },
+      "term_nodes": 4,
+      "variables": []
+    },
+    {
+      "args": {},
+      "jit": {
+        "arity": 0,
+        "code_bytes": 99,
+        "compiled": true,
+        "interpreter_result": 20,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 20
+      },
+      "root": 6,
+      "rule_where_jit_accepted": true,
+      "schema_version": 1,
+      "term": {
+        "items": [
+          {
+            "items": [
+              {
+                "type": "Lit",
+                "value": 2
+              },
+              {
+                "type": "Lit",
+                "value": 3
+              }
+            ],
+            "type": "Plus"
+          },
+          {
+            "type": "Lit",
+            "value": 4
+          }
+        ],
+        "type": "Times"
+      },
+      "term_nodes": 5,
+      "variables": []
+    },
+    {
+      "args": {
+        "slot:10": 3,
+        "slot:13": 7,
+        "slot:7": 99
+      },
+      "jit": {
+        "arity": 3,
+        "code_bytes": 96,
+        "compiled": true,
+        "interpreter_result": 290,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 290
+      },
+      "root": 19,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "a": {
+          "items": [
+            {
+              "name": "slot:7",
+              "type": "Var"
+            },
+            {
+              "name": "slot:10",
+              "type": "Var"
+            }
+          ],
+          "type": "Times"
+        },
+        "b": {
+          "name": "slot:13",
+          "type": "Var"
+        },
+        "type": "Minus"
+      },
+      "term_nodes": 5,
+      "variables": [
+        "slot:7",
+        "slot:10",
+        "slot:13"
+      ]
+    },
+    {
+      "args": {
+        "slot:10": 100,
+        "slot:13": 250,
+        "slot:7": 1500
+      },
+      "jit": {
+        "arity": 3,
+        "code_bytes": 96,
+        "compiled": true,
+        "interpreter_result": 149750,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 149750
+      },
+      "root": 19,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "a": {
+          "items": [
+            {
+              "name": "slot:7",
+              "type": "Var"
+            },
+            {
+              "name": "slot:10",
+              "type": "Var"
+            }
+          ],
+          "type": "Times"
+        },
+        "b": {
+          "name": "slot:13",
+          "type": "Var"
+        },
+        "type": "Minus"
+      },
+      "term_nodes": 5,
+      "variables": [
+        "slot:7",
+        "slot:10",
+        "slot:13"
+      ]
+    },
+    {
+      "args": {
+        "slot:10": 7,
+        "slot:13": 21,
+        "slot:7": 3
+      },
+      "jit": {
+        "arity": 3,
+        "code_bytes": 96,
+        "compiled": true,
+        "interpreter_result": 0,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 0
+      },
+      "root": 19,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "a": {
+          "items": [
+            {
+              "name": "slot:7",
+              "type": "Var"
+            },
+            {
+              "name": "slot:10",
+              "type": "Var"
+            }
+          ],
+          "type": "Times"
+        },
+        "b": {
+          "name": "slot:13",
+          "type": "Var"
+        },
+        "type": "Minus"
+      },
+      "term_nodes": 5,
+      "variables": [
+        "slot:7",
+        "slot:10",
+        "slot:13"
+      ]
+    }
+  ],
+  "rejected": [
+    "component_jit_probe: no arithmetic expression root found; pass root",
+    "component_jit_probe: unsupported non-i64 number literal \"2.5\"",
+    "component_jit_probe: expression exceeds JIT variable budget (5)"
+  ]
+}

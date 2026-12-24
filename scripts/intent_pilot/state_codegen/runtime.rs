@@ -1,0 +1,766 @@
+// Checked JS value runtime for generated reducer code.
+// Standard library only; concatenated ahead of generated functions.
+
+use std::cell::RefCell;
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+const SAFE_MIN: i64 = -9_007_199_254_740_991;
+const SAFE_MAX: i64 = 9_007_199_254_740_991;
+
+#[derive(Clone)]
+pub struct RegexData {
+    source: String,
+}
+
+#[derive(Clone)]
+pub enum V {
+    U,
+    Null,
+    Bool(bool),
+    Num(i64),
+    Big(u64),
+    Str(String),
+    Obj(Rc<RefCell<Vec<(String, V)>>>),
+    Arr(Rc<RefCell<Vec<V>>>),
+    Map(Rc<RefCell<Vec<(V, V)>>>),
+    Regex(Rc<RegexData>),
+}
+
+fn kind(v: &V) -> &'static str {
+    match v {
+        V::U => "undefined",
+        V::Null => "null",
+        V::Bool(_) => "boolean",
+        V::Num(_) => "number",
+        V::Big(_) => "bigint",
+        V::Str(_) => "string",
+        V::Obj(_) => "object",
+        V::Arr(_) => "array",
+        V::Map(_) => "map",
+        V::Regex(_) => "regexp",
+    }
+}
+
+pub fn s(v: &str) -> V {
+    V::Str(v.to_string())
+}
+
+pub fn obj(fields: Vec<(&str, V)>) -> V {
+    let mut out: Vec<(String, V)> = Vec::new();
+    for (key, value) in fields {
+        if let Some(slot) = out.iter_mut().find(|(k, _)| k == key) {
+            slot.1 = value;
+        } else {
+            out.push((key.to_string(), value));
+        }
+    }
+    V::Obj(Rc::new(RefCell::new(out)))
+}
+
+pub fn arr(items: Vec<V>) -> V {
+    V::Arr(Rc::new(RefCell::new(items)))
+}
+
+pub fn map() -> V {
+    V::Map(Rc::new(RefCell::new(Vec::new())))
+}
+
+pub fn pattern(src: &str) -> V {
+    // This is the sole anchored ASCII class admitted by the generator.
+    assert_eq!(src, "^[A-Za-z0-9_.-]{1,32}$");
+    V::Regex(Rc::new(RegexData {
+        source: src.to_string(),
+    }))
+}
+
+fn strict_eq(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::U, V::U) => true,
+        (V::Null, V::Null) => true,
+        (V::Bool(x), V::Bool(y)) => x == y,
+        (V::Num(x), V::Num(y)) => x == y,
+        (V::Big(x), V::Big(y)) => x == y,
+        (V::Str(x), V::Str(y)) => x == y,
+        (V::Obj(x), V::Obj(y)) => Rc::ptr_eq(x, y),
+        (V::Arr(x), V::Arr(y)) => Rc::ptr_eq(x, y),
+        (V::Map(x), V::Map(y)) => Rc::ptr_eq(x, y),
+        (V::Regex(x), V::Regex(y)) => Rc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
+fn loose_eq(a: &V, b: &V) -> bool {
+    if strict_eq(a, b) {
+        return true;
+    }
+    match (a, b) {
+        (V::Null, V::U) | (V::U, V::Null) => true,
+        (V::Num(n), V::Big(m)) | (V::Big(m), V::Num(n)) => *n >= 0 && (*n as u64) == *m,
+        (V::Num(n), V::Str(s)) | (V::Str(s), V::Num(n)) => {
+            s.trim().parse::<i64>().map(|x| x == *n).unwrap_or(false)
+        }
+        _ => false,
+    }
+}
+
+fn to_js_string(v: &V) -> String {
+    match v {
+        V::U => "undefined".to_string(),
+        V::Null => "null".to_string(),
+        V::Bool(b) => if *b { "true" } else { "false" }.to_string(),
+        V::Num(n) => n.to_string(),
+        V::Big(n) => n.to_string(),
+        V::Str(s) => s.clone(),
+        V::Arr(a) => {
+            let items = a.borrow();
+            let mut out = String::new();
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                match item {
+                    V::U | V::Null => {}
+                    other => out.push_str(&to_js_string(other)),
+                }
+            }
+            out
+        }
+        V::Obj(_) => "[object Object]".to_string(),
+        V::Map(_) => "[object Map]".to_string(),
+        V::Regex(r) => format!("/{}/", r.source),
+    }
+}
+
+fn map_find(entries: &[(V, V)], key: &V) -> Option<usize> {
+    entries.iter().position(|(k, _)| strict_eq(k, key))
+}
+
+fn map_get(entries: &[(V, V)], key: &V) -> V {
+    match map_find(entries, key) {
+        Some(i) => entries[i].1.clone(),
+        None => V::U,
+    }
+}
+
+pub fn get(v: V, key: &str) -> V {
+    match &v {
+        V::Obj(o) => o
+            .borrow()
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, value)| value.clone())
+            .unwrap_or(V::U),
+        V::Arr(a) => {
+            if key == "length" {
+                V::Num(a.borrow().len() as i64)
+            } else if let Ok(i) = key.parse::<usize>() {
+                a.borrow().get(i).cloned().unwrap_or(V::U)
+            } else {
+                V::U
+            }
+        }
+        V::Str(st) => {
+            if key == "length" {
+                V::Num(st.encode_utf16().count() as i64)
+            } else if let Ok(i) = key.parse::<usize>() {
+                st.encode_utf16()
+                    .nth(i)
+                    .map(|u| V::Str(String::from_utf16_lossy(&[u])))
+                    .unwrap_or(V::U)
+            } else {
+                V::U
+            }
+        }
+        V::Map(m) => {
+            if key == "size" {
+                V::Num(m.borrow().len() as i64)
+            } else {
+                V::U
+            }
+        }
+        V::Regex(r) => {
+            if key == "source" {
+                V::Str(r.source.clone())
+            } else {
+                V::U
+            }
+        }
+        other => panic!("unsupported get of {:?} on {}", key, kind(other)),
+    }
+}
+
+pub fn put(target: V, key: &str, value: V) -> V {
+    match &target {
+        V::Obj(o) => {
+            {
+                let mut entries = o.borrow_mut();
+                if let Some(slot) = entries.iter_mut().find(|(k, _)| k == key) {
+                    slot.1 = value.clone();
+                } else {
+                    entries.push((key.to_string(), value.clone()));
+                }
+            }
+            value
+        }
+        V::Arr(a) => {
+            if let Ok(i) = key.parse::<usize>() {
+                let mut items = a.borrow_mut();
+                if i >= items.len() {
+                    items.resize(i + 1, V::U);
+                }
+                items[i] = value.clone();
+                value
+            } else {
+                panic!("unsupported array property put {:?}", key);
+            }
+        }
+        other => panic!("unsupported put of {:?} on {}", key, kind(other)),
+    }
+}
+
+pub fn index(base: V, key: V) -> V {
+    match (&base, &key) {
+        (V::Arr(a), V::Num(n)) => {
+            if *n >= 0 {
+                a.borrow().get(*n as usize).cloned().unwrap_or(V::U)
+            } else {
+                V::U
+            }
+        }
+        (V::Obj(_), V::Str(k)) => get(base.clone(), k),
+        (V::Arr(_), V::Str(k)) => get(base.clone(), k),
+        (V::Str(st), V::Num(n)) => {
+            if *n >= 0 {
+                st.encode_utf16()
+                    .nth(*n as usize)
+                    .map(|u| V::Str(String::from_utf16_lossy(&[u])))
+                    .unwrap_or(V::U)
+            } else {
+                V::U
+            }
+        }
+        (V::Map(m), k) => map_get(&m.borrow(), k),
+        _ => panic!("unsupported index of {} by {}", kind(&base), kind(&key)),
+    }
+}
+
+fn format_radix(mut n: u64, radix: u32) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    if n == 0 {
+        return "0".to_string();
+    }
+    let mut buf = Vec::new();
+    let base = radix as u64;
+    while n > 0 {
+        buf.push(DIGITS[(n % base) as usize]);
+        n /= base;
+    }
+    buf.reverse();
+    String::from_utf8(buf).unwrap()
+}
+
+pub fn method(recv: V, name: &str, args: Vec<V>) -> V {
+    match &recv {
+        V::Map(m) => match name {
+            "set" => {
+                if args.len() != 2 {
+                    panic!("Map.set expects 2 arguments");
+                }
+                let key = args[0].clone();
+                let value = args[1].clone();
+                {
+                    let mut entries = m.borrow_mut();
+                    if let Some(i) = map_find(&entries, &key) {
+                        entries[i].1 = value;
+                    } else {
+                        entries.push((key, value));
+                    }
+                }
+                recv.clone()
+            }
+            "get" => {
+                if args.len() != 1 {
+                    panic!("Map.get expects 1 argument");
+                }
+                map_get(&m.borrow(), &args[0])
+            }
+            "delete" => {
+                if args.len() != 1 {
+                    panic!("Map.delete expects 1 argument");
+                }
+                let pos = map_find(&m.borrow(), &args[0]);
+                match pos {
+                    Some(i) => {
+                        m.borrow_mut().remove(i);
+                        V::Bool(true)
+                    }
+                    None => V::Bool(false),
+                }
+            }
+            "has" => {
+                if args.len() != 1 {
+                    panic!("Map.has expects 1 argument");
+                }
+                V::Bool(map_find(&m.borrow(), &args[0]).is_some())
+            }
+            "clear" => {
+                m.borrow_mut().clear();
+                V::U
+            }
+            _ => panic!("unsupported Map method {:?}", name),
+        },
+        V::Arr(a) => match name {
+            "push" => {
+                let mut items = a.borrow_mut();
+                for value in args {
+                    items.push(value);
+                }
+                V::Num(items.len() as i64)
+            }
+            "sort" => {
+                if !args.is_empty() {
+                    panic!("unsupported Array.sort comparator");
+                }
+                let mut snapshot = a.borrow().clone();
+                snapshot.sort_by(|x, y| match (x, y) {
+                    (V::U, V::U) => Ordering::Equal,
+                    (V::U, _) => Ordering::Greater,
+                    (_, V::U) => Ordering::Less,
+                    _ => utf16_cmp(&to_js_string(x), &to_js_string(y)),
+                });
+                *a.borrow_mut() = snapshot;
+                recv.clone()
+            }
+            "pop" => a.borrow_mut().pop().unwrap_or(V::U),
+            _ => panic!("unsupported Array method {:?}", name),
+        },
+        V::Str(st) => match name {
+            "charCodeAt" => {
+                if args.len() != 1 {
+                    panic!("String.charCodeAt expects 1 argument");
+                }
+                let idx = match &args[0] {
+                    V::Num(n) if *n >= 0 => *n as usize,
+                    _ => panic!("unsupported charCodeAt argument"),
+                };
+                match st.encode_utf16().nth(idx) {
+                    Some(unit) => V::Num(unit as i64),
+                    None => V::U,
+                }
+            }
+            "toString" => recv.clone(),
+            _ => panic!("unsupported String method {:?}", name),
+        },
+        V::Big(n) => match name {
+            "toString" => {
+                let radix = if args.is_empty() {
+                    10
+                } else {
+                    match &args[0] {
+                        V::Num(r) if *r >= 2 && *r <= 36 => *r as u32,
+                        _ => panic!("unsupported BigInt.toString radix"),
+                    }
+                };
+                V::Str(format_radix(*n, radix))
+            }
+            _ => panic!("unsupported BigInt method {:?}", name),
+        },
+        V::Num(n) => match name {
+            "toString" => {
+                let radix = if args.is_empty() {
+                    10
+                } else {
+                    match &args[0] {
+                        V::Num(r) if *r >= 2 && *r <= 36 => *r as u32,
+                        _ => panic!("unsupported Number.toString radix"),
+                    }
+                };
+                if radix == 10 {
+                    V::Str(n.to_string())
+                } else {
+                    let negative = *n < 0;
+                    let text = format_radix((*n).unsigned_abs(), radix);
+                    if negative {
+                        V::Str(format!("-{}", text))
+                    } else {
+                        V::Str(text)
+                    }
+                }
+            }
+            _ => panic!("unsupported Number method {:?}", name),
+        },
+        V::Regex(_) => match name {
+            "test" => {
+                if args.len() != 1 {
+                    panic!("RegExp.test expects 1 argument");
+                }
+                let text = match &args[0] {
+                    V::Str(st) => st.clone(),
+                    other => to_js_string(other),
+                };
+                V::Bool(
+                    (1..=32).contains(&text.len())
+                        && text
+                            .bytes()
+                            .all(|ch| ch.is_ascii_alphanumeric() || b"_.-".contains(&ch)),
+                )
+            }
+            _ => panic!("unsupported RegExp method {:?}", name),
+        },
+        other => panic!("unsupported method {:?} on {}", name, kind(other)),
+    }
+}
+
+pub fn entries(v: V) -> Vec<(V, V)> {
+    match &v {
+        V::Map(m) => m
+            .borrow()
+            .iter()
+            .map(|(key, value)| (value.clone(), key.clone()))
+            .collect(),
+        V::Obj(o) => o
+            .borrow()
+            .iter()
+            .map(|(key, value)| (value.clone(), V::Str(key.clone())))
+            .collect(),
+        V::Arr(a) => a
+            .borrow()
+            .iter()
+            .enumerate()
+            .map(|(i, value)| (value.clone(), V::Num(i as i64)))
+            .collect(),
+        other => panic!("unsupported entries on {}", kind(other)),
+    }
+}
+
+fn utf16_cmp(a: &str, b: &str) -> Ordering {
+    let mut ia = a.encode_utf16();
+    let mut ib = b.encode_utf16();
+    loop {
+        match (ia.next(), ib.next()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) => {
+                if x != y {
+                    return x.cmp(&y);
+                }
+            }
+        }
+    }
+}
+
+fn compare_vals(a: &V, b: &V) -> Ordering {
+    match (a, b) {
+        (V::Num(x), V::Num(y)) => x.cmp(y),
+        (V::Big(x), V::Big(y)) => x.cmp(y),
+        (V::Str(x), V::Str(y)) => utf16_cmp(x, y),
+        (V::Num(x), V::Big(y)) => {
+            if *x < 0 {
+                Ordering::Less
+            } else {
+                (*x as u64).cmp(y)
+            }
+        }
+        (V::Big(x), V::Num(y)) => {
+            if *y < 0 {
+                Ordering::Greater
+            } else {
+                x.cmp(&(*y as u64))
+            }
+        }
+        _ => panic!("unsupported comparison between {} and {}", kind(a), kind(b)),
+    }
+}
+
+pub fn binary(op: &str, a: V, b: V) -> V {
+    match op {
+        "===" => V::Bool(strict_eq(&a, &b)),
+        "!==" => V::Bool(!strict_eq(&a, &b)),
+        "==" => V::Bool(loose_eq(&a, &b)),
+        "!=" => V::Bool(!loose_eq(&a, &b)),
+        "+" => {
+            if matches!(a, V::Str(_)) || matches!(b, V::Str(_)) {
+                let mut out = to_js_string(&a);
+                out.push_str(&to_js_string(&b));
+                return V::Str(out);
+            }
+            match (a, b) {
+                (V::Num(x), V::Num(y)) => V::Num(x.checked_add(y).expect("number overflow")),
+                (V::Big(x), V::Big(y)) => V::Big(x.wrapping_add(y)),
+                (x, y) => panic!("unsupported + between {} and {}", kind(&x), kind(&y)),
+            }
+        }
+        "-" => match (a, b) {
+            (V::Num(x), V::Num(y)) => V::Num(x.checked_sub(y).expect("number overflow")),
+            (V::Big(x), V::Big(y)) => V::Big(x.wrapping_sub(y)),
+            (x, y) => panic!("unsupported - between {} and {}", kind(&x), kind(&y)),
+        },
+        "*" => match (a, b) {
+            (V::Num(x), V::Num(y)) => V::Num(x.checked_mul(y).expect("number overflow")),
+            (V::Big(x), V::Big(y)) => V::Big(x.wrapping_mul(y)),
+            (x, y) => panic!("unsupported * between {} and {}", kind(&x), kind(&y)),
+        },
+        "/" => match (a, b) {
+            (V::Num(x), V::Num(y)) => {
+                if y == 0 || x % y != 0 {
+                    panic!("unsupported non-integer number division");
+                }
+                V::Num(x / y)
+            }
+            (V::Big(x), V::Big(y)) => {
+                if y == 0 {
+                    panic!("division by zero");
+                }
+                V::Big(x / y)
+            }
+            (x, y) => panic!("unsupported / between {} and {}", kind(&x), kind(&y)),
+        },
+        "%" => match (a, b) {
+            (V::Num(x), V::Num(y)) => {
+                if y == 0 {
+                    panic!("division by zero");
+                }
+                V::Num(x % y)
+            }
+            (V::Big(x), V::Big(y)) => {
+                if y == 0 {
+                    panic!("division by zero");
+                }
+                V::Big(x % y)
+            }
+            (x, y) => panic!("unsupported % between {} and {}", kind(&x), kind(&y)),
+        },
+        "&" => match (a, b) {
+            (V::Big(x), V::Big(y)) => V::Big(x & y),
+            (V::Num(x), V::Num(y)) => V::Num(x & y),
+            (x, y) => panic!("unsupported & between {} and {}", kind(&x), kind(&y)),
+        },
+        "|" => match (a, b) {
+            (V::Big(x), V::Big(y)) => V::Big(x | y),
+            (V::Num(x), V::Num(y)) => V::Num(x | y),
+            (x, y) => panic!("unsupported | between {} and {}", kind(&x), kind(&y)),
+        },
+        "^" => match (a, b) {
+            (V::Big(x), V::Big(y)) => V::Big(x ^ y),
+            (V::Num(x), V::Num(y)) => V::Num(x ^ y),
+            (x, y) => panic!("unsupported ^ between {} and {}", kind(&x), kind(&y)),
+        },
+        "<<" => match (a, b) {
+            (V::Big(x), V::Big(y)) => V::Big(if y >= 64 { 0 } else { x << (y as u32) }),
+            (x, y) => panic!("unsupported << between {} and {}", kind(&x), kind(&y)),
+        },
+        ">>" => match (a, b) {
+            (V::Big(x), V::Big(y)) => V::Big(if y >= 64 { 0 } else { x >> (y as u32) }),
+            (x, y) => panic!("unsupported >> between {} and {}", kind(&x), kind(&y)),
+        },
+        "<" => V::Bool(compare_vals(&a, &b) == Ordering::Less),
+        "<=" => V::Bool(compare_vals(&a, &b) != Ordering::Greater),
+        ">" => V::Bool(compare_vals(&a, &b) == Ordering::Greater),
+        ">=" => V::Bool(compare_vals(&a, &b) != Ordering::Less),
+        "&&" => {
+            if truth(&a) {
+                b
+            } else {
+                a
+            }
+        }
+        "||" => {
+            if truth(&a) {
+                a
+            } else {
+                b
+            }
+        }
+        "??" => match a {
+            V::U | V::Null => b,
+            other => other,
+        },
+        _ => panic!("unsupported binary operator {:?}", op),
+    }
+}
+
+pub fn unary(op: &str, v: V) -> V {
+    match op {
+        "typeof" => V::Str(
+            match &v {
+                V::U => "undefined",
+                V::Null => "object",
+                V::Bool(_) => "boolean",
+                V::Num(_) => "number",
+                V::Big(_) => "bigint",
+                V::Str(_) => "string",
+                V::Obj(_) | V::Arr(_) | V::Map(_) | V::Regex(_) => "object",
+            }
+            .to_string(),
+        ),
+        "!" => V::Bool(!truth(&v)),
+        "-" => match v {
+            V::Num(n) => V::Num(n.checked_neg().expect("number overflow")),
+            other => panic!("unsupported unary - on {}", kind(&other)),
+        },
+        "+" => match v {
+            V::Num(n) => V::Num(n),
+            other => panic!("unsupported unary + on {}", kind(&other)),
+        },
+        "~" => match v {
+            V::Big(n) => V::Big(!n),
+            V::Num(n) => V::Num(!n),
+            other => panic!("unsupported unary ~ on {}", kind(&other)),
+        },
+        "void" => V::U,
+        _ => panic!("unsupported unary operator {:?}", op),
+    }
+}
+
+pub fn truth(v: &V) -> bool {
+    match v {
+        V::U | V::Null => false,
+        V::Bool(b) => *b,
+        V::Num(n) => *n != 0,
+        V::Big(n) => *n != 0,
+        V::Str(s) => !s.is_empty(),
+        V::Obj(_) | V::Arr(_) | V::Map(_) | V::Regex(_) => true,
+    }
+}
+
+fn parse_bigint_str(text: &str) -> u64 {
+    let t = text.trim();
+    if t.is_empty() {
+        return 0;
+    }
+    let (negative, body) = if let Some(rest) = t.strip_prefix('-') {
+        (true, rest)
+    } else if let Some(rest) = t.strip_prefix('+') {
+        (false, rest)
+    } else {
+        (false, t)
+    };
+    if negative {
+        panic!("negative BigInt unsupported");
+    }
+    let value = if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16).ok()
+    } else if let Some(oct) = body.strip_prefix("0o").or_else(|| body.strip_prefix("0O")) {
+        u64::from_str_radix(oct, 8).ok()
+    } else if let Some(bin) = body.strip_prefix("0b").or_else(|| body.strip_prefix("0B")) {
+        u64::from_str_radix(bin, 2).ok()
+    } else {
+        u64::from_str_radix(body, 10).ok()
+    };
+    value.unwrap_or_else(|| panic!("invalid BigInt string {:?}", text))
+}
+
+pub fn builtin(name: &str, args: Vec<V>) -> V {
+    match name {
+        "Number.isSafeInteger" => {
+            if args.len() != 1 {
+                panic!("Number.isSafeInteger expects 1 argument");
+            }
+            let ok = match &args[0] {
+                V::Num(n) => *n >= SAFE_MIN && *n <= SAFE_MAX,
+                _ => false,
+            };
+            V::Bool(ok)
+        }
+        "Array.isArray" => {
+            if args.len() != 1 {
+                panic!("Array.isArray expects 1 argument");
+            }
+            V::Bool(matches!(&args[0], V::Arr(_)))
+        }
+        "BigInt" => {
+            if args.len() != 1 {
+                panic!("BigInt expects 1 argument");
+            }
+            let n = match &args[0] {
+                V::Num(n) if *n >= 0 => *n as u64,
+                V::Num(_) => panic!("negative BigInt unsupported"),
+                V::Big(n) => *n,
+                V::Bool(b) => {
+                    if *b {
+                        1
+                    } else {
+                        0
+                    }
+                }
+                V::Str(text) => parse_bigint_str(text),
+                other => panic!("unsupported BigInt argument {}", kind(other)),
+            };
+            V::Big(n)
+        }
+        _ => panic!("unsupported builtin {:?}", name),
+    }
+}
+
+fn encode_str(text: &str, out: &mut String) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn encode_into(v: &V, out: &mut String) {
+    match v {
+        V::U | V::Null => out.push_str("null"),
+        V::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        V::Num(n) => out.push_str(&n.to_string()),
+        V::Big(n) => out.push_str(&n.to_string()),
+        V::Str(s) => encode_str(s, out),
+        V::Arr(a) => {
+            out.push('[');
+            let items = a.borrow();
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                if matches!(item, V::U) {
+                    out.push_str("null");
+                } else {
+                    encode_into(item, out);
+                }
+            }
+            out.push(']');
+        }
+        V::Obj(o) => {
+            out.push('{');
+            let entries = o.borrow();
+            let mut first = true;
+            for (key, value) in entries.iter() {
+                if matches!(value, V::U) {
+                    continue;
+                }
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                encode_str(key, out);
+                out.push(':');
+                encode_into(value, out);
+            }
+            out.push('}');
+        }
+        V::Map(_) => out.push_str("{}"),
+        V::Regex(_) => out.push_str("{}"),
+    }
+}
+
+pub fn encode(v: &V) -> String {
+    let mut out = String::new();
+    encode_into(v, &mut out);
+    out
+}

@@ -1,0 +1,13 @@
+{
+  "copy": "results/plan.json",
+  "frozen_before_any_alternate_arm": true,
+  "frozen_utc": "2026-12-24T13:10:00Z",
+  "label": "exploratory_post_screen_independent_of_primary_failed_selection",
+  "parent_criteria": "../criteria.json",
+  "parent_criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+  "parent_manifest": "results/parent_files_before.json",
+  "parent_manifest_sha256": "508fb193aae1feb49aabe1723143a3a47fc25f18a3d88381bb4ee9975f2c1ef2",
+  "plan_bytes": 3268,
+  "plan_sha256": "53f32ba954fcf96b7e68556e76814cde154516f5c835c399a3eb46fa235ca2f0",
+  "schema": "ozma-j12-policy-alternate-plan-v1"
+}

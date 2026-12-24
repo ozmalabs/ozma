@@ -1,0 +1,20 @@
+{
+  "suite": "worker_only",
+  "ok": true,
+  "addon_loaded_before_worker": false,
+  "worker_exit_code": 0,
+  "worker_stats": {
+    "live_bytes": 5026,
+    "live_strings": 1,
+    "max_live_bytes": 41943040,
+    "max_live_strings": 4096,
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536,
+    "total_generated": 1,
+    "total_generated_bytes": 5026,
+    "total_released": 0,
+    "copied_events": 0
+  },
+  "error": null
+}

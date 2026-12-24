@@ -1,0 +1,533 @@
+{
+  "all_requested_arms_completed": true,
+  "arm_limit_seconds": 4500,
+  "arms": {
+    "default": {
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 238176,
+        "pss_file_kib": 27989,
+        "pss_kib": 266165,
+        "rss_kib": 368228
+      },
+      "checkpoint_count": 65,
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "all_event_count": 515,
+        "compaction_associated_request_bytes_drops": [
+          {
+            "associated_with_extra_request_turn": true,
+            "drop_bytes": 3257145,
+            "from_bytes": 3423717,
+            "from_turn": 62,
+            "to_bytes": 166572,
+            "turn": 63
+          }
+        ],
+        "compaction_complete_count": 1,
+        "compaction_event_count": 2,
+        "compaction_extra_requests": 1,
+        "compaction_start_complete_event_count": 2,
+        "compaction_start_count": 1,
+        "detected_by_request_bytes_drop": true,
+        "detected_events": true,
+        "event_counts": {
+          "session.compaction_complete": 1,
+          "session.compaction_start": 1,
+          "session.truncation": 513
+        },
+        "event_types": [
+          "session.compaction_complete",
+          "session.compaction_start",
+          "session.truncation"
+        ],
+        "events": 2,
+        "first_request_bytes": 56513,
+        "last_request_bytes": 3894395,
+        "legacy_lumped_event_count": 515,
+        "log_lines_total": 123,
+        "log_non_threshold_lines": 2,
+        "log_warning_lines": 1,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 3257145,
+        "observed": true,
+        "other_event_count": 0,
+        "other_request_bytes_drop_count": 5,
+        "other_request_bytes_drops": [
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 215337,
+            "from_bytes": 4172896,
+            "from_turn": 136,
+            "to_bytes": 3957559,
+            "turn": 137
+          },
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 52902,
+            "from_bytes": 3981176,
+            "from_turn": 156,
+            "to_bytes": 3928274,
+            "turn": 157
+          },
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 54902,
+            "from_bytes": 3968948,
+            "from_turn": 275,
+            "to_bytes": 3914046,
+            "turn": 276
+          },
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 54902,
+            "from_bytes": 3953412,
+            "from_turn": 438,
+            "to_bytes": 3898510,
+            "turn": 439
+          },
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 54902,
+            "from_bytes": 3937876,
+            "from_turn": 601,
+            "to_bytes": 3882974,
+            "turn": 602
+          }
+        ],
+        "request_bytes_drop_events": [
+          {
+            "drop_bytes": 3257145,
+            "from_bytes": 3423717,
+            "from_turn": 62,
+            "to_bytes": 166572,
+            "turn": 63
+          },
+          {
+            "drop_bytes": 215337,
+            "from_bytes": 4172896,
+            "from_turn": 136,
+            "to_bytes": 3957559,
+            "turn": 137
+          },
+          {
+            "drop_bytes": 52902,
+            "from_bytes": 3981176,
+            "from_turn": 156,
+            "to_bytes": 3928274,
+            "turn": 157
+          },
+          {
+            "drop_bytes": 54902,
+            "from_bytes": 3968948,
+            "from_turn": 275,
+            "to_bytes": 3914046,
+            "turn": 276
+          },
+          {
+            "drop_bytes": 54902,
+            "from_bytes": 3953412,
+            "from_turn": 438,
+            "to_bytes": 3898510,
+            "turn": 439
+          },
+          {
+            "drop_bytes": 54902,
+            "from_bytes": 3937876,
+            "from_turn": 601,
+            "to_bytes": 3882974,
+            "turn": 602
+          }
+        ],
+        "request_bytes_monotonic_non_decreasing": false,
+        "session_event_lines_scanned": 3767,
+        "truncation_event_count": 513,
+        "unaccounted_extra_requests": 0
+      },
+      "compaction_extra_request_count": 1,
+      "completed": true,
+      "counts_distinct": {
+        "auxiliary_count_tokens_request_count": 0,
+        "auxiliary_requests_separate_from_messages": true,
+        "compaction_extra_request_count": 1,
+        "expected_completion_response_count": 650,
+        "expected_output_marker_count": 650,
+        "expected_server_response_count": 650,
+        "expected_turn_completion_request_count": 650,
+        "extra_provider_request_count": 1,
+        "matched_completion_response_count": 650,
+        "observed_output_marker_count": 650,
+        "other_request_count": 0,
+        "output_marker_count_ok": true,
+        "provider_request_count": 651,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 651,
+        "server_response_generated_count": 651,
+        "total_http_provider_request_count": 651,
+        "total_http_response_delivered_count": 651,
+        "turn_completion_request_count": 650,
+        "unaccounted_extra_provider_request_count": 0
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 1079.143,
+      "failure": null,
+      "failure_detail": null,
+      "finished_at_utc": "2026-12-24T02:06:23.040Z",
+      "fixture": {
+        "fixture_issues_before_shutdown": [],
+        "handled_honestly": true,
+        "issue_count": 0,
+        "issues": []
+      },
+      "last_sample_at_utc": "2026-12-24T02:06:21.246Z",
+      "last_turn_pss_kib": 2778654,
+      "missing_marker_count": 0,
+      "missing_markers_after_compaction": [],
+      "observed_output_markers": 650,
+      "peak_pss_kib": 2781648,
+      "peak_rss_kib": 2888056,
+      "request_response_evidence": {
+        "auxiliary_count_tokens_requests": 0,
+        "extra_provider_requests": 1,
+        "last_request_bytes": 3894395,
+        "last_response_bytes": 52056,
+        "matched_completion_responses": 650,
+        "provider_requests": 651,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_delivered": 651,
+        "server_responses_generated": 651,
+        "turn_completion_requests": 650,
+        "visible_output_markers": 650
+      },
+      "row_count": 650,
+      "started_at_utc": "2026-12-24T01:48:23.269Z",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 650,
+      "turns_requested": 650,
+      "unaccounted_extra_provider_request_count": 0,
+      "visible_markers_checked": 650,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 9,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    "optimize_for_size": {
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 180736,
+        "pss_file_kib": 20906,
+        "pss_kib": 201642,
+        "rss_kib": 311596
+      },
+      "checkpoint_count": 65,
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "all_event_count": 515,
+        "compaction_associated_request_bytes_drops": [
+          {
+            "associated_with_extra_request_turn": true,
+            "drop_bytes": 3257145,
+            "from_bytes": 3423717,
+            "from_turn": 62,
+            "to_bytes": 166572,
+            "turn": 63
+          }
+        ],
+        "compaction_complete_count": 1,
+        "compaction_event_count": 2,
+        "compaction_extra_requests": 1,
+        "compaction_start_complete_event_count": 2,
+        "compaction_start_count": 1,
+        "detected_by_request_bytes_drop": true,
+        "detected_events": true,
+        "event_counts": {
+          "session.compaction_complete": 1,
+          "session.compaction_start": 1,
+          "session.truncation": 513
+        },
+        "event_types": [
+          "session.compaction_complete",
+          "session.compaction_start",
+          "session.truncation"
+        ],
+        "events": 2,
+        "first_request_bytes": 56513,
+        "last_request_bytes": 3894395,
+        "log_lines_total": 123,
+        "log_non_threshold_lines": 2,
+        "log_warning_lines": 1,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 3257145,
+        "observed": true,
+        "other_event_count": 0,
+        "other_request_bytes_drop_count": 5,
+        "other_request_bytes_drops": [
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 215337,
+            "from_bytes": 4172896,
+            "from_turn": 136,
+            "to_bytes": 3957559,
+            "turn": 137
+          },
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 52902,
+            "from_bytes": 3981176,
+            "from_turn": 156,
+            "to_bytes": 3928274,
+            "turn": 157
+          },
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 54902,
+            "from_bytes": 3968948,
+            "from_turn": 275,
+            "to_bytes": 3914046,
+            "turn": 276
+          },
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 54902,
+            "from_bytes": 3953412,
+            "from_turn": 438,
+            "to_bytes": 3898510,
+            "turn": 439
+          },
+          {
+            "associated_with_extra_request_turn": false,
+            "drop_bytes": 54902,
+            "from_bytes": 3937876,
+            "from_turn": 601,
+            "to_bytes": 3882974,
+            "turn": 602
+          }
+        ],
+        "request_bytes_drop_events": [
+          {
+            "drop_bytes": 3257145,
+            "from_bytes": 3423717,
+            "from_turn": 62,
+            "to_bytes": 166572,
+            "turn": 63
+          },
+          {
+            "drop_bytes": 215337,
+            "from_bytes": 4172896,
+            "from_turn": 136,
+            "to_bytes": 3957559,
+            "turn": 137
+          },
+          {
+            "drop_bytes": 52902,
+            "from_bytes": 3981176,
+            "from_turn": 156,
+            "to_bytes": 3928274,
+            "turn": 157
+          },
+          {
+            "drop_bytes": 54902,
+            "from_bytes": 3968948,
+            "from_turn": 275,
+            "to_bytes": 3914046,
+            "turn": 276
+          },
+          {
+            "drop_bytes": 54902,
+            "from_bytes": 3953412,
+            "from_turn": 438,
+            "to_bytes": 3898510,
+            "turn": 439
+          },
+          {
+            "drop_bytes": 54902,
+            "from_bytes": 3937876,
+            "from_turn": 601,
+            "to_bytes": 3882974,
+            "turn": 602
+          }
+        ],
+        "request_bytes_monotonic_non_decreasing": false,
+        "session_event_lines_scanned": 3767,
+        "truncation_event_count": 513,
+        "unaccounted_extra_requests": 0
+      },
+      "compaction_extra_request_count": 1,
+      "completed": true,
+      "counts_distinct": {
+        "auxiliary_count_tokens_request_count": 0,
+        "auxiliary_requests_separate_from_messages": true,
+        "compaction_extra_request_count": 1,
+        "expected_completion_response_count": 650,
+        "expected_output_marker_count": 650,
+        "expected_server_response_count": 650,
+        "expected_turn_completion_request_count": 650,
+        "extra_provider_request_count": 1,
+        "matched_completion_response_count": 650,
+        "observed_output_marker_count": 650,
+        "other_request_count": 0,
+        "output_marker_count_ok": true,
+        "provider_request_count": 651,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 651,
+        "server_response_generated_count": 651,
+        "total_http_provider_request_count": 651,
+        "total_http_response_delivered_count": 651,
+        "turn_completion_request_count": 650,
+        "unaccounted_extra_provider_request_count": 0
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 1654.954,
+      "failure": null,
+      "failure_detail": null,
+      "finished_at_utc": "2026-12-24T02:34:35.271Z",
+      "fixture": {
+        "fixture_issues_before_shutdown": [],
+        "handled_honestly": true,
+        "issue_count": 0,
+        "issues": []
+      },
+      "last_sample_at_utc": "2026-12-24T02:34:33.816Z",
+      "last_turn_pss_kib": 1245664,
+      "missing_marker_count": 0,
+      "missing_markers_after_compaction": [],
+      "observed_output_markers": 650,
+      "peak_pss_kib": 1290280,
+      "peak_rss_kib": 1396360,
+      "request_response_evidence": {
+        "auxiliary_count_tokens_requests": 0,
+        "extra_provider_requests": 1,
+        "last_request_bytes": 3894395,
+        "last_response_bytes": 52056,
+        "matched_completion_responses": 650,
+        "provider_requests": 651,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_delivered": 651,
+        "server_responses_generated": 651,
+        "turn_completion_requests": 650,
+        "visible_output_markers": 650
+      },
+      "row_count": 650,
+      "started_at_utc": "2026-12-24T02:07:00.030Z",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 650,
+      "turns_requested": 650,
+      "unaccounted_extra_provider_request_count": 0,
+      "visible_markers_checked": 650,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 9,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    "optimize_for_size_minus_default": {
+      "compaction_extra_request_count_delta": 0,
+      "elapsed_s_delta": 575.811,
+      "elapsed_s_percent": 53.358,
+      "last_request_bytes_delta": 0,
+      "last_turn_pss_kib_delta": -1532990,
+      "peak_pss_kib_delta": -1491368,
+      "peak_pss_kib_percent": -53.615,
+      "peak_rss_kib_delta": -1491696
+    }
+  },
+  "arms_missing": [],
+  "arms_present": [
+    "default",
+    "optimize_for_size"
+  ],
+  "engine": {
+    "entry": "original npm-loader.js (falls back to official index.js)",
+    "runtime_version": "v24.22.1",
+    "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f"
+  },
+  "integrity_after": {
+    "engine_sha256_after": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+    "package_file_count_after": 316,
+    "package_tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "package_unchanged": true,
+    "pty_engine24_sha256_after": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "pty_engine24_unchanged": true
+  },
+  "limits": [
+    "J12 sustained follow-up under j12/sustained only; earlier evidence and sibling directories were not edited.",
+    "Synthetic deterministic Anthropic Messages loopback model only; no real inference, tools, credentials, GitHub login/token, API key or <redacted>",
+    "Folder confirmation was session-only Yes in a disposable empty directory; no tool grants were issued.",
+    "Each 650-turn arm is capped at 75 minutes and requires clean /exit plus 650 visible markers and separate request/response accounting to be marked complete.",
+    "Compaction/summary provider requests are counted separately from 650 turn-completion requests and must associate with a request-byte drop.",
+    "Fixture exceptions/disconnects are logged explicitly as fixture_issues and are not hidden; incomplete arms preserve partial rows and checkpoints.",
+    "Network denial applies only to the private unshare -Urn user/network namespace of each arm.",
+    "Results describe one Linux x86-64 sample on the pinned official 1.0.63 package and embedded Node 24.22.1 host; no production or live-release claim."
+  ],
+  "lines_per_response": 1000,
+  "max_prompt_tokens_env": 1000000,
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "package": {
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "file_count_before": 316,
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "name": "@github/copilot",
+    "tree_sha256_before": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "version": "1.0.63"
+  },
+  "pty_engine24_read_only": {
+    "expected_sha256": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "relative_path": "../../session/newer/pty_engine24.py",
+    "sha256_before": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8"
+  },
+  "research": "J12 sustained 650-turn PTY trials: embedded Node24 + original npm-loader.js, default vs --optimize-for-size",
+  "sequential_order": [
+    "default",
+    "optimize_for_size"
+  ],
+  "status": "finished",
+  "turns_requested": 650
+}

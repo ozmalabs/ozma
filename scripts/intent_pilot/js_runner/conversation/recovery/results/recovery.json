@@ -1,0 +1,523 @@
+{
+  "cases": [
+    {
+      "cli_reported_retries": null,
+      "cli_retry_notices": 2,
+      "disposable_cleaned": true,
+      "exit_code": 1,
+      "forced_kill": false,
+      "held_request_seen_before_sigint": null,
+      "home_files_created": 7,
+      "id": "401/ozma-js",
+      "injection": "401",
+      "markers": {
+        "auth_error": true,
+        "cancelled_by_user": false,
+        "connection_reset": false,
+        "login_prompt": false,
+        "stream_parse_error": false
+      },
+      "request_auth_headers_present": false,
+      "request_count": 3,
+      "request_shape_ok": true,
+      "request_times_ms": [
+        1416,
+        2482,
+        3503
+      ],
+      "retry_count": 2,
+      "runtime": "ozma-js",
+      "server_errors": 0,
+      "sigint_sent": false,
+      "signal_number": null,
+      "stderr_bytes": 180,
+      "stdout_bytes": 112,
+      "tcp_connections": 3,
+      "timed_out": false,
+      "trusted_folder_persisted": false,
+      "wall_bound_s": 20.0,
+      "wall_ms": 3564,
+      "workdir_unchanged": true
+    },
+    {
+      "cli_reported_retries": null,
+      "cli_retry_notices": 2,
+      "disposable_cleaned": true,
+      "exit_code": 1,
+      "forced_kill": false,
+      "held_request_seen_before_sigint": null,
+      "home_files_created": 7,
+      "id": "401/node22",
+      "injection": "401",
+      "markers": {
+        "auth_error": true,
+        "cancelled_by_user": false,
+        "connection_reset": false,
+        "login_prompt": false,
+        "stream_parse_error": false
+      },
+      "request_auth_headers_present": false,
+      "request_count": 3,
+      "request_shape_ok": true,
+      "request_times_ms": [
+        1139,
+        2196,
+        3218
+      ],
+      "retry_count": 2,
+      "runtime": "node22",
+      "server_errors": 0,
+      "sigint_sent": false,
+      "signal_number": null,
+      "stderr_bytes": 180,
+      "stdout_bytes": 112,
+      "tcp_connections": 3,
+      "timed_out": false,
+      "trusted_folder_persisted": false,
+      "wall_bound_s": 20.0,
+      "wall_ms": 3274,
+      "workdir_unchanged": true
+    },
+    {
+      "cli_reported_retries": 5,
+      "cli_retry_notices": 5,
+      "disposable_cleaned": true,
+      "exit_code": 1,
+      "forced_kill": false,
+      "held_request_seen_before_sigint": null,
+      "home_files_created": 7,
+      "id": "malformed_stream/ozma-js",
+      "injection": "malformed_stream",
+      "markers": {
+        "auth_error": false,
+        "cancelled_by_user": false,
+        "connection_reset": false,
+        "login_prompt": false,
+        "stream_parse_error": true
+      },
+      "request_auth_headers_present": false,
+      "request_count": 6,
+      "request_shape_ok": true,
+      "request_times_ms": [
+        1376,
+        2396,
+        3315,
+        4458,
+        5437,
+        6622
+      ],
+      "retry_count": 5,
+      "runtime": "ozma-js",
+      "server_errors": 0,
+      "sigint_sent": false,
+      "signal_number": null,
+      "stderr_bytes": 238,
+      "stdout_bytes": 325,
+      "tcp_connections": 6,
+      "timed_out": false,
+      "trusted_folder_persisted": false,
+      "wall_bound_s": 20.0,
+      "wall_ms": 7848,
+      "workdir_unchanged": true
+    },
+    {
+      "cli_reported_retries": 5,
+      "cli_retry_notices": 5,
+      "disposable_cleaned": true,
+      "exit_code": 1,
+      "forced_kill": false,
+      "held_request_seen_before_sigint": null,
+      "home_files_created": 7,
+      "id": "malformed_stream/node22",
+      "injection": "malformed_stream",
+      "markers": {
+        "auth_error": false,
+        "cancelled_by_user": false,
+        "connection_reset": false,
+        "login_prompt": false,
+        "stream_parse_error": true
+      },
+      "request_auth_headers_present": false,
+      "request_count": 6,
+      "request_shape_ok": true,
+      "request_times_ms": [
+        1187,
+        2091,
+        3276,
+        4165,
+        5114,
+        6135
+      ],
+      "retry_count": 5,
+      "runtime": "node22",
+      "server_errors": 0,
+      "sigint_sent": false,
+      "signal_number": null,
+      "stderr_bytes": 238,
+      "stdout_bytes": 325,
+      "tcp_connections": 6,
+      "timed_out": false,
+      "trusted_folder_persisted": false,
+      "wall_bound_s": 20.0,
+      "wall_ms": 7097,
+      "workdir_unchanged": true
+    },
+    {
+      "cli_reported_retries": 5,
+      "cli_retry_notices": 5,
+      "disposable_cleaned": true,
+      "exit_code": 1,
+      "forced_kill": false,
+      "held_request_seen_before_sigint": null,
+      "home_files_created": 7,
+      "id": "connection_drop/ozma-js",
+      "injection": "connection_drop",
+      "markers": {
+        "auth_error": false,
+        "cancelled_by_user": false,
+        "connection_reset": true,
+        "login_prompt": false,
+        "stream_parse_error": false
+      },
+      "request_auth_headers_present": false,
+      "request_count": 6,
+      "request_shape_ok": true,
+      "request_times_ms": [
+        1352,
+        2420,
+        3448,
+        4471,
+        5488,
+        6507
+      ],
+      "retry_count": 5,
+      "runtime": "ozma-js",
+      "server_errors": 0,
+      "sigint_sent": false,
+      "signal_number": null,
+      "stderr_bytes": 340,
+      "stdout_bytes": 310,
+      "tcp_connections": 6,
+      "timed_out": false,
+      "trusted_folder_persisted": false,
+      "wall_bound_s": 20.0,
+      "wall_ms": 7576,
+      "workdir_unchanged": true
+    },
+    {
+      "cli_reported_retries": 5,
+      "cli_retry_notices": 5,
+      "disposable_cleaned": true,
+      "exit_code": 1,
+      "forced_kill": false,
+      "held_request_seen_before_sigint": null,
+      "home_files_created": 7,
+      "id": "connection_drop/node22",
+      "injection": "connection_drop",
+      "markers": {
+        "auth_error": false,
+        "cancelled_by_user": false,
+        "connection_reset": true,
+        "login_prompt": false,
+        "stream_parse_error": false
+      },
+      "request_auth_headers_present": false,
+      "request_count": 6,
+      "request_shape_ok": true,
+      "request_times_ms": [
+        1243,
+        2301,
+        3322,
+        4341,
+        5357,
+        6375
+      ],
+      "retry_count": 5,
+      "runtime": "node22",
+      "server_errors": 0,
+      "sigint_sent": false,
+      "signal_number": null,
+      "stderr_bytes": 340,
+      "stdout_bytes": 310,
+      "tcp_connections": 6,
+      "timed_out": false,
+      "trusted_folder_persisted": false,
+      "wall_bound_s": 20.0,
+      "wall_ms": 7433,
+      "workdir_unchanged": true
+    },
+    {
+      "cli_reported_retries": null,
+      "cli_retry_notices": 0,
+      "disposable_cleaned": true,
+      "exit_code": 0,
+      "forced_kill": false,
+      "held_request_seen_before_sigint": true,
+      "home_files_created": 7,
+      "id": "held_ctrl_c/ozma-js",
+      "injection": "held_ctrl_c",
+      "markers": {
+        "auth_error": false,
+        "cancelled_by_user": true,
+        "connection_reset": false,
+        "login_prompt": false,
+        "stream_parse_error": false
+      },
+      "request_auth_headers_present": false,
+      "request_count": 1,
+      "request_shape_ok": true,
+      "request_times_ms": [
+        1335
+      ],
+      "retry_count": 0,
+      "runtime": "ozma-js",
+      "server_errors": 0,
+      "sigint_sent": true,
+      "signal_number": null,
+      "stderr_bytes": 45,
+      "stdout_bytes": 33,
+      "tcp_connections": 1,
+      "timed_out": false,
+      "trusted_folder_persisted": false,
+      "wall_bound_s": 20.0,
+      "wall_ms": 1943,
+      "workdir_unchanged": true
+    },
+    {
+      "cli_reported_retries": null,
+      "cli_retry_notices": 0,
+      "disposable_cleaned": true,
+      "exit_code": 0,
+      "forced_kill": false,
+      "held_request_seen_before_sigint": true,
+      "home_files_created": 7,
+      "id": "held_ctrl_c/node22",
+      "injection": "held_ctrl_c",
+      "markers": {
+        "auth_error": false,
+        "cancelled_by_user": true,
+        "connection_reset": false,
+        "login_prompt": false,
+        "stream_parse_error": false
+      },
+      "request_auth_headers_present": false,
+      "request_count": 1,
+      "request_shape_ok": true,
+      "request_times_ms": [
+        1236
+      ],
+      "retry_count": 0,
+      "runtime": "node22",
+      "server_errors": 0,
+      "sigint_sent": true,
+      "signal_number": null,
+      "stderr_bytes": 45,
+      "stdout_bytes": 33,
+      "tcp_connections": 1,
+      "timed_out": false,
+      "trusted_folder_persisted": false,
+      "wall_bound_s": 20.0,
+      "wall_ms": 1834,
+      "workdir_unchanged": true
+    }
+  ],
+  "comparison": {
+    "all_equal": true,
+    "by_injection": {
+      "401": {
+        "all_equal": true,
+        "cli_retry_notices_equal": true,
+        "exit_behavior_equal": true,
+        "markers_equal": true,
+        "request_count_equal": true,
+        "retry_count_equal": true
+      },
+      "connection_drop": {
+        "all_equal": true,
+        "cli_retry_notices_equal": true,
+        "exit_behavior_equal": true,
+        "markers_equal": true,
+        "request_count_equal": true,
+        "retry_count_equal": true
+      },
+      "held_ctrl_c": {
+        "all_equal": true,
+        "cli_retry_notices_equal": true,
+        "exit_behavior_equal": true,
+        "markers_equal": true,
+        "request_count_equal": true,
+        "retry_count_equal": true
+      },
+      "malformed_stream": {
+        "all_equal": true,
+        "cli_retry_notices_equal": true,
+        "exit_behavior_equal": true,
+        "markers_equal": true,
+        "request_count_equal": true,
+        "retry_count_equal": true
+      }
+    }
+  },
+  "failures": [],
+  "harness": {
+    "credentials_or_grants": false,
+    "disposable_home_and_work_per_case": true,
+    "injections": {
+      "401": "HTTP 401 JSON authentication_error with no Retry-After",
+      "connection_drop": "HTTP 200 text/event-stream headers and one valid message_start event, then TCP RST",
+      "held_ctrl_c": "request recorded then response bytes held; SIGINT sent to process group 500 ms later",
+      "malformed_stream": "HTTP 200 complete text/event-stream body whose first data line is malformed JSON"
+    },
+    "mode": "noninteractive -p prompt with synthetic loopback provider",
+    "model": "claude-sonnet-4.6",
+    "no_ambient_env": true,
+    "prompt_text_stored": false,
+    "sigint_method": "SIGINT to process group 500 ms after request observed while response held, non-TTY stdin",
+    "synthetic_prompt_used": true,
+    "wall_bound_s": 20.0
+  },
+  "limits": [
+    "Separate J11 research only under conversation/recovery/; existing source, preview pins, package tree and sibling artifacts were not edited or replaced.",
+    "Only noninteractive -p mode with one fixed synthetic short prompt, an empty disposable work directory, a fresh disposable HOME and a synthetic loopback Anthropic-format provider were exercised; no real inference, account, credential, tool grant, file edit, GitHub login or ACP session was used.",
+    "Each injection is a single point-in-time failure: 401 JSON without Retry-After, one complete HTTP 200 SSE body with malformed JSON, one HTTP 200 SSE prefix followed by TCP RST, and SIGINT to a non-TTY process group 500 ms after a held request was observed. Other HTTP statuses, timeouts, partial valid streams, TLS failures, retry variants and PTY/raw-mode Ctrl-C are untested.",
+    "SIGINT was sent to the process group without a controlling terminal; a real terminal Ctrl-C byte or PTY foreground-group path could differ.",
+    "Node 22 reference is a separate executable (v22.23.3) running the same unchanged index.js; embedded ozma-js uses libnode v22.22.3. Matching behavior is one local sample, not a cross-version guarantee.",
+    "Timing and retry counts are single-sample observations with a hard 20 s per-case wall bound; they are not latency benchmarks or production safety claims.",
+    "Network denial is enforced only by this probe's private user/network namespace; child environment proxies additionally point to loopback-closed 127.0.0.1:1 with loopback NO_PROXY.",
+    "Stored evidence contains no provider URL/port, raw model prompt, raw stdout/stderr, absolute workspace path, credential or user data."
+  ],
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "package": {
+    "commit": "c440c72e8c",
+    "entry": "index.js",
+    "file_count": 316,
+    "files": {
+      "app.js": {
+        "bytes": 9904363,
+        "sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03"
+      },
+      "index.js": {
+        "bytes": 16030,
+        "sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d"
+      },
+      "npm-loader.js": {
+        "bytes": 1310,
+        "sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b"
+      }
+    },
+    "name": "@github/copilot",
+    "optional_native_package_present": false,
+    "package_tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "package_tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "research": "J11 Copilot 1.0.63 -p error injection and recovery",
+  "runtimes": {
+    "node22": {
+      "reference_version": "v22.23.3",
+      "sha256": "fde6a4bf8d0562f7751d1a2d6cb9b417c4cfe107bbcb0aa3e9a24e125e348f48"
+    },
+    "ozma-js": {
+      "embedded_node_version": "v22.22.3",
+      "invocation": "../../host/target/release/ozma-js",
+      "sha256": "de9338f1909a9a6e142512913c3134570e93d8a9ff4c9481cf49611a0243e928"
+    }
+  },
+  "scope": "Separate research only under conversation/recovery/ using the unchanged official @github/copilot 1.0.63 direct entry index.js; existing preview pins, package tree and sibling artifacts are not edited.",
+  "summary": {
+    "all_cases_within_wall_bound": true,
+    "all_disposable_cleaned": true,
+    "all_request_shapes_ok": true,
+    "all_requests_no_auth_headers": true,
+    "all_runtimes_match": true,
+    "all_workdirs_unchanged": true,
+    "by_injection": {
+      "401": {
+        "node22": {
+          "exit_code": 1,
+          "requests": 3,
+          "retries": 2,
+          "signal_number": null,
+          "timed_out": false,
+          "wall_ms": 3274
+        },
+        "ozma-js": {
+          "exit_code": 1,
+          "requests": 3,
+          "retries": 2,
+          "signal_number": null,
+          "timed_out": false,
+          "wall_ms": 3564
+        }
+      },
+      "connection_drop": {
+        "node22": {
+          "exit_code": 1,
+          "requests": 6,
+          "retries": 5,
+          "signal_number": null,
+          "timed_out": false,
+          "wall_ms": 7433
+        },
+        "ozma-js": {
+          "exit_code": 1,
+          "requests": 6,
+          "retries": 5,
+          "signal_number": null,
+          "timed_out": false,
+          "wall_ms": 7576
+        }
+      },
+      "held_ctrl_c": {
+        "node22": {
+          "exit_code": 0,
+          "requests": 1,
+          "retries": 0,
+          "signal_number": null,
+          "timed_out": false,
+          "wall_ms": 1834
+        },
+        "ozma-js": {
+          "exit_code": 0,
+          "requests": 1,
+          "retries": 0,
+          "signal_number": null,
+          "timed_out": false,
+          "wall_ms": 1943
+        }
+      },
+      "malformed_stream": {
+        "node22": {
+          "exit_code": 1,
+          "requests": 6,
+          "retries": 5,
+          "signal_number": null,
+          "timed_out": false,
+          "wall_ms": 7097
+        },
+        "ozma-js": {
+          "exit_code": 1,
+          "requests": 6,
+          "retries": 5,
+          "signal_number": null,
+          "timed_out": false,
+          "wall_ms": 7848
+        }
+      }
+    },
+    "case_count": 8
+  }
+}

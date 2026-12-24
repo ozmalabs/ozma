@@ -1,0 +1,91 @@
+{
+  "browser": "159.0.8154.6",
+  "projection": {
+    "id": "id",
+    "revision": "revision",
+    "author": "author",
+    "text": "text"
+  },
+  "edges": [
+    {
+      "gesture": "open",
+      "from": "start",
+      "to": "b:3@1,4@1",
+      "responses": 1
+    },
+    {
+      "gesture": "older",
+      "from": "b:3@1,4@1",
+      "to": "b:1@1,2@1,3@1,4@1",
+      "responses": 1
+    },
+    {
+      "gesture": "events",
+      "from": "b:1@1,2@1,3@1,4@1",
+      "to": "b:1@1,2@1,3@2,5@1",
+      "responses": 1
+    },
+    {
+      "gesture": "switch",
+      "from": "b:1@1,2@1,3@2,5@1",
+      "to": "a:3@1,4@1",
+      "responses": 1
+    },
+    {
+      "gesture": "return",
+      "from": "a:3@1,4@1",
+      "to": "b:1@1,2@1,3@2,5@1",
+      "responses": 0
+    }
+  ],
+  "reordered": [
+    {
+      "from": "start",
+      "gesture": "open",
+      "to": "b:3@1,4@1",
+      "responses": 1
+    },
+    {
+      "from": "b:3@1,4@1",
+      "gesture": "switch",
+      "to": "a:3@1,4@1",
+      "responses": 1
+    },
+    {
+      "from": "a:3@1,4@1",
+      "gesture": "return",
+      "to": "b:3@1,4@1",
+      "responses": 0
+    },
+    {
+      "from": "b:3@1,4@1",
+      "gesture": "older",
+      "to": "b:1@1,2@1,3@1,4@1",
+      "responses": 1
+    },
+    {
+      "from": "b:1@1,2@1,3@1,4@1",
+      "gesture": "events",
+      "to": "b:1@1,2@1,3@2,5@1",
+      "responses": 1
+    },
+    {
+      "from": "b:1@1,2@1,3@2,5@1",
+      "gesture": "switch",
+      "to": "a:3@1,4@1",
+      "responses": 0
+    },
+    {
+      "from": "a:3@1,4@1",
+      "gesture": "return",
+      "to": "b:1@1,2@1,3@2,5@1",
+      "responses": 0
+    }
+  ],
+  "fresh_context": true,
+  "duplicate_abstained": true,
+  "heartbeat_excluded": true,
+  "drifted_view": "b:1@1,2@1,3@2,6@1",
+  "drifted_return": "b:1@1,2@1,3@2,6@1",
+  "changed_input_requires_new_evidence": true
+}

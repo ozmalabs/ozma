@@ -1,0 +1,1 @@
+pub fn valid(key:&str)->bool {(1..=32).contains(&key.len()) && key.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c,b'_'|b'-'|b'.'))}

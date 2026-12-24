@@ -1,0 +1,28 @@
+{
+  "arity": 3,
+  "deterministic_repeat": true,
+  "expression_nodes": 23,
+  "generated_bytes": 3053,
+  "generated_fnv1a64": "2b07aa7891fc0888",
+  "generated_sha256": "6d208eb7152af8c85b14010278132c5751e4438d4377c8bd3bb6a89c1632534e",
+  "generator_stdout_repeat_equal": true,
+  "graph_sha256": "68ecc942921ad686d1f07912714d2ff6312b6c21d1498d530621d8fe01836e79",
+  "ok": true,
+  "schema": "ozagia.js-component/2",
+  "source_paste_checks": {
+    "contains_js_body": false,
+    "contains_js_function_signature": false,
+    "contains_js_source_identifier_names": false,
+    "uses_canonical_param_slots": true,
+    "uses_checked_arithmetic": true
+  },
+  "stats": {
+    "add": 2,
+    "literals": 3,
+    "max_expr_depth": 6,
+    "mul": 3,
+    "neg": 2,
+    "param_uses": 6,
+    "sub": 3
+  }
+}

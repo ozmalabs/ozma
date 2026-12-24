@@ -1,0 +1,2759 @@
+{
+  "all_runs_valid": true,
+  "baseline": {
+    "name": "default",
+    "node_options": []
+  },
+  "criteria_schema": "ozma-j12-policy-criteria-v1",
+  "criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+  "lines_per_response": 1000,
+  "live_release_claim": false,
+  "max_prompt_tokens_env": 1000000,
+  "native_ownership_claim": false,
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "no_forced_full_gc": true,
+  "package": {
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "engine": {
+      "entry": "original npm-loader.js",
+      "runtime_version": "v24.22.1",
+      "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+      "unchanged": true
+    },
+    "file_count": 316,
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "phase": "screening",
+  "research": "J12 policy: embedded Node 24 + original npm-loader.js, V8 intermediate memory policy screening and paired evaluation",
+  "runs": [
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 238104,
+        "pss_file_kib": 21048,
+        "pss_kib": 259152,
+        "rss_kib": 368064
+      },
+      "candidate": "hgp20",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 21.975,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 10.24,
+          "load15": 6.29,
+          "load5": 6.94,
+          "runnable_over_total": "7/4483"
+        },
+        "load1_delta": -1.19,
+        "start": {
+          "cpu_count": 24,
+          "load1": 11.43,
+          "load15": 6.27,
+          "load5": 6.92,
+          "runnable_over_total": "13/4497"
+        }
+      },
+      "last_turn_pss_kib": 570394,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [],
+      "observed_output_markers": 20,
+      "order_position": 1,
+      "pair_id": "screen_hgp20",
+      "partial_preserved": false,
+      "peak_pss_kib": 570394,
+      "peak_rss_kib": 687740,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "baseline",
+      "row_count": 20,
+      "run_id": "screen_hgp20_baseline",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 235944,
+        "pss_file_kib": 16937,
+        "pss_kib": 252881,
+        "rss_kib": 366496
+      },
+      "candidate": "hgp20",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 23.037,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 8.85,
+          "load15": 6.29,
+          "load5": 6.88,
+          "runnable_over_total": "4/4361"
+        },
+        "load1_delta": -1.05,
+        "start": {
+          "cpu_count": 24,
+          "load1": 9.9,
+          "load15": 6.29,
+          "load5": 6.93,
+          "runnable_over_total": "6/4485"
+        }
+      },
+      "last_turn_pss_kib": 452928,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [
+        "--heap-growing-percent=20"
+      ],
+      "observed_output_markers": 20,
+      "order_position": 2,
+      "pair_id": "screen_hgp20",
+      "partial_preserved": false,
+      "peak_pss_kib": 452928,
+      "peak_rss_kib": 559668,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=20"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=20"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [
+          "--heap-growing-percent=20"
+        ],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "candidate",
+      "row_count": 20,
+      "run_id": "screen_hgp20_candidate",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 237864,
+        "pss_file_kib": 27546,
+        "pss_kib": 265410,
+        "rss_kib": 368292
+      },
+      "candidate": "hgp50",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 22.337,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 8.6,
+          "load15": 6.34,
+          "load5": 6.99,
+          "runnable_over_total": "6/4467"
+        },
+        "load1_delta": -0.25,
+        "start": {
+          "cpu_count": 24,
+          "load1": 8.85,
+          "load15": 6.29,
+          "load5": 6.88,
+          "runnable_over_total": "5/4360"
+        }
+      },
+      "last_turn_pss_kib": 473453,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [
+        "--heap-growing-percent=50"
+      ],
+      "observed_output_markers": 20,
+      "order_position": 1,
+      "pair_id": "screen_hgp50",
+      "partial_preserved": false,
+      "peak_pss_kib": 475616,
+      "peak_rss_kib": 593248,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [
+          "--heap-growing-percent=50"
+        ],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "candidate",
+      "row_count": 20,
+      "run_id": "screen_hgp50_candidate",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 238432,
+        "pss_file_kib": 20944,
+        "pss_kib": 259376,
+        "rss_kib": 368540
+      },
+      "candidate": "hgp50",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 21.707,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 8.27,
+          "load15": 6.37,
+          "load5": 7.02,
+          "runnable_over_total": "6/4523"
+        },
+        "load1_delta": -0.33,
+        "start": {
+          "cpu_count": 24,
+          "load1": 8.6,
+          "load15": 6.34,
+          "load5": 6.99,
+          "runnable_over_total": "6/4461"
+        }
+      },
+      "last_turn_pss_kib": 625458,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [],
+      "observed_output_markers": 20,
+      "order_position": 2,
+      "pair_id": "screen_hgp50",
+      "partial_preserved": false,
+      "peak_pss_kib": 625458,
+      "peak_rss_kib": 745684,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "baseline",
+      "row_count": 20,
+      "run_id": "screen_hgp50_baseline",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 239236,
+        "pss_file_kib": 14082,
+        "pss_kib": 253318,
+        "rss_kib": 369264
+      },
+      "candidate": "mss8",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 23.568,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 9.97,
+          "load15": 6.55,
+          "load5": 7.52,
+          "runnable_over_total": "12/4562"
+        },
+        "load1_delta": 1.7,
+        "start": {
+          "cpu_count": 24,
+          "load1": 8.27,
+          "load15": 6.37,
+          "load5": 7.02,
+          "runnable_over_total": "7/4522"
+        }
+      },
+      "last_turn_pss_kib": 516775,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [],
+      "observed_output_markers": 20,
+      "order_position": 1,
+      "pair_id": "screen_mss8",
+      "partial_preserved": false,
+      "peak_pss_kib": 525998,
+      "peak_rss_kib": 643852,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "baseline",
+      "row_count": 20,
+      "run_id": "screen_mss8_baseline",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 250288,
+        "pss_file_kib": 15088,
+        "pss_kib": 265376,
+        "rss_kib": 380388
+      },
+      "candidate": "mss8",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 30.988,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 13.86,
+          "load15": 7.0,
+          "load5": 8.76,
+          "runnable_over_total": "5/4495"
+        },
+        "load1_delta": 3.89,
+        "start": {
+          "cpu_count": 24,
+          "load1": 9.97,
+          "load15": 6.55,
+          "load5": 7.52,
+          "runnable_over_total": "17/4561"
+        }
+      },
+      "last_turn_pss_kib": 626294,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [
+        "--max-semi-space-size=8"
+      ],
+      "observed_output_markers": 20,
+      "order_position": 2,
+      "pair_id": "screen_mss8",
+      "partial_preserved": false,
+      "peak_pss_kib": 626294,
+      "peak_rss_kib": 742892,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [
+          "--max-semi-space-size=8"
+        ],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "candidate",
+      "row_count": 20,
+      "run_id": "screen_mss8_candidate",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 203468,
+        "pss_file_kib": 16633,
+        "pss_kib": 220101,
+        "rss_kib": 333452
+      },
+      "candidate": "mss4",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 26.317,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 12.53,
+          "load15": 7.08,
+          "load5": 8.86,
+          "runnable_over_total": "10/4468"
+        },
+        "load1_delta": -1.33,
+        "start": {
+          "cpu_count": 24,
+          "load1": 13.86,
+          "load15": 7.0,
+          "load5": 8.76,
+          "runnable_over_total": "10/4494"
+        }
+      },
+      "last_turn_pss_kib": 612110,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [
+        "--max-semi-space-size=4"
+      ],
+      "observed_output_markers": 20,
+      "order_position": 1,
+      "pair_id": "screen_mss4",
+      "partial_preserved": false,
+      "peak_pss_kib": 616988,
+      "peak_rss_kib": 730128,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--max-semi-space-size=4"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--max-semi-space-size=4"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [
+          "--max-semi-space-size=4"
+        ],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "candidate",
+      "row_count": 20,
+      "run_id": "screen_mss4_candidate",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 244740,
+        "pss_file_kib": 21044,
+        "pss_kib": 265784,
+        "rss_kib": 374824
+      },
+      "candidate": "mss4",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 21.418,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 11.01,
+          "load15": 7.1,
+          "load5": 8.79,
+          "runnable_over_total": "5/4416"
+        },
+        "load1_delta": -1.0,
+        "start": {
+          "cpu_count": 24,
+          "load1": 12.01,
+          "load15": 7.07,
+          "load5": 8.81,
+          "runnable_over_total": "6/4465"
+        }
+      },
+      "last_turn_pss_kib": 509528,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [],
+      "observed_output_markers": 20,
+      "order_position": 2,
+      "pair_id": "screen_mss4",
+      "partial_preserved": false,
+      "peak_pss_kib": 509528,
+      "peak_rss_kib": 623948,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "baseline",
+      "row_count": 20,
+      "run_id": "screen_mss4_baseline",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 237880,
+        "pss_file_kib": 19407,
+        "pss_kib": 257287,
+        "rss_kib": 367928
+      },
+      "candidate": "hgp20_mss8",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 23.026,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 11.28,
+          "load15": 7.2,
+          "load5": 8.99,
+          "runnable_over_total": "7/4487"
+        },
+        "load1_delta": 0.27,
+        "start": {
+          "cpu_count": 24,
+          "load1": 11.01,
+          "load15": 7.1,
+          "load5": 8.79,
+          "runnable_over_total": "7/4442"
+        }
+      },
+      "last_turn_pss_kib": 633648,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [],
+      "observed_output_markers": 20,
+      "order_position": 1,
+      "pair_id": "screen_hgp20_mss8",
+      "partial_preserved": false,
+      "peak_pss_kib": 633648,
+      "peak_rss_kib": 752072,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "baseline",
+      "row_count": 20,
+      "run_id": "screen_hgp20_mss8_baseline",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 210732,
+        "pss_file_kib": 13535,
+        "pss_kib": 224267,
+        "rss_kib": 341212
+      },
+      "candidate": "hgp20_mss8",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 26.33,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 10.81,
+          "load15": 7.29,
+          "load5": 9.09,
+          "runnable_over_total": "8/4437"
+        },
+        "load1_delta": -0.2,
+        "start": {
+          "cpu_count": 24,
+          "load1": 11.01,
+          "load15": 7.21,
+          "load5": 8.97,
+          "runnable_over_total": "7/4496"
+        }
+      },
+      "last_turn_pss_kib": 378027,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [
+        "--heap-growing-percent=20",
+        "--max-semi-space-size=8"
+      ],
+      "observed_output_markers": 20,
+      "order_position": 2,
+      "pair_id": "screen_hgp20_mss8",
+      "partial_preserved": false,
+      "peak_pss_kib": 378027,
+      "peak_rss_kib": 484064,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=20",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=20",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [
+          "--heap-growing-percent=20",
+          "--max-semi-space-size=8"
+        ],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "candidate",
+      "row_count": 20,
+      "run_id": "screen_hgp20_mss8_candidate",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 203572,
+        "pss_file_kib": 17081,
+        "pss_kib": 220653,
+        "rss_kib": 334036
+      },
+      "candidate": "hgp50_mss8",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 23.998,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 9.97,
+          "load15": 7.32,
+          "load5": 9.03,
+          "runnable_over_total": "5/4450"
+        },
+        "load1_delta": -0.84,
+        "start": {
+          "cpu_count": 24,
+          "load1": 10.81,
+          "load15": 7.29,
+          "load5": 9.09,
+          "runnable_over_total": "9/4443"
+        }
+      },
+      "last_turn_pss_kib": 387394,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ],
+      "observed_output_markers": 20,
+      "order_position": 1,
+      "pair_id": "screen_hgp50_mss8",
+      "partial_preserved": false,
+      "peak_pss_kib": 387394,
+      "peak_rss_kib": 505256,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "candidate",
+      "row_count": 20,
+      "run_id": "screen_hgp50_mss8_candidate",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 236820,
+        "pss_file_kib": 14122,
+        "pss_kib": 250942,
+        "rss_kib": 366748
+      },
+      "candidate": "hgp50_mss8",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 22.004,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 9.71,
+          "load15": 7.36,
+          "load5": 9.03,
+          "runnable_over_total": "8/4551"
+        },
+        "load1_delta": -0.26,
+        "start": {
+          "cpu_count": 24,
+          "load1": 9.97,
+          "load15": 7.32,
+          "load5": 9.03,
+          "runnable_over_total": "6/4454"
+        }
+      },
+      "last_turn_pss_kib": 554517,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [],
+      "observed_output_markers": 20,
+      "order_position": 2,
+      "pair_id": "screen_hgp50_mss8",
+      "partial_preserved": false,
+      "peak_pss_kib": 572357,
+      "peak_rss_kib": 692620,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "baseline",
+      "row_count": 20,
+      "run_id": "screen_hgp50_mss8_baseline",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 244156,
+        "pss_file_kib": 14083,
+        "pss_kib": 258239,
+        "rss_kib": 374136
+      },
+      "candidate": "optimize",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 21.205,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 9.48,
+          "load15": 7.39,
+          "load5": 9.01,
+          "runnable_over_total": "5/4433"
+        },
+        "load1_delta": -0.23,
+        "start": {
+          "cpu_count": 24,
+          "load1": 9.71,
+          "load15": 7.36,
+          "load5": 9.03,
+          "runnable_over_total": "8/4548"
+        }
+      },
+      "last_turn_pss_kib": 625915,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [],
+      "observed_output_markers": 20,
+      "order_position": 1,
+      "pair_id": "screen_optimize",
+      "partial_preserved": false,
+      "peak_pss_kib": 625915,
+      "peak_rss_kib": 740700,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "baseline",
+      "row_count": 20,
+      "run_id": "screen_optimize_baseline",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "accounting": {
+        "compaction_event_counts": {},
+        "compaction_request_bytes_drop_events": [],
+        "extra_provider_request_count": 0,
+        "extra_provider_request_turns": [],
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_response_count": 20,
+        "missing_markers": [],
+        "observed_output_markers": 20,
+        "provider_request_count": 20,
+        "request_markers_in_provider_bodies": true,
+        "response_markers_in_server_responses": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20,
+        "turns_requested": 20,
+        "visible_marker_checks_ok": true
+      },
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 179164,
+        "pss_file_kib": 25546,
+        "pss_kib": 204710,
+        "rss_kib": 309940
+      },
+      "candidate": "optimize",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_events": false,
+        "event_counts": {},
+        "events": 0,
+        "first_request_bytes": 56504,
+        "last_request_bytes": 1079876,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_checks": {
+        "checks": {
+          "all_markers": true,
+          "child_inheritance": true,
+          "clean_exit": true,
+          "compaction_recorded": true,
+          "completed": true,
+          "counts_exact": true,
+          "host_load_recorded": true,
+          "loopback_only": true,
+          "no_credentials": true,
+          "no_forced_full_gc": true,
+          "no_tool_grants": true,
+          "prompt_markers": true,
+          "response_markers": true,
+          "token_ceiling_1m": true,
+          "visible_markers": true,
+          "workspace_clean": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "counts_distinct": {
+        "expected_completion_response_count": 20,
+        "expected_output_marker_count": 20,
+        "expected_server_response_count": 20,
+        "expected_turn_completion_request_count": 20,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 20,
+        "observed_output_marker_count": 20,
+        "output_marker_count_ok": true,
+        "provider_request_count": 20,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 20,
+        "turn_completion_request_count": 20
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "elapsed_s": 42.411,
+      "extra_provider_request_turns": [],
+      "failure": null,
+      "forced_full_gc_flags": [],
+      "host_load": {
+        "end": {
+          "cpu_count": 24,
+          "load1": 9.28,
+          "load15": 7.47,
+          "load5": 9.03,
+          "runnable_over_total": "6/4525"
+        },
+        "load1_delta": 0.16,
+        "start": {
+          "cpu_count": 24,
+          "load1": 9.12,
+          "load15": 7.38,
+          "load5": 8.95,
+          "runnable_over_total": "7/4434"
+        }
+      },
+      "last_turn_pss_kib": 299952,
+      "max_prompt_tokens_env": 1000000,
+      "missing_markers": [],
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "no_forced_full_gc": true,
+      "node_options": [
+        "--optimize-for-size"
+      ],
+      "observed_output_markers": 20,
+      "order_position": 2,
+      "pair_id": "screen_optimize",
+      "partial_preserved": false,
+      "peak_pss_kib": 300400,
+      "peak_rss_kib": 418844,
+      "phase": "screening",
+      "process_evidence": {
+        "app_child_has_options": true,
+        "app_child_seen": true,
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--optimize-for-size"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--optimize-for-size"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "expected_node_options": [
+          "--optimize-for-size"
+        ],
+        "loader_has_options": true,
+        "loader_seen": true,
+        "process_count": 2
+      },
+      "request_markers_in_provider_bodies": true,
+      "request_response_evidence": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1079876,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 20,
+        "provider_requests": 20,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 20,
+        "turn_completion_requests": 20,
+        "visible_output_markers": 20
+      },
+      "response_markers_in_server_responses": true,
+      "role": "candidate",
+      "row_count": 20,
+      "run_id": "screen_optimize_candidate",
+      "timed_out": false,
+      "tool_grants": [],
+      "turns_completed": 20,
+      "turns_requested": 20,
+      "visible_marker_checks_ok": true,
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    }
+  ],
+  "runs_completed": 14,
+  "turns_requested": 20
+}

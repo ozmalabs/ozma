@@ -1,0 +1,907 @@
+{
+  "schema": "ozma-js-qualification/v1",
+  "overall_pass": true,
+  "precheck": {
+    "runner_present": true,
+    "host_present": true,
+    "preload_present": true,
+    "addon_present": true,
+    "entry_present": true,
+    "changed_entry_fixture_present": true,
+    "runner_executable": true,
+    "host_executable": true,
+    "entry_sha256_before": "9b9de4a7be02ae81781996213fd21f9d26c84fd0dff2928dc645f8d39d408995",
+    "entry_sha256_expected": "9b9de4a7be02ae81781996213fd21f9d26c84fd0dff2928dc645f8d39d408995",
+    "entry_sha256_matches_expected": true,
+    "pass": true
+  },
+  "entry": {
+    "sha256_expected": "9b9de4a7be02ae81781996213fd21f9d26c84fd0dff2928dc645f8d39d408995",
+    "sha256_before": "9b9de4a7be02ae81781996213fd21f9d26c84fd0dff2928dc645f8d39d408995",
+    "sha256_after": "9b9de4a7be02ae81781996213fd21f9d26c84fd0dff2928dc645f8d39d408995",
+    "unchanged": true,
+    "pinned_match": true,
+    "changed_entry_fixture_sha256": "5d5a0085d315aead4077d2a592a8630af1a43d7689c88e649abab6cd47b6f03f",
+    "changed_entry_fixture_differs_from_pinned": true
+  },
+  "source_integrity": {
+    "package_files_before": 1,
+    "package_files_after": 1,
+    "package_bytes_before": 101,
+    "package_bytes_after": 101,
+    "package_tree_sha256_before": "7fcd3d889e989021e016ccfa6b6359a6349f1cb78b00edc8663933f71c2ec0bf",
+    "package_tree_sha256_after": "7fcd3d889e989021e016ccfa6b6359a6349f1cb78b00edc8663933f71c2ec0bf",
+    "package_tree_unchanged": true,
+    "unchanged": true
+  },
+  "isolation": {
+    "pass": true,
+    "private_home_and_tmpdir_per_run": true,
+    "ambient_env_replaced_by_allowlist": true,
+    "credentials_absent": true,
+    "allowed_env_keys": [
+      "HOME",
+      "TMPDIR",
+      "XDG_CONFIG_HOME",
+      "XDG_CACHE_HOME",
+      "XDG_DATA_HOME",
+      "XDG_STATE_HOME",
+      "PATH",
+      "LANG",
+      "TERM",
+      "COPILOT_AUTO_UPDATE",
+      "COPILOT_OFFLINE",
+      "HTTP_PROXY",
+      "HTTPS_PROXY"
+    ],
+    "offline_env": {
+      "COPILOT_AUTO_UPDATE": "false",
+      "COPILOT_OFFLINE": "true",
+      "HTTP_PROXY": "http://127.0.0.1:1",
+      "HTTPS_PROXY": "http://127.0.0.1:1"
+    },
+    "violations": []
+  },
+  "checks": {
+    "help_version_byte_exact": {
+      "pass": true,
+      "cases": {
+        "help": {
+          "flag": "--help",
+          "pass": true,
+          "modes": {
+            "direct": {
+              "exit_code": 0,
+              "stdout_len": 106,
+              "stdout_sha256": "6d8d40921337b2b303b48b4ce4c6243af6721aa0dbf589e0f61b52b8cb08731f",
+              "stderr_len": 0,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 0.677,
+              "selection": null,
+              "stats": null,
+              "stats_present": false,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            },
+            "disabled": {
+              "exit_code": 0,
+              "stdout_len": 106,
+              "stdout_sha256": "6d8d40921337b2b303b48b4ce4c6243af6721aa0dbf589e0f61b52b8cb08731f",
+              "stderr_len": 60,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 19.282,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null,
+              "stats_present": false,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            },
+            "enabled": {
+              "exit_code": 0,
+              "stdout_len": 106,
+              "stdout_sha256": "6d8d40921337b2b303b48b4ce4c6243af6721aa0dbf589e0f61b52b8cb08731f",
+              "stderr_len": 147,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 19.625,
+              "selection": {
+                "selected": true,
+                "reason": "posix-path-v1"
+              },
+              "stats": {
+                "native_calls": 4,
+                "fallback_calls": 2,
+                "peak_scratch_bytes": 8192
+              },
+              "stats_present": true,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            }
+          },
+          "byte_exact": {
+            "stdout_equal_across_modes": true,
+            "residual_stderr_equal_across_modes": true,
+            "exit_codes_equal_and_zero": true
+          },
+          "identity_hashes": {
+            "stdout_sha256": "6d8d40921337b2b303b48b4ce4c6243af6721aa0dbf589e0f61b52b8cb08731f",
+            "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "option_line_count": 2
+        },
+        "version": {
+          "flag": "--version",
+          "pass": true,
+          "modes": {
+            "direct": {
+              "exit_code": 0,
+              "stdout_len": 22,
+              "stdout_sha256": "5047652352144183547fc63de4e9edc20d2efc7b785fc4ae8b4c748fd0b6d4ac",
+              "stderr_len": 0,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 0.7,
+              "selection": null,
+              "stats": null,
+              "stats_present": false,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            },
+            "disabled": {
+              "exit_code": 0,
+              "stdout_len": 22,
+              "stdout_sha256": "5047652352144183547fc63de4e9edc20d2efc7b785fc4ae8b4c748fd0b6d4ac",
+              "stderr_len": 60,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 19.719,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null,
+              "stats_present": false,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            },
+            "enabled": {
+              "exit_code": 0,
+              "stdout_len": 22,
+              "stdout_sha256": "5047652352144183547fc63de4e9edc20d2efc7b785fc4ae8b4c748fd0b6d4ac",
+              "stderr_len": 147,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 25.046,
+              "selection": {
+                "selected": true,
+                "reason": "posix-path-v1"
+              },
+              "stats": {
+                "native_calls": 4,
+                "fallback_calls": 2,
+                "peak_scratch_bytes": 8192
+              },
+              "stats_present": true,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            }
+          },
+          "byte_exact": {
+            "stdout_equal_across_modes": true,
+            "residual_stderr_equal_across_modes": true,
+            "exit_codes_equal_and_zero": true
+          },
+          "identity_hashes": {
+            "stdout_sha256": "5047652352144183547fc63de4e9edc20d2efc7b785fc4ae8b4c748fd0b6d4ac",
+            "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "version_line": "mock-ozma-host 0.0.0"
+        }
+      }
+    },
+    "attribution_help_diagnostic": {
+      "pass": true,
+      "timed": false,
+      "policy": "posix-path-v1",
+      "same_cli": true,
+      "env": {
+        "OZMA_JS_ATTRIBUTION": "1"
+      },
+      "exit_code": 0,
+      "selection": {
+        "selected": true,
+        "reason": "posix-path-v1"
+      },
+      "stats": {
+        "native_calls": 4,
+        "fallback_calls": 2,
+        "peak_scratch_bytes": 8192
+      },
+      "attribution": {
+        "direct_entry_calls": 3,
+        "direct_dirname_calls": 2,
+        "direct_basename_calls": 1
+      },
+      "constraints": {
+        "direct_entry_calls_positive": true,
+        "direct_dirname_calls_positive": true,
+        "direct_basename_calls_nonnegative": true,
+        "dirname_plus_basename_equals_entry": true,
+        "entry_not_above_native_calls": true
+      },
+      "stdout_sha256": "6d8d40921337b2b303b48b4ce4c6243af6721aa0dbf589e0f61b52b8cb08731f",
+      "direct_help_stdout_sha256": "6d8d40921337b2b303b48b4ce4c6243af6721aa0dbf589e0f61b52b8cb08731f",
+      "stdout_matches_direct_help_byte_exact": true,
+      "residual_stderr_matches_direct_help": true,
+      "isolation": {
+        "private_home_isolated": true,
+        "private_tmpdir_isolated": true,
+        "credentials_absent": true,
+        "ambient_env_replaced": true
+      },
+      "issues": []
+    },
+    "pty_behaviour_proc_maps_stats": {
+      "pass": true,
+      "modes": {
+        "enabled": {
+          "mode": "enabled",
+          "confirmation": true,
+          "resize_redrew_prompt": true,
+          "interrupts_to_exit": 2,
+          "exit_status": 0,
+          "signal": null,
+          "isolation": {
+            "private_home_isolated": true,
+            "private_tmpdir_isolated": true,
+            "credentials_absent": true,
+            "ambient_env_replaced": true
+          },
+          "host_process_count": 1,
+          "same_executable": true,
+          "same_executable_matches_host_binary": true,
+          "addon_mapped": true,
+          "addon_mapping_matches_configured_path": true,
+          "addon_mapped_basenames": [
+            "libozma_dispatch.so"
+          ],
+          "libnode_mapped": false,
+          "process_exe_basenames": [
+            "ozma-js"
+          ],
+          "startup_tree_pss_kib": 113,
+          "markers": {
+            "selection": {
+              "selected": true,
+              "reason": "posix-path-v1"
+            },
+            "stats": {
+              "native_calls": 4,
+              "fallback_calls": 2,
+              "peak_scratch_bytes": 8192
+            },
+            "attribution": null,
+            "stats_present": true,
+            "issues": []
+          },
+          "issues": []
+        },
+        "disabled": {
+          "mode": "disabled",
+          "confirmation": true,
+          "resize_redrew_prompt": true,
+          "interrupts_to_exit": 2,
+          "exit_status": 0,
+          "signal": null,
+          "isolation": {
+            "private_home_isolated": true,
+            "private_tmpdir_isolated": true,
+            "credentials_absent": true,
+            "ambient_env_replaced": true
+          },
+          "host_process_count": 1,
+          "same_executable": true,
+          "same_executable_matches_host_binary": true,
+          "addon_mapped": false,
+          "addon_mapping_matches_configured_path": null,
+          "addon_mapped_basenames": [],
+          "libnode_mapped": false,
+          "process_exe_basenames": [
+            "ozma-js"
+          ],
+          "startup_tree_pss_kib": 122,
+          "markers": {
+            "selection": {
+              "selected": false,
+              "reason": "disabled"
+            },
+            "stats": null,
+            "attribution": null,
+            "stats_present": false,
+            "issues": []
+          },
+          "issues": []
+        },
+        "direct": {
+          "mode": "direct",
+          "confirmation": true,
+          "resize_redrew_prompt": true,
+          "interrupts_to_exit": 2,
+          "exit_status": 0,
+          "signal": null,
+          "isolation": {
+            "private_home_isolated": true,
+            "private_tmpdir_isolated": true,
+            "credentials_absent": true,
+            "ambient_env_replaced": true
+          },
+          "host_process_count": 1,
+          "same_executable": true,
+          "same_executable_matches_host_binary": true,
+          "addon_mapped": false,
+          "addon_mapping_matches_configured_path": null,
+          "addon_mapped_basenames": [],
+          "libnode_mapped": false,
+          "process_exe_basenames": [
+            "ozma-js"
+          ],
+          "startup_tree_pss_kib": 126,
+          "markers": {
+            "selection": null,
+            "stats": null,
+            "attribution": null,
+            "stats_present": false,
+            "issues": []
+          },
+          "issues": []
+        }
+      },
+      "proc_maps": {
+        "same_executable_in_all_modes": true,
+        "addon_mapped_only_enabled": true,
+        "addon_configured_path_matched": true
+      },
+      "stats_required_calls": {
+        "stats_present": true,
+        "native_calls": 4,
+        "fallback_calls": 2,
+        "total_calls": 6,
+        "native_calls_positive": true,
+        "peak_scratch_bytes": 8192,
+        "calls_positive": true
+      }
+    },
+    "negative_controls": {
+      "pass": true,
+      "missing_addon": {
+        "pass": true,
+        "exit_code": 0,
+        "exit_class": "fallback",
+        "selection": {
+          "selected": false,
+          "reason": "addon missing"
+        },
+        "stats": null,
+        "stdout_sha256": "5047652352144183547fc63de4e9edc20d2efc7b785fc4ae8b4c748fd0b6d4ac",
+        "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "elapsed_ms": 18.66,
+        "isolation": {
+          "private_home_isolated": true,
+          "private_tmpdir_isolated": true,
+          "credentials_absent": true,
+          "ambient_env_replaced": true
+        },
+        "issues": []
+      },
+      "changed_entry": {
+        "pass": true,
+        "exit_code": 0,
+        "exit_class": "fallback",
+        "direct_exit_code": 0,
+        "fixture_sha256": "5d5a0085d315aead4077d2a592a8630af1a43d7689c88e649abab6cd47b6f03f",
+        "fixture_differs_from_pinned_entry": true,
+        "selection": {
+          "selected": false,
+          "reason": "entry not eligible"
+        },
+        "stats": null,
+        "stdout_sha256": "1d455bd4c7f9393d0c17ad1f1072741743f8a049df9e13b3097796ff5c624519",
+        "direct_stdout_sha256": "1d455bd4c7f9393d0c17ad1f1072741743f8a049df9e13b3097796ff5c624519",
+        "stdout_matches_direct_byte_exact": true,
+        "residual_stderr_matches_direct": true,
+        "elapsed_ms": 17.996,
+        "isolation": {
+          "private_home_isolated": true,
+          "private_tmpdir_isolated": true,
+          "credentials_absent": true,
+          "ambient_env_replaced": true
+        },
+        "issues": []
+      }
+    },
+    "benchmark_peak_tree_pss_and_wall": {
+      "pass": true,
+      "method": {
+        "roles": {
+          "A": "enabled via ozma-run --stats",
+          "B": "disabled via ozma-run --stats --disable"
+        },
+        "pairs_per_workload": 3,
+        "pair_orders": [
+          "AB",
+          "BA",
+          "AB"
+        ],
+        "workloads": {
+          "help": "non-PTY --help under isolated temporary HOME",
+          "terminal": "PTY confirmation, resize to 32x100, two Ctrl-C interrupts, clean exit"
+        },
+        "peak_tree_pss": "sum of PSS over the launch process and all live descendants, sampled every 2 ms until exit",
+        "wall": "monotonic time from launch to process exit/cleanup wait",
+        "isolated_home_per_run": true,
+        "attribution_env_absent_in_timing_comparisons": true
+      },
+      "workloads": {
+        "help": {
+          "pass": true,
+          "pairs_completed": 3,
+          "order_sequence": [
+            "AB",
+            "BA",
+            "AB"
+          ],
+          "pairs": [
+            {
+              "pair": 1,
+              "order": "AB",
+              "enabled": {
+                "peak_tree_pss_bytes": 5974016,
+                "wall_ms": 19.082,
+                "pss_samples": 8,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 5709824,
+                "wall_ms": 17.235,
+                "pss_samples": 8,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 264192,
+                "wall_ms": 1.848
+              }
+            },
+            {
+              "pair": 2,
+              "order": "BA",
+              "enabled": {
+                "peak_tree_pss_bytes": 5916672,
+                "wall_ms": 18.974,
+                "pss_samples": 8,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 5980160,
+                "wall_ms": 18.021,
+                "pss_samples": 8,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": -63488,
+                "wall_ms": 0.953
+              }
+            },
+            {
+              "pair": 3,
+              "order": "AB",
+              "enabled": {
+                "peak_tree_pss_bytes": 5976064,
+                "wall_ms": 17.763,
+                "pss_samples": 8,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 5981184,
+                "wall_ms": 17.849,
+                "pss_samples": 8,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": -5120,
+                "wall_ms": -0.085
+              }
+            }
+          ],
+          "medians": {
+            "enabled_peak_tree_pss_bytes": 5974016,
+            "disabled_peak_tree_pss_bytes": 5980160,
+            "enabled_wall_ms": 18.974,
+            "disabled_wall_ms": 17.849
+          },
+          "paired_difference_enabled_minus_disabled": {
+            "peak_tree_pss_bytes": [
+              264192,
+              -63488,
+              -5120
+            ],
+            "wall_ms": [
+              1.848,
+              0.953,
+              -0.085
+            ]
+          },
+          "runs": [
+            {
+              "workload": "help",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 19.082,
+              "peak_tree_pss_bytes": 5974016,
+              "pss_samples": 8,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "posix-path-v1"
+              },
+              "stats": {
+                "native_calls": 4,
+                "fallback_calls": 2,
+                "peak_scratch_bytes": 8192
+              }
+            },
+            {
+              "workload": "help",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 17.235,
+              "peak_tree_pss_bytes": 5709824,
+              "pss_samples": 8,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            },
+            {
+              "workload": "help",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 18.021,
+              "peak_tree_pss_bytes": 5980160,
+              "pss_samples": 8,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            },
+            {
+              "workload": "help",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 18.974,
+              "peak_tree_pss_bytes": 5916672,
+              "pss_samples": 8,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "posix-path-v1"
+              },
+              "stats": {
+                "native_calls": 4,
+                "fallback_calls": 2,
+                "peak_scratch_bytes": 8192
+              }
+            },
+            {
+              "workload": "help",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 17.763,
+              "peak_tree_pss_bytes": 5976064,
+              "pss_samples": 8,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "posix-path-v1"
+              },
+              "stats": {
+                "native_calls": 4,
+                "fallback_calls": 2,
+                "peak_scratch_bytes": 8192
+              }
+            },
+            {
+              "workload": "help",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 17.849,
+              "peak_tree_pss_bytes": 5981184,
+              "pss_samples": 8,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            }
+          ]
+        },
+        "terminal": {
+          "pass": true,
+          "pairs_completed": 3,
+          "order_sequence": [
+            "AB",
+            "BA",
+            "AB"
+          ],
+          "pairs": [
+            {
+              "pair": 1,
+              "order": "AB",
+              "enabled": {
+                "peak_tree_pss_bytes": 5975040,
+                "wall_ms": 1121.555,
+                "pss_samples": 469,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 5961728,
+                "wall_ms": 1121.737,
+                "pss_samples": 468,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 13312,
+                "wall_ms": -0.183
+              }
+            },
+            {
+              "pair": 2,
+              "order": "BA",
+              "enabled": {
+                "peak_tree_pss_bytes": 5946368,
+                "wall_ms": 1121.197,
+                "pss_samples": 469,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 5902336,
+                "wall_ms": 1122.615,
+                "pss_samples": 469,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 44032,
+                "wall_ms": -1.418
+              }
+            },
+            {
+              "pair": 3,
+              "order": "AB",
+              "enabled": {
+                "peak_tree_pss_bytes": 5968896,
+                "wall_ms": 1122.285,
+                "pss_samples": 469,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 5971968,
+                "wall_ms": 1123.448,
+                "pss_samples": 468,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": -3072,
+                "wall_ms": -1.164
+              }
+            }
+          ],
+          "medians": {
+            "enabled_peak_tree_pss_bytes": 5968896,
+            "disabled_peak_tree_pss_bytes": 5961728,
+            "enabled_wall_ms": 1121.555,
+            "disabled_wall_ms": 1122.615
+          },
+          "paired_difference_enabled_minus_disabled": {
+            "peak_tree_pss_bytes": [
+              13312,
+              44032,
+              -3072
+            ],
+            "wall_ms": [
+              -0.183,
+              -1.418,
+              -1.164
+            ]
+          },
+          "runs": [
+            {
+              "workload": "terminal",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 1121.555,
+              "peak_tree_pss_bytes": 5975040,
+              "pss_samples": 469,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "posix-path-v1"
+              },
+              "stats": {
+                "native_calls": 4,
+                "fallback_calls": 2,
+                "peak_scratch_bytes": 8192
+              }
+            },
+            {
+              "workload": "terminal",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 1121.737,
+              "peak_tree_pss_bytes": 5961728,
+              "pss_samples": 468,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            },
+            {
+              "workload": "terminal",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 1122.615,
+              "peak_tree_pss_bytes": 5902336,
+              "pss_samples": 469,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            },
+            {
+              "workload": "terminal",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 1121.197,
+              "peak_tree_pss_bytes": 5946368,
+              "pss_samples": 469,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "posix-path-v1"
+              },
+              "stats": {
+                "native_calls": 4,
+                "fallback_calls": 2,
+                "peak_scratch_bytes": 8192
+              }
+            },
+            {
+              "workload": "terminal",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 1122.285,
+              "peak_tree_pss_bytes": 5968896,
+              "pss_samples": 469,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "posix-path-v1"
+              },
+              "stats": {
+                "native_calls": 4,
+                "fallback_calls": 2,
+                "peak_scratch_bytes": 8192
+              }
+            },
+            {
+              "workload": "terminal",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 1123.448,
+              "peak_tree_pss_bytes": 5971968,
+              "pss_samples": 468,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            }
+          ],
+          "terminal_behaviour": {
+            "enabled": [
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              },
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              },
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              }
+            ],
+            "disabled": [
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              },
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              },
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              }
+            ]
+          }
+        }
+      },
+      "claims": {
+        "performance_gain_claimed": false,
+        "memory_reduction_claimed": false,
+        "note": "Raw isolated observations from three alternating AB/BA pairs per workload. No synthetic speedup, memory saving, or performance-gain claim is made; paired differences are reported without significance testing."
+      }
+    }
+  },
+  "issues": [],
+  "mock_harness_self_test": true,
+  "mock_note": "Generated with independent mock artifacts to test harness logic only; all measurements and selections are synthetic mock values, not real Copilot integration results, and no performance gain is claimed."
+}

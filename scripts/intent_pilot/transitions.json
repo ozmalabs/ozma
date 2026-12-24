@@ -1,0 +1,7 @@
+[
+  {"from":"start","gesture":"open","to":"a:3@1,4@1","responses":1},
+  {"from":"a:3@1,4@1","gesture":"older","to":"a:1@1,2@1,3@1,4@1","responses":1},
+  {"from":"a:1@1,2@1,3@1,4@1","gesture":"events","to":"a:1@1,2@1,3@2,5@1","responses":1},
+  {"from":"a:1@1,2@1,3@2,5@1","gesture":"switch","to":"b:3@1,4@1","responses":1},
+  {"from":"b:3@1,4@1","gesture":"return","to":"a:1@1,2@1,3@2,5@1","responses":0}
+]

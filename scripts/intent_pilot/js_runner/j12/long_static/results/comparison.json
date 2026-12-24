@@ -1,0 +1,1956 @@
+{
+  "app_child_flag_inheritance": {
+    "all_samples": [
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 1
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 2
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 3
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 4
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 5
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 6
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 7
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 8
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 9
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 10
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 11
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 12
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 13
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 14
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 15
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 16
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 17
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 18
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 19
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 20
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 21
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 22
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 23
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 24
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 25
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 26
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 27
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 28
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 29
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 30
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 31
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 32
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 33
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 34
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 35
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 36
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 37
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 38
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 39
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 40
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 41
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 42
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 43
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 44
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 45
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 46
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 47
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 48
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 49
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 50
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 51
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 52
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 53
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 54
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 55
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 56
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 57
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 58
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 59
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 60
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 61
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 62
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 63
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 64
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 65
+      },
+      {
+        "entries": [
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "npm-loader.js"
+          },
+          {
+            "all_expected_options_present": true,
+            "exe_basename": "ozma-js",
+            "node_options_present": [
+              "--heap-growing-percent=50",
+              "--max-semi-space-size=8"
+            ],
+            "script_basename": "index.js"
+          }
+        ],
+        "process_count": 2,
+        "sample_index": 66
+      }
+    ],
+    "all_samples_app_child_has_options": true,
+    "all_samples_loader_has_options": true,
+    "baseline_sample": {
+      "entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [
+            "--heap-growing-percent=50",
+            "--max-semi-space-size=8"
+          ],
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [
+            "--heap-growing-percent=50",
+            "--max-semi-space-size=8"
+          ],
+          "script_basename": "index.js"
+        }
+      ],
+      "process_count": 2,
+      "sample_index": 1
+    },
+    "child_inherited_options": true,
+    "expected_node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "sample_count": 66,
+    "samples_with_app_child": 66,
+    "samples_with_loader": 66
+  },
+  "candidate": {
+    "name": "hgp50_mss8",
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "other_candidates": false,
+    "source": "frozen hgp50_mss8 flags from primary/alternate policy work",
+    "tuning": false
+  },
+  "candidate_report": {
+    "arm": "hgp50_mss8",
+    "completed": true,
+    "elapsed_s": 1107.012,
+    "last_request_bytes": 3894395,
+    "last_response_bytes": 52056,
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "path": "results/long_static_hgp50_mss8.json",
+    "turns_completed": 650
+  },
+  "cleanup": {
+    "candidate_close": {
+      "clean": true,
+      "eof_seen": true,
+      "exit_status": 0,
+      "method": "/exit",
+      "signal": null
+    },
+    "candidate_workspace": {
+      "disposable_cleaned": true,
+      "empty_at_start": true,
+      "home_files_created": 9,
+      "session_only_folder_confirmation": true,
+      "trusted_folder_persisted": false,
+      "workdir_unchanged": true
+    },
+    "fixture": {
+      "fixture_issues_before_shutdown": [],
+      "handled_honestly": true,
+      "issue_count": 0,
+      "issues": []
+    },
+    "package_engine_pty_integrity_after": {
+      "engine_sha256_after": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+      "package_file_count_after": 316,
+      "package_tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+      "package_unchanged": true,
+      "pty_engine24_sha256_after": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+      "pty_engine24_unchanged": true
+    },
+    "partial_preserved": false,
+    "sibling_files_after": {
+      "files_checked": 3,
+      "mismatched": [],
+      "missing": [],
+      "ok": true,
+      "scope": "reused sustained.py, existing sustained_default.json reference and read-only pty_engine24.py hashes only; concurrently active sibling files are not claimed."
+    },
+    "sibling_files_before": {
+      "files_checked": 3,
+      "mismatched": [],
+      "missing": [],
+      "ok": true,
+      "scope": "reused sustained.py, existing sustained_default.json reference and read-only pty_engine24.py hashes only; concurrently active sibling files are not claimed."
+    }
+  },
+  "compaction_truncation_separately": {
+    "all_event_count_equal": true,
+    "compaction_associated_drops_equal": true,
+    "compaction_complete_count_equal": true,
+    "compaction_event_count_equal": true,
+    "compaction_start_count_equal": true,
+    "default": {
+      "all_event_count": 515,
+      "compaction_associated_drops_sha256": "97e5bd9f050d4e4821bf815f2be031be4129f72acfbbb02fdcec9e026e2d30a1",
+      "compaction_associated_request_bytes_drops": [
+        {
+          "associated_with_extra_request_turn": true,
+          "drop_bytes": 3257145,
+          "from_bytes": 3423717,
+          "from_turn": 62,
+          "to_bytes": 166572,
+          "turn": 63
+        }
+      ],
+      "compaction_complete_count": 1,
+      "compaction_event_count": 2,
+      "compaction_extra_request_count": 1,
+      "compaction_start_count": 1,
+      "event_counts": {
+        "session.compaction_complete": 1,
+        "session.compaction_start": 1,
+        "session.truncation": 513
+      },
+      "extra_provider_request_count": 1,
+      "first_request_bytes": 56513,
+      "last_request_bytes": 3894395,
+      "max_request_bytes_drop": 3257145,
+      "other_event_count": 0,
+      "other_request_bytes_drop_count": 5,
+      "other_request_bytes_drops_sha256": "98b9c20127a044f96070a01eec88bb1e02602650b8c45a2be655afd3ecc36879",
+      "request_bytes_drop_event_count": 6,
+      "request_bytes_monotonic_non_decreasing": false,
+      "truncation_event_count": 513,
+      "unaccounted_extra_provider_request_count": 0
+    },
+    "event_counts_equal": true,
+    "extra_request_accounting_equal": true,
+    "hgp50_mss8": {
+      "all_event_count": 515,
+      "compaction_associated_drops_sha256": "97e5bd9f050d4e4821bf815f2be031be4129f72acfbbb02fdcec9e026e2d30a1",
+      "compaction_associated_request_bytes_drops": [
+        {
+          "associated_with_extra_request_turn": true,
+          "drop_bytes": 3257145,
+          "from_bytes": 3423717,
+          "from_turn": 62,
+          "to_bytes": 166572,
+          "turn": 63
+        }
+      ],
+      "compaction_complete_count": 1,
+      "compaction_event_count": 2,
+      "compaction_extra_request_count": 1,
+      "compaction_start_count": 1,
+      "event_counts": {
+        "session.compaction_complete": 1,
+        "session.compaction_start": 1,
+        "session.truncation": 513
+      },
+      "extra_provider_request_count": 1,
+      "first_request_bytes": 56513,
+      "last_request_bytes": 3894395,
+      "max_request_bytes_drop": 3257145,
+      "other_event_count": 0,
+      "other_request_bytes_drop_count": 5,
+      "other_request_bytes_drops_sha256": "98b9c20127a044f96070a01eec88bb1e02602650b8c45a2be655afd3ecc36879",
+      "request_bytes_drop_event_count": 6,
+      "request_bytes_monotonic_non_decreasing": false,
+      "truncation_event_count": 513,
+      "unaccounted_extra_provider_request_count": 0
+    },
+    "note": "Compaction (start/complete) and truncation event counts are reported separately; request-byte drops separate compaction-associated from other drops.",
+    "other_request_bytes_drops_equal": true,
+    "truncation_event_count_equal": true
+  },
+  "constraints": {
+    "no_commits": true,
+    "no_default_rerun": true,
+    "no_forced_full_gc": true,
+    "no_live_release_claim": true,
+    "no_native_ownership_claim": true,
+    "no_other_candidates": true,
+    "no_sibling_edits": true,
+    "one_long_run_only": true
+  },
+  "correctness": {
+    "all_candidate_checks_ok": true,
+    "checks": {
+      "candidate_app_child_flag_inheritance": true,
+      "candidate_clean_exit": true,
+      "candidate_compaction_truncation_accounted": true,
+      "candidate_completed": true,
+      "candidate_credentials_absent": true,
+      "candidate_fixture_issue_count_zero": true,
+      "candidate_loopback_only": true,
+      "candidate_no_missing_markers": true,
+      "candidate_no_tool_grants": true,
+      "candidate_package_engine_pty_unchanged": true,
+      "candidate_request_response_counts_exact": true,
+      "candidate_turns_650": true,
+      "candidate_visible_markers_650": true,
+      "candidate_workspace_clean": true,
+      "host_load_recorded": true,
+      "same_turn_markers_match_default": true,
+      "sibling_files_unchanged": true
+    }
+  },
+  "elapsed": {
+    "default_s": 1079.143,
+    "delta_s": 27.869,
+    "hgp50_mss8_s": 1107.012,
+    "percent": 2.583
+  },
+  "frozen": {
+    "pty_engine24_sha256": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "reference_default_sha256": "842210dddb3c9d5398ffd2e84e0482a1d71347a1fa711d1d966527ff5cf8689f",
+    "sustained_py_sha256": "e2a538e3ab789c03bb6634099c425e847522becffa4acea9e61484ceb370a8ca"
+  },
+  "host_load": {
+    "cpu_count": 24,
+    "load15_first": 8.69,
+    "load15_last": 6.68,
+    "load15_max": 8.69,
+    "load15_mean": 7.96,
+    "load15_median": 8.22,
+    "load15_min": 6.68,
+    "load1_first": 5.63,
+    "load1_last": 3.43,
+    "load1_max": 9.58,
+    "load1_mean": 6.39,
+    "load1_median": 6.26,
+    "load1_min": 3.28,
+    "load5_first": 7.75,
+    "load5_last": 4.95,
+    "load5_max": 8.11,
+    "load5_mean": 7.04,
+    "load5_median": 7.31,
+    "load5_min": 4.95,
+    "method": "background <path> sampling during single run",
+    "note": "Shared busy host load is concurrent and uncontrolled; record only, not a controlled benchmark.",
+    "runnable_over_total_first": "4/4369",
+    "runnable_over_total_last": "4/4209",
+    "runnable_over_total_max": "28/4401",
+    "sample_count": 112,
+    "sampling_interval_s": 10.0
+  },
+  "label": "independent_long_validation_hgp50_mss8",
+  "limitations": [
+    "Single new hgp50_mss8 long run compared with the single existing default report from ../sustained/results/sustained_default.json; default was not rerun.",
+    "Single-run exploratory validation only: no repeats, no statistical significance or production/live-release claim; concurrent shared-host load is recorded but uncontrolled.",
+    "Default reference and this run occurred at different times under different concurrent host load; timing and memory differences are observational.",
+    "Synthetic deterministic Anthropic-format loopback provider only; no real inference, accounts, credentials, tool grants or external network.",
+    "Compaction start/complete events and session.truncation events are counted separately; truncation count is not the same as compaction count.",
+    "V8 tuning only; no native backing/ownership change is claimed.",
+    "Results apply only to this pinned Linux x86-64 Copilot 1.0.63 package and embedded Node 24.22.1 host."
+  ],
+  "memory": {
+    "default": {
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 238176,
+        "pss_file_kib": 27989,
+        "pss_kib": 266165,
+        "rss_kib": 368228
+      },
+      "last_turn_pss_anon_kib": 2734512,
+      "last_turn_pss_file_kib": 44142,
+      "last_turn_pss_kib": 2778654,
+      "last_turn_rss_kib": 2870156,
+      "peak_pss_anon_kib": 2752412,
+      "peak_pss_file_kib": 88874,
+      "peak_pss_kib": 2781648,
+      "peak_rss_kib": 2888056,
+      "row_count": 650
+    },
+    "delta_candidate_minus_default": {
+      "peak_pss_anon_kib_delta": -1149988,
+      "peak_pss_anon_kib_percent": -41.781,
+      "peak_pss_file_kib_delta": 360,
+      "peak_pss_file_kib_percent": 0.405,
+      "peak_pss_kib_delta": -1089990,
+      "peak_pss_kib_percent": -39.185,
+      "peak_rss_kib_delta": -1149612,
+      "peak_rss_kib_percent": -39.806
+    },
+    "hgp50_mss8": {
+      "baseline_memory": {
+        "processes": 2,
+        "pss_anon_kib": 205836,
+        "pss_file_kib": 21219,
+        "pss_kib": 227055,
+        "rss_kib": 336264
+      },
+      "last_turn_pss_anon_kib": 1540140,
+      "last_turn_pss_file_kib": 89222,
+      "last_turn_pss_kib": 1629362,
+      "last_turn_rss_kib": 1676160,
+      "peak_pss_anon_kib": 1602424,
+      "peak_pss_file_kib": 89234,
+      "peak_pss_kib": 1691658,
+      "peak_rss_kib": 1738444,
+      "row_count": 650
+    }
+  },
+  "plan_sha256": "0014325793cc317c4e237fd7ab6716b8a950c78059e8fc8b3e8f6d1f8fc052c4",
+  "reference_default": {
+    "arm": "default",
+    "completed": true,
+    "elapsed_s": 1079.143,
+    "node_options": [],
+    "path": "../sustained/results/sustained_default.json",
+    "rerun_default": false,
+    "sha256": "842210dddb3c9d5398ffd2e84e0482a1d71347a1fa711d1d966527ff5cf8689f",
+    "turns_completed": 650
+  },
+  "same_turn_markers_bytes": {
+    "all_same_turn_markers_match": true,
+    "candidate_missing_markers": [],
+    "candidate_row_count": 650,
+    "candidate_visible_markers": 650,
+    "default_missing_markers": [],
+    "default_row_count": 650,
+    "default_visible_markers": 650,
+    "expected_650_turn_indices": true,
+    "last_request_bytes_candidate": 3894395,
+    "last_request_bytes_default": 3894395,
+    "last_response_bytes_candidate": 52056,
+    "last_response_bytes_default": 52056,
+    "marker_matching_turn_count": 650,
+    "marker_mismatch_turns": [],
+    "request_bytes_identical_all_turns": true,
+    "request_bytes_matching_turn_count": 650,
+    "request_bytes_mismatch_turns": [],
+    "request_markers_in_provider_bodies_candidate": true,
+    "request_markers_in_provider_bodies_default": true,
+    "response_bytes_identical_all_turns": true,
+    "response_bytes_matching_turn_count": 650,
+    "response_bytes_mismatch_turns": [],
+    "response_markers_in_server_responses_candidate": true,
+    "response_markers_in_server_responses_default": true,
+    "turns_compared": 650
+  },
+  "schema": "ozma-j12-long-static-comparison-v1",
+  "workload": {
+    "arm_limit_s": 4500,
+    "checkpoint_every": 10,
+    "credentials": false,
+    "engine": "unchanged embedded Node24 ozma-js host",
+    "isolation": "unshare -Urn disposable loopback-only namespace per arm",
+    "lines_per_response": 1000,
+    "loader": "unchanged official Copilot 1.0.63 npm-loader.js via ../../session/newer/pty_engine24.py loopback-only environment",
+    "max_output_tokens_env": 32000,
+    "max_prompt_tokens_env": 1000000,
+    "method": "reuse ../sustained/sustained.py run_arm read-only in-process (constants configured in memory only; sibling file unchanged)",
+    "settle_s": 0.02,
+    "tool_grants": false,
+    "turns": 650
+  }
+}

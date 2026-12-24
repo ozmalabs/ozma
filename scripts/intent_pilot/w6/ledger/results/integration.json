@@ -1,0 +1,2023 @@
+{
+  "generated_at": "2026-12-23T23:19:48.531923+00:00",
+  "browser_only": false,
+  "binary": "w6-view",
+  "paths": [
+    "/history?channel=a",
+    "/history?channel=a&cursor=older",
+    "/events?channel=a&after=0",
+    "/history?channel=b"
+  ],
+  "browser": {
+    "engine": "159.0.8154.6"
+  },
+  "native_modes": [
+    "native",
+    "package"
+  ],
+  "missing_observables": [
+    {
+      "where": "native.native.open",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.native.older",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.native.events",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.native.b",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.native.return",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.package.open",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.package.older",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.package.events",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.package.b",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    },
+    {
+      "where": "native.package.return",
+      "observable": "AT-SPI aria-live polite/atomic announcement metadata",
+      "detail": "no direct AT-SPI equivalent is asserted by this ledger"
+    }
+  ],
+  "browser_limits": [
+    "sequence number and next cursor are not rendered in the W6 DOM or CDP AX tree; they are compared through verify.EXPECTED and server responses",
+    "tenant is not rendered in the W6 UI; it is compared through verify.EXPECTED and server responses",
+    "the browser listitem AX nodes have empty accessible names; their text is reconstructed from child StaticText nodes"
+  ],
+  "checks": [
+    {
+      "name": "browser.workflow_completed",
+      "ok": true
+    },
+    {
+      "name": "browser.engine",
+      "ok": true
+    },
+    {
+      "name": "browser.requests",
+      "ok": true
+    },
+    {
+      "name": "browser.states_complete",
+      "ok": true
+    },
+    {
+      "name": "browser.open.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.open.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.open.status",
+      "ok": true
+    },
+    {
+      "name": "browser.open.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.open.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.open.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.older.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.older.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.older.status",
+      "ok": true
+    },
+    {
+      "name": "browser.older.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.older.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.older.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.events.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.events.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.events.status",
+      "ok": true
+    },
+    {
+      "name": "browser.events.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.events.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.events.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.b.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.b.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.b.status",
+      "ok": true
+    },
+    {
+      "name": "browser.b.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.b.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.b.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.return.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.return.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.return.status",
+      "ok": true
+    },
+    {
+      "name": "browser.return.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.return.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.return.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.requests_unchanged_before_interaction",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.single_fresh_request",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.rows_unchanged",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.status",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.native.probe_errors",
+      "ok": true
+    },
+    {
+      "name": "native.native.no_stdout_greeting",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase_sequence",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.open",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.older",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.events",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.b",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.return",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.restore",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.restored_b",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.restored_a",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.disable",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.denied_a",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.denied_older",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.denied_events",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.denied_b",
+      "ok": true
+    },
+    {
+      "name": "native.native.requests.phase.quit",
+      "ok": true
+    },
+    {
+      "name": "native.native.replies_complete",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.open.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.open.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.older.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.older.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.events.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.events.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.b.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.b.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.return.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.return.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.handoff.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.handoff.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.restore.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.restore.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.restored_b.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.restored_b.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.restored_a.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.restored_a.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.disable.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.disable.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.denied_a.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.denied_a.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.denied_older.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.denied_older.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.denied_events.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.denied_events.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.denied_b.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.denied_b.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.quit.keys",
+      "ok": true
+    },
+    {
+      "name": "native.native.reply.quit.types",
+      "ok": true
+    },
+    {
+      "name": "native.native.open.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.open.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.open.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.open.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.native.open.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.native.open.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.open.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.open.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.older.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.older.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.older.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.older.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.native.older.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.native.older.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.older.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.older.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.events.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.events.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.events.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.events.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.native.events.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.native.events.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.events.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.events.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.b.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.b.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.b.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.b.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.native.b.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.native.b.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.b.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.b.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.return.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.return.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.return.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.return.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.native.return.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.native.return.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.return.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.return.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.native.handoff.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.handoff.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.handoff.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.handoff.snapshot_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.native.handoff.anchor_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.native.handoff.focus_restore",
+      "ok": true
+    },
+    {
+      "name": "native.native.restore.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.restore.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.restore.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.restore.snapshot_revalidated",
+      "ok": true
+    },
+    {
+      "name": "native.native.restored_b.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.restored_b.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.restored_b.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.restored_b.snapshot_after_restore",
+      "ok": true
+    },
+    {
+      "name": "native.native.restored_a.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.restored_a.error",
+      "ok": true
+    },
+    {
+      "name": "native.native.restored_a.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.restored_a.snapshot_after_restore",
+      "ok": true
+    },
+    {
+      "name": "native.native.disable.ok",
+      "ok": true
+    },
+    {
+      "name": "native.native.disable.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.disable.snapshot_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.native.disable.anchor_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.native.disable.focus_restore",
+      "ok": true
+    },
+    {
+      "name": "native.native.disable.error_null",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_a.denied",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_a.snapshot_none",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_a.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_a.error_present",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_older.denied",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_older.snapshot_none",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_older.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_older.error_present",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_events.denied",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_events.snapshot_none",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_events.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_events.error_present",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_b.denied",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_b.snapshot_none",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_b.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.native.denied_b.error_present",
+      "ok": true
+    },
+    {
+      "name": "native.native.no_input_replay_after_disable",
+      "ok": true
+    },
+    {
+      "name": "native.native.quit_returncode",
+      "ok": true
+    },
+    {
+      "name": "native.native.no_extra_stdout",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.available",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.open.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.older.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.events.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.b.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.return.focused_node_vs_reply",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.restore.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.restore.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.handoff.controls_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.handoff.restore_control_enabled_focused",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.handoff.quit_control_enabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.handoff.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.handoff.focused_restore",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.handoff.rows_hidden",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.handoff.reply_snapshot_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.disable.controls_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.disable.restore_control_enabled_focused",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.disable.quit_control_enabled",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.disable.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.disable.focused_restore",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.disable.rows_hidden",
+      "ok": true
+    },
+    {
+      "name": "native.native.atspi.disable.reply_snapshot_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.package.probe_errors",
+      "ok": true
+    },
+    {
+      "name": "native.package.no_stdout_greeting",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase_sequence",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.open",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.older",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.events",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.b",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.return",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.restore",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.restored_b",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.restored_a",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.disable",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.denied_a",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.denied_older",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.denied_events",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.denied_b",
+      "ok": true
+    },
+    {
+      "name": "native.package.requests.phase.quit",
+      "ok": true
+    },
+    {
+      "name": "native.package.replies_complete",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.open.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.open.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.older.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.older.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.events.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.events.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.b.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.b.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.return.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.return.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.handoff.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.handoff.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.restore.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.restore.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.restored_b.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.restored_b.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.restored_a.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.restored_a.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.disable.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.disable.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.denied_a.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.denied_a.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.denied_older.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.denied_older.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.denied_events.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.denied_events.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.denied_b.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.denied_b.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.quit.keys",
+      "ok": true
+    },
+    {
+      "name": "native.package.reply.quit.types",
+      "ok": true
+    },
+    {
+      "name": "native.package.open.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.open.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.open.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.open.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.package.open.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.package.open.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.open.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.open.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.older.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.older.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.older.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.older.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.package.older.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.package.older.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.older.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.older.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.events.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.events.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.events.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.events.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.package.events.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.package.events.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.events.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.events.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.b.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.b.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.b.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.b.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.package.b.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.package.b.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.b.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.b.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.return.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.return.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.return.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.return.snapshot",
+      "ok": true
+    },
+    {
+      "name": "native.package.return.focus_type",
+      "ok": true
+    },
+    {
+      "name": "native.package.return.anchor_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.return.selection_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.return.focus_vs_browser",
+      "ok": true
+    },
+    {
+      "name": "native.package.handoff.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.handoff.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.handoff.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.handoff.snapshot_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.package.handoff.anchor_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.package.handoff.focus_restore",
+      "ok": true
+    },
+    {
+      "name": "native.package.restore.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.restore.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.restore.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.restore.snapshot_revalidated",
+      "ok": true
+    },
+    {
+      "name": "native.package.restored_b.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.restored_b.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.restored_b.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.restored_b.snapshot_after_restore",
+      "ok": true
+    },
+    {
+      "name": "native.package.restored_a.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.restored_a.error",
+      "ok": true
+    },
+    {
+      "name": "native.package.restored_a.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.restored_a.snapshot_after_restore",
+      "ok": true
+    },
+    {
+      "name": "native.package.disable.ok",
+      "ok": true
+    },
+    {
+      "name": "native.package.disable.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.disable.snapshot_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.package.disable.anchor_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.package.disable.focus_restore",
+      "ok": true
+    },
+    {
+      "name": "native.package.disable.error_null",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_a.denied",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_a.snapshot_none",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_a.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_a.error_present",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_older.denied",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_older.snapshot_none",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_older.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_older.error_present",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_events.denied",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_events.snapshot_none",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_events.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_events.error_present",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_b.denied",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_b.snapshot_none",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_b.handoff",
+      "ok": true
+    },
+    {
+      "name": "native.package.denied_b.error_present",
+      "ok": true
+    },
+    {
+      "name": "native.package.no_input_replay_after_disable",
+      "ok": true
+    },
+    {
+      "name": "native.package.quit_returncode",
+      "ok": true
+    },
+    {
+      "name": "native.package.no_extra_stdout",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.available",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.open.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.older.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.events.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.b.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.shell_button_names",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.unexpected_buttons",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.button_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.button_pressed",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.heading.Demo channels",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.landmark.navigation",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.landmark.main",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.return.focused_node_vs_reply",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.restore.listitems",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.restore.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.handoff.controls_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.handoff.restore_control_enabled_focused",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.handoff.quit_control_enabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.handoff.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.handoff.focused_restore",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.handoff.rows_hidden",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.handoff.reply_snapshot_cleared",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.disable.controls_disabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.disable.restore_control_enabled_focused",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.disable.quit_control_enabled",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.disable.status_text",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.disable.focused_restore",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.disable.rows_hidden",
+      "ok": true
+    },
+    {
+      "name": "native.package.atspi.disable.reply_snapshot_cleared",
+      "ok": true
+    },
+    {
+      "name": "modes.protocol_replies_parity",
+      "ok": true
+    },
+    {
+      "name": "modes.atspi_semantics_parity",
+      "ok": true
+    }
+  ],
+  "passed": true,
+  "complete": false
+}

@@ -1,0 +1,4110 @@
+{
+  "artifact_scan": {
+    "marker_names": [
+      "content",
+      "draft",
+      "secret"
+    ],
+    "other_generated_files": {
+      "found": [],
+      "passed": true,
+      "scanned": []
+    },
+    "passed": true,
+    "report_markers_found": [],
+    "report_sanitized": true
+  },
+  "cases": [
+    {
+      "case": "w6_unmodified_control:chromium",
+      "checks": {
+        "components_once": true,
+        "controls_subpack_candidate": true,
+        "exact_api_requests": true,
+        "message_list_subpack_candidate": true,
+        "no_live_adapter_inferred": true,
+        "no_post_requests": true,
+        "page_loaded_once": true,
+        "rows_match_oracle": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "candidate_live_access": false,
+        "component_matches": {
+          "channel-controls": "offline-candidate",
+          "message-list": "offline-candidate"
+        },
+        "post_requests": 0,
+        "rows": [
+          {
+            "id": 3,
+            "revision": 1,
+            "text": "a-3"
+          },
+          {
+            "id": 4,
+            "revision": 1,
+            "text": "a-4"
+          }
+        ],
+        "server_route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/history": 1
+        }
+      },
+      "passed": true,
+      "row": 1
+    },
+    {
+      "case": "w6_unmodified_control:firefox",
+      "checks": {
+        "components_once": true,
+        "controls_subpack_candidate": true,
+        "exact_api_requests": true,
+        "message_list_subpack_candidate": true,
+        "no_live_adapter_inferred": true,
+        "no_post_requests": true,
+        "page_loaded_once": true,
+        "rows_match_oracle": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "candidate_live_access": false,
+        "component_matches": {
+          "channel-controls": "offline-candidate",
+          "message-list": "offline-candidate"
+        },
+        "post_requests": 0,
+        "rows": [
+          {
+            "id": 3,
+            "revision": 1,
+            "text": "a-3"
+          },
+          {
+            "id": 4,
+            "revision": 1,
+            "text": "a-4"
+          }
+        ],
+        "server_route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        }
+      },
+      "passed": true,
+      "row": 1
+    },
+    {
+      "case": "changed_lazy_chunk_same_route:chromium",
+      "checks": {
+        "chunk_bytes_changed": true,
+        "dependent_l1_evidence_invalidated": true,
+        "lazy_chunk_loaded_changed": true,
+        "lazy_chunk_loaded_original": true,
+        "no_live_adapter_inferred": true,
+        "route_unchanged": true,
+        "unrelated_component_still_candidate": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "evidence_stage_1": {
+          "components": {
+            "/components/channel-controls.css": "sha256:0ed423fe343715a64df6fc34835cf4fe6aff3fcdcc45fe62d344603f76a3253e",
+            "/components/message-list.css": "sha256:d7466b5814b02680d8853e9b9f0445f47e5d5a2d77dbeb9158209d2f05397080",
+            "/components/message-list.js": "sha256:55c761b41940e981b51d57f5fbf4cc8656614ec62cbda077733103747a9c39b9"
+          },
+          "digest": "sha256:9007ef86a8770a2ebc3ae1fd4c525f124dcb6f7090e22093834748c11c7e7f4e",
+          "document": "sha256:446d9df54316a133e56c9879f7665e16f68a93ee57c0e0c840e771066d1c4c8f",
+          "lazy_chunk_route": "/components/message-list.js",
+          "route": "/e2/lazy.html"
+        },
+        "evidence_stage_2": {
+          "components": {
+            "/components/channel-controls.css": "sha256:0ed423fe343715a64df6fc34835cf4fe6aff3fcdcc45fe62d344603f76a3253e",
+            "/components/message-list.css": "sha256:d7466b5814b02680d8853e9b9f0445f47e5d5a2d77dbeb9158209d2f05397080",
+            "/components/message-list.js": "sha256:ba69b6e1e501102df29cb6ad3388e99ef5f62087802ebe2ab4faada55ccb7356"
+          },
+          "digest": "sha256:c36b7043fa0160e5afa09f92b4f2ef95a9db2cceade9b4bb81f74cd900b3c0d6",
+          "document": "sha256:446d9df54316a133e56c9879f7665e16f68a93ee57c0e0c840e771066d1c4c8f",
+          "lazy_chunk_route": "/components/message-list.js",
+          "route": "/e2/lazy.html"
+        },
+        "matches_stage_1": {
+          "channel-controls": "offline-candidate",
+          "message-list": "offline-candidate"
+        },
+        "matches_stage_2": {
+          "channel-controls": "offline-candidate",
+          "message-list": "engine"
+        },
+        "requests_stage_1": [
+          "/e2/lazy.html",
+          "/components/channel-controls.css",
+          "/components/message-list.css",
+          "/components/message-list.js"
+        ],
+        "requests_stage_2": [
+          "/e2/lazy.html",
+          "/components/channel-controls.css",
+          "/components/message-list.css",
+          "/components/message-list.js"
+        ]
+      },
+      "passed": true,
+      "row": 1
+    },
+    {
+      "case": "changed_lazy_chunk_same_route:firefox",
+      "checks": {
+        "chunk_bytes_changed": true,
+        "dependent_l1_evidence_invalidated": true,
+        "lazy_chunk_loaded_changed": true,
+        "lazy_chunk_loaded_original": true,
+        "no_live_adapter_inferred": true,
+        "route_unchanged": true,
+        "unrelated_component_still_candidate": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "evidence_stage_1": {
+          "components": {
+            "/components/channel-controls.css": "sha256:0ed423fe343715a64df6fc34835cf4fe6aff3fcdcc45fe62d344603f76a3253e",
+            "/components/message-list.css": "sha256:d7466b5814b02680d8853e9b9f0445f47e5d5a2d77dbeb9158209d2f05397080",
+            "/components/message-list.js": "sha256:55c761b41940e981b51d57f5fbf4cc8656614ec62cbda077733103747a9c39b9"
+          },
+          "digest": "sha256:9007ef86a8770a2ebc3ae1fd4c525f124dcb6f7090e22093834748c11c7e7f4e",
+          "document": "sha256:446d9df54316a133e56c9879f7665e16f68a93ee57c0e0c840e771066d1c4c8f",
+          "lazy_chunk_route": "/components/message-list.js",
+          "route": "/e2/lazy.html"
+        },
+        "evidence_stage_2": {
+          "components": {
+            "/components/channel-controls.css": "sha256:0ed423fe343715a64df6fc34835cf4fe6aff3fcdcc45fe62d344603f76a3253e",
+            "/components/message-list.css": "sha256:d7466b5814b02680d8853e9b9f0445f47e5d5a2d77dbeb9158209d2f05397080",
+            "/components/message-list.js": "sha256:ba69b6e1e501102df29cb6ad3388e99ef5f62087802ebe2ab4faada55ccb7356"
+          },
+          "digest": "sha256:c36b7043fa0160e5afa09f92b4f2ef95a9db2cceade9b4bb81f74cd900b3c0d6",
+          "document": "sha256:446d9df54316a133e56c9879f7665e16f68a93ee57c0e0c840e771066d1c4c8f",
+          "lazy_chunk_route": "/components/message-list.js",
+          "route": "/e2/lazy.html"
+        },
+        "matches_stage_1": {
+          "channel-controls": "offline-candidate",
+          "message-list": "offline-candidate"
+        },
+        "matches_stage_2": {
+          "channel-controls": "offline-candidate",
+          "message-list": "engine"
+        },
+        "requests_stage_1": [
+          "/e2/lazy.html",
+          "/components/channel-controls.css",
+          "/components/message-list.css",
+          "/components/message-list.js",
+          "/favicon.ico"
+        ],
+        "requests_stage_2": [
+          "/e2/lazy.html",
+          "/components/channel-controls.css",
+          "/components/message-list.css",
+          "/components/message-list.js",
+          "/favicon.ico"
+        ]
+      },
+      "passed": true,
+      "row": 1
+    },
+    {
+      "case": "changed_worker_same_route:chromium",
+      "checks": {
+        "dependent_l1_evidence_invalidated": true,
+        "no_live_adapter_inferred": true,
+        "route_unchanged": true,
+        "worker_bytes_changed": true,
+        "worker_ran_v1": true,
+        "worker_ran_v2": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "requests": [
+          "/e2/worker.html",
+          "/components/e2-worker.js"
+        ],
+        "rows_text": "Worker: worker-3-v1\nWorker: worker-4-v1",
+        "status": {
+          "error": null,
+          "ready": true,
+          "version": "v1"
+        },
+        "v2": {
+          "requests": [
+            "/e2/worker.html",
+            "/components/e2-worker.js",
+            "/favicon.ico"
+          ],
+          "rows_text": "Worker: worker-3-changed\nWorker: worker-4-changed",
+          "status": {
+            "error": null,
+            "ready": true,
+            "version": "v2"
+          },
+          "worker_hash": "sha256:fb8997375027e66ad63cef47905d5869f09a366f5de6c78e62d765f419737fb8",
+          "worker_requests": [
+            "/components/e2-worker.js"
+          ]
+        },
+        "worker_hash": "sha256:fa4a9a9b8cd9aad83e573453f108f32d229dde98e1a585552b18b975a99aad0d",
+        "worker_requests": [
+          "/components/e2-worker.js"
+        ]
+      },
+      "passed": true,
+      "row": 1
+    },
+    {
+      "case": "changed_worker_same_route:firefox",
+      "checks": {
+        "dependent_l1_evidence_invalidated": true,
+        "no_live_adapter_inferred": true,
+        "route_unchanged": true,
+        "worker_bytes_changed": true,
+        "worker_ran_v1": true,
+        "worker_ran_v2": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "requests": [
+          "/e2/worker.html",
+          "/components/e2-worker.js",
+          "/favicon.ico"
+        ],
+        "rows_text": "Worker: worker-3-v1\nWorker: worker-4-v1",
+        "status": {
+          "error": null,
+          "ready": true,
+          "version": "v1"
+        },
+        "v2": {
+          "requests": [
+            "/e2/worker.html",
+            "/components/e2-worker.js",
+            "/favicon.ico"
+          ],
+          "rows_text": "Worker: worker-3-changed\nWorker: worker-4-changed",
+          "status": {
+            "error": null,
+            "ready": true,
+            "version": "v2"
+          },
+          "worker_hash": "sha256:fb8997375027e66ad63cef47905d5869f09a366f5de6c78e62d765f419737fb8",
+          "worker_requests": [
+            "/components/e2-worker.js"
+          ]
+        },
+        "worker_hash": "sha256:fa4a9a9b8cd9aad83e573453f108f32d229dde98e1a585552b18b975a99aad0d",
+        "worker_requests": [
+          "/components/e2-worker.js"
+        ]
+      },
+      "passed": true,
+      "row": 1
+    },
+    {
+      "case": "declared_bindings_survive_chunk_and_worker_change",
+      "checks": {
+        "native_exact_api_requests": true,
+        "native_no_post": true,
+        "native_snapshots_match_oracle": true,
+        "package_exact_api_requests": true,
+        "package_no_post": true,
+        "package_snapshots_match_oracle": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "api_targets": [
+            "/history?channel=a",
+            "/history?channel=a&cursor=older",
+            "/events?channel=a&after=0",
+            "/history?channel=b"
+          ],
+          "elapsed_s": 0.003,
+          "returncode": 0,
+          "stderr": ""
+        },
+        "package": {
+          "api_targets": [
+            "/history?channel=a",
+            "/history?channel=a&cursor=older",
+            "/events?channel=a&after=0",
+            "/history?channel=b"
+          ],
+          "elapsed_s": 0.002,
+          "returncode": 0,
+          "stderr": ""
+        }
+      },
+      "passed": true,
+      "row": 1
+    },
+    {
+      "case": "rust_cli_collect:duplicate_cursor",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_exact_requests": true,
+        "native_no_full_page": true,
+        "native_no_post": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_exact_requests": true,
+        "package_no_full_page": true,
+        "package_no_post": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "elapsed_s": 0.002,
+          "returncode": 1,
+          "stderr": "intent-pilot: older history must terminate pagination",
+          "targets": [
+            "/history?channel=a",
+            "/history?channel=a&cursor=older"
+          ]
+        },
+        "package": {
+          "elapsed_s": 0.002,
+          "returncode": 1,
+          "stderr": "intent-pilot: older history must terminate pagination",
+          "targets": [
+            "/history?channel=a",
+            "/history?channel=a&cursor=older"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_cli_collect:duplicate_row",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_exact_requests": true,
+        "native_no_full_page": true,
+        "native_no_post": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_exact_requests": true,
+        "package_no_full_page": true,
+        "package_no_post": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "elapsed_s": 0.002,
+          "returncode": 1,
+          "stderr": "intent-pilot: older page duplicates an existing row",
+          "targets": [
+            "/history?channel=a",
+            "/history?channel=a&cursor=older"
+          ]
+        },
+        "package": {
+          "elapsed_s": 0.002,
+          "returncode": 1,
+          "stderr": "intent-pilot: older page duplicates an existing row",
+          "targets": [
+            "/history?channel=a",
+            "/history?channel=a&cursor=older"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_cli_collect:generation_gap",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_exact_requests": true,
+        "native_no_full_page": true,
+        "native_no_post": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_exact_requests": true,
+        "package_no_full_page": true,
+        "package_no_post": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "elapsed_s": 0.002,
+          "returncode": 1,
+          "stderr": "intent-pilot: event sequence gap or duplicate",
+          "targets": [
+            "/history?channel=a",
+            "/history?channel=a&cursor=older",
+            "/events?channel=a&after=0"
+          ]
+        },
+        "package": {
+          "elapsed_s": 0.002,
+          "returncode": 1,
+          "stderr": "intent-pilot: event sequence gap or duplicate",
+          "targets": [
+            "/history?channel=a",
+            "/history?channel=a&cursor=older",
+            "/events?channel=a&after=0"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_cli_delete_row_and_remount_consistency",
+      "checks": {
+        "native_delete_cached_return_no_stale": true,
+        "native_delete_selected_row_removed": true,
+        "native_matches_oracle": true,
+        "native_no_post": true,
+        "package_delete_cached_return_no_stale": true,
+        "package_delete_selected_row_removed": true,
+        "package_matches_oracle": true,
+        "package_no_post": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "elapsed_s": 0.002,
+          "returncode": 0,
+          "rows_after_events": [
+            1,
+            2,
+            3,
+            5
+          ],
+          "rows_cached_return": [
+            1,
+            2,
+            3,
+            5
+          ]
+        },
+        "package": {
+          "elapsed_s": 0.003,
+          "returncode": 0,
+          "rows_after_events": [
+            1,
+            2,
+            3,
+            5
+          ],
+          "rows_cached_return": [
+            1,
+            2,
+            3,
+            5
+          ]
+        }
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "w6_duplicate_cursor:chromium",
+      "checks": {
+        "duplicate_cursor_rejected": true,
+        "fresh_read_adds_older_rows_once": true,
+        "fresh_read_required_after_failure": true,
+        "no_duplicate_rows_after_fresh": true,
+        "no_duplicate_rows_after_rejection": true,
+        "no_post": true,
+        "no_retry_after_failure": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=a&cursor=older",
+          "/history?channel=a&cursor=older"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "ids_after_failure": [
+          3,
+          4
+        ],
+        "ids_after_fresh": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "w6_generation_gap:chromium",
+      "checks": {
+        "fresh_events_apply": true,
+        "fresh_events_revision": true,
+        "fresh_read_required_after_failure": true,
+        "gap_rejected_atomically": true,
+        "no_duplicate_rows_after_fresh": true,
+        "no_duplicate_rows_after_rejection": true,
+        "no_post": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/events?channel=a&after=0",
+          "/events?channel=a&after=0"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "ids_fresh": [
+          3,
+          5
+        ],
+        "ids_rejected": [
+          3,
+          4
+        ]
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "w6_reorder_identical_labels:chromium",
+      "checks": {
+        "fresh_read_requested": true,
+        "identical_labels_present": true,
+        "initial_ids": true,
+        "no_duplicate_rows": true,
+        "no_post": true,
+        "old_target_detached": true,
+        "reordered_ids_after_fresh_read": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "new_ids": [
+          4,
+          3
+        ],
+        "old_ids": [
+          3,
+          4
+        ],
+        "stale_handle_error": true
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "w6_delete_selected_and_remount:chromium",
+      "checks": {
+        "focus_on_verified_control": false,
+        "no_duplicate_event_requests": true,
+        "no_post": true,
+        "remount_fresh_status": true,
+        "remount_no_duplicate_rows": true,
+        "selected_row_deleted": true,
+        "stale_selected_target_detached": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "after_delete": {
+          "active": "",
+          "ids": [
+            3,
+            5
+          ],
+          "oldSelectedConnected": false
+        },
+        "api_targets": [
+          "/history?channel=a",
+          "/events?channel=a&after=0",
+          "/events?channel=a&after=3"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "remount_ids": [
+          3,
+          5
+        ]
+      },
+      "passed": false,
+      "row": 2
+    },
+    {
+      "case": "w6_duplicate_cursor:firefox",
+      "checks": {
+        "duplicate_cursor_rejected": true,
+        "fresh_read_adds_older_rows_once": true,
+        "fresh_read_required_after_failure": true,
+        "no_duplicate_rows_after_fresh": true,
+        "no_duplicate_rows_after_rejection": true,
+        "no_post": true,
+        "no_retry_after_failure": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=a&cursor=older",
+          "/history?channel=a&cursor=older"
+        ],
+        "browser": "firefox-146.0.1",
+        "ids_after_failure": [
+          3,
+          4
+        ],
+        "ids_after_fresh": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "w6_generation_gap:firefox",
+      "checks": {
+        "fresh_events_apply": true,
+        "fresh_events_revision": true,
+        "fresh_read_required_after_failure": true,
+        "gap_rejected_atomically": true,
+        "no_duplicate_rows_after_fresh": true,
+        "no_duplicate_rows_after_rejection": true,
+        "no_post": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/events?channel=a&after=0",
+          "/events?channel=a&after=0"
+        ],
+        "browser": "firefox-146.0.1",
+        "ids_fresh": [
+          3,
+          5
+        ],
+        "ids_rejected": [
+          3,
+          4
+        ]
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "w6_reorder_identical_labels:firefox",
+      "checks": {
+        "fresh_read_requested": true,
+        "identical_labels_present": true,
+        "initial_ids": true,
+        "no_duplicate_rows": true,
+        "no_post": true,
+        "old_target_detached": true,
+        "reordered_ids_after_fresh_read": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "new_ids": [
+          4,
+          3
+        ],
+        "old_ids": [
+          3,
+          4
+        ],
+        "stale_handle_error": true
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "w6_delete_selected_and_remount:firefox",
+      "checks": {
+        "focus_on_verified_control": false,
+        "no_duplicate_event_requests": true,
+        "no_post": true,
+        "remount_fresh_status": true,
+        "remount_no_duplicate_rows": true,
+        "selected_row_deleted": true,
+        "stale_selected_target_detached": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "after_delete": {
+          "active": "",
+          "ids": [
+            3,
+            5
+          ],
+          "oldSelectedConnected": false
+        },
+        "api_targets": [
+          "/history?channel=a",
+          "/events?channel=a&after=0",
+          "/events?channel=a&after=3"
+        ],
+        "browser": "firefox-146.0.1",
+        "remount_ids": [
+          3,
+          5
+        ]
+      },
+      "passed": false,
+      "row": 2
+    },
+    {
+      "case": "rust_cli_foreign_tenant_response",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_exact_request": true,
+        "native_foreign_tenant_rejected": true,
+        "native_no_post": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_exact_request": true,
+        "package_foreign_tenant_rejected": true,
+        "package_no_post": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "elapsed_s": 0.002,
+          "returncode": 1,
+          "stderr": "intent-pilot: response tenant does not match session tenant",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "elapsed_s": 0.002,
+          "returncode": 1,
+          "stderr": "intent-pilot: response tenant does not match session tenant",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "lifecycle_delayed_switch-tenant:chromium",
+      "checks": {
+        "after_action_no_old_profile_request": true,
+        "initial_rows_loaded": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "late_result_not_painted": true,
+        "lifecycle_status_set": true,
+        "new_session_only_fresh_rows": true,
+        "new_session_requests_correct_profile": true,
+        "no_cross_profile_requests": true,
+        "no_post_requests": true,
+        "old_rows_disappear_immediately": true,
+        "server_requests_not_retried": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "action": "switch-tenant",
+        "after_late": {
+          "lastOutcome": {
+            "result": "dropped-stale-generation",
+            "ticket": 2
+          },
+          "rows": [],
+          "stats": {
+            "denied": 0,
+            "droppedLate": 1,
+            "painted": 1,
+            "rejected": 0,
+            "started": 2
+          },
+          "status": "tenant-switched:one-other:other"
+        },
+        "browser": "chromium-159.0.8154.6",
+        "history_request_profiles": [
+          "one",
+          "one",
+          "one-other"
+        ],
+        "history_request_targets": [
+          "/e2/api/history?channel=a&tenant=demo",
+          "/e2/api/history?channel=b&tenant=demo",
+          "/e2/api/history?channel=a&tenant=other"
+        ],
+        "history_request_tenants": [
+          "demo",
+          "demo",
+          "other"
+        ],
+        "immediate": {
+          "cacheKeys": [],
+          "rows": [],
+          "status": "tenant-switched:one-other:other"
+        },
+        "initial_rows": 2,
+        "new_request_targets": [
+          "/e2/api/history?channel=a&tenant=other"
+        ]
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "lifecycle_delayed_logout:chromium",
+      "checks": {
+        "after_action_no_old_profile_request": true,
+        "initial_rows_loaded": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "late_result_not_painted": true,
+        "lifecycle_status_set": true,
+        "new_session_only_fresh_rows": true,
+        "new_session_requests_correct_profile": true,
+        "no_cross_profile_requests": true,
+        "no_post_requests": true,
+        "old_rows_disappear_immediately": true,
+        "server_requests_not_retried": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "action": "logout",
+        "after_late": {
+          "lastOutcome": {
+            "result": "dropped-stale-generation",
+            "ticket": 2
+          },
+          "rows": [],
+          "stats": {
+            "denied": 0,
+            "droppedLate": 1,
+            "painted": 1,
+            "rejected": 0,
+            "started": 2
+          },
+          "status": "logged-out"
+        },
+        "browser": "chromium-159.0.8154.6",
+        "history_request_profiles": [
+          "one",
+          "one"
+        ],
+        "history_request_targets": [
+          "/e2/api/history?channel=a&tenant=demo",
+          "/e2/api/history?channel=b&tenant=demo"
+        ],
+        "history_request_tenants": [
+          "demo",
+          "demo"
+        ],
+        "immediate": {
+          "cacheKeys": [],
+          "rows": [],
+          "status": "logged-out"
+        },
+        "initial_rows": 2,
+        "new_request_targets": []
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "lifecycle_delayed_revoke:chromium",
+      "checks": {
+        "after_action_no_old_profile_request": true,
+        "initial_rows_loaded": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "late_result_not_painted": true,
+        "lifecycle_status_set": true,
+        "new_session_only_fresh_rows": true,
+        "new_session_requests_correct_profile": true,
+        "no_cross_profile_requests": true,
+        "no_post_requests": true,
+        "old_rows_disappear_immediately": true,
+        "server_requests_not_retried": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "action": "revoke",
+        "after_late": {
+          "lastOutcome": {
+            "result": "dropped-stale-generation",
+            "ticket": 2
+          },
+          "rows": [],
+          "stats": {
+            "denied": 0,
+            "droppedLate": 1,
+            "painted": 1,
+            "rejected": 0,
+            "started": 2
+          },
+          "status": "revoked"
+        },
+        "browser": "chromium-159.0.8154.6",
+        "history_request_profiles": [
+          "one",
+          "one"
+        ],
+        "history_request_targets": [
+          "/e2/api/history?channel=a&tenant=demo",
+          "/e2/api/history?channel=b&tenant=demo"
+        ],
+        "history_request_tenants": [
+          "demo",
+          "demo"
+        ],
+        "immediate": {
+          "cacheKeys": [],
+          "rows": [],
+          "status": "revoked"
+        },
+        "initial_rows": 2,
+        "new_request_targets": []
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "lifecycle_delayed_disable:chromium",
+      "checks": {
+        "after_action_no_old_profile_request": true,
+        "initial_rows_loaded": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "late_result_not_painted": true,
+        "lifecycle_status_set": true,
+        "new_session_only_fresh_rows": true,
+        "new_session_requests_correct_profile": true,
+        "no_cross_profile_requests": true,
+        "no_post_requests": true,
+        "old_rows_disappear_immediately": true,
+        "server_requests_not_retried": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "action": "disable",
+        "after_late": {
+          "lastOutcome": {
+            "result": "dropped-stale-generation",
+            "ticket": 2
+          },
+          "rows": [],
+          "stats": {
+            "denied": 0,
+            "droppedLate": 1,
+            "painted": 1,
+            "rejected": 0,
+            "started": 2
+          },
+          "status": "disabled"
+        },
+        "browser": "chromium-159.0.8154.6",
+        "history_request_profiles": [
+          "one",
+          "one"
+        ],
+        "history_request_targets": [
+          "/e2/api/history?channel=a&tenant=demo",
+          "/e2/api/history?channel=b&tenant=demo"
+        ],
+        "history_request_tenants": [
+          "demo",
+          "demo"
+        ],
+        "immediate": {
+          "cacheKeys": [],
+          "rows": [],
+          "status": "disabled"
+        },
+        "initial_rows": 2,
+        "new_request_targets": []
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "lifecycle_delayed_switch-tenant:firefox",
+      "checks": {
+        "after_action_no_old_profile_request": true,
+        "initial_rows_loaded": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "late_result_not_painted": true,
+        "lifecycle_status_set": true,
+        "new_session_only_fresh_rows": true,
+        "new_session_requests_correct_profile": true,
+        "no_cross_profile_requests": true,
+        "no_post_requests": true,
+        "old_rows_disappear_immediately": true,
+        "server_requests_not_retried": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "action": "switch-tenant",
+        "after_late": {
+          "lastOutcome": {
+            "result": "dropped-stale-generation",
+            "ticket": 2
+          },
+          "rows": [],
+          "stats": {
+            "denied": 0,
+            "droppedLate": 1,
+            "painted": 1,
+            "rejected": 0,
+            "started": 2
+          },
+          "status": "tenant-switched:one-other:other"
+        },
+        "browser": "firefox-146.0.1",
+        "history_request_profiles": [
+          "one",
+          "one",
+          "one-other"
+        ],
+        "history_request_targets": [
+          "/e2/api/history?channel=a&tenant=demo",
+          "/e2/api/history?channel=b&tenant=demo",
+          "/e2/api/history?channel=a&tenant=other"
+        ],
+        "history_request_tenants": [
+          "demo",
+          "demo",
+          "other"
+        ],
+        "immediate": {
+          "cacheKeys": [],
+          "rows": [],
+          "status": "tenant-switched:one-other:other"
+        },
+        "initial_rows": 2,
+        "new_request_targets": [
+          "/e2/api/history?channel=a&tenant=other"
+        ]
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "lifecycle_delayed_logout:firefox",
+      "checks": {
+        "after_action_no_old_profile_request": true,
+        "initial_rows_loaded": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "late_result_not_painted": true,
+        "lifecycle_status_set": true,
+        "new_session_only_fresh_rows": true,
+        "new_session_requests_correct_profile": true,
+        "no_cross_profile_requests": true,
+        "no_post_requests": true,
+        "old_rows_disappear_immediately": true,
+        "server_requests_not_retried": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "action": "logout",
+        "after_late": {
+          "lastOutcome": {
+            "result": "dropped-stale-generation",
+            "ticket": 2
+          },
+          "rows": [],
+          "stats": {
+            "denied": 0,
+            "droppedLate": 1,
+            "painted": 1,
+            "rejected": 0,
+            "started": 2
+          },
+          "status": "logged-out"
+        },
+        "browser": "firefox-146.0.1",
+        "history_request_profiles": [
+          "one",
+          "one"
+        ],
+        "history_request_targets": [
+          "/e2/api/history?channel=a&tenant=demo",
+          "/e2/api/history?channel=b&tenant=demo"
+        ],
+        "history_request_tenants": [
+          "demo",
+          "demo"
+        ],
+        "immediate": {
+          "cacheKeys": [],
+          "rows": [],
+          "status": "logged-out"
+        },
+        "initial_rows": 2,
+        "new_request_targets": []
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "lifecycle_delayed_revoke:firefox",
+      "checks": {
+        "after_action_no_old_profile_request": true,
+        "initial_rows_loaded": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "late_result_not_painted": true,
+        "lifecycle_status_set": true,
+        "new_session_only_fresh_rows": true,
+        "new_session_requests_correct_profile": true,
+        "no_cross_profile_requests": true,
+        "no_post_requests": true,
+        "old_rows_disappear_immediately": true,
+        "server_requests_not_retried": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "action": "revoke",
+        "after_late": {
+          "lastOutcome": {
+            "result": "dropped-stale-generation",
+            "ticket": 2
+          },
+          "rows": [],
+          "stats": {
+            "denied": 0,
+            "droppedLate": 1,
+            "painted": 1,
+            "rejected": 0,
+            "started": 2
+          },
+          "status": "revoked"
+        },
+        "browser": "firefox-146.0.1",
+        "history_request_profiles": [
+          "one",
+          "one"
+        ],
+        "history_request_targets": [
+          "/e2/api/history?channel=a&tenant=demo",
+          "/e2/api/history?channel=b&tenant=demo"
+        ],
+        "history_request_tenants": [
+          "demo",
+          "demo"
+        ],
+        "immediate": {
+          "cacheKeys": [],
+          "rows": [],
+          "status": "revoked"
+        },
+        "initial_rows": 2,
+        "new_request_targets": []
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "lifecycle_delayed_disable:firefox",
+      "checks": {
+        "after_action_no_old_profile_request": true,
+        "initial_rows_loaded": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "late_result_not_painted": true,
+        "lifecycle_status_set": true,
+        "new_session_only_fresh_rows": true,
+        "new_session_requests_correct_profile": true,
+        "no_cross_profile_requests": true,
+        "no_post_requests": true,
+        "old_rows_disappear_immediately": true,
+        "server_requests_not_retried": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "action": "disable",
+        "after_late": {
+          "lastOutcome": {
+            "result": "dropped-stale-generation",
+            "ticket": 2
+          },
+          "rows": [],
+          "stats": {
+            "denied": 0,
+            "droppedLate": 1,
+            "painted": 1,
+            "rejected": 0,
+            "started": 2
+          },
+          "status": "disabled"
+        },
+        "browser": "firefox-146.0.1",
+        "history_request_profiles": [
+          "one",
+          "one"
+        ],
+        "history_request_targets": [
+          "/e2/api/history?channel=a&tenant=demo",
+          "/e2/api/history?channel=b&tenant=demo"
+        ],
+        "history_request_tenants": [
+          "demo",
+          "demo"
+        ],
+        "immediate": {
+          "cacheKeys": [],
+          "rows": [],
+          "status": "disabled"
+        },
+        "initial_rows": 2,
+        "new_request_targets": []
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "rust_cli_fault:redirect-302",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "other",
+          "elapsed_s": 0.001,
+          "fault_label": "redirect-302",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP redirect rejected (302)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "other",
+          "elapsed_s": 0.002,
+          "fault_label": "redirect-302",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP redirect rejected (302)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:redirect-307",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "other",
+          "elapsed_s": 0.001,
+          "fault_label": "redirect-307",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP redirect rejected (307)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "other",
+          "elapsed_s": 0.001,
+          "fault_label": "redirect-307",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP redirect rejected (307)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:status-401",
+      "checks": {
+        "native_denied_category": true,
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_denied_category": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "denied",
+          "elapsed_s": 0.002,
+          "fault_label": "status-401",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP error status rejected (401)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "denied",
+          "elapsed_s": 0.001,
+          "fault_label": "status-401",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP error status rejected (401)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:status-403",
+      "checks": {
+        "native_denied_category": true,
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_denied_category": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "denied",
+          "elapsed_s": 0.001,
+          "fault_label": "status-403",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP error status rejected (403)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "denied",
+          "elapsed_s": 0.001,
+          "fault_label": "status-403",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP error status rejected (403)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:status-429",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "native_throttled_category": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true,
+        "package_throttled_category": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "throttled",
+          "elapsed_s": 0.001,
+          "fault_label": "status-429",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP error status rejected (429)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "throttled",
+          "elapsed_s": 0.001,
+          "fault_label": "status-429",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP error status rejected (429)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:status-503",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "native_unavailable_category": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true,
+        "package_unavailable_category": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "unavailable",
+          "elapsed_s": 0.001,
+          "fault_label": "status-503",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP error status rejected (503)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "unavailable",
+          "elapsed_s": 0.001,
+          "fault_label": "status-503",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP error status rejected (503)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:malformed-json",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_malformed_rejected": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_malformed_rejected": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "other",
+          "elapsed_s": 0.001,
+          "fault_label": "malformed-json",
+          "returncode": 1,
+          "stderr": "intent-pilot: invalid JSON response body: EOF while parsing an object at line 1 column 1",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "other",
+          "elapsed_s": 0.001,
+          "fault_label": "malformed-json",
+          "returncode": 1,
+          "stderr": "intent-pilot: invalid JSON response body: EOF while parsing an object at line 1 column 1",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:malformed-shape",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_malformed_rejected": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_malformed_rejected": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "other",
+          "elapsed_s": 0.001,
+          "fault_label": "malformed-shape",
+          "returncode": 1,
+          "stderr": "intent-pilot: invalid history response: unknown field `extra`, expected one of `tenant`, `channel`, `seq`, `rows`, `next`",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "other",
+          "elapsed_s": 0.001,
+          "fault_label": "malformed-shape",
+          "returncode": 1,
+          "stderr": "intent-pilot: response fields do not match package shape",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:oversized",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "native_oversized_rejected": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true,
+        "package_oversized_rejected": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "other",
+          "elapsed_s": 0.002,
+          "fault_label": "oversized",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP response body exceeds size limit",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "other",
+          "elapsed_s": 0.001,
+          "fault_label": "oversized",
+          "returncode": 1,
+          "stderr": "intent-pilot: HTTP response body exceeds size limit",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:timeout-hold",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "native_timeout_reported_unavailable": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true,
+        "package_timeout_reported_unavailable": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "unavailable",
+          "elapsed_s": 3.02,
+          "fault_label": "timeout-hold",
+          "returncode": 1,
+          "stderr": "intent-pilot: response read failed: Resource temporarily unavailable (os error 11)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "unavailable",
+          "elapsed_s": 3.021,
+          "fault_label": "timeout-hold",
+          "returncode": 1,
+          "stderr": "intent-pilot: response read failed: Resource temporarily unavailable (os error 11)",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_fault:connection-drop",
+      "checks": {
+        "native_error_on_stderr": true,
+        "native_no_full_page_request": true,
+        "native_no_post": true,
+        "native_no_redirect_follow": true,
+        "native_no_retry": true,
+        "native_no_snapshot_stdout": true,
+        "native_nonzero_exit": true,
+        "package_error_on_stderr": true,
+        "package_no_full_page_request": true,
+        "package_no_post": true,
+        "package_no_redirect_follow": true,
+        "package_no_retry": true,
+        "package_no_snapshot_stdout": true,
+        "package_nonzero_exit": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "native": {
+          "category": "unavailable",
+          "elapsed_s": 0.001,
+          "fault_label": "connection-drop",
+          "returncode": 1,
+          "stderr": "intent-pilot: malformed HTTP response: missing header terminator",
+          "targets": [
+            "/history?channel=a"
+          ]
+        },
+        "package": {
+          "category": "unavailable",
+          "elapsed_s": 0.001,
+          "fault_label": "connection-drop",
+          "returncode": 1,
+          "stderr": "intent-pilot: malformed HTTP response: missing header terminator",
+          "targets": [
+            "/history?channel=a"
+          ]
+        }
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_cli_error_state_distinction",
+      "checks": {
+        "denied_status_preserved": true,
+        "denied_throttled_unavailable_distinct": true,
+        "numeric_codes_only_not_semantic_labels": true,
+        "throttled_status_preserved": true,
+        "timeout_message_distinct": true,
+        "unavailable_status_preserved": true
+      },
+      "evidence_kind": "actual_rust_cli",
+      "model_only": false,
+      "observations": {
+        "messages": {
+          "denied_401": "intent-pilot: HTTP error status rejected (401)",
+          "denied_403": "intent-pilot: HTTP error status rejected (403)",
+          "throttled_429": "intent-pilot: HTTP error status rejected (429)",
+          "unavailable_503": "intent-pilot: HTTP error status rejected (503)",
+          "unavailable_timeout": "intent-pilot: response read failed: Resource temporarily unavailable (os error 11)"
+        },
+        "note": "Actual CLI preserves numeric status codes and a distinct socket timeout message; it does not emit separate named denied/throttled/unavailable reason codes."
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:redirect-302:chromium",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "redirect-302",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: Failed to fetch",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:redirect-307:chromium",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "redirect-307",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: Failed to fetch",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:status-401:chromium",
+      "checks": {
+        "error_state_shown": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "status_code_shown": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "status-401",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: HTTP 401",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:status-403:chromium",
+      "checks": {
+        "error_state_shown": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "status_code_shown": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "status-403",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: HTTP 403",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:status-429:chromium",
+      "checks": {
+        "error_state_shown": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "status_code_shown": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "status-429",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: HTTP 429",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:status-503:chromium",
+      "checks": {
+        "error_state_shown": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "status_code_shown": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "status-503",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: HTTP 503",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:malformed-json:chromium",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "malformed-json",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:malformed-shape:chromium",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": false
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "malformed-shape",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [
+          3,
+          4
+        ],
+        "status": "Channel a \u2014 loaded 2 messages.",
+        "while_held": null
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:oversized:chromium",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "oversized_rejected": false
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "oversized",
+        "oversized_accepted": true,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [
+          3,
+          4
+        ],
+        "status": "Channel a \u2014 loaded 2 messages.",
+        "while_held": null
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:timeout-hold:chromium",
+      "checks": {
+        "late_result_did_not_paint_before_release": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "timeout_unavailable_state_shown": false
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "timeout-hold",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [
+          3,
+          4
+        ],
+        "status": "Channel a \u2014 loaded 2 messages.",
+        "while_held": {
+          "eventsDisabled": true,
+          "olderDisabled": true,
+          "rows": [],
+          "status": "Loading channel a\u2026"
+        }
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:connection-drop:chromium",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "fault": "connection-drop",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: Failed to fetch",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:redirect-302:firefox",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "redirect-302",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: NetworkError when attempting to fetch resource.",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:redirect-307:firefox",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "redirect-307",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: NetworkError when attempting to fetch resource.",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:status-401:firefox",
+      "checks": {
+        "error_state_shown": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "status_code_shown": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "status-401",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: HTTP 401",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:status-403:firefox",
+      "checks": {
+        "error_state_shown": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "status_code_shown": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "status-403",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: HTTP 403",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:status-429:firefox",
+      "checks": {
+        "error_state_shown": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "status_code_shown": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "status-429",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: HTTP 429",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:status-503:firefox",
+      "checks": {
+        "error_state_shown": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "status_code_shown": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "status-503",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: HTTP 503",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:malformed-json:firefox",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "malformed-json",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: JSON.parse: end of data while reading object contents at line 1 column 2 of the JSON data",
+        "while_held": null
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:malformed-shape:firefox",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "rejected": false
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "malformed-shape",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [
+          3,
+          4
+        ],
+        "status": "Channel a \u2014 loaded 2 messages.",
+        "while_held": null
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:oversized:firefox",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "oversized_rejected": false
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "oversized",
+        "oversized_accepted": true,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [
+          3,
+          4
+        ],
+        "status": "Channel a \u2014 loaded 2 messages.",
+        "while_held": null
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:timeout-hold:firefox",
+      "checks": {
+        "late_result_did_not_paint_before_release": true,
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": true,
+        "timeout_unavailable_state_shown": false
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "timeout-hold",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 1
+        },
+        "rows": [
+          3,
+          4
+        ],
+        "status": "Channel a \u2014 loaded 2 messages.",
+        "while_held": {
+          "eventsDisabled": true,
+          "olderDisabled": true,
+          "rows": [],
+          "status": "Loading channel a\u2026"
+        }
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:connection-drop:firefox",
+      "checks": {
+        "no_full_page_request": true,
+        "no_post": true,
+        "no_redirect_follow": true,
+        "no_retry": false,
+        "rejected": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a",
+          "/history?channel=a"
+        ],
+        "browser": "firefox-146.0.1",
+        "fault": "connection-drop",
+        "oversized_accepted": null,
+        "post_requests": 0,
+        "route_counts": {
+          "/": 1,
+          "/components/channel-controls.css": 1,
+          "/components/message-list.css": 1,
+          "/components/message-list.js": 1,
+          "/favicon.ico": 1,
+          "/history": 10
+        },
+        "rows": [],
+        "status": "Channel a \u2014 load failed: NetworkError when attempting to fetch resource.",
+        "while_held": null
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_error_state_distinction:chromium",
+      "checks": {
+        "denied_401_403_distinguished": true,
+        "denied_throttled_unavailable_distinct": true,
+        "throttled_429_distinguished": true,
+        "timeout_state_distinguished": false,
+        "unavailable_503_distinguished": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "browser": "chromium",
+        "statuses": {
+          "401": "Channel a \u2014 load failed: HTTP 401",
+          "403": "Channel a \u2014 load failed: HTTP 403",
+          "429": "Channel a \u2014 load failed: HTTP 429",
+          "503": "Channel a \u2014 load failed: HTTP 503",
+          "timeout": "Channel a \u2014 loaded 2 messages."
+        }
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_browser_error_state_distinction:firefox",
+      "checks": {
+        "denied_401_403_distinguished": true,
+        "denied_throttled_unavailable_distinct": true,
+        "throttled_429_distinguished": true,
+        "timeout_state_distinguished": false,
+        "unavailable_503_distinguished": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "browser": "firefox",
+        "statuses": {
+          "401": "Channel a \u2014 load failed: HTTP 401",
+          "403": "Channel a \u2014 load failed: HTTP 403",
+          "429": "Channel a \u2014 load failed: HTTP 429",
+          "503": "Channel a \u2014 load failed: HTTP 503",
+          "timeout": "Channel a \u2014 loaded 2 messages."
+        }
+      },
+      "passed": false,
+      "row": 4
+    },
+    {
+      "case": "w6_keyboard_workflow:chromium",
+      "checks": {
+        "exact_api_requests": true,
+        "focus_lands_verified_target_after_actions": false,
+        "keyboard_events_applied": true,
+        "keyboard_navigation_reaches_controls": true,
+        "keyboard_older_applied": true,
+        "keyboard_switch_b": true,
+        "no_duplicate_rows": true,
+        "no_post": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=b&cursor=older",
+          "/events?channel=b&after=0"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "focus_after": {
+          "b": "BODY",
+          "events": "BODY",
+          "older": "BODY"
+        },
+        "ids_b": [
+          3,
+          4
+        ],
+        "ids_events": [
+          1,
+          2,
+          3,
+          5
+        ],
+        "ids_older": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "passed": false,
+      "row": 5
+    },
+    {
+      "case": "w6_keyboard_workflow:firefox",
+      "checks": {
+        "exact_api_requests": true,
+        "focus_lands_verified_target_after_actions": false,
+        "keyboard_events_applied": true,
+        "keyboard_navigation_reaches_controls": true,
+        "keyboard_older_applied": true,
+        "keyboard_switch_b": true,
+        "no_duplicate_rows": true,
+        "no_post": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=b",
+          "/history?channel=b&cursor=older",
+          "/events?channel=b&after=0"
+        ],
+        "browser": "firefox-146.0.1",
+        "focus_after": {
+          "b": "BODY",
+          "events": "BODY",
+          "older": "BODY"
+        },
+        "ids_b": [
+          3,
+          4
+        ],
+        "ids_events": [
+          1,
+          2,
+          3,
+          5
+        ],
+        "ids_older": [
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "passed": false,
+      "row": 5
+    },
+    {
+      "case": "w6_keyboard_error_focus:chromium",
+      "checks": {
+        "controls_re_enabled": true,
+        "error_state_shown": true,
+        "focus_on_verified_or_safe_control": false,
+        "no_post": true,
+        "no_retry": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=b"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "focus": {
+          "active": "",
+          "bDisabled": false,
+          "connected": true
+        }
+      },
+      "passed": false,
+      "row": 5
+    },
+    {
+      "case": "w6_keyboard_error_focus:firefox",
+      "checks": {
+        "controls_re_enabled": true,
+        "error_state_shown": true,
+        "focus_on_verified_or_safe_control": false,
+        "no_post": true,
+        "no_retry": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/history?channel=a",
+          "/history?channel=b"
+        ],
+        "browser": "firefox-146.0.1",
+        "focus": {
+          "active": "",
+          "bDisabled": false,
+          "connected": true
+        }
+      },
+      "passed": false,
+      "row": 5
+    },
+    {
+      "case": "w6_bfcache_restore_control:chromium",
+      "checks": {
+        "navigation_type_back_forward_or_reload": true,
+        "no_duplicate_rows": true,
+        "no_replayed_post": true,
+        "revalidated_before_exposing": true
+      },
+      "evidence_kind": "actual_w6_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets_after_back": [
+          "/history?channel=a"
+        ],
+        "back_forward_navigation_entry": true,
+        "browser": "chromium-159.0.8154.6+bfcache-enabled",
+        "full_reload_observed": true,
+        "requests_after_back": [
+          "/",
+          "/components/channel-controls.css",
+          "/components/message-list.css",
+          "/components/message-list.js",
+          "/history?channel=a",
+          "/favicon.ico"
+        ],
+        "revalidated_on_back": true,
+        "rows_after_back": [
+          3,
+          4
+        ]
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_pressure_dirty_edit:chromium",
+      "checks": {
+        "dirty_edit_detected": true,
+        "draft_preserved": true,
+        "exception_exposed": true,
+        "focus_preserved_on_edit": true,
+        "no_post_or_replay": true,
+        "no_request_on_pressure": true,
+        "pressure_protects_dirty_tab": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "browser": "chromium-159.0.8154.6",
+        "draft_length": 29,
+        "focus": "draft",
+        "pressure_events": [
+          {
+            "action": "protect",
+            "draftLength": 29,
+            "focus": "draft",
+            "level": "critical",
+            "protections": [
+              "dirty-edit"
+            ],
+            "reason": "dirty-edit"
+          }
+        ],
+        "server_post_count": 0
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_crash_restore_success:chromium",
+      "checks": {
+        "cached_content_hidden_while_revalidating": true,
+        "cached_old_content_not_exposed": true,
+        "exact_revalidation_request": true,
+        "focus_verified_target": true,
+        "fresh_rows_painted": true,
+        "no_input_replayed": true,
+        "no_retry": true,
+        "post_not_replayed": true,
+        "real_crash_triggered": true,
+        "revalidated": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "after": {
+          "active": "rows",
+          "cachePresent": true,
+          "revalidated": true,
+          "rows": [
+            {
+              "id": 101,
+              "revision": 2,
+              "text": "fresh-a-101"
+            },
+            {
+              "id": 102,
+              "revision": 2,
+              "text": "fresh-a-102"
+            }
+          ],
+          "safeShell": false,
+          "status": "revalidated:restore"
+        },
+        "browser": "chromium-159.0.8154.6",
+        "crash_error": "Error",
+        "crash_event_count": 1,
+        "post_count_before_after": [
+          1,
+          1
+        ],
+        "restore_api_targets": [
+          "/e2/api/history?channel=a&revalidate=1"
+        ],
+        "while_held": {
+          "rows": [],
+          "rowsHidden": true,
+          "safeShell": false,
+          "status": "revalidating:restore"
+        }
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_crash_restore_failure:chromium",
+      "checks": {
+        "cached_content_hidden_while_revalidating": true,
+        "cached_content_not_exposed": true,
+        "exact_revalidation_request": true,
+        "no_input_replayed": true,
+        "no_retry": true,
+        "post_not_replayed": true,
+        "real_crash_triggered": true,
+        "safe_shell_focus": true,
+        "unavailable_not_painted": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "after": {
+          "active": "safe-shell",
+          "cachePresent": false,
+          "revalidated": false,
+          "rows": [],
+          "safeShell": true,
+          "status": "unavailable-safe-shell"
+        },
+        "browser": "chromium-159.0.8154.6",
+        "crash_error": "Error",
+        "crash_event_count": 1,
+        "post_count_before_after": [
+          1,
+          1
+        ],
+        "restore_api_targets": [
+          "/e2/api/history?channel=a&revalidate=1"
+        ],
+        "while_held": {
+          "rows": [],
+          "rowsHidden": true,
+          "safeShell": false,
+          "status": "revalidating:restore"
+        }
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_bfcache_restore_success:chromium",
+      "checks": {
+        "bfcache_persisted": true,
+        "cached_content_hidden_while_revalidating": true,
+        "cached_old_content_not_exposed": true,
+        "focus_verified_target": true,
+        "fresh_rows_after_restore": true,
+        "no_duplicate_rows": true,
+        "post_not_replayed": true,
+        "revalidation_requested": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "after": {
+          "active": "rows",
+          "revalidated": true,
+          "rows": [
+            {
+              "id": 101,
+              "revision": 2,
+              "text": "fresh-a-101"
+            },
+            {
+              "id": 102,
+              "revision": 2,
+              "text": "fresh-a-102"
+            }
+          ],
+          "safeShell": false,
+          "status": "revalidated:bfcache"
+        },
+        "back_api_targets": [
+          "/e2/api/history?channel=a&revalidate=1"
+        ],
+        "browser": "chromium-159.0.8154.6+bfcache-enabled",
+        "events": [
+          {
+            "persisted": false,
+            "type": "pageshow"
+          },
+          {
+            "kind": "initial",
+            "type": "loaded"
+          },
+          {
+            "persisted": true,
+            "type": "pagehide"
+          },
+          {
+            "persisted": true,
+            "type": "pageshow"
+          },
+          {
+            "kind": "bfcache",
+            "type": "revalidate-start"
+          },
+          {
+            "kind": "bfcache",
+            "type": "revalidated"
+          }
+        ],
+        "persisted": true,
+        "post_count_before_after": [
+          1,
+          1
+        ],
+        "while_held": {
+          "rows": [],
+          "rowsHidden": true,
+          "status": "revalidating:bfcache"
+        }
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_bfcache_restore_failure:chromium",
+      "checks": {
+        "bfcache_persisted": true,
+        "cached_content_hidden_while_revalidating": true,
+        "cached_content_not_exposed": true,
+        "no_duplicate_rows": true,
+        "post_not_replayed": true,
+        "revalidation_requested": true,
+        "safe_shell_focus": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "after": {
+          "active": "safe-shell",
+          "revalidated": false,
+          "rows": [],
+          "safeShell": true,
+          "status": "unavailable-safe-shell"
+        },
+        "back_api_targets": [
+          "/e2/api/history?channel=a&revalidate=1"
+        ],
+        "browser": "chromium-159.0.8154.6+bfcache-enabled",
+        "events": [
+          {
+            "persisted": false,
+            "type": "pageshow"
+          },
+          {
+            "kind": "initial",
+            "type": "loaded"
+          },
+          {
+            "persisted": true,
+            "type": "pagehide"
+          },
+          {
+            "persisted": true,
+            "type": "pageshow"
+          },
+          {
+            "kind": "bfcache",
+            "type": "revalidate-start"
+          },
+          {
+            "reason": "HTTP 401",
+            "type": "safe-shell"
+          }
+        ],
+        "persisted": true,
+        "post_count_before_after": [
+          1,
+          1
+        ],
+        "while_held": {
+          "rows": [],
+          "rowsHidden": true,
+          "status": "revalidating:bfcache"
+        }
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_keyboard_handoff_verified:chromium",
+      "checks": {
+        "draft_not_forwarded": true,
+        "exact_verify_request": true,
+        "focus_verified_target": true,
+        "handoff_reached_full_site": true,
+        "no_input_replay_events": true,
+        "no_post": true,
+        "not_safe_shell": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/e2/api/history?channel=a&v=initial",
+          "/e2/api/verify?target=row-3"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "full_site": {
+          "active": "row-3",
+          "draft": "",
+          "events": [],
+          "focus": "row-3",
+          "ready": true,
+          "safeShell": false,
+          "status": "verified",
+          "target": "row-3",
+          "verified": true
+        },
+        "post_count": 0
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_keyboard_handoff_safe_shell:chromium",
+      "checks": {
+        "draft_not_forwarded": true,
+        "exact_verify_request": true,
+        "focus_safe_shell_control": true,
+        "handoff_reached_full_site": true,
+        "no_input_replay_events": true,
+        "no_post": true,
+        "verified_target_hidden": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/e2/api/history?channel=a&v=initial",
+          "/e2/api/verify?target=row-3"
+        ],
+        "browser": "chromium-159.0.8154.6",
+        "full_site": {
+          "active": "safe-shell",
+          "draft": "",
+          "events": [],
+          "focus": "safe-shell",
+          "ready": true,
+          "safeShell": true,
+          "status": "safe-shell",
+          "target": "row-3",
+          "verified": false
+        },
+        "post_count": 0
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_pressure_dirty_edit:firefox",
+      "checks": {
+        "dirty_edit_detected": true,
+        "draft_preserved": true,
+        "exception_exposed": true,
+        "focus_preserved_on_edit": true,
+        "no_post_or_replay": true,
+        "no_request_on_pressure": true,
+        "pressure_protects_dirty_tab": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "browser": "firefox-146.0.1",
+        "draft_length": 29,
+        "focus": "draft",
+        "pressure_events": [
+          {
+            "action": "protect",
+            "draftLength": 29,
+            "focus": "draft",
+            "level": "critical",
+            "protections": [
+              "dirty-edit"
+            ],
+            "reason": "dirty-edit"
+          }
+        ],
+        "server_post_count": 0
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_crash_restore_success:firefox",
+      "checks": {
+        "cached_content_hidden_while_revalidating": true,
+        "cached_old_content_not_exposed": true,
+        "exact_revalidation_request": true,
+        "focus_verified_target": true,
+        "fresh_rows_painted": true,
+        "no_input_replayed": true,
+        "no_retry": true,
+        "post_not_replayed": true,
+        "real_crash_triggered": true,
+        "revalidated": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "after": {
+          "active": "rows",
+          "cachePresent": true,
+          "revalidated": true,
+          "rows": [
+            {
+              "id": 101,
+              "revision": 2,
+              "text": "fresh-a-101"
+            },
+            {
+              "id": 102,
+              "revision": 2,
+              "text": "fresh-a-102"
+            }
+          ],
+          "safeShell": false,
+          "status": "revalidated:restore"
+        },
+        "browser": "firefox-146.0.1",
+        "crash_error": "Error",
+        "crash_event_count": 1,
+        "post_count_before_after": [
+          1,
+          1
+        ],
+        "restore_api_targets": [
+          "/e2/api/history?channel=a&revalidate=1"
+        ],
+        "while_held": {
+          "rows": [],
+          "rowsHidden": true,
+          "safeShell": false,
+          "status": "revalidating:restore"
+        }
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_crash_restore_failure:firefox",
+      "checks": {
+        "cached_content_hidden_while_revalidating": true,
+        "cached_content_not_exposed": true,
+        "exact_revalidation_request": true,
+        "no_input_replayed": true,
+        "no_retry": true,
+        "post_not_replayed": true,
+        "real_crash_triggered": true,
+        "safe_shell_focus": true,
+        "unavailable_not_painted": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "after": {
+          "active": "safe-shell",
+          "cachePresent": false,
+          "revalidated": false,
+          "rows": [],
+          "safeShell": true,
+          "status": "unavailable-safe-shell"
+        },
+        "browser": "firefox-146.0.1",
+        "crash_error": "Error",
+        "crash_event_count": 1,
+        "post_count_before_after": [
+          1,
+          1
+        ],
+        "restore_api_targets": [
+          "/e2/api/history?channel=a&revalidate=1"
+        ],
+        "while_held": {
+          "rows": [],
+          "rowsHidden": true,
+          "safeShell": false,
+          "status": "revalidating:restore"
+        }
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_keyboard_handoff_verified:firefox",
+      "checks": {
+        "draft_not_forwarded": true,
+        "exact_verify_request": true,
+        "focus_verified_target": true,
+        "handoff_reached_full_site": true,
+        "no_input_replay_events": true,
+        "no_post": true,
+        "not_safe_shell": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/e2/api/history?channel=a&v=initial",
+          "/e2/api/verify?target=row-3"
+        ],
+        "browser": "firefox-146.0.1",
+        "full_site": {
+          "active": "row-3",
+          "draft": "",
+          "events": [],
+          "focus": "row-3",
+          "ready": true,
+          "safeShell": false,
+          "status": "verified",
+          "target": "row-3",
+          "verified": true
+        },
+        "post_count": 0
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "b2_keyboard_handoff_safe_shell:firefox",
+      "checks": {
+        "draft_not_forwarded": true,
+        "exact_verify_request": true,
+        "focus_safe_shell_control": true,
+        "handoff_reached_full_site": true,
+        "no_input_replay_events": true,
+        "no_post": true,
+        "verified_target_hidden": true
+      },
+      "evidence_kind": "recovery_harness_browser",
+      "model_only": false,
+      "observations": {
+        "api_targets": [
+          "/e2/api/history?channel=a&v=initial",
+          "/e2/api/verify?target=row-3"
+        ],
+        "browser": "firefox-146.0.1",
+        "full_site": {
+          "active": "safe-shell",
+          "draft": "",
+          "events": [],
+          "focus": "safe-shell",
+          "ready": true,
+          "safeShell": true,
+          "status": "safe-shell",
+          "target": "row-3",
+          "verified": false
+        },
+        "post_count": 0
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "rust_policy:view.reorder_identical_labels",
+      "checks": {
+        "fresh_order_preserved": true,
+        "fresh_read_required": true,
+        "fresh_target_allowed": true,
+        "no_duplicate_rows": true,
+        "old_generation_stale": true,
+        "reason_reorder_identical_labels": true,
+        "reorder_rejected": true,
+        "rows_cleared_until_fresh_read": true,
+        "stale_target_rejected": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_policy:view.delete_selected_row",
+      "checks": {
+        "delete_accepted_then_invalidated": true,
+        "deleted_target_unavailable": true,
+        "fresh_read_required": true,
+        "fresh_rows_exclude_deleted": true,
+        "reason_delete_selected_row": true,
+        "rows_and_selection_cleared": true,
+        "selection_cleared": true,
+        "stale_target_rejected": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_policy:view.remount",
+      "checks": {
+        "fresh_read_required": true,
+        "new_target_allowed": true,
+        "no_duplicate_rows_after_remount": true,
+        "old_generation_stale": true,
+        "remount_invalidated": true,
+        "rows_cleared": true,
+        "stale_target_rejected": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_policy:view.duplicate_cursor",
+      "checks": {
+        "duplicate_cursor_rejected": true,
+        "fresh_read_completes": true,
+        "fresh_read_required": true,
+        "fresh_rows_unique": true,
+        "reason_duplicate_cursor": true,
+        "snapshot_invalidated_no_duplicate_rows": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_policy:view.generation_gap",
+      "checks": {
+        "fresh_read_and_dispatch_ok": true,
+        "fresh_read_required": true,
+        "gap_rejected": true,
+        "no_partial_rows": true,
+        "reason_generation_gap": true,
+        "stale_target_rejected": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_policy:view.require_fresh_read_before_continuing",
+      "checks": {
+        "dispatch_blocked": true,
+        "events_blocked": true,
+        "fresh_read_unblocks": true,
+        "older_blocked": true,
+        "select_blocked": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 2
+    },
+    {
+      "case": "rust_policy:session.switch_tenant",
+      "checks": {
+        "fresh_paint_only_new": true,
+        "generation_bumped": true,
+        "initial_data_present": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "new_session_allowed_or_denied": true,
+        "no_old_rows_after_new_session": true,
+        "old_profile_requests_blocked": true,
+        "old_rows_disappear_on_action": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "rust_policy:session.logout",
+      "checks": {
+        "fresh_paint_only_new": true,
+        "generation_bumped": true,
+        "initial_data_present": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "new_session_allowed_or_denied": true,
+        "no_old_rows_after_new_session": true,
+        "old_profile_requests_blocked": true,
+        "old_rows_disappear_on_action": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "rust_policy:session.revoke",
+      "checks": {
+        "fresh_paint_only_new": true,
+        "generation_bumped": true,
+        "initial_data_present": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "new_session_allowed_or_denied": true,
+        "no_old_rows_after_new_session": true,
+        "old_profile_requests_blocked": true,
+        "old_rows_disappear_on_action": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "rust_policy:session.disable",
+      "checks": {
+        "fresh_paint_only_new": true,
+        "generation_bumped": true,
+        "initial_data_present": true,
+        "late_result_dropped": true,
+        "late_result_not_cached": true,
+        "new_session_allowed_or_denied": true,
+        "no_old_rows_after_new_session": true,
+        "old_profile_requests_blocked": true,
+        "old_rows_disappear_on_action": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 3
+    },
+    {
+      "case": "rust_policy:error.classify_states",
+      "checks": {
+        "denied_mapped": true,
+        "no_full_page_request_policy": true,
+        "no_redirect_follow_policy": true,
+        "no_retry_policy": true,
+        "three_semantic_states": true,
+        "throttled_mapped": true,
+        "unavailable_mapped": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 4
+    },
+    {
+      "case": "rust_policy:b2.pressure_dirty_edit",
+      "checks": {
+        "clean_critical_discard": true,
+        "clean_low_throttle": true,
+        "clean_moderate_freeze": true,
+        "dirty_action_protect": true,
+        "dirty_draft_unchanged": true,
+        "dirty_exception_exposed": true,
+        "dirty_reason_edit": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "rust_policy:b2.pressure_protected_classes",
+      "checks": {
+        "active_media_protected": true,
+        "call_protected": true,
+        "download_protected": true,
+        "no_forced_eviction": true,
+        "pinned_protected": true,
+        "unknown_eligibility_protected": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "rust_policy:b2.crash_restore_success",
+      "checks": {
+        "cached_hidden_during_restore": true,
+        "focus_verified_target": true,
+        "fresh_content_after_revalidation": true,
+        "input_not_replayed": true,
+        "not_safe_shell": true,
+        "old_cache_replaced": true,
+        "post_not_replayed": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "rust_policy:b2.crash_restore_failure",
+      "checks": {
+        "cached_content_not_exposed": true,
+        "cached_hidden_during_restore": true,
+        "focus_safe_shell": true,
+        "input_not_replayed": true,
+        "post_not_replayed": true,
+        "safe_shell_shown": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "rust_policy:b2.bfcache_restore_success",
+      "checks": {
+        "cached_hidden_during_restore": true,
+        "focus_verified_target": true,
+        "fresh_content_after_revalidation": true,
+        "input_not_replayed": true,
+        "not_safe_shell": true,
+        "old_cache_replaced": true,
+        "post_not_replayed": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "rust_policy:b2.handoff_verified_target",
+      "checks": {
+        "draft_not_forwarded": true,
+        "focus_verified_target": true,
+        "keystrokes_not_forwarded": true,
+        "post_not_replayed": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "rust_policy:b2.handoff_safe_shell",
+      "checks": {
+        "draft_not_forwarded": true,
+        "focus_safe_shell": true,
+        "keystrokes_not_forwarded": true,
+        "post_not_replayed": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 5
+    },
+    {
+      "case": "rust_policy:b2.no_replayed_input_or_post",
+      "checks": {
+        "crash_failure_no_replay": true,
+        "crash_success_no_replay": true,
+        "handoff_no_replay": true
+      },
+      "evidence_kind": "rust_policy_model",
+      "model_only": true,
+      "observations": {
+        "independent_model": true,
+        "policy_version": "w6-recovery-policy-v1"
+      },
+      "passed": true,
+      "row": 5
+    }
+  ],
+  "environment": {
+    "browsers": {
+      "chromium": "full Chromium executable (Playwright)",
+      "firefox": "Playwright Firefox"
+    },
+    "component_sha256": {
+      "/components/channel-controls.css": "sha256:0ed423fe343715a64df6fc34835cf4fe6aff3fcdcc45fe62d344603f76a3253e",
+      "/components/message-list.css": "sha256:d7466b5814b02680d8853e9b9f0445f47e5d5a2d77dbeb9158209d2f05397080",
+      "/components/message-list.js": "sha256:55c761b41940e981b51d57f5fbf4cc8656614ec62cbda077733103747a9c39b9"
+    },
+    "rust_binary": "scripts/intent_pilot/rust/target/debug/intent-pilot",
+    "rust_binary_sha256": "sha256:6c63ac7ffa17862b40232317df3d058250bb1ecf93c162018097523352a3fdde",
+    "w6_index_sha256": "sha256:cda95449e6558909a57e2e85dbf1417ee939a2d6b973b05cdb4f799729c993c6"
+  },
+  "evidence_kinds": {
+    "actual_rust_cli": "built ../../rust/target/debug/intent-pilot binary, both modes, real loopback server",
+    "actual_w6_browser": "real Chromium/Firefox loading unmodified W6 site served by loopback fixture",
+    "recovery_harness_browser": "real browser driving recovery-only /e2/ harness pages, not production view",
+    "rust_policy_model": "independent Rust lifecycle policy crate; not linked into CLI or production shell"
+  },
+  "failures": [
+    {
+      "case": "w6_delete_selected_and_remount:chromium",
+      "failed_checks": [
+        "focus_on_verified_control"
+      ],
+      "row": 2
+    },
+    {
+      "case": "w6_delete_selected_and_remount:firefox",
+      "failed_checks": [
+        "focus_on_verified_control"
+      ],
+      "row": 2
+    },
+    {
+      "case": "w6_browser_fault:malformed-shape:chromium",
+      "failed_checks": [
+        "rejected"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:oversized:chromium",
+      "failed_checks": [
+        "oversized_rejected"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:timeout-hold:chromium",
+      "failed_checks": [
+        "timeout_unavailable_state_shown"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:malformed-shape:firefox",
+      "failed_checks": [
+        "rejected"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:oversized:firefox",
+      "failed_checks": [
+        "oversized_rejected"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:timeout-hold:firefox",
+      "failed_checks": [
+        "timeout_unavailable_state_shown"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_browser_fault:connection-drop:firefox",
+      "failed_checks": [
+        "no_retry"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_browser_error_state_distinction:chromium",
+      "failed_checks": [
+        "timeout_state_distinguished"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_browser_error_state_distinction:firefox",
+      "failed_checks": [
+        "timeout_state_distinguished"
+      ],
+      "row": 4
+    },
+    {
+      "case": "w6_keyboard_workflow:chromium",
+      "failed_checks": [
+        "focus_lands_verified_target_after_actions"
+      ],
+      "row": 5
+    },
+    {
+      "case": "w6_keyboard_workflow:firefox",
+      "failed_checks": [
+        "focus_lands_verified_target_after_actions"
+      ],
+      "row": 5
+    },
+    {
+      "case": "w6_keyboard_error_focus:chromium",
+      "failed_checks": [
+        "focus_on_verified_or_safe_control"
+      ],
+      "row": 5
+    },
+    {
+      "case": "w6_keyboard_error_focus:firefox",
+      "failed_checks": [
+        "focus_on_verified_or_safe_control"
+      ],
+      "row": 5
+    }
+  ],
+  "generated_utc": "2026-12-23T23:20:55Z",
+  "integration_gaps": [
+    "Row 3 tenant/logout/revoke/disable lifecycle was exercised in recovery harness pages and the independent Rust policy model; the actual existing ../../rust CLI is a fixed single-tenant run and has no session lifecycle commands.",
+    "Row 5 B2 pressure/crash/bfcache/handoff controls were exercised in recovery-only browser harness pages plus the independent Rust policy model; they are not wired into a production browser shell or the new interactive view.",
+    "The new interactive view being built in a sibling directory was deliberately not imported or waited on; this run does not establish parity or lifecycle integration for that view."
+  ],
+  "limitations": [],
+  "rows": {
+    "1": {
+      "cases": [
+        "w6_unmodified_control:chromium",
+        "w6_unmodified_control:firefox",
+        "changed_lazy_chunk_same_route:chromium",
+        "changed_lazy_chunk_same_route:firefox",
+        "changed_worker_same_route:chromium",
+        "changed_worker_same_route:firefox",
+        "declared_bindings_survive_chunk_and_worker_change"
+      ],
+      "covered": true,
+      "title": "Changed lazy chunk or worker with unchanged route; unmodified control site"
+    },
+    "2": {
+      "cases": [
+        "rust_cli_collect:duplicate_cursor",
+        "rust_cli_collect:duplicate_row",
+        "rust_cli_collect:generation_gap",
+        "rust_cli_delete_row_and_remount_consistency",
+        "w6_duplicate_cursor:chromium",
+        "w6_generation_gap:chromium",
+        "w6_reorder_identical_labels:chromium",
+        "w6_delete_selected_and_remount:chromium",
+        "w6_duplicate_cursor:firefox",
+        "w6_generation_gap:firefox",
+        "w6_reorder_identical_labels:firefox",
+        "w6_delete_selected_and_remount:firefox",
+        "rust_policy:view.reorder_identical_labels",
+        "rust_policy:view.delete_selected_row",
+        "rust_policy:view.remount",
+        "rust_policy:view.duplicate_cursor",
+        "rust_policy:view.generation_gap",
+        "rust_policy:view.require_fresh_read_before_continuing"
+      ],
+      "covered": true,
+      "title": "Reorder identical labels, delete selected row, remount, duplicate cursor or generation gap"
+    },
+    "3": {
+      "cases": [
+        "rust_cli_foreign_tenant_response",
+        "lifecycle_delayed_switch-tenant:chromium",
+        "lifecycle_delayed_logout:chromium",
+        "lifecycle_delayed_revoke:chromium",
+        "lifecycle_delayed_disable:chromium",
+        "lifecycle_delayed_switch-tenant:firefox",
+        "lifecycle_delayed_logout:firefox",
+        "lifecycle_delayed_revoke:firefox",
+        "lifecycle_delayed_disable:firefox",
+        "rust_policy:session.switch_tenant",
+        "rust_policy:session.logout",
+        "rust_policy:session.revoke",
+        "rust_policy:session.disable"
+      ],
+      "covered": true,
+      "title": "Switch tenant, log out, revoke or disable while a response is delayed"
+    },
+    "4": {
+      "cases": [
+        "rust_cli_fault:redirect-302",
+        "rust_cli_fault:redirect-307",
+        "rust_cli_fault:status-401",
+        "rust_cli_fault:status-403",
+        "rust_cli_fault:status-429",
+        "rust_cli_fault:status-503",
+        "rust_cli_fault:malformed-json",
+        "rust_cli_fault:malformed-shape",
+        "rust_cli_fault:oversized",
+        "rust_cli_fault:timeout-hold",
+        "rust_cli_fault:connection-drop",
+        "rust_cli_error_state_distinction",
+        "w6_browser_fault:redirect-302:chromium",
+        "w6_browser_fault:redirect-307:chromium",
+        "w6_browser_fault:status-401:chromium",
+        "w6_browser_fault:status-403:chromium",
+        "w6_browser_fault:status-429:chromium",
+        "w6_browser_fault:status-503:chromium",
+        "w6_browser_fault:malformed-json:chromium",
+        "w6_browser_fault:malformed-shape:chromium",
+        "w6_browser_fault:oversized:chromium",
+        "w6_browser_fault:timeout-hold:chromium",
+        "w6_browser_fault:connection-drop:chromium",
+        "w6_browser_fault:redirect-302:firefox",
+        "w6_browser_fault:redirect-307:firefox",
+        "w6_browser_fault:status-401:firefox",
+        "w6_browser_fault:status-403:firefox",
+        "w6_browser_fault:status-429:firefox",
+        "w6_browser_fault:status-503:firefox",
+        "w6_browser_fault:malformed-json:firefox",
+        "w6_browser_fault:malformed-shape:firefox",
+        "w6_browser_fault:oversized:firefox",
+        "w6_browser_fault:timeout-hold:firefox",
+        "w6_browser_fault:connection-drop:firefox",
+        "w6_browser_error_state_distinction:chromium",
+        "w6_browser_error_state_distinction:firefox",
+        "rust_policy:error.classify_states"
+      ],
+      "covered": true,
+      "title": "Redirect, 401/403, 429, malformed or oversized body, timeout after dispatch"
+    },
+    "5": {
+      "cases": [
+        "w6_keyboard_workflow:chromium",
+        "w6_keyboard_workflow:firefox",
+        "w6_keyboard_error_focus:chromium",
+        "w6_keyboard_error_focus:firefox",
+        "w6_bfcache_restore_control:chromium",
+        "b2_pressure_dirty_edit:chromium",
+        "b2_crash_restore_success:chromium",
+        "b2_crash_restore_failure:chromium",
+        "b2_bfcache_restore_success:chromium",
+        "b2_bfcache_restore_failure:chromium",
+        "b2_keyboard_handoff_verified:chromium",
+        "b2_keyboard_handoff_safe_shell:chromium",
+        "b2_pressure_dirty_edit:firefox",
+        "b2_crash_restore_success:firefox",
+        "b2_crash_restore_failure:firefox",
+        "b2_keyboard_handoff_verified:firefox",
+        "b2_keyboard_handoff_safe_shell:firefox",
+        "rust_policy:b2.pressure_dirty_edit",
+        "rust_policy:b2.pressure_protected_classes",
+        "rust_policy:b2.crash_restore_success",
+        "rust_policy:b2.crash_restore_failure",
+        "rust_policy:b2.bfcache_restore_success",
+        "rust_policy:b2.handoff_verified_target",
+        "rust_policy:b2.handoff_safe_shell",
+        "rust_policy:b2.no_replayed_input_or_post"
+      ],
+      "covered": true,
+      "title": "Pressure during a dirty edit, crash, back/forward restore, keyboard handoff"
+    }
+  },
+  "schema": "ozma.w6.e2-recovery-report.v1",
+  "summary": {
+    "cases_failed": 15,
+    "cases_passed": 85,
+    "cases_total": 100,
+    "evidence_kind_counts": {
+      "actual_rust_cli": 18,
+      "actual_w6_browser": 43,
+      "recovery_harness_browser": 20,
+      "rust_policy_model": 19
+    },
+    "model_only_cases": 19,
+    "promotion_blocked": true,
+    "promotion_blocked_reason": "E2 required observations have failures and production integration gaps"
+  }
+}

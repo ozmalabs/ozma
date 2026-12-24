@@ -1,0 +1,238 @@
+{
+  "all_rejected_without_output": true,
+  "cases": [
+    {
+      "actual_code": "denied_statement_type",
+      "description": "replace return_statement with if_statement",
+      "exit_code": 2,
+      "expected_code": "denied_statement_type",
+      "name": "statement_to_if",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_statement_type]: only a single return statement is allowlisted"
+    },
+    {
+      "actual_code": "denied_operator",
+      "description": "replace * operator node with /",
+      "exit_code": 2,
+      "expected_code": "denied_operator",
+      "name": "operator_mul_to_div",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_operator]: operator `/` is not allowlisted"
+    },
+    {
+      "actual_code": "denied_operator",
+      "description": "keep * type but change token to +",
+      "exit_code": 2,
+      "expected_code": "denied_operator",
+      "name": "operator_token_mismatch",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_operator]: malformed operator node"
+    },
+    {
+      "actual_code": "denied_identifier",
+      "description": "clear symbol and remove binds_to on a parameter use",
+      "exit_code": 2,
+      "expected_code": "denied_identifier",
+      "name": "free_identifier",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_identifier]: identifier must have exactly one binds_to edge"
+    },
+    {
+      "actual_code": "denied_identifier",
+      "description": "point binds_to at a different parameter declaration",
+      "exit_code": 2,
+      "expected_code": "denied_identifier",
+      "name": "rebind_wrong_param",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_identifier]: identifier symbol disagrees with binds_to target"
+    },
+    {
+      "actual_code": "denied_identifier",
+      "description": "attach source text token to bound identifier use",
+      "exit_code": 2,
+      "expected_code": "denied_identifier",
+      "name": "identifier_added_token",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_identifier]: bound identifier reference must not carry source token"
+    },
+    {
+      "actual_code": "denied_expression_type",
+      "description": "replace parenthesized expression with call_expression",
+      "exit_code": 2,
+      "expected_code": "denied_expression_type",
+      "name": "expression_to_call",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_expression_type]: expression node type `call_expression` is not allowlisted"
+    },
+    {
+      "actual_code": "denied_literal",
+      "description": "change literal 3 to 3.5",
+      "exit_code": 2,
+      "expected_code": "denied_literal",
+      "name": "decimal_literal",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_literal]: literal `3.5` is not plain decimal"
+    },
+    {
+      "actual_code": "denied_literal",
+      "description": "change literal 7 to 0x7",
+      "exit_code": 2,
+      "expected_code": "denied_literal",
+      "name": "hex_literal",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_literal]: literal `0x7` is not plain decimal"
+    },
+    {
+      "actual_code": "denied_literal",
+      "description": "literal above MAX_LITERAL",
+      "exit_code": 2,
+      "expected_code": "denied_literal",
+      "name": "oversized_literal",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_literal]: literal 1000001 exceeds bound 1000000"
+    },
+    {
+      "actual_code": "denied_literal",
+      "description": "literal far beyond bounded token length",
+      "exit_code": 2,
+      "expected_code": "denied_literal",
+      "name": "huge_literal",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_literal]: literal length out of bounds"
+    },
+    {
+      "actual_code": "denied_literal",
+      "description": "put a unary sign into a number token",
+      "exit_code": 2,
+      "expected_code": "denied_literal",
+      "name": "negative_literal_token",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_literal]: literal `-3` is not plain decimal"
+    },
+    {
+      "actual_code": "denied_literal",
+      "description": "legacy-looking leading zero literal",
+      "exit_code": 2,
+      "expected_code": "denied_literal",
+      "name": "leading_zero_literal",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_literal]: leading zeros are not allowlisted"
+    },
+    {
+      "actual_code": "denied_expression_shape",
+      "description": "remove right field edge from binary expression",
+      "exit_code": 2,
+      "expected_code": "denied_expression_shape",
+      "name": "missing_binary_right",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_expression_shape]: wrong field edge count"
+    },
+    {
+      "actual_code": "denied_expression_shape",
+      "description": "add a second left field edge",
+      "exit_code": 2,
+      "expected_code": "denied_expression_shape",
+      "name": "duplicate_binary_left",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_expression_shape]: wrong field edge count"
+    },
+    {
+      "actual_code": "denied_expression_shape",
+      "description": "attach a child edge to a number leaf",
+      "exit_code": 2,
+      "expected_code": "denied_expression_shape",
+      "name": "extra_edge_on_number",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_expression_shape]: number node has forbidden edges or symbol"
+    },
+    {
+      "actual_code": "denied_unused_node",
+      "description": "append unreachable call_expression node",
+      "exit_code": 2,
+      "expected_code": "denied_unused_node",
+      "name": "hidden_call_node",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_unused_node]: node 61 is outside the allowlisted computation"
+    },
+    {
+      "actual_code": "denied_statement_shape",
+      "description": "give statement block an extra child edge",
+      "exit_code": 2,
+      "expected_code": "denied_statement_shape",
+      "name": "extra_statement_edge",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_statement_shape]: child ordinals must be dense 0..n"
+    },
+    {
+      "actual_code": "denied_parameter_shape",
+      "description": "clear private flag from parameter declaration",
+      "exit_code": 2,
+      "expected_code": "denied_parameter_shape",
+      "name": "param_not_private",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_parameter_shape]: parameter declaration is not a private bound identifier"
+    },
+    {
+      "actual_code": "denied_schema",
+      "description": "change root graph schema version",
+      "exit_code": 2,
+      "expected_code": "denied_schema",
+      "name": "schema_downgrade",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_schema]: root schema must be ozagia.js-component/2"
+    },
+    {
+      "actual_code": "invalid_graph",
+      "description": "delete last node while edge references it",
+      "exit_code": 2,
+      "expected_code": "invalid_graph",
+      "name": "dangling_edge_after_node_delete",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[invalid_graph]: edge endpoint out of range"
+    },
+    {
+      "actual_code": "invalid_graph",
+      "description": "give last node a duplicate id",
+      "exit_code": 2,
+      "expected_code": "invalid_graph",
+      "name": "duplicate_node_id",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[invalid_graph]: node ids must be dense and ordered"
+    },
+    {
+      "actual_code": "denied_program_shape",
+      "description": "add a second root child edge",
+      "exit_code": 2,
+      "expected_code": "denied_program_shape",
+      "name": "extra_root_declaration",
+      "output_written": false,
+      "rejected": true,
+      "stderr": "denied[denied_program_shape]: program must contain exactly one declaration"
+    }
+  ],
+  "ok": true,
+  "rejected": 23,
+  "total": 23
+}

@@ -1,0 +1,228 @@
+{
+  "all_requested_arms_completed": true,
+  "arm_limit_seconds": 720,
+  "arms": {
+    "loader_default": {
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_by_request_bytes_drop": true,
+        "detected_events": true,
+        "event_counts": {
+          "session.compaction_complete": 1,
+          "session.compaction_start": 1
+        },
+        "event_types": [
+          "session.compaction_complete",
+          "session.compaction_start"
+        ],
+        "events": 2,
+        "first_request_bytes": 56498,
+        "last_request_bytes": 2124525,
+        "log_lines_total": 101,
+        "log_non_threshold_lines": 2,
+        "log_warning_lines": 1,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 3257145,
+        "observed": true,
+        "request_bytes_drop_events": [
+          {
+            "drop_bytes": 3257145,
+            "from_bytes": 3423702,
+            "from_turn": 62,
+            "to_bytes": 166557,
+            "turn": 63
+          }
+        ],
+        "request_bytes_monotonic_non_decreasing": false,
+        "session_event_lines_scanned": 504
+      },
+      "completed": true,
+      "counts_distinct": {
+        "expected_completion_response_count": 100,
+        "expected_output_marker_count": 100,
+        "expected_server_response_count": 100,
+        "expected_turn_completion_request_count": 100,
+        "extra_provider_request_count": 1,
+        "matched_completion_response_count": 100,
+        "observed_output_marker_count": 100,
+        "output_marker_count_ok": true,
+        "provider_request_count": 101,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 101,
+        "turn_completion_request_count": 100
+      },
+      "elapsed_s": 93.17,
+      "failure": null,
+      "last_turn_pss_kib": 845938,
+      "missing_markers": [],
+      "partial_preserved": false,
+      "peak_pss_kib": 980309,
+      "peak_rss_kib": 1027012,
+      "request_response_evidence": {
+        "extra_provider_requests": 1,
+        "last_request_bytes": 2124525,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 100,
+        "provider_requests": 101,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 101,
+        "turn_completion_requests": 100,
+        "visible_output_markers": 100
+      },
+      "timed_out": false,
+      "turns_completed": 100,
+      "turns_requested": 100
+    },
+    "loader_optimize": {
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_by_request_bytes_drop": true,
+        "detected_events": true,
+        "event_counts": {
+          "session.compaction_complete": 1,
+          "session.compaction_start": 1
+        },
+        "event_types": [
+          "session.compaction_complete",
+          "session.compaction_start"
+        ],
+        "events": 2,
+        "first_request_bytes": 56498,
+        "last_request_bytes": 2124525,
+        "log_lines_total": 101,
+        "log_non_threshold_lines": 2,
+        "log_warning_lines": 1,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 3257145,
+        "observed": true,
+        "request_bytes_drop_events": [
+          {
+            "drop_bytes": 3257145,
+            "from_bytes": 3423702,
+            "from_turn": 62,
+            "to_bytes": 166557,
+            "turn": 63
+          }
+        ],
+        "request_bytes_monotonic_non_decreasing": false,
+        "session_event_lines_scanned": 504
+      },
+      "completed": true,
+      "counts_distinct": {
+        "expected_completion_response_count": 100,
+        "expected_output_marker_count": 100,
+        "expected_server_response_count": 100,
+        "expected_turn_completion_request_count": 100,
+        "extra_provider_request_count": 1,
+        "matched_completion_response_count": 100,
+        "observed_output_marker_count": 100,
+        "output_marker_count_ok": true,
+        "provider_request_count": 101,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 101,
+        "turn_completion_request_count": 100
+      },
+      "elapsed_s": 182.799,
+      "failure": null,
+      "last_turn_pss_kib": 440812,
+      "missing_markers": [],
+      "partial_preserved": false,
+      "peak_pss_kib": 473021,
+      "peak_rss_kib": 523688,
+      "request_response_evidence": {
+        "extra_provider_requests": 1,
+        "last_request_bytes": 2124525,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 100,
+        "provider_requests": 101,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 101,
+        "turn_completion_requests": 100,
+        "visible_output_markers": 100
+      },
+      "timed_out": false,
+      "turns_completed": 100,
+      "turns_requested": 100
+    },
+    "optimize_minus_default": {
+      "elapsed_s_delta": 89.629,
+      "last_request_bytes_delta": 0,
+      "last_turn_pss_kib_delta": -405126,
+      "peak_pss_kib_delta": -507288,
+      "peak_rss_kib_delta": -503324
+    }
+  },
+  "engine": {
+    "entry": "original npm-loader.js",
+    "runtime_version": "v24.22.1",
+    "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f"
+  },
+  "limits": [
+    "Separate short experiment under session/newer; original 18-minute time-limited reports were not edited or restarted.",
+    "No credentials, GitHub login/token, provider API key/bearer token, ambient user state or tool grants were used.",
+    "Folder confirmation was session-only 'Yes' in a disposable empty directory; synthetic replies are text only and no tool actions were exercised.",
+    "Each 100-turn arm is capped at 12 minutes and requires clean /exit plus exact marker counts; incomplete or timed-out arms are not claimed complete.",
+    "Synthetic loopback model is deterministic and Anthropic Messages-format; no real inference or production performance claim follows.",
+    "Network denial applies only to this probe's private user/network namespace.",
+    "Results apply only to this pinned Linux x86-64 official 1.0.63 package and embedded Node 24 host."
+  ],
+  "lines_per_response": 1000,
+  "max_prompt_tokens_env": 1000000,
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "original_time_limited_reports_untouched": true,
+  "package": {
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "file_count": 316,
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "requirements": {
+    "clean_exit_required": true,
+    "exact_markers_required": true,
+    "max_prompt_tokens_env": 1000000,
+    "no_credentials_tools_external_access": true,
+    "original_reports_untouched": true,
+    "separate_request_response_evidence": true
+  },
+  "research": "Matched 100-turn PTY arms: embedded Node24 + original npm-loader.js, default vs --optimize-for-size",
+  "sequential_order": [
+    "loader_default",
+    "loader_optimize"
+  ],
+  "status": "finished",
+  "turns_requested": 100
+}

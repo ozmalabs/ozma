@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>E2 worker harness</title>
+</head>
+<body data-e2="recovery-harness">
+<h1>E2 worker harness</h1>
+<p id="worker-status" role="status">loading</p>
+<ul id="rows" aria-label="Messages"></ul>
+<script>
+(() => {
+  "use strict";
+  window.__e2Worker = { ready: false, version: null, error: null };
+  try {
+    const worker = new Worker("/components/e2-worker.js");
+    worker.onerror = (event) => {
+      document.getElementById("worker-status").textContent = "worker-error";
+      window.__e2Worker = { ready: false, version: null, error: "worker-error" };
+    };
+    worker.onmessage = (event) => {
+      const data = event.data || {};
+      const rowsEl = document.getElementById("rows");
+      rowsEl.replaceChildren();
+      for (const row of data.rows || []) {
+        const li = document.createElement("li");
+        li.dataset.id = String(row.id);
+        li.textContent = row.author + ": " + row.text;
+        rowsEl.appendChild(li);
+      }
+      document.getElementById("worker-status").textContent = "worker-ready:" + data.version;
+      window.__e2Worker = { ready: true, version: data.version, error: null };
+    };
+    worker.postMessage({
+      rows: [
+        { id: 3, text: "worker-3" },
+        { id: 4, text: "worker-4" },
+      ],
+    });
+  } catch (error) {
+    window.__e2Worker = { ready: false, version: null, error: String(error) };
+  }
+})();
+</script>
+</body>
+</html>

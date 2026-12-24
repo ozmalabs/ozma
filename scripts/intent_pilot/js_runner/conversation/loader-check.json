@@ -1,0 +1,42 @@
+{
+  "network": {
+    "method": "unshare --user --net network namespace; only loopback up",
+    "interfaces": [
+      "lo"
+    ],
+    "default_route_present": false,
+    "loopback_connect": "allowed",
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY",
+    "credentials_in_child_env": false,
+    "ambient_env_forwarded": false
+  },
+  "tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+  "files": 316,
+  "unchanged": true,
+  "arms": [
+    {
+      "selected": false,
+      "processes_at_request": 1,
+      "requests": 1,
+      "stats_records": 0,
+      "native_calls": 0,
+      "app_calls": 0,
+      "index_calls": 0,
+      "exit": 0,
+      "response_marker_count": 1
+    },
+    {
+      "selected": true,
+      "processes_at_request": 1,
+      "requests": 1,
+      "stats_records": 1,
+      "native_calls": 71,
+      "app_calls": 18,
+      "index_calls": 17,
+      "exit": 0,
+      "response_marker_count": 1
+    }
+  ]
+}

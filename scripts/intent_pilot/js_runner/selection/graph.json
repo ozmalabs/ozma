@@ -1,0 +1,1004 @@
+{
+  "calls": {
+    "clean_total": 80,
+    "error_free_only": true,
+    "operations": {
+      "basename": {
+        "path_bound": {
+          "default_or_namespace_member": 8,
+          "direct_alias": 3,
+          "posix_or_win32_member": 2,
+          "sites": [
+            {
+              "arg_count": 1,
+              "import_line": 394,
+              "kind": "posix_or_win32_member",
+              "line": 394,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 394,
+              "kind": "posix_or_win32_member",
+              "line": 394,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 394,
+              "kind": "direct_alias",
+              "line": 394,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1363,
+              "kind": "default_or_namespace_member",
+              "line": 1363,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1428,
+              "kind": "default_or_namespace_member",
+              "line": 1428,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1431,
+              "kind": "default_or_namespace_member",
+              "line": 1431,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1431,
+              "kind": "default_or_namespace_member",
+              "line": 1431,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1462,
+              "kind": "direct_alias",
+              "line": 1462,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2871,
+              "kind": "default_or_namespace_member",
+              "line": 2871,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2881,
+              "kind": "direct_alias",
+              "line": 2881,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2886,
+              "kind": "default_or_namespace_member",
+              "line": 2886,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2886,
+              "kind": "default_or_namespace_member",
+              "line": 2887,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2915,
+              "kind": "default_or_namespace_member",
+              "line": 2915,
+              "specifier": "path"
+            }
+          ],
+          "total": 13
+        },
+        "total": 25,
+        "unresolved_member": {
+          "sites": [
+            {
+              "arg_count": 2,
+              "line": 47
+            },
+            {
+              "arg_count": 2,
+              "line": 51
+            },
+            {
+              "arg_count": 1,
+              "line": 110
+            },
+            {
+              "arg_count": 1,
+              "line": 110
+            },
+            {
+              "arg_count": 1,
+              "line": 110
+            },
+            {
+              "arg_count": 1,
+              "line": 356
+            },
+            {
+              "arg_count": 1,
+              "line": 356
+            },
+            {
+              "arg_count": 1,
+              "line": 369
+            },
+            {
+              "arg_count": 1,
+              "line": 369
+            },
+            {
+              "arg_count": 1,
+              "line": 369
+            },
+            {
+              "arg_count": 1,
+              "line": 2345
+            },
+            {
+              "arg_count": 1,
+              "line": 2352
+            }
+          ],
+          "total": 12
+        }
+      },
+      "dirname": {
+        "path_bound": {
+          "default_or_namespace_member": 19,
+          "direct_alias": 13,
+          "posix_or_win32_member": 2,
+          "sites": [
+            {
+              "arg_count": 1,
+              "import_line": 7,
+              "kind": "default_or_namespace_member",
+              "line": 9,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 7,
+              "kind": "default_or_namespace_member",
+              "line": 10,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 7,
+              "kind": "default_or_namespace_member",
+              "line": 21,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 135,
+              "kind": "direct_alias",
+              "line": 135,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 366,
+              "kind": "direct_alias",
+              "line": 366,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 371,
+              "kind": "direct_alias",
+              "line": 372,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 371,
+              "kind": "direct_alias",
+              "line": 372,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 394,
+              "kind": "posix_or_win32_member",
+              "line": 394,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 394,
+              "kind": "posix_or_win32_member",
+              "line": 394,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 396,
+              "kind": "direct_alias",
+              "line": 396,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 396,
+              "kind": "default_or_namespace_member",
+              "line": 396,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 396,
+              "kind": "default_or_namespace_member",
+              "line": 396,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 552,
+              "kind": "default_or_namespace_member",
+              "line": 552,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 575,
+              "kind": "direct_alias",
+              "line": 575,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 636,
+              "kind": "default_or_namespace_member",
+              "line": 645,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 683,
+              "kind": "default_or_namespace_member",
+              "line": 683,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1143,
+              "kind": "direct_alias",
+              "line": 1146,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1143,
+              "kind": "direct_alias",
+              "line": 1153,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1380,
+              "kind": "default_or_namespace_member",
+              "line": 1380,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1502,
+              "kind": "direct_alias",
+              "line": 1502,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1641,
+              "kind": "default_or_namespace_member",
+              "line": 1641,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 1951,
+              "kind": "direct_alias",
+              "line": 1960,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2871,
+              "kind": "default_or_namespace_member",
+              "line": 2871,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2871,
+              "kind": "default_or_namespace_member",
+              "line": 2873,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2875,
+              "kind": "default_or_namespace_member",
+              "line": 2875,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2875,
+              "kind": "default_or_namespace_member",
+              "line": 2875,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2875,
+              "kind": "default_or_namespace_member",
+              "line": 2875,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2875,
+              "kind": "default_or_namespace_member",
+              "line": 2875,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2875,
+              "kind": "default_or_namespace_member",
+              "line": 2875,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2875,
+              "kind": "default_or_namespace_member",
+              "line": 2875,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2871,
+              "kind": "default_or_namespace_member",
+              "line": 2877,
+              "specifier": "node:path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2881,
+              "kind": "direct_alias",
+              "line": 2881,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2881,
+              "kind": "direct_alias",
+              "line": 2881,
+              "specifier": "path"
+            },
+            {
+              "arg_count": 1,
+              "import_line": 2881,
+              "kind": "direct_alias",
+              "line": 2881,
+              "specifier": "path"
+            }
+          ],
+          "total": 34
+        },
+        "total": 55,
+        "unresolved_member": {
+          "sites": [
+            {
+              "arg_count": 1,
+              "line": 47
+            },
+            {
+              "arg_count": 1,
+              "line": 110
+            },
+            {
+              "arg_count": 1,
+              "line": 110
+            },
+            {
+              "arg_count": 1,
+              "line": 369
+            },
+            {
+              "arg_count": 1,
+              "line": 369
+            },
+            {
+              "arg_count": 1,
+              "line": 392
+            },
+            {
+              "arg_count": 1,
+              "line": 552
+            },
+            {
+              "arg_count": 1,
+              "line": 552
+            },
+            {
+              "arg_count": 1,
+              "line": 552
+            },
+            {
+              "arg_count": 1,
+              "line": 552
+            },
+            {
+              "arg_count": 1,
+              "line": 2344
+            },
+            {
+              "arg_count": 1,
+              "line": 2344
+            },
+            {
+              "arg_count": 1,
+              "line": 2345
+            },
+            {
+              "arg_count": 1,
+              "line": 2345
+            },
+            {
+              "arg_count": 1,
+              "line": 2345
+            },
+            {
+              "arg_count": 1,
+              "line": 2345
+            },
+            {
+              "arg_count": 1,
+              "line": 2349
+            },
+            {
+              "arg_count": 1,
+              "line": 2349
+            },
+            {
+              "arg_count": 1,
+              "line": 2349
+            },
+            {
+              "arg_count": 1,
+              "line": 2349
+            },
+            {
+              "arg_count": 1,
+              "line": 2915
+            }
+          ],
+          "total": 21
+        }
+      }
+    },
+    "required_operations": [
+      "basename",
+      "dirname"
+    ],
+    "total": 80,
+    "unclean_excluded": 0
+  },
+  "entry": {
+    "bytes": 14473730,
+    "path": "index.js",
+    "sha256": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf"
+  },
+  "files": [
+    {
+      "bytes": 14473730,
+      "path": "index.js",
+      "sha256": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf"
+    }
+  ],
+  "imports": {
+    "clean_total": 86,
+    "node:path": 27,
+    "path": 59,
+    "path_bindings": [
+      {
+        "kind": "default",
+        "line": 7,
+        "local": "__path",
+        "specifier": "path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 135,
+        "local": "iwr",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 137,
+        "local": "Vq",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 219,
+        "local": "p$e",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 219,
+        "local": "UVr",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 251,
+        "local": "ICr",
+        "specifier": "path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 366,
+        "local": "HXr",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "namespace",
+        "line": 369,
+        "local": "alt",
+        "specifier": "path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 371,
+        "local": "BKt",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 389,
+        "local": "dlt",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 391,
+        "local": "P5r",
+        "specifier": "path"
+      },
+      {
+        "imported": "posix",
+        "kind": "named",
+        "line": 394,
+        "local": "Cee",
+        "specifier": "node:path"
+      },
+      {
+        "imported": "basename",
+        "kind": "named",
+        "line": 394,
+        "local": "Fxr",
+        "specifier": "node:path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 396,
+        "local": "Txr",
+        "specifier": "path"
+      },
+      {
+        "imported": "win32",
+        "kind": "named",
+        "line": 396,
+        "local": "Dxr",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 396,
+        "local": "Oqt",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 396,
+        "local": "e7t",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 396,
+        "local": "n7t",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 396,
+        "local": "Tpe",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 396,
+        "local": "eFe",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 396,
+        "local": "I4",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 396,
+        "local": "C7t",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 534,
+        "local": "xot",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 552,
+        "local": "Lot",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 552,
+        "local": "inn",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 552,
+        "local": "lte",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 552,
+        "local": "ote",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 552,
+        "local": "Znn",
+        "specifier": "path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 575,
+        "local": "eMr",
+        "specifier": "path"
+      },
+      {
+        "imported": "posix",
+        "kind": "named",
+        "line": 596,
+        "local": "mUr",
+        "specifier": "node:path"
+      },
+      {
+        "imported": "win32",
+        "kind": "named",
+        "line": 596,
+        "local": "wit",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "namespace",
+        "line": 636,
+        "local": "Mw",
+        "specifier": "path"
+      },
+      {
+        "kind": "namespace",
+        "line": 636,
+        "local": "sh",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 661,
+        "local": "_It",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 683,
+        "local": "m5e",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 911,
+        "local": "Edt",
+        "specifier": "path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 1143,
+        "local": "Jun",
+        "specifier": "path"
+      },
+      {
+        "kind": "namespace",
+        "line": 1182,
+        "local": "Hdt",
+        "specifier": "path"
+      },
+      {
+        "kind": "namespace",
+        "line": 1182,
+        "local": "M5e",
+        "specifier": "path"
+      },
+      {
+        "kind": "namespace",
+        "line": 1191,
+        "local": "U5e",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 1214,
+        "local": "arl",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 1363,
+        "local": "dpl",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 1380,
+        "local": "jfn",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "namespace",
+        "line": 1428,
+        "local": "wYn",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 1431,
+        "local": "QYn",
+        "specifier": "path"
+      },
+      {
+        "imported": "basename",
+        "kind": "named",
+        "line": 1462,
+        "local": "SZl",
+        "specifier": "path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 1502,
+        "local": "$Wl",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 1630,
+        "local": "D2l",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "namespace",
+        "line": 1631,
+        "local": "I5n",
+        "specifier": "path"
+      },
+      {
+        "kind": "namespace",
+        "line": 1641,
+        "local": "h5n",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 1824,
+        "local": "pfl",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "namespace",
+        "line": 1849,
+        "local": "ase",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 1859,
+        "local": "FTe",
+        "specifier": "node:path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 1951,
+        "local": "dwl",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 2550,
+        "local": "iTn",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "namespace",
+        "line": 2869,
+        "local": "SUe",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 2871,
+        "local": "_Pl",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 2871,
+        "local": "Alr",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 2871,
+        "local": "T2e",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 2871,
+        "local": "UUe",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 2871,
+        "local": "ujl",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 2871,
+        "local": "djl",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 2875,
+        "local": "LKl",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 2875,
+        "local": "uG",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 2875,
+        "local": "_Qt",
+        "specifier": "node:path"
+      },
+      {
+        "imported": "basename",
+        "kind": "named",
+        "line": 2881,
+        "local": "p8l",
+        "specifier": "path"
+      },
+      {
+        "imported": "dirname",
+        "kind": "named",
+        "line": 2881,
+        "local": "nvt",
+        "specifier": "path"
+      },
+      {
+        "kind": "namespace",
+        "line": 2886,
+        "local": "Evt",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 2911,
+        "local": "hsr",
+        "specifier": "node:path"
+      },
+      {
+        "kind": "default",
+        "line": 2915,
+        "local": "Dvt",
+        "specifier": "path"
+      },
+      {
+        "kind": "default",
+        "line": 2917,
+        "local": "F$l",
+        "specifier": "path"
+      }
+    ],
+    "total": 86,
+    "unclean_excluded": 0
+  },
+  "limits": [
+    "Static syntax inventory for one pinned entry; the application is not executed and no source text or snippets are retained.",
+    "whole_file_eligible is false: the parser reports ERROR nodes in index.js, so only error-free import/call subtrees contribute bounded evidence.",
+    "Import bindings and call classes are syntactic evidence without scope or shadow resolution; they do not prove runtime call targets.",
+    "Joint selection requires error-free path-bound evidence for both basename and dirname; runtime counts are not established by this graph.",
+    "Unresolved basename/dirname member calls are counted separately and are not attributed to path/node:path.",
+    "Selection authorizes one process-wide preload dispatch for posix-path-v1; it does not establish per-call-site replacement.",
+    "Graph hashes authenticate the pinned entry bytes only; they do not establish full application compatibility, native execution or memory savings.",
+    "Bundled CommonJS require wrappers and dynamic loads are outside this ESM import/call inventory.",
+    "This is an experimental joint API-only binding with no production enablement or publishing claim."
+  ],
+  "package": {
+    "name": "@github/copilot",
+    "version": "0.0.369"
+  },
+  "parse": {
+    "clean_evidence_only": true,
+    "error_nodes": 6,
+    "extractor": "ozagia.index.js_bindings.parse",
+    "has_error": true,
+    "missing_nodes": 0,
+    "named_nodes": 2323412,
+    "nodes_total": 4148395,
+    "suffix_used": ".js",
+    "whole_file_eligible": false
+  },
+  "policy": {
+    "dispatch": "posix-path-v1",
+    "fallback": "host-without-preload",
+    "mode": "opt-in-process-wide-preload",
+    "name": "ozma-js-selection-policy/1"
+  },
+  "schema": "ozma-js-selection-graph/1",
+  "whole_file_eligible": false
+}

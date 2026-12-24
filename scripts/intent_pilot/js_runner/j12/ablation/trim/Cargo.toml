@@ -1,0 +1,19 @@
+[package]
+name = "ozma_trim_napi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "ozma_trim_napi"
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"

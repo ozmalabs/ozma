@@ -1,0 +1,150 @@
+{
+  "attempts": [
+    {
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "completed": true,
+      "config": {
+        "cooldown_ms": 18000,
+        "high_mib": 380,
+        "low_mib": 320,
+        "max_duty_ms": 1800
+      },
+      "elapsed_s": 35.655,
+      "file": "cal30_high380_low320_duty1800_cool18000.json",
+      "last_turn_pss_kib": 455644,
+      "note": "30-turn exploratory",
+      "peak_pss_kib": 680471,
+      "peak_rss_kib": 801124,
+      "turns_completed": 30
+    },
+    {
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "completed": true,
+      "config": {
+        "cooldown_ms": 15000,
+        "high_mib": 440,
+        "low_mib": 380,
+        "max_duty_ms": 2500
+      },
+      "elapsed_s": 33.051,
+      "file": "cal30_high440_low380_duty2500_cool15000.json",
+      "last_turn_pss_kib": 636274,
+      "note": "30-turn exploratory",
+      "peak_pss_kib": 638064,
+      "peak_rss_kib": 757080,
+      "turns_completed": 30
+    },
+    {
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "completed": true,
+      "config": {
+        "cooldown_ms": 8000,
+        "high_mib": 480,
+        "low_mib": 360,
+        "max_duty_ms": 12000
+      },
+      "elapsed_s": 38.888,
+      "file": "cal30_high480_low360_duty12s_cool8s.json",
+      "last_turn_pss_kib": 487113,
+      "note": "30-turn exploratory",
+      "peak_pss_kib": 634378,
+      "peak_rss_kib": 754416,
+      "turns_completed": 30
+    },
+    {
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "completed": true,
+      "config": {
+        "cooldown_ms": 18000,
+        "high_mib": 440,
+        "low_mib": 380,
+        "max_duty_ms": 1800
+      },
+      "elapsed_s": 65.0,
+      "file": "cal60_high440_low380_duty1800_cool18000.json",
+      "last_turn_pss_kib": 768899,
+      "note": "60-turn exploratory",
+      "peak_pss_kib": 768899,
+      "peak_rss_kib": 889484,
+      "turns_completed": 60
+    },
+    {
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "completed": true,
+      "config": {
+        "cooldown_ms": 12000,
+        "high_mib": 560,
+        "low_mib": 430,
+        "max_duty_ms": 4000
+      },
+      "elapsed_s": 65.817,
+      "file": "cal60_high560_low430_duty4000_cool12000.json",
+      "last_turn_pss_kib": 531722,
+      "note": "60-turn exploratory",
+      "peak_pss_kib": 691577,
+      "peak_rss_kib": 798584,
+      "turns_completed": 60
+    },
+    {
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "signal": null
+      },
+      "completed": true,
+      "config": {
+        "cooldown_ms": 15000,
+        "high_mib": 560,
+        "low_mib": 460,
+        "max_duty_ms": 4000
+      },
+      "elapsed_s": 67.607,
+      "file": "cal60_high560_low460_duty4000_cool15000.json",
+      "last_turn_pss_kib": 518415,
+      "note": "60-turn exploratory",
+      "peak_pss_kib": 651821,
+      "peak_rss_kib": 767208,
+      "turns_completed": 60
+    }
+  ],
+  "research": "Exploratory calibration attempts for governor defaults; recorded under shared-host load; only numeric aggregates preserved",
+  "selected_defaults": {
+    "cooldown_ms": 15000,
+    "high_mib": 560,
+    "interval_ms": 250,
+    "low_mib": 460,
+    "max_duty_ms": 4000
+  }
+}

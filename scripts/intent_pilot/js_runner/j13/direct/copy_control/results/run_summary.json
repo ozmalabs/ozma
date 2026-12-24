@@ -1,0 +1,82 @@
+{
+  "ok": true,
+  "benchmark_rerun": false,
+  "benchmark_result_checked": true,
+  "steps": [
+    {
+      "name": "cargo_fmt",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": ""
+    },
+    {
+      "name": "cargo_clippy",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.03s"
+    },
+    {
+      "name": "cargo_test",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s\n     Running unittests src/lib.rs (target/debug/build/copy_napi/a125e42a521a1c14/out/copy_napi-a125e42a521a1c14)\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    },
+    {
+      "name": "build_addon",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Finished `release` profile [optimized] target(s) in 0.00s"
+    },
+    {
+      "name": "node_check_lib",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": ""
+    },
+    {
+      "name": "node_check_scenario",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": ""
+    },
+    {
+      "name": "equivalence",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "equivalence ok: 680117 checks across 78 cases; peak temp Box 53056 B, copied 677956 B, live Box 0"
+    },
+    {
+      "name": "invalid",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "invalid ok: 101 checks, 26 rejected inputs"
+    },
+    {
+      "name": "lifetime",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "lifetime ok: 7831 checks; retained+bounded copy accounting, peak temp Box 52056 B, copied 67452800 B, live Box 0"
+    },
+    {
+      "name": "workers",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "workers ok: 2 workers, 40 worker + 5 main replies, live Box 0, copy_calls 45"
+    },
+    {
+      "name": "python_fixture",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "python_fixture ok: 40 cases exact bytes match"
+    }
+  ],
+  "sanitized_result_files": [
+    "equivalence.json",
+    "invalid.json",
+    "lifetime.json",
+    "workers.json",
+    "python_fixture.json",
+    "benchmark.json"
+  ],
+  "problems": []
+}

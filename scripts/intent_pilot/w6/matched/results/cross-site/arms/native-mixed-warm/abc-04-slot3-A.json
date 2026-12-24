@@ -1,0 +1,165 @@
+{
+  "b2": {
+    "eligible_clean_only": true,
+    "pressure_applied": 1,
+    "pressure_planned": 1,
+    "pressure_verified": true,
+    "setup_release_ok": true,
+    "setup_release_required": false,
+    "verified": true,
+    "violations": []
+  },
+  "build": {
+    "chromium_exists": true,
+    "chromium_size_bytes": 311672136,
+    "chromium_version_expected": "159.0.8154.6 (chromium-1255)",
+    "cpu_model": "AMD Ryzen 9 5900X 12-Core Processor",
+    "display": "private Xvfb, headed Chromium",
+    "host_memory_mib": 64222,
+    "machine": "x86_64",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "playwright": "1.58.0",
+    "psutil": "5.9.8",
+    "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+    "view_exists": true,
+    "view_size_bytes": 1347344
+  },
+  "build_hashes": {
+    "backgrounds_digest": "sha256:7ff30feb61d7db3ec8ebc4fedce18c9bbf207fd89bfd1e06004d29090ede68f5",
+    "chromium_sha256": "045558b2f167db04624e36d952496705418a85d87ff9b5fb55a8c40cc59201ae",
+    "config_digest": "sha256:fe8db62e81e39fff21932f75f73f9e42fdd9891261ef962c8c4cc57c5af4e551",
+    "fixture_sha256": "2c6dff5bac43259f2a630ea77ed7f6ccec52e81400f580520f811aedcb5322fe",
+    "index_sha256": "cda95449e6558909a57e2e85dbf1417ee939a2d6b973b05cdb4f799729c993c6",
+    "verify_sha256": "2afdd6e43a02ae3544bcd098df07f9188fd3ba7717a76d0f93117b6cfab2eeab",
+    "view_sha256": "63940ce30e4c7ac063ee417dfd67fa0e86742356bdf09b015e7e3a53c03d9c09"
+  },
+  "config_digest": "sha256:fe8db62e81e39fff21932f75f73f9e42fdd9891261ef962c8c4cc57c5af4e551",
+  "coverage": {
+    "attempts": 4,
+    "completed_attempts": 4,
+    "completed_l0_tasks": 4,
+    "completed_l3_tasks": 0,
+    "failed_attempts": 0,
+    "failure_reasons": [],
+    "handoff_time_seconds": 0.133,
+    "handoffs": 4,
+    "time_at_l0_seconds": 0.0,
+    "unsupported_handoff_tasks": 4
+  },
+  "diagnostic": true,
+  "failures": [],
+  "file": "arms/native-mixed-warm/abc-04-slot3-A.json",
+  "finished_at": "2026-12-23T23:31:42.262+00:00",
+  "instrumentation": {
+    "paint_reason": null,
+    "paint_status": "known",
+    "renderer_residency_status": "present",
+    "site_script_status": "executed"
+  },
+  "label": "abc-04-slot3-A",
+  "latency": {
+    "channel_switch": {
+      "count": 24,
+      "max_ms": 28.3,
+      "median_ms": 5.95,
+      "min_ms": 5.4,
+      "p50_ms": 5.9,
+      "p95_ms": 28.1
+    },
+    "completion": {
+      "cold_ms": 503.299,
+      "count": 4,
+      "max_ms": 503.729,
+      "median_ms": 495.047,
+      "min_ms": 483.37,
+      "p50_ms": 486.795,
+      "p95_ms": 503.729,
+      "warm_median_ms": 486.795,
+      "warm_p95_ms": 503.729
+    }
+  },
+  "metrics": {
+    "complete_samples": 7,
+    "cpu_core_fraction": 0.149752,
+    "cpu_seconds": 0.76,
+    "duration_seconds": 5.075,
+    "energy": {
+      "joules": null,
+      "reason": "/sys/class/powercap/intel-rapl:0/energy_uj: PermissionError: [Errno 13] Permission denied: '/sys/class/powercap/intel-rapl:0/energy_uj'",
+      "status": "unknown"
+    },
+    "expected_samples": 6,
+    "fixed_5s_end_interpolated": true,
+    "fixed_5s_integrated_pss_mib_seconds": 2672.033,
+    "fixed_5s_reason": null,
+    "fixed_5s_status": "ok",
+    "gaps": [],
+    "incomplete_samples": 0,
+    "integrated_pss_mib_seconds": 2712.659,
+    "integrated_swap_mib_seconds": 0.0,
+    "median_swap_pss_mib": 0.0,
+    "memory_available": {
+      "median_mib": 26182.875,
+      "min_mib": 26144.805,
+      "swap_used_median_mib": 15350.598
+    },
+    "min_pss_mib": 522.337,
+    "missing_samples": 0,
+    "peak_pss_mib": 541.688,
+    "peak_swap_pss_mib": 0.0,
+    "process_count": {
+      "max": 16,
+      "median": 16,
+      "min": 16,
+      "peak": 16
+    },
+    "renderer_process_count": {
+      "max": 10,
+      "median": 10,
+      "min": 10,
+      "peak": 10
+    },
+    "sample_count": 7,
+    "sample_interval_seconds": 1.0,
+    "sample_overhead_ms": {
+      "max": 80.5869,
+      "mean": 69.276,
+      "total": 484.932
+    },
+    "steady_median_pss_mib": 535.226,
+    "steady_sample_count": 7,
+    "swap_io": {
+      "pgmajfault_delta": 291,
+      "pswpin_delta": 619,
+      "pswpout_delta": 0
+    }
+  },
+  "ok": true,
+  "parity": {
+    "failures": [],
+    "passed": true
+  },
+  "sample_count": 7,
+  "samples_file": "samples/native-mixed-warm/abc-04-slot3-A.json",
+  "scenario": "native:mixed:warm",
+  "schema": "ozma.w6.matched.compact.arm.v1",
+  "source_checkpoint": "arms/native-mixed-warm/abc-04-slot3-A.json",
+  "started_at": "2026-12-23T23:31:35.916+00:00",
+  "task": {
+    "arm": "A",
+    "block_index": 4,
+    "block_kind": "abc",
+    "block_name": "abc-04",
+    "implementation": "native",
+    "label": "abc-04-slot3-A",
+    "lifecycle": "warm",
+    "order": [
+      "B",
+      "C",
+      "A"
+    ],
+    "scenario": "native:mixed:warm",
+    "sequence": "mixed",
+    "slot": 2
+  }
+}

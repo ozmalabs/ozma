@@ -1,0 +1,37 @@
+{
+  "catalog": {
+    "sha256:29194143a602c65abe9a3f574084b1555a58de21948496c41e0c7ac67c9fe03c": {
+      "contract": "channel-buttons-v1",
+      "profile": "channel-controls",
+      "resources": {
+        "css": "sha256:0ed423fe343715a64df6fc34835cf4fe6aff3fcdcc45fe62d344603f76a3253e"
+      }
+    },
+    "sha256:707adc363a7ecd2434be4f1068ddf2b378e9128e8660cf87c079da330fa3fb05": {
+      "contract": "rows-v1",
+      "profile": "message-list",
+      "resources": {
+        "css": "sha256:d7466b5814b02680d8853e9b9f0445f47e5d5a2d77dbeb9158209d2f05397080",
+        "js": "sha256:55c761b41940e981b51d57f5fbf4cc8656614ec62cbda077733103747a9c39b9"
+      }
+    }
+  },
+  "site": {
+    "binding": {
+      "contract": "w6-channel-read/v1",
+      "kind": "declared",
+      "revision": "2026-12-23"
+    },
+    "identity": {
+      "origin": "http://127.0.0.1",
+      "route_scope": "/",
+      "schema": "ozma.site.intent-package.v0",
+      "service": "ozma-w6-channel-fixture"
+    },
+    "pins": {
+      "channel-controls": "sha256:29194143a602c65abe9a3f574084b1555a58de21948496c41e0c7ac67c9fe03c",
+      "message-list": "sha256:707adc363a7ecd2434be4f1068ddf2b378e9128e8660cf87c079da330fa3fb05"
+    }
+  },
+  "version": 1
+}

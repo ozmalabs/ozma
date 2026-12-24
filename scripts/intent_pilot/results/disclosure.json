@@ -1,0 +1,1582 @@
+{
+  "engines": {
+    "chromium": {
+      "observable_boolean_calls": {
+        "minified_bundle": 0,
+        "original": 1
+      },
+      "results": {
+        "minified_bundle": {
+          "callback_calls": [
+            true,
+            false,
+            true,
+            false,
+            true
+          ],
+          "callback_observations": [
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            },
+            {
+              "expanded": "false",
+              "hidden": true,
+              "open": "false",
+              "state": false
+            },
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            },
+            {
+              "expanded": "false",
+              "hidden": true,
+              "open": "false",
+              "state": false
+            },
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            }
+          ],
+          "checks": {
+            "aria": true,
+            "callback_order": true,
+            "keyboard": true,
+            "text": true
+          },
+          "labels": {
+            "button": "Toggle details",
+            "button_id": "ozma-disclosure-1-button",
+            "panel": "Disclosure panel content",
+            "panel_id": "ozma-disclosure-1-panel"
+          },
+          "ok": true,
+          "steps": [
+            {
+              "state": {
+                "active": false,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [],
+                "error": null,
+                "is_open": false,
+                "observations": [],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "mount"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [],
+                "error": null,
+                "is_open": false,
+                "observations": [],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "focus"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "enter_open"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false
+                ],
+                "error": null,
+                "is_open": false,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  }
+                ],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "space_close"
+            },
+            {
+              "action": {
+                "click": {
+                  "clicked": true,
+                  "error": null
+                }
+              },
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "space_open"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true,
+                  false
+                ],
+                "error": null,
+                "is_open": false,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  }
+                ],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "click_close"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true,
+                  false,
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "enter_open_again"
+            }
+          ]
+        },
+        "original": {
+          "callback_calls": [
+            true,
+            false,
+            true,
+            false,
+            true
+          ],
+          "callback_observations": [
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            },
+            {
+              "expanded": "false",
+              "hidden": true,
+              "open": "false",
+              "state": false
+            },
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            },
+            {
+              "expanded": "false",
+              "hidden": true,
+              "open": "false",
+              "state": false
+            },
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            }
+          ],
+          "checks": {
+            "aria": true,
+            "callback_order": true,
+            "keyboard": true,
+            "text": true
+          },
+          "labels": {
+            "button": "Toggle details",
+            "button_id": "ozma-disclosure-1-button",
+            "panel": "Disclosure panel content",
+            "panel_id": "ozma-disclosure-1-panel"
+          },
+          "ok": true,
+          "steps": [
+            {
+              "state": {
+                "active": false,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [],
+                "error": null,
+                "is_open": false,
+                "observations": [],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "mount"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [],
+                "error": null,
+                "is_open": false,
+                "observations": [],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "focus"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "enter_open"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false
+                ],
+                "error": null,
+                "is_open": false,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  }
+                ],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "space_close"
+            },
+            {
+              "action": {
+                "click": {
+                  "clicked": true,
+                  "error": null
+                }
+              },
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "space_open"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true,
+                  false
+                ],
+                "error": null,
+                "is_open": false,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  }
+                ],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "click_close"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true,
+                  false,
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "enter_open_again"
+            }
+          ]
+        }
+      },
+      "version": "159.0.8154.6"
+    },
+    "firefox": {
+      "observable_boolean_calls": {
+        "minified_bundle": 0,
+        "original": 1
+      },
+      "results": {
+        "minified_bundle": {
+          "callback_calls": [
+            true,
+            false,
+            true,
+            false,
+            true
+          ],
+          "callback_observations": [
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            },
+            {
+              "expanded": "false",
+              "hidden": true,
+              "open": "false",
+              "state": false
+            },
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            },
+            {
+              "expanded": "false",
+              "hidden": true,
+              "open": "false",
+              "state": false
+            },
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            }
+          ],
+          "checks": {
+            "aria": true,
+            "callback_order": true,
+            "keyboard": true,
+            "text": true
+          },
+          "labels": {
+            "button": "Toggle details",
+            "button_id": "ozma-disclosure-1-button",
+            "panel": "Disclosure panel content",
+            "panel_id": "ozma-disclosure-1-panel"
+          },
+          "ok": true,
+          "steps": [
+            {
+              "state": {
+                "active": false,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [],
+                "error": null,
+                "is_open": false,
+                "observations": [],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "mount"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [],
+                "error": null,
+                "is_open": false,
+                "observations": [],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "focus"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "enter_open"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false
+                ],
+                "error": null,
+                "is_open": false,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  }
+                ],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "space_close"
+            },
+            {
+              "action": {
+                "click": {
+                  "clicked": true,
+                  "error": null
+                }
+              },
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "space_open"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true,
+                  false
+                ],
+                "error": null,
+                "is_open": false,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  }
+                ],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "click_close"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true,
+                  false,
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "enter_open_again"
+            }
+          ]
+        },
+        "original": {
+          "callback_calls": [
+            true,
+            false,
+            true,
+            false,
+            true
+          ],
+          "callback_observations": [
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            },
+            {
+              "expanded": "false",
+              "hidden": true,
+              "open": "false",
+              "state": false
+            },
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            },
+            {
+              "expanded": "false",
+              "hidden": true,
+              "open": "false",
+              "state": false
+            },
+            {
+              "expanded": "true",
+              "hidden": false,
+              "open": "true",
+              "state": true
+            }
+          ],
+          "checks": {
+            "aria": true,
+            "callback_order": true,
+            "keyboard": true,
+            "text": true
+          },
+          "labels": {
+            "button": "Toggle details",
+            "button_id": "ozma-disclosure-1-button",
+            "panel": "Disclosure panel content",
+            "panel_id": "ozma-disclosure-1-panel"
+          },
+          "ok": true,
+          "steps": [
+            {
+              "state": {
+                "active": false,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [],
+                "error": null,
+                "is_open": false,
+                "observations": [],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "mount"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [],
+                "error": null,
+                "is_open": false,
+                "observations": [],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "focus"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "enter_open"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false
+                ],
+                "error": null,
+                "is_open": false,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  }
+                ],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "space_close"
+            },
+            {
+              "action": {
+                "click": {
+                  "clicked": true,
+                  "error": null
+                }
+              },
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "space_open"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "false",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true,
+                  false
+                ],
+                "error": null,
+                "is_open": false,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  }
+                ],
+                "panel": {
+                  "hidden": true,
+                  "hidden_attr": true,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "false",
+                  "tag": "div"
+                }
+              },
+              "step": "click_close"
+            },
+            {
+              "state": {
+                "active": true,
+                "button": {
+                  "controls": "ozma-disclosure-1-panel",
+                  "expanded": "true",
+                  "id": "ozma-disclosure-1-button",
+                  "tag": "button",
+                  "text": "Toggle details",
+                  "type": "button"
+                },
+                "calls": [
+                  true,
+                  false,
+                  true,
+                  false,
+                  true
+                ],
+                "error": null,
+                "is_open": true,
+                "observations": [
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  },
+                  {
+                    "expanded": "false",
+                    "hidden": true,
+                    "open": "false",
+                    "state": false
+                  },
+                  {
+                    "expanded": "true",
+                    "hidden": false,
+                    "open": "true",
+                    "state": true
+                  }
+                ],
+                "panel": {
+                  "hidden": false,
+                  "hidden_attr": false,
+                  "id": "ozma-disclosure-1-panel",
+                  "labelledby": "ozma-disclosure-1-button",
+                  "role": "region",
+                  "text": "Disclosure panel content"
+                },
+                "wrapper": {
+                  "open": "true",
+                  "tag": "div"
+                }
+              },
+              "step": "enter_open_again"
+            }
+          ]
+        }
+      },
+      "version": "146.0.1"
+    }
+  },
+  "esbuild": "0.25.12",
+  "ok": true,
+  "variants": {
+    "minified_bundle": {
+      "bytes": 1032,
+      "digest": "sha256:d649ad13dd4b10bdf21a76ae81e5fb5e7a05cac35988c8a3eae6bf4946087018"
+    },
+    "original": {
+      "bytes": 1893,
+      "digest": "sha256:ed60a9c43e3affd7535ae56e4735e4b204d5b05e67866f24a1689950ecae0e46"
+    }
+  }
+}

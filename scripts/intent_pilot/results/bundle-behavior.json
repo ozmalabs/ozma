@@ -1,0 +1,1510 @@
+{
+  "chromium": {
+    "builds": {
+      "changed_field": {
+        "digest": "sha256:c3bbf26cf18fd7fe6294c17e757250bef50387fd347beb33d6c9652decb07833",
+        "list_equal": false,
+        "pager_equal": true
+      },
+      "duplicate": {
+        "digest": "sha256:d44de4fccd44ce16734f8e88228a9660841f59a4ff77f36542e8821be0e02537",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "identifier_minified": {
+        "digest": "sha256:309a98bffd9583048eaa1e707d6deb3e9df8fbc7cca316345fdf3789d7880ea0",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "joined": {
+        "digest": "sha256:81a55a889144e3fdc857695f7ed07553b5b42d0287518dc08f241a8b3eadc190",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "module_imports": {
+        "digest": "sha256:cba9493dc04d6a7ba902ffc669d3592b4577956408fdc377ed16cfacb8a55d7a",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "nested": {
+        "digest": "sha256:57525e1e38ae8f11bd61ad20fca392f4d81f7af4937fe5696b2d0af847c91cd5",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "optimized": {
+        "digest": "sha256:57508024f0fc7888bf74d3deae56bc5e6daa527538307ac41caa67e1c92c3c66",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "overwrite": {
+        "digest": "sha256:f2026826c4e1aaa6250eee543a2d210453859cafe5510f096ad125ae34d15d13",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "reordered": {
+        "digest": "sha256:82ae072e406deef8c72ce92c703ddfd6b6bdb95ad8d8f2bae726b20d752ea7cf",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "rollup": {
+        "digest": "sha256:dcf71133ef9339983b8311ca631835e1ba3d0d6d87fa260785fa9c84581f75ce",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "shadow_after": {
+        "digest": "sha256:c4e9d3f59273b9659dbeae25037ee1125d649733a6deafe1ea52ed3e2b5aa416",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "shadowed": {
+        "digest": "sha256:0edb830e694e7055b11d8ecebea3371e98cf0581a0bf64e252a4b755c5dd3926",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "shared_shadow": {
+        "digest": "sha256:410c98168a9a6ff44a35d134a6b243c7f18df324e1d6a52f306cf8e0e1a7ef2e",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "tree_shaken": {
+        "digest": "sha256:d788fc52c2f371a6db2c9212a8657c04c737b33b6d7722f051c6a0f9a4ac4c92",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "unrelated_scope": {
+        "digest": "sha256:70b72c3852bfe445c31ec979bd66d5e6ca05ae145791733dd54c6d3ceac7e710",
+        "list_equal": true,
+        "pager_equal": true
+      }
+    },
+    "pager": {
+      "callback_calls": [
+        2,
+        3,
+        2,
+        1,
+        3,
+        2
+      ],
+      "checks": {
+        "callback_count": true,
+        "clamping": true,
+        "first_boundary": true,
+        "first_boundary_again": true,
+        "keyboard_next_enter": true,
+        "keyboard_prev": true,
+        "labels": true,
+        "last_boundary": true,
+        "mount": true,
+        "next_space": true,
+        "prev_click": true,
+        "render_no_callback": true,
+        "single_page": true,
+        "start_render": true,
+        "status_roles": true
+      },
+      "labels": {
+        "nav": "Pagination",
+        "next": "Next",
+        "previous": "Previous",
+        "status": "Page 1 of 3"
+      },
+      "ok": true,
+      "steps": [
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 1",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "mount"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 1,
+                "total": 3
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_start"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "first_boundary_keys"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 2 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "next_enter_1"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 3 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "next_enter_2"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 3 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "last_boundary_enter"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 3 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "last_boundary_space"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 2 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "prev_enter"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "prev_space"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "first_boundary_again_enter"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "first_boundary_again_space"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 2,
+                "total": 4
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 2 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_middle"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 3 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "next_space"
+        },
+        {
+          "action": {
+            "click": {
+              "clicked": true,
+              "error": null
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 2 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "prev_click"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 4,
+                "total": 4
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 4 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_last"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 4,
+                "total": 4
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 4 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_clamp_high"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 1,
+                "total": 4
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_clamp_low"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 1,
+                "total": 1
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 1",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_single"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 1",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "single_boundary_keys"
+        }
+      ]
+    },
+    "version": "159.0.8154.6"
+  },
+  "esbuild": "0.25.12",
+  "firefox": {
+    "builds": {
+      "changed_field": {
+        "digest": "sha256:c3bbf26cf18fd7fe6294c17e757250bef50387fd347beb33d6c9652decb07833",
+        "list_equal": false,
+        "pager_equal": true
+      },
+      "duplicate": {
+        "digest": "sha256:d44de4fccd44ce16734f8e88228a9660841f59a4ff77f36542e8821be0e02537",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "identifier_minified": {
+        "digest": "sha256:309a98bffd9583048eaa1e707d6deb3e9df8fbc7cca316345fdf3789d7880ea0",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "joined": {
+        "digest": "sha256:81a55a889144e3fdc857695f7ed07553b5b42d0287518dc08f241a8b3eadc190",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "module_imports": {
+        "digest": "sha256:cba9493dc04d6a7ba902ffc669d3592b4577956408fdc377ed16cfacb8a55d7a",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "nested": {
+        "digest": "sha256:57525e1e38ae8f11bd61ad20fca392f4d81f7af4937fe5696b2d0af847c91cd5",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "optimized": {
+        "digest": "sha256:57508024f0fc7888bf74d3deae56bc5e6daa527538307ac41caa67e1c92c3c66",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "overwrite": {
+        "digest": "sha256:f2026826c4e1aaa6250eee543a2d210453859cafe5510f096ad125ae34d15d13",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "reordered": {
+        "digest": "sha256:82ae072e406deef8c72ce92c703ddfd6b6bdb95ad8d8f2bae726b20d752ea7cf",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "rollup": {
+        "digest": "sha256:dcf71133ef9339983b8311ca631835e1ba3d0d6d87fa260785fa9c84581f75ce",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "shadow_after": {
+        "digest": "sha256:c4e9d3f59273b9659dbeae25037ee1125d649733a6deafe1ea52ed3e2b5aa416",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "shadowed": {
+        "digest": "sha256:0edb830e694e7055b11d8ecebea3371e98cf0581a0bf64e252a4b755c5dd3926",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "shared_shadow": {
+        "digest": "sha256:410c98168a9a6ff44a35d134a6b243c7f18df324e1d6a52f306cf8e0e1a7ef2e",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "tree_shaken": {
+        "digest": "sha256:d788fc52c2f371a6db2c9212a8657c04c737b33b6d7722f051c6a0f9a4ac4c92",
+        "list_equal": true,
+        "pager_equal": true
+      },
+      "unrelated_scope": {
+        "digest": "sha256:70b72c3852bfe445c31ec979bd66d5e6ca05ae145791733dd54c6d3ceac7e710",
+        "list_equal": true,
+        "pager_equal": true
+      }
+    },
+    "pager": {
+      "callback_calls": [
+        2,
+        3,
+        2,
+        1,
+        3,
+        2
+      ],
+      "checks": {
+        "callback_count": true,
+        "clamping": true,
+        "first_boundary": true,
+        "first_boundary_again": true,
+        "keyboard_next_enter": true,
+        "keyboard_prev": true,
+        "labels": true,
+        "last_boundary": true,
+        "mount": true,
+        "next_space": true,
+        "prev_click": true,
+        "render_no_callback": true,
+        "single_page": true,
+        "start_render": true,
+        "status_roles": true
+      },
+      "labels": {
+        "nav": "Pagination",
+        "next": "Next",
+        "previous": "Previous",
+        "status": "Page 1 of 3"
+      },
+      "ok": true,
+      "steps": [
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 1",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "mount"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 1,
+                "total": 3
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_start"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "first_boundary_keys"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 2 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "next_enter_1"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 3 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "next_enter_2"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 3 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "last_boundary_enter"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 3 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "last_boundary_space"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 2 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "prev_enter"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "prev_space"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "first_boundary_again_enter"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 3",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "first_boundary_again_space"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 2,
+                "total": 4
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 2 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_middle"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 3 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "next_space"
+        },
+        {
+          "action": {
+            "click": {
+              "clicked": true,
+              "error": null
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 2 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "prev_click"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 4,
+                "total": 4
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 4 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_last"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 4,
+                "total": 4
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 4 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_clamp_high"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 1,
+                "total": 4
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": false,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 4",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_clamp_low"
+        },
+        {
+          "action": {
+            "render": {
+              "error": null,
+              "returned": {
+                "page": 1,
+                "total": 1
+              }
+            }
+          },
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 1",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "render_single"
+        },
+        {
+          "state": {
+            "buttons": [
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Previous",
+                "type": "button"
+              },
+              {
+                "aria_label": null,
+                "disabled": true,
+                "text": "Next",
+                "type": "button"
+              }
+            ],
+            "calls": [
+              2,
+              3,
+              2,
+              1,
+              3,
+              2
+            ],
+            "error": null,
+            "nav": "nav",
+            "nav_label": "Pagination",
+            "status": "Page 1 of 1",
+            "status_live": "polite",
+            "status_role": "status"
+          },
+          "step": "single_boundary_keys"
+        }
+      ]
+    },
+    "version": "146.0.1"
+  },
+  "rollup": "rollup v4.70.2"
+}

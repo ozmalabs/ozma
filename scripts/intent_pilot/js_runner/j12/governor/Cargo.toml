@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "ozma_governor"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "ozma_governor"
+crate-type = ["rlib", "staticlib"]
+
+[profile.release]
+opt-level = 2
+lto = false
+panic = "abort"
+codegen-units = 1

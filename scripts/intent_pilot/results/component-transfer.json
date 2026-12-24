@@ -1,0 +1,634 @@
+{
+  "cases": [
+    {
+      "case_id": "relabel_category_h0",
+      "exact": true,
+      "expected": [
+        [
+          "dom",
+          "submit",
+          "#e"
+        ],
+        [
+          "network_guarded",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "dom",
+          "focus",
+          "#row"
+        ]
+      ],
+      "family": "relabel_category",
+      "prediction": [
+        [
+          "dom",
+          "submit",
+          "#e"
+        ],
+        [
+          "network_guarded",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "dom",
+          "focus",
+          "#row"
+        ]
+      ]
+    },
+    {
+      "case_id": "relabel_category_h1",
+      "exact": true,
+      "expected": [
+        [
+          "dom",
+          "hover",
+          "#f"
+        ],
+        [
+          "network_guarded",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "dom",
+          "reset",
+          "#panel"
+        ]
+      ],
+      "family": "relabel_category",
+      "prediction": [
+        [
+          "dom",
+          "hover",
+          "#f"
+        ],
+        [
+          "network_guarded",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "dom",
+          "reset",
+          "#panel"
+        ]
+      ]
+    },
+    {
+      "case_id": "relabel_category_h2",
+      "exact": true,
+      "expected": [
+        [
+          "dom",
+          "blur",
+          "#g"
+        ],
+        [
+          "network_guarded",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "dom",
+          "close",
+          "#dialog"
+        ]
+      ],
+      "family": "relabel_category",
+      "prediction": [
+        [
+          "dom",
+          "blur",
+          "#g"
+        ],
+        [
+          "network_guarded",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "dom",
+          "close",
+          "#dialog"
+        ]
+      ]
+    },
+    {
+      "case_id": "varying_category_h0",
+      "exact": true,
+      "expected": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "network_guarded",
+          "post",
+          "/v2/e"
+        ]
+      ],
+      "family": "varying_category",
+      "prediction": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "network_guarded",
+          "post",
+          "/v2/e"
+        ]
+      ]
+    },
+    {
+      "case_id": "varying_category_h1",
+      "exact": true,
+      "expected": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "network_guarded",
+          "stream",
+          "/v2/f"
+        ]
+      ],
+      "family": "varying_category",
+      "prediction": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "network_guarded",
+          "stream",
+          "/v2/f"
+        ]
+      ]
+    },
+    {
+      "case_id": "varying_category_h2",
+      "exact": true,
+      "expected": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "network_guarded",
+          "delete",
+          "/v2/g"
+        ]
+      ],
+      "family": "varying_category",
+      "prediction": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "network_guarded",
+          "delete",
+          "/v2/g"
+        ]
+      ]
+    },
+    {
+      "case_id": "append_audit_h0",
+      "exact": true,
+      "expected": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "family": "append_audit",
+      "prediction": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ]
+    },
+    {
+      "case_id": "append_audit_h1",
+      "exact": true,
+      "expected": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "family": "append_audit",
+      "prediction": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ]
+    },
+    {
+      "case_id": "append_audit_h2",
+      "exact": true,
+      "expected": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "family": "append_audit",
+      "prediction": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ]
+    },
+    {
+      "case_id": "middle_insert_h0",
+      "exact": false,
+      "expected": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ]
+      ],
+      "family": "middle_insert",
+      "prediction": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          [
+            "\u00b7?\u00b7"
+          ],
+          [
+            "\u00b7?\u00b7"
+          ]
+        ]
+      ]
+    },
+    {
+      "case_id": "middle_insert_h1",
+      "exact": false,
+      "expected": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ]
+      ],
+      "family": "middle_insert",
+      "prediction": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          [
+            "\u00b7?\u00b7"
+          ],
+          [
+            "\u00b7?\u00b7"
+          ]
+        ]
+      ]
+    },
+    {
+      "case_id": "middle_insert_h2",
+      "exact": false,
+      "expected": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ]
+      ],
+      "family": "middle_insert",
+      "prediction": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          [
+            "\u00b7?\u00b7"
+          ],
+          [
+            "\u00b7?\u00b7"
+          ]
+        ]
+      ]
+    },
+    {
+      "case_id": "reorder_pair_h0",
+      "exact": false,
+      "expected": [
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "dom",
+          "submit",
+          "#e"
+        ],
+        [
+          "dom",
+          "focus",
+          "#row"
+        ]
+      ],
+      "family": "reorder_pair",
+      "prediction": [
+        [
+          "network",
+          "submit",
+          "#e"
+        ],
+        [
+          "dom",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "dom",
+          "focus",
+          "#row"
+        ]
+      ]
+    },
+    {
+      "case_id": "reorder_pair_h1",
+      "exact": false,
+      "expected": [
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "dom",
+          "hover",
+          "#f"
+        ],
+        [
+          "dom",
+          "reset",
+          "#panel"
+        ]
+      ],
+      "family": "reorder_pair",
+      "prediction": [
+        [
+          "network",
+          "hover",
+          "#f"
+        ],
+        [
+          "dom",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "dom",
+          "reset",
+          "#panel"
+        ]
+      ]
+    },
+    {
+      "case_id": "reorder_pair_h2",
+      "exact": false,
+      "expected": [
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "dom",
+          "blur",
+          "#g"
+        ],
+        [
+          "dom",
+          "close",
+          "#dialog"
+        ]
+      ],
+      "family": "reorder_pair",
+      "prediction": [
+        [
+          "network",
+          "blur",
+          "#g"
+        ],
+        [
+          "dom",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "dom",
+          "close",
+          "#dialog"
+        ]
+      ]
+    }
+  ],
+  "claim_boundary": "bounded synthetic ordered-effects schema transfer; not natural task prevalence, not arbitrary transformation acquisition, no performance/speed claim",
+  "environment": {
+    "native_path": "/tmp/opencode/ozma-bundle-repro/py/substrate_rs/_native.abi3.so",
+    "native_sha256": "41568a20da72ac202b900a9800fe352c080c2fe89b297f913cc6348bc092afc5",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+    "substrate_rs_init": "/tmp/opencode/ozma-bundle-repro/py/substrate_rs/__init__.py"
+  },
+  "fixture": {
+    "example_nodes": 35,
+    "families": [
+      "append_audit",
+      "middle_insert",
+      "relabel_category",
+      "reorder_pair",
+      "varying_category"
+    ],
+    "heldout_nodes": 15,
+    "seen_nodes": 20
+  },
+  "method": "Rust AntiUnifyWitness + Substitute over graph-resident ordered effect examples",
+  "negative_controls": {
+    "heldout_total": 15,
+    "identity_source_baseline_exact": 0,
+    "scrambled_target_acquisition_exact": 0,
+    "target_template_only_baseline_exact": 0,
+    "wrong_heldout_target_pairing_exact": 0
+  },
+  "probe": "component_transfer_probe",
+  "results": {
+    "exact_by_family": {
+      "append_audit": {
+        "exact": 3,
+        "total": 3
+      },
+      "middle_insert": {
+        "exact": 0,
+        "total": 3
+      },
+      "relabel_category": {
+        "exact": 3,
+        "total": 3
+      },
+      "reorder_pair": {
+        "exact": 0,
+        "total": 3
+      },
+      "varying_category": {
+        "exact": 3,
+        "total": 3
+      }
+    },
+    "exact_total": 9,
+    "heldout_total": 15,
+    "honest_null_families": {
+      "middle_insert": true,
+      "reorder_pair": true
+    },
+    "unsupported_families": [
+      "middle_insert",
+      "reorder_pair"
+    ]
+  }
+}

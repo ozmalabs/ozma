@@ -1,0 +1,41 @@
+{
+  "worker": "sha256:042b4c5e38decaeb3eca3c12050c8e812a944785505b664c71eeb6dbe5de5c8a",
+  "input": "sha256:da8cac455b57c842323480322aa1d5e8e297c39c3d367517bc2a7bf2a1856cb0",
+  "output": "sha256:7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69",
+  "lines": 2002,
+  "builds": {
+    "source": {
+      "digest": "sha256:703ba53f6bac5071c5e7160b7b768549f7a03c7133192ed11dcd217bc24b23ed",
+      "stdout_equal": true,
+      "same_aperture": true,
+      "dom_hints": [
+        "<local>.value",
+        "<local>.value",
+        "<local>.value",
+        "<local>.value"
+      ]
+    },
+    "compact": {
+      "digest": "sha256:07da2f7447d5b95277e08ff72f4b367a04bc0be56169a61641aa88b61c2ef234",
+      "stdout_equal": true,
+      "same_aperture": false,
+      "dom_hints": [
+        "<local>.value",
+        "<local>.value",
+        "<local>.value",
+        "<local>.value"
+      ]
+    },
+    "optimized": {
+      "digest": "sha256:e0c11bf2dc79c5bac993fe351408df4c3eed168437f927fbb6c9f020bc9c35c8",
+      "stdout_equal": true,
+      "same_aperture": false,
+      "dom_hints": [
+        "<local>.value",
+        "<local>.value",
+        "<local>.value",
+        "<local>.value"
+      ]
+    }
+  }
+}

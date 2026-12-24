@@ -1,0 +1,3480 @@
+{
+  "arms": {
+    "default": {
+      "arm": "default",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "observed_processes_still_running_after_close": 0,
+        "signal": null,
+        "zero_observed_processes_lingering": true
+      },
+      "completed": true,
+      "expected_static_flags_present": false,
+      "isolation": {
+        "ambient_env_replaced": true,
+        "credentials_absent": true,
+        "env_allowlist_exact": true,
+        "private_home_isolated": true,
+        "private_work_isolated": true,
+        "work_empty_before": true
+      },
+      "issues": [],
+      "node_flags": [],
+      "point_order": [
+        "turn_00",
+        "turn_01",
+        "turn_02",
+        "resize_after_turn_02",
+        "turn_03",
+        "turn_04",
+        "turn_05"
+      ],
+      "points": {
+        "resize_after_turn_02": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 454,
+            "control_bytes": 39,
+            "csi_sequences": 1451,
+            "esc_sequences": 0,
+            "line_feeds": 309,
+            "lines_nonempty": 310,
+            "lines_total": 310,
+            "normalized_bytes": 20650,
+            "normalized_sha256": "8fc57cddc67368696a80bcf1e64666f8592ea478fefc16c0d379906d303cc367",
+            "osc_sequences": 20,
+            "raw_bytes": 20767,
+            "raw_sha256": "763616bfd73ab19f12cdfbe9f180c77f7877d6802f76b6186e81d21bf5aa7958",
+            "text_bytes": 13285,
+            "text_chars": 8139,
+            "tokens_total": 1471
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 42,
+            "control_bytes": 0,
+            "csi_sequences": 104,
+            "esc_sequences": 0,
+            "line_feeds": 22,
+            "lines_nonempty": 23,
+            "lines_total": 23,
+            "normalized_bytes": 1627,
+            "normalized_sha256": "4e60cf1a0d829d8e0faf76a51f0ba8d0ab4ef3a39dec83af3d984247ce6fa919",
+            "osc_sequences": 0,
+            "raw_bytes": 1666,
+            "raw_sha256": "95466f15a458d68649aa89787a730cd8ab0cf3cebfcbff8e2ecb281fea82964d",
+            "text_bytes": 1186,
+            "text_chars": 759,
+            "tokens_total": 104
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 20
+            },
+            "dynamic_region": {
+              "rows": 11,
+              "styled_cells": 4,
+              "styles_sha256": "907e8c38ba1f3ecb4c2696c5dae73668c5b97c42c87c69be222b2e21ff3580ce",
+              "text_sha256": "7e68be1e221e6918e3b81c9718899fa72f054f7bb8a5fe231b73822a70c87522"
+            },
+            "hash": {
+              "cursor_sha256": "ba614e151f71ed167998c02211e2446a6fe3f98c993218e2b2eed214deeebacf",
+              "styles_sha256": "f654a3a48d01022572b9c2204db9c2f7083746413ff636336c8ef96b607d84e1",
+              "text_sha256": "43f93d1526e9d5400a1d82805fb65826bb384124989ca953b1f762246c91d84a"
+            },
+            "margins": null,
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1
+              ],
+              "history_lines_nonempty": 27,
+              "history_lines_total": 36,
+              "styles_sha256": "44ce3280c46940ad284d5d23fda67c8c56a8a826252ca7e4e1dd42a085a3567f",
+              "text_sha256": "1b52019ba048e837af3b918be2b1feeabdf05e31000ff468b7e8caa8403b7953"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "b5e47336260bc1cda0a0bf7f840c2a5d55883d8be21e0b07ef4d03d3e2552f10",
+              "styled_cells": 212,
+              "styles_sha256": "464d1bf6fa78e03fcbd3dadbdf90567cb58ec99ce11a965139a92a47b4da0e07",
+              "text_sha256": "6a4d6c3a81afd043953c9655bd904f1bfbf1b7e6f08f9dcf5ab641c980426bfe"
+            },
+            "styled_cells": 219,
+            "text_lines": 24
+          }
+        },
+        "turn_00": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 198,
+            "control_bytes": 39,
+            "csi_sequences": 956,
+            "esc_sequences": 0,
+            "line_feeds": 147,
+            "lines_nonempty": 148,
+            "lines_total": 148,
+            "normalized_bytes": 15227,
+            "normalized_sha256": "9a76e8b280d6ea0c7e866cde3baf620a05c0859c5aad8a80b942510cc92fa066",
+            "osc_sequences": 20,
+            "raw_bytes": 15305,
+            "raw_sha256": "26ee12c510b385d9a5491461197a6623b0610da00baf99386f3d9b8e2fd1fd89",
+            "text_bytes": 10137,
+            "text_chars": 5736,
+            "tokens_total": 976
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 198,
+            "control_bytes": 39,
+            "csi_sequences": 956,
+            "esc_sequences": 0,
+            "line_feeds": 147,
+            "lines_nonempty": 148,
+            "lines_total": 148,
+            "normalized_bytes": 15227,
+            "normalized_sha256": "9a76e8b280d6ea0c7e866cde3baf620a05c0859c5aad8a80b942510cc92fa066",
+            "osc_sequences": 20,
+            "raw_bytes": 15305,
+            "raw_sha256": "26ee12c510b385d9a5491461197a6623b0610da00baf99386f3d9b8e2fd1fd89",
+            "text_bytes": 10137,
+            "text_chars": 5736,
+            "tokens_total": 976
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 28
+            },
+            "dynamic_region": {
+              "rows": 19,
+              "styled_cells": 55,
+              "styles_sha256": "a7893fce14d5f8ff674f90fd62fb1474649338ee3af6d57834c1efe0e32ff0a0",
+              "text_sha256": "99f88967f1a41a20a93b29b57e981bb278a9de33c1f83baa318ba4c4277f28ac"
+            },
+            "hash": {
+              "cursor_sha256": "4599e937fbdeb350d480cddf4d9e7f1f0a6ad6f07f2c64cd2496f76f90b8c49c",
+              "styles_sha256": "85444eae38c5a055eda9f0d9236cb34eac470de9dd0e3f3ff2042e3a03d18496",
+              "text_sha256": "d26a5be505a60c2a0f95081cd6fe8e4eec1a52b0921108ffb7ed18a172dcf8e3"
+            },
+            "margins": null,
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [],
+              "history_lines_nonempty": 0,
+              "history_lines_total": 0,
+              "styles_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+              "text_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "a07bede1f4b8d52f0e1d488bac8e6a983b139b4edda1e2073f623291333df7aa",
+              "styled_cells": 212,
+              "styles_sha256": "b14bfada884c94680d639e73b1ecccf99e72b8a3a0c397ba6b4927048511a87a",
+              "text_sha256": "d38768a5eefac0702141595759713ecc9b2afc1819c67d017794c07897014f1f"
+            },
+            "styled_cells": 280,
+            "text_lines": 32
+          }
+        },
+        "turn_01": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 309,
+            "control_bytes": 39,
+            "csi_sequences": 1157,
+            "esc_sequences": 0,
+            "line_feeds": 219,
+            "lines_nonempty": 220,
+            "lines_total": 220,
+            "normalized_bytes": 17159,
+            "normalized_sha256": "e21b9bd97392cfaeaac8599b3789221e52ea665f977e685bb0275c24f9f359a7",
+            "osc_sequences": 20,
+            "raw_bytes": 17237,
+            "raw_sha256": "71789a5aa13f10e8e4b7a14662756c969b19a08184c48f149d2b47b1d445ef7c",
+            "text_bytes": 11127,
+            "text_chars": 6563,
+            "tokens_total": 1177
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 111,
+            "control_bytes": 0,
+            "csi_sequences": 201,
+            "esc_sequences": 0,
+            "line_feeds": 72,
+            "lines_nonempty": 73,
+            "lines_total": 73,
+            "normalized_bytes": 1932,
+            "normalized_sha256": "f79f008d1f438d172e57a4d06c24c6f630fc5436b0b22dbb922b24cac673cfdb",
+            "osc_sequences": 0,
+            "raw_bytes": 1932,
+            "raw_sha256": "f79f008d1f438d172e57a4d06c24c6f630fc5436b0b22dbb922b24cac673cfdb",
+            "text_bytes": 990,
+            "text_chars": 827,
+            "tokens_total": 201
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 28
+            },
+            "dynamic_region": {
+              "rows": 19,
+              "styled_cells": 73,
+              "styles_sha256": "683055c83210fe3b13a33d42f3eda088a6415abdbc13cb0531f37ffa7846e46a",
+              "text_sha256": "af94ccd5d4fb90405986c4c1dafafe40a7f858d24645990d5428657ae736d402"
+            },
+            "hash": {
+              "cursor_sha256": "4599e937fbdeb350d480cddf4d9e7f1f0a6ad6f07f2c64cd2496f76f90b8c49c",
+              "styles_sha256": "17753ed422a8f5175a196c1216afd557c30266ceda97b0062312475417c29bf7",
+              "text_sha256": "a1e0140e9730647a1879d23afdda7d469353b1f016164efede202e5fa4a96b79"
+            },
+            "margins": [
+              0,
+              31
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0
+              ],
+              "history_lines_nonempty": 18,
+              "history_lines_total": 18,
+              "styles_sha256": "0689a49a0d96bf5b04d550a75745d747089b2dd2f50999ef1bb41dc1075f8d1b",
+              "text_sha256": "1c50ece917fead506bb499e3ac288727002ceef2be335ba0040124a34d1f3b62"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "d09a91ee20fe39e0487535a3938231bd21818a5be937c2616c5e8c9353f554c5",
+              "styled_cells": 212,
+              "styles_sha256": "16b32c3fa47f7b78495ac1cfb55c26832033030eeea9ed429b80cd4d0a858931",
+              "text_sha256": "bd63fac37250c1800046a48e4a6c0f209c132e52f921c7531aee07e39bb2c20e"
+            },
+            "styled_cells": 296,
+            "text_lines": 32
+          }
+        },
+        "turn_02": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 412,
+            "control_bytes": 39,
+            "csi_sequences": 1347,
+            "esc_sequences": 0,
+            "line_feeds": 287,
+            "lines_nonempty": 288,
+            "lines_total": 288,
+            "normalized_bytes": 19023,
+            "normalized_sha256": "f86362d24dc4d2ecffb05faa74954a83b6be2e60f21a983d120e0f9bd6736548",
+            "osc_sequences": 20,
+            "raw_bytes": 19101,
+            "raw_sha256": "8c3bf32b8b860325abe493be31235ab8f3db93a0f0602b5ccefe7ada400aad81",
+            "text_bytes": 12099,
+            "text_chars": 7380,
+            "tokens_total": 1367
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 103,
+            "control_bytes": 0,
+            "csi_sequences": 190,
+            "esc_sequences": 0,
+            "line_feeds": 68,
+            "lines_nonempty": 69,
+            "lines_total": 69,
+            "normalized_bytes": 1864,
+            "normalized_sha256": "165c97ebcf7ce5fcb5380b3f6c95c1b55a5ad0fd0383b7e1abedc4d2f4ff65d5",
+            "osc_sequences": 0,
+            "raw_bytes": 1864,
+            "raw_sha256": "165c97ebcf7ce5fcb5380b3f6c95c1b55a5ad0fd0383b7e1abedc4d2f4ff65d5",
+            "text_bytes": 972,
+            "text_chars": 817,
+            "tokens_total": 190
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 28
+            },
+            "dynamic_region": {
+              "rows": 19,
+              "styled_cells": 73,
+              "styles_sha256": "683055c83210fe3b13a33d42f3eda088a6415abdbc13cb0531f37ffa7846e46a",
+              "text_sha256": "bb194a0bd068b4c59a70d6e3672267c10c6bbaa04156d6039d69c4fa71346487"
+            },
+            "hash": {
+              "cursor_sha256": "4599e937fbdeb350d480cddf4d9e7f1f0a6ad6f07f2c64cd2496f76f90b8c49c",
+              "styles_sha256": "86c858f01dfb06e002039a85094de4f7e78aab8bf7e5fbfadbb840833a9f90cf",
+              "text_sha256": "918100fbd0468ccf61a5cf3b0dcdf42e8a9bf97d06f3e3699c34d1bc6412f9bc"
+            },
+            "margins": [
+              0,
+              31
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1
+              ],
+              "history_lines_nonempty": 36,
+              "history_lines_total": 36,
+              "styles_sha256": "e130b036b20986a777af694e0ee7bbd6a891fa1d7f2822380e42a9fa177a5433",
+              "text_sha256": "6e90408067ad5dec81681060785e21667467e7e3c3383393cdaf7ede180e5c66"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "d09a91ee20fe39e0487535a3938231bd21818a5be937c2616c5e8c9353f554c5",
+              "styled_cells": 212,
+              "styles_sha256": "16b32c3fa47f7b78495ac1cfb55c26832033030eeea9ed429b80cd4d0a858931",
+              "text_sha256": "a0e0de5d2e9b1fce35bafe551a918afdb4d11f34090d606c84c2d79bddbf3da0"
+            },
+            "styled_cells": 292,
+            "text_lines": 32
+          }
+        },
+        "turn_03": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 489,
+            "control_bytes": 39,
+            "csi_sequences": 1556,
+            "esc_sequences": 0,
+            "line_feeds": 337,
+            "lines_nonempty": 338,
+            "lines_total": 338,
+            "normalized_bytes": 21877,
+            "normalized_sha256": "f3b7fea5c81287c794c08c2d454ce233e9139936b4fd69e00d86230d2f53d5c7",
+            "osc_sequences": 20,
+            "raw_bytes": 21994,
+            "raw_sha256": "aec73d8835064869f30db412cdf5d6f536141926518ecf2b19c3583ecbfa6078",
+            "text_bytes": 14015,
+            "text_chars": 8797,
+            "tokens_total": 1576
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 35,
+            "control_bytes": 0,
+            "csi_sequences": 105,
+            "esc_sequences": 0,
+            "line_feeds": 28,
+            "lines_nonempty": 29,
+            "lines_total": 29,
+            "normalized_bytes": 1227,
+            "normalized_sha256": "b6c7d70224bbd824d52c36cdc9ddd63a43c8d3fdbfc1943ee20d0e8521e0a11b",
+            "osc_sequences": 0,
+            "raw_bytes": 1227,
+            "raw_sha256": "b6c7d70224bbd824d52c36cdc9ddd63a43c8d3fdbfc1943ee20d0e8521e0a11b",
+            "text_bytes": 730,
+            "text_chars": 658,
+            "tokens_total": 105
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 20
+            },
+            "dynamic_region": {
+              "rows": 11,
+              "styled_cells": 4,
+              "styles_sha256": "907e8c38ba1f3ecb4c2696c5dae73668c5b97c42c87c69be222b2e21ff3580ce",
+              "text_sha256": "98c93948914348ea04de434c14e4bf2214f1b46192ea41b193235ecc89f35af1"
+            },
+            "hash": {
+              "cursor_sha256": "ba614e151f71ed167998c02211e2446a6fe3f98c993218e2b2eed214deeebacf",
+              "styles_sha256": "8a4b95976b19b9e6c94a4ff600405885e92a224b48112c788be0f0fc8634bbe0",
+              "text_sha256": "0e7b40275233e2c46e1f8aed15d4bd5f78b15b18b78150f9b83a6e87ee16ef37"
+            },
+            "margins": [
+              0,
+              23
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1
+              ],
+              "history_lines_nonempty": 29,
+              "history_lines_total": 38,
+              "styles_sha256": "9861ff888898163993069d745f5d60e7afdb50d7666e2bc2d4ee10d59ff442b5",
+              "text_sha256": "7aa41788aab16b5ed2145e68eaf1e0178ae250e6463dae3ebc278d7c7696c903"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "b5e47336260bc1cda0a0bf7f840c2a5d55883d8be21e0b07ef4d03d3e2552f10",
+              "styled_cells": 212,
+              "styles_sha256": "464d1bf6fa78e03fcbd3dadbdf90567cb58ec99ce11a965139a92a47b4da0e07",
+              "text_sha256": "2b4c850080f4c568533c4d3bdb698869f26f1dd536b70277af944f473fb268a7"
+            },
+            "styled_cells": 218,
+            "text_lines": 24
+          }
+        },
+        "turn_04": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 555,
+            "control_bytes": 39,
+            "csi_sequences": 1706,
+            "esc_sequences": 0,
+            "line_feeds": 389,
+            "lines_nonempty": 390,
+            "lines_total": 390,
+            "normalized_bytes": 23598,
+            "normalized_sha256": "23244c58590cba1ba77dbc1ecc4b83e75a52081767d0e15d5fe4fcfa8a06a62b",
+            "osc_sequences": 20,
+            "raw_bytes": 23715,
+            "raw_sha256": "431d32e70ad13b3566fe218e408b70d6f1e6b82198357a4666022bb8a4217947",
+            "text_bytes": 15042,
+            "text_chars": 9687,
+            "tokens_total": 1726
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 66,
+            "control_bytes": 0,
+            "csi_sequences": 150,
+            "esc_sequences": 0,
+            "line_feeds": 52,
+            "lines_nonempty": 53,
+            "lines_total": 53,
+            "normalized_bytes": 1721,
+            "normalized_sha256": "87ec3d70c279b432966186613bbd29be187450a3c2536248195cdbe086c7a21d",
+            "osc_sequences": 0,
+            "raw_bytes": 1721,
+            "raw_sha256": "87ec3d70c279b432966186613bbd29be187450a3c2536248195cdbe086c7a21d",
+            "text_bytes": 1027,
+            "text_chars": 890,
+            "tokens_total": 150
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 20
+            },
+            "dynamic_region": {
+              "rows": 11,
+              "styled_cells": 3,
+              "styles_sha256": "3c728a8dc03b8119dd28d5e3bcb5287311fbf7bf3c6e419167c43ac66d1968a0",
+              "text_sha256": "283f130b7e9aca0b447ec2379d05b1d62bce952cb51f3027dcab1382c4c50596"
+            },
+            "hash": {
+              "cursor_sha256": "ba614e151f71ed167998c02211e2446a6fe3f98c993218e2b2eed214deeebacf",
+              "styles_sha256": "ca730a7120acad8e41bfaf01db7b6c94166ec433171a8d7f292d65dae1f821e9",
+              "text_sha256": "88794f8a0e4e60c5f2450444797f29a25d74cbbf3b608033be76eacd3d5f4c51"
+            },
+            "margins": [
+              0,
+              23
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1,
+                3
+              ],
+              "history_lines_nonempty": 35,
+              "history_lines_total": 44,
+              "styles_sha256": "5123f0c15d385f0e9999ba16338ac53f7a22b4684dc6ab1dd6606fdd79427dfa",
+              "text_sha256": "147e8b57b40b6132cb3ee49bbdfb9e93369bc716caa0480a35afee58ec8cbd75"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "b5e47336260bc1cda0a0bf7f840c2a5d55883d8be21e0b07ef4d03d3e2552f10",
+              "styled_cells": 212,
+              "styles_sha256": "464d1bf6fa78e03fcbd3dadbdf90567cb58ec99ce11a965139a92a47b4da0e07",
+              "text_sha256": "27ad341e4fe772b31b1bbf257bae6f12ca2da9bfd0c5b6f4cc3767d4b04bb99e"
+            },
+            "styled_cells": 217,
+            "text_lines": 24
+          }
+        },
+        "turn_05": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 593,
+            "control_bytes": 39,
+            "csi_sequences": 1814,
+            "esc_sequences": 0,
+            "line_feeds": 421,
+            "lines_nonempty": 422,
+            "lines_total": 422,
+            "normalized_bytes": 24859,
+            "normalized_sha256": "235292b347af52d8ad58a63bdef00715f1ab54a55e07e5cd667c036b58211a20",
+            "osc_sequences": 20,
+            "raw_bytes": 24976,
+            "raw_sha256": "96b8dea3a1dd504a23a21d628ee6d194982eb99333f6004a85105e8d2989fd8b",
+            "text_bytes": 15787,
+            "text_chars": 10360,
+            "tokens_total": 1834
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 38,
+            "control_bytes": 0,
+            "csi_sequences": 108,
+            "esc_sequences": 0,
+            "line_feeds": 32,
+            "lines_nonempty": 33,
+            "lines_total": 33,
+            "normalized_bytes": 1261,
+            "normalized_sha256": "5c6255caf99038389d4eeacee50b2015bc05230eef1e1acb51035872c96c89b8",
+            "osc_sequences": 0,
+            "raw_bytes": 1261,
+            "raw_sha256": "5c6255caf99038389d4eeacee50b2015bc05230eef1e1acb51035872c96c89b8",
+            "text_bytes": 745,
+            "text_chars": 673,
+            "tokens_total": 108
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 20
+            },
+            "dynamic_region": {
+              "rows": 11,
+              "styled_cells": 3,
+              "styles_sha256": "3c728a8dc03b8119dd28d5e3bcb5287311fbf7bf3c6e419167c43ac66d1968a0",
+              "text_sha256": "570e63690698253400625d08c63a580bad76c5b8e21b7287a2dbafc89d39e162"
+            },
+            "hash": {
+              "cursor_sha256": "ba614e151f71ed167998c02211e2446a6fe3f98c993218e2b2eed214deeebacf",
+              "styles_sha256": "ca730a7120acad8e41bfaf01db7b6c94166ec433171a8d7f292d65dae1f821e9",
+              "text_sha256": "3d4894fbc6e541461d4d3e00604e6a65ada4f038b1cbb057cd5f2a12a9367f35"
+            },
+            "margins": [
+              0,
+              23
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1,
+                3
+              ],
+              "history_lines_nonempty": 37,
+              "history_lines_total": 46,
+              "styles_sha256": "cf802c5912e418ad6c6ea97e55a35e61db63c6583645822721ee2d7ac43543ed",
+              "text_sha256": "14363ad285c115f309d54b9981c06a46e34133bdf9aa3f1556ee82441bc64461"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "b5e47336260bc1cda0a0bf7f840c2a5d55883d8be21e0b07ef4d03d3e2552f10",
+              "styled_cells": 212,
+              "styles_sha256": "464d1bf6fa78e03fcbd3dadbdf90567cb58ec99ce11a965139a92a47b4da0e07",
+              "text_sha256": "79c9e5192f3e06bd338a4d03237a6925a046af06fd8b8f953276aefca11e4fc0"
+            },
+            "styled_cells": 217,
+            "text_lines": 24
+          }
+        }
+      },
+      "process_flag_verification": {
+        "app_child_both_exact_flags_present_all_observations": false,
+        "both_processes_embedded_libnode_mapped_all_observations": true,
+        "exact_static_flags": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "expected_static_flags_present": false,
+        "flag_verification_pass": true,
+        "loader_and_app_child_identified_all_observations": true,
+        "loader_both_exact_flags_present_all_observations": false,
+        "observations": [
+          {
+            "app_child_any_static_flag_present": false,
+            "app_child_both_exact_flags_once": false,
+            "app_child_entry_index_js": true,
+            "app_child_exact_flag_pair_adjacent_in_order": false,
+            "app_child_exe_matches_engine": true,
+            "app_child_identified": true,
+            "app_child_is_direct_loader_child": true,
+            "app_child_libnode_mapped": true,
+            "app_child_static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            },
+            "label": "startup_trust_prompt",
+            "loader_any_static_flag_present": false,
+            "loader_both_exact_flags_once": false,
+            "loader_exact_flag_pair_adjacent_in_order": false,
+            "loader_exe_matches_engine": true,
+            "loader_identified": true,
+            "loader_libnode_mapped": true,
+            "loader_static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            },
+            "process_count": 2
+          },
+          {
+            "app_child_any_static_flag_present": false,
+            "app_child_both_exact_flags_once": false,
+            "app_child_entry_index_js": true,
+            "app_child_exact_flag_pair_adjacent_in_order": false,
+            "app_child_exe_matches_engine": true,
+            "app_child_identified": true,
+            "app_child_is_direct_loader_child": true,
+            "app_child_libnode_mapped": true,
+            "app_child_static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            },
+            "label": "turn_00_settled",
+            "loader_any_static_flag_present": false,
+            "loader_both_exact_flags_once": false,
+            "loader_exact_flag_pair_adjacent_in_order": false,
+            "loader_exe_matches_engine": true,
+            "loader_identified": true,
+            "loader_libnode_mapped": true,
+            "loader_static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            },
+            "process_count": 2
+          },
+          {
+            "app_child_any_static_flag_present": false,
+            "app_child_both_exact_flags_once": false,
+            "app_child_entry_index_js": true,
+            "app_child_exact_flag_pair_adjacent_in_order": false,
+            "app_child_exe_matches_engine": true,
+            "app_child_identified": true,
+            "app_child_is_direct_loader_child": true,
+            "app_child_libnode_mapped": true,
+            "app_child_static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            },
+            "label": "resize_after_turn_02",
+            "loader_any_static_flag_present": false,
+            "loader_both_exact_flags_once": false,
+            "loader_exact_flag_pair_adjacent_in_order": false,
+            "loader_exe_matches_engine": true,
+            "loader_identified": true,
+            "loader_libnode_mapped": true,
+            "loader_static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            },
+            "process_count": 2
+          },
+          {
+            "app_child_any_static_flag_present": false,
+            "app_child_both_exact_flags_once": false,
+            "app_child_entry_index_js": true,
+            "app_child_exact_flag_pair_adjacent_in_order": false,
+            "app_child_exe_matches_engine": true,
+            "app_child_identified": true,
+            "app_child_is_direct_loader_child": true,
+            "app_child_libnode_mapped": true,
+            "app_child_static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            },
+            "label": "turn_05_settled",
+            "loader_any_static_flag_present": false,
+            "loader_both_exact_flags_once": false,
+            "loader_exact_flag_pair_adjacent_in_order": false,
+            "loader_exe_matches_engine": true,
+            "loader_identified": true,
+            "loader_libnode_mapped": true,
+            "loader_static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            },
+            "process_count": 2
+          }
+        ],
+        "static_flags_absent_from_loader_and_child_all_observations": true
+      },
+      "process_observations": [
+        {
+          "app_child": {
+            "exact_flag_pair_adjacent_in_order": false,
+            "exe_matches_engine": true,
+            "has_index_js_entry": true,
+            "has_npm_loader_entry": false,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            }
+          },
+          "app_child_entry_index_js": true,
+          "app_child_identified": true,
+          "app_child_is_direct_loader_child": true,
+          "label": "startup_trust_prompt",
+          "loader": {
+            "exact_flag_pair_adjacent_in_order": false,
+            "exe_matches_engine": true,
+            "has_index_js_entry": false,
+            "has_npm_loader_entry": true,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            }
+          },
+          "loader_identified": true,
+          "process_count": 2
+        },
+        {
+          "app_child": {
+            "exact_flag_pair_adjacent_in_order": false,
+            "exe_matches_engine": true,
+            "has_index_js_entry": true,
+            "has_npm_loader_entry": false,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            }
+          },
+          "app_child_entry_index_js": true,
+          "app_child_identified": true,
+          "app_child_is_direct_loader_child": true,
+          "label": "turn_00_settled",
+          "loader": {
+            "exact_flag_pair_adjacent_in_order": false,
+            "exe_matches_engine": true,
+            "has_index_js_entry": false,
+            "has_npm_loader_entry": true,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            }
+          },
+          "loader_identified": true,
+          "process_count": 2
+        },
+        {
+          "app_child": {
+            "exact_flag_pair_adjacent_in_order": false,
+            "exe_matches_engine": true,
+            "has_index_js_entry": true,
+            "has_npm_loader_entry": false,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            }
+          },
+          "app_child_entry_index_js": true,
+          "app_child_identified": true,
+          "app_child_is_direct_loader_child": true,
+          "label": "resize_after_turn_02",
+          "loader": {
+            "exact_flag_pair_adjacent_in_order": false,
+            "exe_matches_engine": true,
+            "has_index_js_entry": false,
+            "has_npm_loader_entry": true,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            }
+          },
+          "loader_identified": true,
+          "process_count": 2
+        },
+        {
+          "app_child": {
+            "exact_flag_pair_adjacent_in_order": false,
+            "exe_matches_engine": true,
+            "has_index_js_entry": true,
+            "has_npm_loader_entry": false,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            }
+          },
+          "app_child_entry_index_js": true,
+          "app_child_identified": true,
+          "app_child_is_direct_loader_child": true,
+          "label": "turn_05_settled",
+          "loader": {
+            "exact_flag_pair_adjacent_in_order": false,
+            "exe_matches_engine": true,
+            "has_index_js_entry": false,
+            "has_npm_loader_entry": true,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 0,
+              "--max-semi-space-size=8": 0
+            }
+          },
+          "loader_identified": true,
+          "process_count": 2
+        }
+      ],
+      "provider_evidence": {
+        "auth_header_names_present": [],
+        "expected_message_requests": 6,
+        "message_request_count_matches_turns": true,
+        "provider_count_tokens_requests": 0,
+        "provider_messages_requests": 6,
+        "request_markers_in_body_all": true,
+        "responses_generated": 6,
+        "stream_requested_all_messages": true
+      },
+      "raw_stream_full": {
+        "alternate_screen_sequence_seen": true,
+        "carriage_returns": 642,
+        "control_bytes": 39,
+        "csi_sequences": 1876,
+        "esc_sequences": 5,
+        "line_feeds": 460,
+        "lines_nonempty": 461,
+        "lines_total": 461,
+        "normalized_bytes": 25937,
+        "normalized_sha256": "da70fdd9a107dd9abc1339b81e8debb4dfcc7458bd66e62390348d099fab4226",
+        "osc_sequences": 22,
+        "raw_bytes": 26153,
+        "raw_sha256": "47d1b4ea22a428e14e174f673b76f5c300a2cdb66cae4b1cc8abdc366882cc7b",
+        "text_bytes": 16515,
+        "text_chars": 10930,
+        "tokens_total": 1903
+      },
+      "resize": {
+        "after_turn": 2,
+        "from": [
+          32,
+          100
+        ],
+        "redraw_bytes": 1666,
+        "settle_status": "settled",
+        "stable_content_visible": true,
+        "stable_lines_expected": 12,
+        "stable_lines_visible_after_resize": 12,
+        "to": [
+          24,
+          80
+        ]
+      },
+      "startup": {
+        "after_trust_settle": "settled",
+        "initial_prompt_settle": "settled",
+        "trust_prompt_choice": "session_only_default_yes_via_enter",
+        "trust_prompt_seen": true
+      },
+      "turns": [
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_00",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 0,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_01",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 1,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_02",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 2,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_03",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 3,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_04",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 4,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_05",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 5,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        }
+      ],
+      "turns_requested": 6,
+      "workspace": {
+        "home_files_created": 8,
+        "home_path_reset": true,
+        "home_path_reset_between_arms": true,
+        "trusted_folder_persisted": false,
+        "work_empty_after": true,
+        "work_empty_before": true,
+        "work_path_reused": true,
+        "work_path_reused_across_arms": true,
+        "workdir_unchanged": true
+      }
+    },
+    "static_heap_flags": {
+      "arm": "static_heap_flags",
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "/exit",
+        "observed_processes_still_running_after_close": 0,
+        "signal": null,
+        "zero_observed_processes_lingering": true
+      },
+      "completed": true,
+      "expected_static_flags_present": true,
+      "isolation": {
+        "ambient_env_replaced": true,
+        "credentials_absent": true,
+        "env_allowlist_exact": true,
+        "private_home_isolated": true,
+        "private_work_isolated": true,
+        "work_empty_before": true
+      },
+      "issues": [],
+      "node_flags": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ],
+      "point_order": [
+        "turn_00",
+        "turn_01",
+        "turn_02",
+        "resize_after_turn_02",
+        "turn_03",
+        "turn_04",
+        "turn_05"
+      ],
+      "points": {
+        "resize_after_turn_02": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 452,
+            "control_bytes": 39,
+            "csi_sequences": 1442,
+            "esc_sequences": 0,
+            "line_feeds": 307,
+            "lines_nonempty": 308,
+            "lines_total": 308,
+            "normalized_bytes": 20589,
+            "normalized_sha256": "4fdb42b9f22f4bf5e17adaf0bbf979ccd3cbb529780a24c6f40b8955af885490",
+            "osc_sequences": 20,
+            "raw_bytes": 20706,
+            "raw_sha256": "ff25cc3db32e4b0a9bb4ae1a4e08f610fbac3c413f74e1b718decc6a76cf33a8",
+            "text_bytes": 13269,
+            "text_chars": 8125,
+            "tokens_total": 1462
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 42,
+            "control_bytes": 0,
+            "csi_sequences": 104,
+            "esc_sequences": 0,
+            "line_feeds": 22,
+            "lines_nonempty": 23,
+            "lines_total": 23,
+            "normalized_bytes": 1627,
+            "normalized_sha256": "4e60cf1a0d829d8e0faf76a51f0ba8d0ab4ef3a39dec83af3d984247ce6fa919",
+            "osc_sequences": 0,
+            "raw_bytes": 1666,
+            "raw_sha256": "95466f15a458d68649aa89787a730cd8ab0cf3cebfcbff8e2ecb281fea82964d",
+            "text_bytes": 1186,
+            "text_chars": 759,
+            "tokens_total": 104
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 20
+            },
+            "dynamic_region": {
+              "rows": 11,
+              "styled_cells": 4,
+              "styles_sha256": "907e8c38ba1f3ecb4c2696c5dae73668c5b97c42c87c69be222b2e21ff3580ce",
+              "text_sha256": "7e68be1e221e6918e3b81c9718899fa72f054f7bb8a5fe231b73822a70c87522"
+            },
+            "hash": {
+              "cursor_sha256": "ba614e151f71ed167998c02211e2446a6fe3f98c993218e2b2eed214deeebacf",
+              "styles_sha256": "f654a3a48d01022572b9c2204db9c2f7083746413ff636336c8ef96b607d84e1",
+              "text_sha256": "43f93d1526e9d5400a1d82805fb65826bb384124989ca953b1f762246c91d84a"
+            },
+            "margins": null,
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1
+              ],
+              "history_lines_nonempty": 27,
+              "history_lines_total": 36,
+              "styles_sha256": "44ce3280c46940ad284d5d23fda67c8c56a8a826252ca7e4e1dd42a085a3567f",
+              "text_sha256": "1b52019ba048e837af3b918be2b1feeabdf05e31000ff468b7e8caa8403b7953"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "b5e47336260bc1cda0a0bf7f840c2a5d55883d8be21e0b07ef4d03d3e2552f10",
+              "styled_cells": 212,
+              "styles_sha256": "464d1bf6fa78e03fcbd3dadbdf90567cb58ec99ce11a965139a92a47b4da0e07",
+              "text_sha256": "6a4d6c3a81afd043953c9655bd904f1bfbf1b7e6f08f9dcf5ab641c980426bfe"
+            },
+            "styled_cells": 219,
+            "text_lines": 24
+          }
+        },
+        "turn_00": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 198,
+            "control_bytes": 39,
+            "csi_sequences": 956,
+            "esc_sequences": 0,
+            "line_feeds": 147,
+            "lines_nonempty": 148,
+            "lines_total": 148,
+            "normalized_bytes": 15227,
+            "normalized_sha256": "9a76e8b280d6ea0c7e866cde3baf620a05c0859c5aad8a80b942510cc92fa066",
+            "osc_sequences": 20,
+            "raw_bytes": 15305,
+            "raw_sha256": "26ee12c510b385d9a5491461197a6623b0610da00baf99386f3d9b8e2fd1fd89",
+            "text_bytes": 10137,
+            "text_chars": 5736,
+            "tokens_total": 976
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 198,
+            "control_bytes": 39,
+            "csi_sequences": 956,
+            "esc_sequences": 0,
+            "line_feeds": 147,
+            "lines_nonempty": 148,
+            "lines_total": 148,
+            "normalized_bytes": 15227,
+            "normalized_sha256": "9a76e8b280d6ea0c7e866cde3baf620a05c0859c5aad8a80b942510cc92fa066",
+            "osc_sequences": 20,
+            "raw_bytes": 15305,
+            "raw_sha256": "26ee12c510b385d9a5491461197a6623b0610da00baf99386f3d9b8e2fd1fd89",
+            "text_bytes": 10137,
+            "text_chars": 5736,
+            "tokens_total": 976
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 28
+            },
+            "dynamic_region": {
+              "rows": 19,
+              "styled_cells": 55,
+              "styles_sha256": "a7893fce14d5f8ff674f90fd62fb1474649338ee3af6d57834c1efe0e32ff0a0",
+              "text_sha256": "99f88967f1a41a20a93b29b57e981bb278a9de33c1f83baa318ba4c4277f28ac"
+            },
+            "hash": {
+              "cursor_sha256": "4599e937fbdeb350d480cddf4d9e7f1f0a6ad6f07f2c64cd2496f76f90b8c49c",
+              "styles_sha256": "85444eae38c5a055eda9f0d9236cb34eac470de9dd0e3f3ff2042e3a03d18496",
+              "text_sha256": "d26a5be505a60c2a0f95081cd6fe8e4eec1a52b0921108ffb7ed18a172dcf8e3"
+            },
+            "margins": null,
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [],
+              "history_lines_nonempty": 0,
+              "history_lines_total": 0,
+              "styles_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+              "text_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "a07bede1f4b8d52f0e1d488bac8e6a983b139b4edda1e2073f623291333df7aa",
+              "styled_cells": 212,
+              "styles_sha256": "b14bfada884c94680d639e73b1ecccf99e72b8a3a0c397ba6b4927048511a87a",
+              "text_sha256": "d38768a5eefac0702141595759713ecc9b2afc1819c67d017794c07897014f1f"
+            },
+            "styled_cells": 280,
+            "text_lines": 32
+          }
+        },
+        "turn_01": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 309,
+            "control_bytes": 39,
+            "csi_sequences": 1157,
+            "esc_sequences": 0,
+            "line_feeds": 219,
+            "lines_nonempty": 220,
+            "lines_total": 220,
+            "normalized_bytes": 17159,
+            "normalized_sha256": "e21b9bd97392cfaeaac8599b3789221e52ea665f977e685bb0275c24f9f359a7",
+            "osc_sequences": 20,
+            "raw_bytes": 17237,
+            "raw_sha256": "71789a5aa13f10e8e4b7a14662756c969b19a08184c48f149d2b47b1d445ef7c",
+            "text_bytes": 11127,
+            "text_chars": 6563,
+            "tokens_total": 1177
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 111,
+            "control_bytes": 0,
+            "csi_sequences": 201,
+            "esc_sequences": 0,
+            "line_feeds": 72,
+            "lines_nonempty": 73,
+            "lines_total": 73,
+            "normalized_bytes": 1932,
+            "normalized_sha256": "f79f008d1f438d172e57a4d06c24c6f630fc5436b0b22dbb922b24cac673cfdb",
+            "osc_sequences": 0,
+            "raw_bytes": 1932,
+            "raw_sha256": "f79f008d1f438d172e57a4d06c24c6f630fc5436b0b22dbb922b24cac673cfdb",
+            "text_bytes": 990,
+            "text_chars": 827,
+            "tokens_total": 201
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 28
+            },
+            "dynamic_region": {
+              "rows": 19,
+              "styled_cells": 73,
+              "styles_sha256": "683055c83210fe3b13a33d42f3eda088a6415abdbc13cb0531f37ffa7846e46a",
+              "text_sha256": "af94ccd5d4fb90405986c4c1dafafe40a7f858d24645990d5428657ae736d402"
+            },
+            "hash": {
+              "cursor_sha256": "4599e937fbdeb350d480cddf4d9e7f1f0a6ad6f07f2c64cd2496f76f90b8c49c",
+              "styles_sha256": "17753ed422a8f5175a196c1216afd557c30266ceda97b0062312475417c29bf7",
+              "text_sha256": "a1e0140e9730647a1879d23afdda7d469353b1f016164efede202e5fa4a96b79"
+            },
+            "margins": [
+              0,
+              31
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0
+              ],
+              "history_lines_nonempty": 18,
+              "history_lines_total": 18,
+              "styles_sha256": "0689a49a0d96bf5b04d550a75745d747089b2dd2f50999ef1bb41dc1075f8d1b",
+              "text_sha256": "1c50ece917fead506bb499e3ac288727002ceef2be335ba0040124a34d1f3b62"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "d09a91ee20fe39e0487535a3938231bd21818a5be937c2616c5e8c9353f554c5",
+              "styled_cells": 212,
+              "styles_sha256": "16b32c3fa47f7b78495ac1cfb55c26832033030eeea9ed429b80cd4d0a858931",
+              "text_sha256": "bd63fac37250c1800046a48e4a6c0f209c132e52f921c7531aee07e39bb2c20e"
+            },
+            "styled_cells": 296,
+            "text_lines": 32
+          }
+        },
+        "turn_02": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 410,
+            "control_bytes": 39,
+            "csi_sequences": 1338,
+            "esc_sequences": 0,
+            "line_feeds": 285,
+            "lines_nonempty": 286,
+            "lines_total": 286,
+            "normalized_bytes": 18962,
+            "normalized_sha256": "abf7d67699d15076005ec9f0490385a92d883dc11a89067fa84bc58baee3c818",
+            "osc_sequences": 20,
+            "raw_bytes": 19040,
+            "raw_sha256": "2cccfba3f1f1c8f8b80d4b58d23470c23af3e89d5f4987bfc3ad9aefdc7fa2bf",
+            "text_bytes": 12083,
+            "text_chars": 7366,
+            "tokens_total": 1358
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 101,
+            "control_bytes": 0,
+            "csi_sequences": 181,
+            "esc_sequences": 0,
+            "line_feeds": 66,
+            "lines_nonempty": 67,
+            "lines_total": 67,
+            "normalized_bytes": 1803,
+            "normalized_sha256": "55a7342609bc78f0c934b8f5cdf46924a91e5c65630c95d0b6bd24c5510380ac",
+            "osc_sequences": 0,
+            "raw_bytes": 1803,
+            "raw_sha256": "55a7342609bc78f0c934b8f5cdf46924a91e5c65630c95d0b6bd24c5510380ac",
+            "text_bytes": 956,
+            "text_chars": 803,
+            "tokens_total": 181
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 28
+            },
+            "dynamic_region": {
+              "rows": 19,
+              "styled_cells": 73,
+              "styles_sha256": "683055c83210fe3b13a33d42f3eda088a6415abdbc13cb0531f37ffa7846e46a",
+              "text_sha256": "bb194a0bd068b4c59a70d6e3672267c10c6bbaa04156d6039d69c4fa71346487"
+            },
+            "hash": {
+              "cursor_sha256": "4599e937fbdeb350d480cddf4d9e7f1f0a6ad6f07f2c64cd2496f76f90b8c49c",
+              "styles_sha256": "86c858f01dfb06e002039a85094de4f7e78aab8bf7e5fbfadbb840833a9f90cf",
+              "text_sha256": "918100fbd0468ccf61a5cf3b0dcdf42e8a9bf97d06f3e3699c34d1bc6412f9bc"
+            },
+            "margins": [
+              0,
+              31
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1
+              ],
+              "history_lines_nonempty": 36,
+              "history_lines_total": 36,
+              "styles_sha256": "e130b036b20986a777af694e0ee7bbd6a891fa1d7f2822380e42a9fa177a5433",
+              "text_sha256": "6e90408067ad5dec81681060785e21667467e7e3c3383393cdaf7ede180e5c66"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "d09a91ee20fe39e0487535a3938231bd21818a5be937c2616c5e8c9353f554c5",
+              "styled_cells": 212,
+              "styles_sha256": "16b32c3fa47f7b78495ac1cfb55c26832033030eeea9ed429b80cd4d0a858931",
+              "text_sha256": "a0e0de5d2e9b1fce35bafe551a918afdb4d11f34090d606c84c2d79bddbf3da0"
+            },
+            "styled_cells": 292,
+            "text_lines": 32
+          }
+        },
+        "turn_03": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 515,
+            "control_bytes": 39,
+            "csi_sequences": 1588,
+            "esc_sequences": 0,
+            "line_feeds": 355,
+            "lines_nonempty": 356,
+            "lines_total": 356,
+            "normalized_bytes": 22268,
+            "normalized_sha256": "f19e720ef3c140e0c66f4cdce5f14be137c4d8c05e2b00ffb7699323b57bf53c",
+            "osc_sequences": 20,
+            "raw_bytes": 22385,
+            "raw_sha256": "0917717b75bcd4c440b6d4dbd19a3bd04272f6996cf61e24a0c1007f66713d9a",
+            "text_bytes": 14278,
+            "text_chars": 8997,
+            "tokens_total": 1608
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 63,
+            "control_bytes": 0,
+            "csi_sequences": 146,
+            "esc_sequences": 0,
+            "line_feeds": 48,
+            "lines_nonempty": 49,
+            "lines_total": 49,
+            "normalized_bytes": 1679,
+            "normalized_sha256": "bbeb0fc581c26c21deace6541c0bf33b9bfc7ffb7b8583192147b03dd2ed03c7",
+            "osc_sequences": 0,
+            "raw_bytes": 1679,
+            "raw_sha256": "bbeb0fc581c26c21deace6541c0bf33b9bfc7ffb7b8583192147b03dd2ed03c7",
+            "text_bytes": 1009,
+            "text_chars": 872,
+            "tokens_total": 146
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 20
+            },
+            "dynamic_region": {
+              "rows": 11,
+              "styled_cells": 4,
+              "styles_sha256": "907e8c38ba1f3ecb4c2696c5dae73668c5b97c42c87c69be222b2e21ff3580ce",
+              "text_sha256": "98c93948914348ea04de434c14e4bf2214f1b46192ea41b193235ecc89f35af1"
+            },
+            "hash": {
+              "cursor_sha256": "ba614e151f71ed167998c02211e2446a6fe3f98c993218e2b2eed214deeebacf",
+              "styles_sha256": "8a4b95976b19b9e6c94a4ff600405885e92a224b48112c788be0f0fc8634bbe0",
+              "text_sha256": "0e7b40275233e2c46e1f8aed15d4bd5f78b15b18b78150f9b83a6e87ee16ef37"
+            },
+            "margins": [
+              0,
+              23
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1,
+                2
+              ],
+              "history_lines_nonempty": 33,
+              "history_lines_total": 42,
+              "styles_sha256": "56b2eaeca4c506e4de12a4c9f398548995f8b4cad6bc6b0bb6a7852b0baa2464",
+              "text_sha256": "08b8ee6694e404b4e30a72af41bcabe5c71dbb1bc36fb4cbfa0c7c5856ff76ca"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "b5e47336260bc1cda0a0bf7f840c2a5d55883d8be21e0b07ef4d03d3e2552f10",
+              "styled_cells": 212,
+              "styles_sha256": "464d1bf6fa78e03fcbd3dadbdf90567cb58ec99ce11a965139a92a47b4da0e07",
+              "text_sha256": "2b4c850080f4c568533c4d3bdb698869f26f1dd536b70277af944f473fb268a7"
+            },
+            "styled_cells": 218,
+            "text_lines": 24
+          }
+        },
+        "turn_04": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 581,
+            "control_bytes": 39,
+            "csi_sequences": 1738,
+            "esc_sequences": 0,
+            "line_feeds": 407,
+            "lines_nonempty": 408,
+            "lines_total": 408,
+            "normalized_bytes": 23989,
+            "normalized_sha256": "1a639496f5b88e16b1be17bbf34e81fe87d5fae8e613efc80452ecf3dddcf98b",
+            "osc_sequences": 20,
+            "raw_bytes": 24106,
+            "raw_sha256": "085ca9a58641fd164124363f1ebf0da3d78168bf658685e520c141a8f90000a2",
+            "text_bytes": 15305,
+            "text_chars": 9887,
+            "tokens_total": 1758
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 66,
+            "control_bytes": 0,
+            "csi_sequences": 150,
+            "esc_sequences": 0,
+            "line_feeds": 52,
+            "lines_nonempty": 53,
+            "lines_total": 53,
+            "normalized_bytes": 1721,
+            "normalized_sha256": "87ec3d70c279b432966186613bbd29be187450a3c2536248195cdbe086c7a21d",
+            "osc_sequences": 0,
+            "raw_bytes": 1721,
+            "raw_sha256": "87ec3d70c279b432966186613bbd29be187450a3c2536248195cdbe086c7a21d",
+            "text_bytes": 1027,
+            "text_chars": 890,
+            "tokens_total": 150
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 20
+            },
+            "dynamic_region": {
+              "rows": 11,
+              "styled_cells": 3,
+              "styles_sha256": "3c728a8dc03b8119dd28d5e3bcb5287311fbf7bf3c6e419167c43ac66d1968a0",
+              "text_sha256": "283f130b7e9aca0b447ec2379d05b1d62bce952cb51f3027dcab1382c4c50596"
+            },
+            "hash": {
+              "cursor_sha256": "ba614e151f71ed167998c02211e2446a6fe3f98c993218e2b2eed214deeebacf",
+              "styles_sha256": "ca730a7120acad8e41bfaf01db7b6c94166ec433171a8d7f292d65dae1f821e9",
+              "text_sha256": "88794f8a0e4e60c5f2450444797f29a25d74cbbf3b608033be76eacd3d5f4c51"
+            },
+            "margins": [
+              0,
+              23
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "history_lines_nonempty": 39,
+              "history_lines_total": 48,
+              "styles_sha256": "077ae47076e97c1aa804a203c347bd2c7750d135ecfd4c9cdf74787f5fb04c88",
+              "text_sha256": "86a888fcd9cfc802c04e7b61346830002097be335c731866f4e2256aa5d3e69b"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "b5e47336260bc1cda0a0bf7f840c2a5d55883d8be21e0b07ef4d03d3e2552f10",
+              "styled_cells": 212,
+              "styles_sha256": "464d1bf6fa78e03fcbd3dadbdf90567cb58ec99ce11a965139a92a47b4da0e07",
+              "text_sha256": "27ad341e4fe772b31b1bbf257bae6f12ca2da9bfd0c5b6f4cc3767d4b04bb99e"
+            },
+            "styled_cells": 217,
+            "text_lines": 24
+          }
+        },
+        "turn_05": {
+          "raw_stream_cumulative": {
+            "alternate_screen_sequence_seen": true,
+            "carriage_returns": 642,
+            "control_bytes": 39,
+            "csi_sequences": 1878,
+            "esc_sequences": 0,
+            "line_feeds": 455,
+            "lines_nonempty": 456,
+            "lines_total": 456,
+            "normalized_bytes": 25636,
+            "normalized_sha256": "dc0e37a19847cf01315af9f2761d5e4608943feb573a9ae66dc7f432c640764c",
+            "osc_sequences": 20,
+            "raw_bytes": 25753,
+            "raw_sha256": "ad4c469d6e7a74f10e96e79a7ae52471f0a3947d3cdbd088d1d335096593c3c2",
+            "text_bytes": 16308,
+            "text_chars": 10757,
+            "tokens_total": 1898
+          },
+          "raw_stream_segment": {
+            "alternate_screen_sequence_seen": false,
+            "carriage_returns": 61,
+            "control_bytes": 0,
+            "csi_sequences": 140,
+            "esc_sequences": 0,
+            "line_feeds": 48,
+            "lines_nonempty": 49,
+            "lines_total": 49,
+            "normalized_bytes": 1647,
+            "normalized_sha256": "cb4764f39d66425690450f185b8c58b0cf2c03d2bb1db7b6cb0740833d02bfbd",
+            "osc_sequences": 0,
+            "raw_bytes": 1647,
+            "raw_sha256": "cb4764f39d66425690450f185b8c58b0cf2c03d2bb1db7b6cb0740833d02bfbd",
+            "text_bytes": 1003,
+            "text_chars": 870,
+            "tokens_total": 140
+          },
+          "snapshot": {
+            "cursor": {
+              "hidden": false,
+              "x": 2,
+              "y": 20
+            },
+            "dynamic_region": {
+              "rows": 11,
+              "styled_cells": 3,
+              "styles_sha256": "3c728a8dc03b8119dd28d5e3bcb5287311fbf7bf3c6e419167c43ac66d1968a0",
+              "text_sha256": "570e63690698253400625d08c63a580bad76c5b8e21b7287a2dbafc89d39e162"
+            },
+            "hash": {
+              "cursor_sha256": "ba614e151f71ed167998c02211e2446a6fe3f98c993218e2b2eed214deeebacf",
+              "styles_sha256": "ca730a7120acad8e41bfaf01db7b6c94166ec433171a8d7f292d65dae1f821e9",
+              "text_sha256": "3d4894fbc6e541461d4d3e00604e6a65ada4f038b1cbb057cd5f2a12a9367f35"
+            },
+            "margins": [
+              0,
+              23
+            ],
+            "modes": [
+              224,
+              800,
+              32064,
+              32128,
+              32192,
+              33568,
+              64128
+            ],
+            "scrollback": {
+              "earlier_turns_found": [
+                0,
+                1,
+                2,
+                3,
+                4
+              ],
+              "history_lines_nonempty": 45,
+              "history_lines_total": 54,
+              "styles_sha256": "6649db06b10a68dd8188a1bf5b6a5a96e2f52f6f97b34377b2011efc44a2e97c",
+              "text_sha256": "1ccfd1cf564abf505d3a19f8b39300394007656607b0b0b4a76d7f1af3d4f895"
+            },
+            "stable_region": {
+              "code_distinct_fg_colors": 4,
+              "code_styled_cells": 211,
+              "distinct_fg_colors": 5,
+              "distinct_style_count": 6,
+              "expected_code_rows": 10,
+              "expected_non_marker_lines": 12,
+              "expected_unicode_lines": 8,
+              "expected_visible_lines": 13,
+              "matched_code_rows": 10,
+              "matched_marker_line": true,
+              "matched_non_marker_lines": 12,
+              "matched_unicode_lines": 8,
+              "matched_visible_lines": 13,
+              "row_positions_sha256": "b5e47336260bc1cda0a0bf7f840c2a5d55883d8be21e0b07ef4d03d3e2552f10",
+              "styled_cells": 212,
+              "styles_sha256": "464d1bf6fa78e03fcbd3dadbdf90567cb58ec99ce11a965139a92a47b4da0e07",
+              "text_sha256": "79c9e5192f3e06bd338a4d03237a6925a046af06fd8b8f953276aefca11e4fc0"
+            },
+            "styled_cells": 217,
+            "text_lines": 24
+          }
+        }
+      },
+      "process_flag_verification": {
+        "app_child_both_exact_flags_present_all_observations": true,
+        "both_processes_embedded_libnode_mapped_all_observations": true,
+        "exact_static_flags": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "expected_static_flags_present": true,
+        "flag_verification_pass": true,
+        "loader_and_app_child_identified_all_observations": true,
+        "loader_both_exact_flags_present_all_observations": true,
+        "observations": [
+          {
+            "app_child_any_static_flag_present": true,
+            "app_child_both_exact_flags_once": true,
+            "app_child_entry_index_js": true,
+            "app_child_exact_flag_pair_adjacent_in_order": true,
+            "app_child_exe_matches_engine": true,
+            "app_child_identified": true,
+            "app_child_is_direct_loader_child": true,
+            "app_child_libnode_mapped": true,
+            "app_child_static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            },
+            "label": "startup_trust_prompt",
+            "loader_any_static_flag_present": true,
+            "loader_both_exact_flags_once": true,
+            "loader_exact_flag_pair_adjacent_in_order": true,
+            "loader_exe_matches_engine": true,
+            "loader_identified": true,
+            "loader_libnode_mapped": true,
+            "loader_static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            },
+            "process_count": 2
+          },
+          {
+            "app_child_any_static_flag_present": true,
+            "app_child_both_exact_flags_once": true,
+            "app_child_entry_index_js": true,
+            "app_child_exact_flag_pair_adjacent_in_order": true,
+            "app_child_exe_matches_engine": true,
+            "app_child_identified": true,
+            "app_child_is_direct_loader_child": true,
+            "app_child_libnode_mapped": true,
+            "app_child_static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            },
+            "label": "turn_00_settled",
+            "loader_any_static_flag_present": true,
+            "loader_both_exact_flags_once": true,
+            "loader_exact_flag_pair_adjacent_in_order": true,
+            "loader_exe_matches_engine": true,
+            "loader_identified": true,
+            "loader_libnode_mapped": true,
+            "loader_static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            },
+            "process_count": 2
+          },
+          {
+            "app_child_any_static_flag_present": true,
+            "app_child_both_exact_flags_once": true,
+            "app_child_entry_index_js": true,
+            "app_child_exact_flag_pair_adjacent_in_order": true,
+            "app_child_exe_matches_engine": true,
+            "app_child_identified": true,
+            "app_child_is_direct_loader_child": true,
+            "app_child_libnode_mapped": true,
+            "app_child_static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            },
+            "label": "resize_after_turn_02",
+            "loader_any_static_flag_present": true,
+            "loader_both_exact_flags_once": true,
+            "loader_exact_flag_pair_adjacent_in_order": true,
+            "loader_exe_matches_engine": true,
+            "loader_identified": true,
+            "loader_libnode_mapped": true,
+            "loader_static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            },
+            "process_count": 2
+          },
+          {
+            "app_child_any_static_flag_present": true,
+            "app_child_both_exact_flags_once": true,
+            "app_child_entry_index_js": true,
+            "app_child_exact_flag_pair_adjacent_in_order": true,
+            "app_child_exe_matches_engine": true,
+            "app_child_identified": true,
+            "app_child_is_direct_loader_child": true,
+            "app_child_libnode_mapped": true,
+            "app_child_static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            },
+            "label": "turn_05_settled",
+            "loader_any_static_flag_present": true,
+            "loader_both_exact_flags_once": true,
+            "loader_exact_flag_pair_adjacent_in_order": true,
+            "loader_exe_matches_engine": true,
+            "loader_identified": true,
+            "loader_libnode_mapped": true,
+            "loader_static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            },
+            "process_count": 2
+          }
+        ],
+        "static_flags_absent_from_loader_and_child_all_observations": false
+      },
+      "process_observations": [
+        {
+          "app_child": {
+            "exact_flag_pair_adjacent_in_order": true,
+            "exe_matches_engine": true,
+            "has_index_js_entry": true,
+            "has_npm_loader_entry": false,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            }
+          },
+          "app_child_entry_index_js": true,
+          "app_child_identified": true,
+          "app_child_is_direct_loader_child": true,
+          "label": "startup_trust_prompt",
+          "loader": {
+            "exact_flag_pair_adjacent_in_order": true,
+            "exe_matches_engine": true,
+            "has_index_js_entry": false,
+            "has_npm_loader_entry": true,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            }
+          },
+          "loader_identified": true,
+          "process_count": 2
+        },
+        {
+          "app_child": {
+            "exact_flag_pair_adjacent_in_order": true,
+            "exe_matches_engine": true,
+            "has_index_js_entry": true,
+            "has_npm_loader_entry": false,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            }
+          },
+          "app_child_entry_index_js": true,
+          "app_child_identified": true,
+          "app_child_is_direct_loader_child": true,
+          "label": "turn_00_settled",
+          "loader": {
+            "exact_flag_pair_adjacent_in_order": true,
+            "exe_matches_engine": true,
+            "has_index_js_entry": false,
+            "has_npm_loader_entry": true,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            }
+          },
+          "loader_identified": true,
+          "process_count": 2
+        },
+        {
+          "app_child": {
+            "exact_flag_pair_adjacent_in_order": true,
+            "exe_matches_engine": true,
+            "has_index_js_entry": true,
+            "has_npm_loader_entry": false,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            }
+          },
+          "app_child_entry_index_js": true,
+          "app_child_identified": true,
+          "app_child_is_direct_loader_child": true,
+          "label": "resize_after_turn_02",
+          "loader": {
+            "exact_flag_pair_adjacent_in_order": true,
+            "exe_matches_engine": true,
+            "has_index_js_entry": false,
+            "has_npm_loader_entry": true,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            }
+          },
+          "loader_identified": true,
+          "process_count": 2
+        },
+        {
+          "app_child": {
+            "exact_flag_pair_adjacent_in_order": true,
+            "exe_matches_engine": true,
+            "has_index_js_entry": true,
+            "has_npm_loader_entry": false,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            }
+          },
+          "app_child_entry_index_js": true,
+          "app_child_identified": true,
+          "app_child_is_direct_loader_child": true,
+          "label": "turn_05_settled",
+          "loader": {
+            "exact_flag_pair_adjacent_in_order": true,
+            "exe_matches_engine": true,
+            "has_index_js_entry": false,
+            "has_npm_loader_entry": true,
+            "identified": true,
+            "libnode_mapped": true,
+            "static_flag_counts": {
+              "--heap-growing-percent=50": 1,
+              "--max-semi-space-size=8": 1
+            }
+          },
+          "loader_identified": true,
+          "process_count": 2
+        }
+      ],
+      "provider_evidence": {
+        "auth_header_names_present": [],
+        "expected_message_requests": 6,
+        "message_request_count_matches_turns": true,
+        "provider_count_tokens_requests": 0,
+        "provider_messages_requests": 6,
+        "request_markers_in_body_all": true,
+        "responses_generated": 6,
+        "stream_requested_all_messages": true
+      },
+      "raw_stream_full": {
+        "alternate_screen_sequence_seen": true,
+        "carriage_returns": 691,
+        "control_bytes": 39,
+        "csi_sequences": 1940,
+        "esc_sequences": 5,
+        "line_feeds": 494,
+        "lines_nonempty": 495,
+        "lines_total": 495,
+        "normalized_bytes": 26714,
+        "normalized_sha256": "e02668bf32fe0a30c123cc8e9698166e18d367dc5656f41a6dbff65901279a3d",
+        "osc_sequences": 22,
+        "raw_bytes": 26930,
+        "raw_sha256": "14aeb675e1ffe3ed858ac33ab3a239e91cb5065721392817a69872c9f7adb595",
+        "text_bytes": 17036,
+        "text_chars": 11327,
+        "tokens_total": 1967
+      },
+      "resize": {
+        "after_turn": 2,
+        "from": [
+          32,
+          100
+        ],
+        "redraw_bytes": 1666,
+        "settle_status": "settled",
+        "stable_content_visible": true,
+        "stable_lines_expected": 12,
+        "stable_lines_visible_after_resize": 12,
+        "to": [
+          24,
+          80
+        ]
+      },
+      "startup": {
+        "after_trust_settle": "settled",
+        "initial_prompt_settle": "settled",
+        "trust_prompt_choice": "session_only_default_yes_via_enter",
+        "trust_prompt_seen": true
+      },
+      "turns": [
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_00",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 0,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_01",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 1,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_02",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 2,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_03",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 3,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_04",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 4,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        },
+        {
+          "auth_header_names_present": [],
+          "content_validation": {
+            "code_distinct_fg_colors": 4,
+            "code_rows_expected": 10,
+            "code_rows_matched": 10,
+            "code_styled_cells": 211,
+            "marker_line_matched": true,
+            "stable_content_ok_independent_of_marker": true,
+            "stable_expected_non_marker_lines": 12,
+            "stable_matched_non_marker_lines": 12,
+            "unicode_lines_expected": 8,
+            "unicode_lines_matched": 8
+          },
+          "echo_status": "found",
+          "enter_attempts": 1,
+          "label": "turn_05",
+          "provider_count_tokens_requests": 0,
+          "provider_message_requests": 1,
+          "request_marker_in_body": true,
+          "response_generated": true,
+          "settle_status": "settled",
+          "turn": 5,
+          "visible_completion_marker_observed": true,
+          "wait_status": "found"
+        }
+      ],
+      "turns_requested": 6,
+      "workspace": {
+        "home_files_created": 8,
+        "home_path_reset": true,
+        "home_path_reset_between_arms": true,
+        "trusted_folder_persisted": false,
+        "work_empty_after": true,
+        "work_empty_before": true,
+        "work_path_reused": true,
+        "work_path_reused_across_arms": true,
+        "workdir_unchanged": true
+      }
+    }
+  },
+  "artifacts": {
+    "engine24_present": true,
+    "npm_loader_present": true,
+    "official_app_present": true,
+    "official_index_present": true,
+    "unshare_present": true
+  },
+  "comparison_static_vs_default": {
+    "full_session_raw_stream": {
+      "normalized_byte_differences": 8829,
+      "normalized_count_differences": {
+        "carriage_returns": [
+          642,
+          691
+        ],
+        "csi_sequences": [
+          1876,
+          1940
+        ],
+        "line_feeds": [
+          460,
+          494
+        ],
+        "lines_nonempty": [
+          461,
+          495
+        ],
+        "lines_total": [
+          461,
+          495
+        ],
+        "text_bytes": [
+          16515,
+          17036
+        ],
+        "text_chars": [
+          10930,
+          11327
+        ],
+        "tokens_total": [
+          1903,
+          1967
+        ]
+      },
+      "normalized_equal": false,
+      "normalized_length_delta": 777,
+      "raw_byte_differences": 8974,
+      "raw_equal": false,
+      "raw_length_delta": 777
+    },
+    "points": {
+      "resize_after_turn_02": {
+        "dynamic_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 11,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_full": {
+          "cursor_differing_fields": [],
+          "cursor_equal": true,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "differing_text_lines": 0,
+          "margins_equal": true,
+          "modes_equal": true,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_stream_cumulative": {
+          "normalized_byte_differences": 2980,
+          "normalized_count_differences": {
+            "carriage_returns": [
+              454,
+              452
+            ],
+            "csi_sequences": [
+              1451,
+              1442
+            ],
+            "line_feeds": [
+              309,
+              307
+            ],
+            "lines_nonempty": [
+              310,
+              308
+            ],
+            "lines_total": [
+              310,
+              308
+            ],
+            "text_bytes": [
+              13285,
+              13269
+            ],
+            "text_chars": [
+              8139,
+              8125
+            ],
+            "tokens_total": [
+              1471,
+              1462
+            ]
+          },
+          "normalized_equal": false,
+          "normalized_length_delta": -61,
+          "raw_byte_differences": 3019,
+          "raw_equal": false,
+          "raw_length_delta": -61
+        },
+        "raw_stream_segment": {
+          "normalized_byte_differences": 0,
+          "normalized_count_differences": {},
+          "normalized_equal": true,
+          "normalized_length_delta": 0,
+          "raw_byte_differences": 0,
+          "raw_equal": true,
+          "raw_length_delta": 0
+        },
+        "scrollback": {
+          "line_count_equal": true,
+          "lines_compared": 36,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "stable_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "kind_sequence_equal": true,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 13,
+          "styles_equal": true,
+          "text_equal": true
+        }
+      },
+      "turn_00": {
+        "dynamic_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 19,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_full": {
+          "cursor_differing_fields": [],
+          "cursor_equal": true,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "differing_text_lines": 0,
+          "margins_equal": true,
+          "modes_equal": true,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_stream_cumulative": {
+          "normalized_byte_differences": 0,
+          "normalized_count_differences": {},
+          "normalized_equal": true,
+          "normalized_length_delta": 0,
+          "raw_byte_differences": 0,
+          "raw_equal": true,
+          "raw_length_delta": 0
+        },
+        "raw_stream_segment": {
+          "normalized_byte_differences": 0,
+          "normalized_count_differences": {},
+          "normalized_equal": true,
+          "normalized_length_delta": 0,
+          "raw_byte_differences": 0,
+          "raw_equal": true,
+          "raw_length_delta": 0
+        },
+        "scrollback": {
+          "line_count_equal": true,
+          "lines_compared": 0,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "stable_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "kind_sequence_equal": true,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 13,
+          "styles_equal": true,
+          "text_equal": true
+        }
+      },
+      "turn_01": {
+        "dynamic_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 19,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_full": {
+          "cursor_differing_fields": [],
+          "cursor_equal": true,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "differing_text_lines": 0,
+          "margins_equal": true,
+          "modes_equal": true,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_stream_cumulative": {
+          "normalized_byte_differences": 0,
+          "normalized_count_differences": {},
+          "normalized_equal": true,
+          "normalized_length_delta": 0,
+          "raw_byte_differences": 0,
+          "raw_equal": true,
+          "raw_length_delta": 0
+        },
+        "raw_stream_segment": {
+          "normalized_byte_differences": 0,
+          "normalized_count_differences": {},
+          "normalized_equal": true,
+          "normalized_length_delta": 0,
+          "raw_byte_differences": 0,
+          "raw_equal": true,
+          "raw_length_delta": 0
+        },
+        "scrollback": {
+          "line_count_equal": true,
+          "lines_compared": 18,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "stable_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "kind_sequence_equal": true,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 13,
+          "styles_equal": true,
+          "text_equal": true
+        }
+      },
+      "turn_02": {
+        "dynamic_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 19,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_full": {
+          "cursor_differing_fields": [],
+          "cursor_equal": true,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "differing_text_lines": 0,
+          "margins_equal": true,
+          "modes_equal": true,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_stream_cumulative": {
+          "normalized_byte_differences": 1393,
+          "normalized_count_differences": {
+            "carriage_returns": [
+              412,
+              410
+            ],
+            "csi_sequences": [
+              1347,
+              1338
+            ],
+            "line_feeds": [
+              287,
+              285
+            ],
+            "lines_nonempty": [
+              288,
+              286
+            ],
+            "lines_total": [
+              288,
+              286
+            ],
+            "text_bytes": [
+              12099,
+              12083
+            ],
+            "text_chars": [
+              7380,
+              7366
+            ],
+            "tokens_total": [
+              1367,
+              1358
+            ]
+          },
+          "normalized_equal": false,
+          "normalized_length_delta": -61,
+          "raw_byte_differences": 1393,
+          "raw_equal": false,
+          "raw_length_delta": -61
+        },
+        "raw_stream_segment": {
+          "normalized_byte_differences": 1393,
+          "normalized_count_differences": {
+            "carriage_returns": [
+              103,
+              101
+            ],
+            "csi_sequences": [
+              190,
+              181
+            ],
+            "line_feeds": [
+              68,
+              66
+            ],
+            "lines_nonempty": [
+              69,
+              67
+            ],
+            "lines_total": [
+              69,
+              67
+            ],
+            "text_bytes": [
+              972,
+              956
+            ],
+            "text_chars": [
+              817,
+              803
+            ],
+            "tokens_total": [
+              190,
+              181
+            ]
+          },
+          "normalized_equal": false,
+          "normalized_length_delta": -61,
+          "raw_byte_differences": 1393,
+          "raw_equal": false,
+          "raw_length_delta": -61
+        },
+        "scrollback": {
+          "line_count_equal": true,
+          "lines_compared": 36,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "stable_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "kind_sequence_equal": true,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 13,
+          "styles_equal": true,
+          "text_equal": true
+        }
+      },
+      "turn_03": {
+        "dynamic_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 11,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_full": {
+          "cursor_differing_fields": [],
+          "cursor_equal": true,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "differing_text_lines": 0,
+          "margins_equal": true,
+          "modes_equal": true,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_stream_cumulative": {
+          "normalized_byte_differences": 4534,
+          "normalized_count_differences": {
+            "carriage_returns": [
+              489,
+              515
+            ],
+            "csi_sequences": [
+              1556,
+              1588
+            ],
+            "line_feeds": [
+              337,
+              355
+            ],
+            "lines_nonempty": [
+              338,
+              356
+            ],
+            "lines_total": [
+              338,
+              356
+            ],
+            "text_bytes": [
+              14015,
+              14278
+            ],
+            "text_chars": [
+              8797,
+              8997
+            ],
+            "tokens_total": [
+              1576,
+              1608
+            ]
+          },
+          "normalized_equal": false,
+          "normalized_length_delta": 391,
+          "raw_byte_differences": 4573,
+          "raw_equal": false,
+          "raw_length_delta": 391
+        },
+        "raw_stream_segment": {
+          "normalized_byte_differences": 1248,
+          "normalized_count_differences": {
+            "carriage_returns": [
+              35,
+              63
+            ],
+            "csi_sequences": [
+              105,
+              146
+            ],
+            "line_feeds": [
+              28,
+              48
+            ],
+            "lines_nonempty": [
+              29,
+              49
+            ],
+            "lines_total": [
+              29,
+              49
+            ],
+            "text_bytes": [
+              730,
+              1009
+            ],
+            "text_chars": [
+              658,
+              872
+            ],
+            "tokens_total": [
+              105,
+              146
+            ]
+          },
+          "normalized_equal": false,
+          "normalized_length_delta": 452,
+          "raw_byte_differences": 1248,
+          "raw_equal": false,
+          "raw_length_delta": 452
+        },
+        "scrollback": {
+          "line_count_equal": false,
+          "lines_compared": 42,
+          "styles_equal": false,
+          "text_equal": false
+        },
+        "stable_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "kind_sequence_equal": true,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 13,
+          "styles_equal": true,
+          "text_equal": true
+        }
+      },
+      "turn_04": {
+        "dynamic_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 11,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_full": {
+          "cursor_differing_fields": [],
+          "cursor_equal": true,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "differing_text_lines": 0,
+          "margins_equal": true,
+          "modes_equal": true,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_stream_cumulative": {
+          "normalized_byte_differences": 6190,
+          "normalized_count_differences": {
+            "carriage_returns": [
+              555,
+              581
+            ],
+            "csi_sequences": [
+              1706,
+              1738
+            ],
+            "line_feeds": [
+              389,
+              407
+            ],
+            "lines_nonempty": [
+              390,
+              408
+            ],
+            "lines_total": [
+              390,
+              408
+            ],
+            "text_bytes": [
+              15042,
+              15305
+            ],
+            "text_chars": [
+              9687,
+              9887
+            ],
+            "tokens_total": [
+              1726,
+              1758
+            ]
+          },
+          "normalized_equal": false,
+          "normalized_length_delta": 391,
+          "raw_byte_differences": 6229,
+          "raw_equal": false,
+          "raw_length_delta": 391
+        },
+        "raw_stream_segment": {
+          "normalized_byte_differences": 0,
+          "normalized_count_differences": {},
+          "normalized_equal": true,
+          "normalized_length_delta": 0,
+          "raw_byte_differences": 0,
+          "raw_equal": true,
+          "raw_length_delta": 0
+        },
+        "scrollback": {
+          "line_count_equal": false,
+          "lines_compared": 48,
+          "styles_equal": false,
+          "text_equal": false
+        },
+        "stable_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "kind_sequence_equal": true,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 13,
+          "styles_equal": true,
+          "text_equal": true
+        }
+      },
+      "turn_05": {
+        "dynamic_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 11,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_full": {
+          "cursor_differing_fields": [],
+          "cursor_equal": true,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "differing_text_lines": 0,
+          "margins_equal": true,
+          "modes_equal": true,
+          "styles_equal": true,
+          "text_equal": true
+        },
+        "raw_stream_cumulative": {
+          "normalized_byte_differences": 7791,
+          "normalized_count_differences": {
+            "carriage_returns": [
+              593,
+              642
+            ],
+            "csi_sequences": [
+              1814,
+              1878
+            ],
+            "line_feeds": [
+              421,
+              455
+            ],
+            "lines_nonempty": [
+              422,
+              456
+            ],
+            "lines_total": [
+              422,
+              456
+            ],
+            "text_bytes": [
+              15787,
+              16308
+            ],
+            "text_chars": [
+              10360,
+              10757
+            ],
+            "tokens_total": [
+              1834,
+              1898
+            ]
+          },
+          "normalized_equal": false,
+          "normalized_length_delta": 777,
+          "raw_byte_differences": 7830,
+          "raw_equal": false,
+          "raw_length_delta": 777
+        },
+        "raw_stream_segment": {
+          "normalized_byte_differences": 1179,
+          "normalized_count_differences": {
+            "carriage_returns": [
+              38,
+              61
+            ],
+            "csi_sequences": [
+              108,
+              140
+            ],
+            "line_feeds": [
+              32,
+              48
+            ],
+            "lines_nonempty": [
+              33,
+              49
+            ],
+            "lines_total": [
+              33,
+              49
+            ],
+            "text_bytes": [
+              745,
+              1003
+            ],
+            "text_chars": [
+              673,
+              870
+            ],
+            "tokens_total": [
+              108,
+              140
+            ]
+          },
+          "normalized_equal": false,
+          "normalized_length_delta": 386,
+          "raw_byte_differences": 1179,
+          "raw_equal": false,
+          "raw_length_delta": 386
+        },
+        "scrollback": {
+          "line_count_equal": false,
+          "lines_compared": 54,
+          "styles_equal": false,
+          "text_equal": false
+        },
+        "stable_region": {
+          "differing_rows": 0,
+          "differing_styled_cells": 0,
+          "differing_text_chars": 0,
+          "kind_sequence_equal": true,
+          "row_count_equal": true,
+          "row_positions_equal": true,
+          "rows_compared": 13,
+          "styles_equal": true,
+          "text_equal": true
+        }
+      }
+    }
+  },
+  "comparison_summary": {
+    "all_arms_completed": true,
+    "both_arms_clean_exit": true,
+    "default_control_static_flags_absent_in_loader_and_child": true,
+    "dynamic_ui_region_equal_all_points": true,
+    "full_rendered_text_style_modes_margins_equal_all_points": true,
+    "normalized_pty_stream_equal_all_segments": false,
+    "normalized_segment_diff_points": [
+      "turn_02",
+      "turn_03",
+      "turn_05"
+    ],
+    "pass_scope": "static compatibility protocol completion + clean exit + loader/app-child exact flag verification + exact settled full/stable/dynamic rendered text/styles/cursor/modes/margins/Unicode/code/resize parity; raw streams and scrollback limitations are reported separately",
+    "raw_pty_stream_equal_all_segments": false,
+    "raw_segment_diff_points": [
+      "turn_02",
+      "turn_03",
+      "turn_05"
+    ],
+    "rendered_cursor_equal_all_points": true,
+    "resize_parity_verified": true,
+    "scrollback_history_equal_all_points": false,
+    "scrollback_prior_turn_detection_equal_all_points": false,
+    "stable_code_message_region_equal_all_points": true,
+    "static_both_exact_flags_verified_in_loader_and_app_child": true,
+    "syntax_highlighted_code_parity_verified": true,
+    "unicode_content_parity_verified": true
+  },
+  "content_verification": {
+    "all_turns_code_matched": true,
+    "all_turns_content_verified": true,
+    "all_turns_syntax_highlighted": true,
+    "all_turns_unicode_matched": true,
+    "provider_markers_not_used_as_only_evidence": true,
+    "turn_checks": {
+      "default": [
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 0,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 1,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 2,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 3,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 4,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 5,
+          "unicode_ok": true
+        }
+      ],
+      "static_heap_flags": [
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 0,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 1,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 2,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 3,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 4,
+          "unicode_ok": true
+        },
+        {
+          "code_distinct_fg_colors": 4,
+          "code_ok": true,
+          "content_ok": true,
+          "marker_independent": true,
+          "syntax_highlight_ok": true,
+          "turn": 5,
+          "unicode_ok": true
+        }
+      ]
+    }
+  },
+  "exact_static_flags": [
+    "--heap-growing-percent=50",
+    "--max-semi-space-size=8"
+  ],
+  "existing_parent_files": {
+    "every_existing_parent_file_preserved": true,
+    "parent_file_count": 7,
+    "parent_files_modified": 0,
+    "parent_tree_digest_after": "0a9365451d16d82ce90688862c68c86d5abee8a544fd8f242b83c87e907623f5",
+    "parent_tree_digest_before": "0a9365451d16d82ce90688862c68c86d5abee8a544fd8f242b83c87e907623f5",
+    "render_compare_sha256_after": "bcb57798a0ac286af00cf777c80f5c30b825a0de46a980ebfeab7a43a0af13f6",
+    "render_compare_sha256_before": "bcb57798a0ac286af00cf777c80f5c30b825a0de46a980ebfeab7a43a0af13f6"
+  },
+  "isolation": {
+    "ambient_env_forwarded": false,
+    "ambient_env_replaced_all_arms": true,
+    "credentials_absent_all_arms": true,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "disposable_scratch_cleaned": true,
+    "env_allowlist_exact_all_arms": true,
+    "external_connect": "denied",
+    "external_probe_result": "Network is unreachable",
+    "home_path_reset_same_path": true,
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "namespace": "unshare -Urn (private user + network namespace)",
+    "network_policy_ok": true,
+    "per_arm_private_home": true,
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY",
+    "tool_grants": [],
+    "work_path_reused_same_empty_path": true
+  },
+  "issues": [],
+  "limitations": [
+    "Static compatibility comparison only: exact default vs --heap-growing-percent=50 --max-semi-space-size=8; synthetic deterministic loopback replies only, no real model inference or production performance/memory claim.",
+    "Results apply only to pinned official Copilot 1.0.63 package, embedded Node v24.22.1 ozma-js host and pyte 0.8.2.",
+    "No credentials, GitHub login, ambient user files, real provider or tool grants were used; folder trust was session-only default Yes.",
+    "Raw PTY streams differ due animation/repaint timing even when settled visible screens match; reported separately as hashes/counts.",
+    "pyte HistoryScreen scrollback is emulator-only and not a complete stable transcript; it can include dynamic chrome/redraw rows and varies across arms/timing.",
+    "No explicit in-app scrollback navigation key was sent; resize reflow was exercised and compared.",
+    "Process flag verification uses read-only /proc/<pid>/cmdline observations while both loader and spawned app child are alive; only boolean/count evidence is saved, never command lines or paths."
+  ],
+  "output_guard": {
+    "existing_output_refused_unless_overwrite": true,
+    "explicit_output_path_required": true,
+    "output_path_within_static_dir": true,
+    "output_preexisting": false,
+    "reexec_guard_environment_variable": "OZMA_J12_RENDER_STATIC_REEXEC_GUARD",
+    "reexec_hidden_in_netns_flag_present": true,
+    "reexec_runs_only_this_static_script": true,
+    "reexec_uses_unshare_urn": true
+  },
+  "overall_pass": true,
+  "parent_harness_read_only": true,
+  "process_flag_verification": {
+    "default_control_no_static_flags_in_loader_or_child": true,
+    "default_verification_pass": true,
+    "exact_flags": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "method": "read-only /proc/<pid>/cmdline (+ /proc/<pid>/exe and maps) observations of loader and spawned app child",
+    "observations_per_arm": {
+      "default": 4,
+      "static_heap_flags": 4
+    },
+    "static_both_exact_flags_in_app_child_all_observations": true,
+    "static_both_exact_flags_in_loader_all_observations": true,
+    "static_exact_flag_pair_adjacent_order_verified_in_both": true,
+    "static_loader_and_app_child_identified_all_observations": true,
+    "static_verification_pass": true
+  },
+  "raw_stream_summary": {
+    "full_session_raw_stream": {
+      "normalized_byte_differences": 8829,
+      "normalized_count_differences": {
+        "carriage_returns": [
+          642,
+          691
+        ],
+        "csi_sequences": [
+          1876,
+          1940
+        ],
+        "line_feeds": [
+          460,
+          494
+        ],
+        "lines_nonempty": [
+          461,
+          495
+        ],
+        "lines_total": [
+          461,
+          495
+        ],
+        "text_bytes": [
+          16515,
+          17036
+        ],
+        "text_chars": [
+          10930,
+          11327
+        ],
+        "tokens_total": [
+          1903,
+          1967
+        ]
+      },
+      "normalized_equal": false,
+      "normalized_length_delta": 777,
+      "raw_byte_differences": 8974,
+      "raw_equal": false,
+      "raw_length_delta": 777
+    },
+    "normalization": "private scratch/work<home> prefixes replaced with placeholders and UUIDs with <UUID>; ANSI CSI/OSC/ESC tokenized; counts/hashes only",
+    "normalized_equal_all_segments": false,
+    "normalized_segment_diff_points": [
+      "turn_02",
+      "turn_03",
+      "turn_05"
+    ],
+    "raw_equal_all_segments": false,
+    "raw_segment_diff_points": [
+      "turn_02",
+      "turn_03",
+      "turn_05"
+    ]
+  },
+  "schema": "ozma-js-j12-render-static-heap-flags/v1",
+  "scope": {
+    "arm_flags": {
+      "default": [],
+      "static_heap_flags": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ]
+    },
+    "arm_order": [
+      "default",
+      "static_heap_flags"
+    ],
+    "copilot_version_expected": "1.0.63",
+    "description": "Separate static/ comparison using read-only render_compare helpers and pinned embedded Node24 Copilot 1.0.63: default vs exact --heap-growing-percent=50 --max-semi-space-size=8",
+    "engine_version": "v24.22.1",
+    "engine_version_matches_expected": true,
+    "folder_confirmation": "session-only default Yes via Enter; no remember",
+    "interactive_protocol": true,
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "official_app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "official_index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "original_npm_loader_used": true,
+    "package_hashes_match_expected": true,
+    "pyte_version": "0.8.2",
+    "resize_after_turn": 2,
+    "settle_quiet_seconds": 1.0,
+    "synthetic_reply_features": [
+      "Latin-1/extended accents",
+      "Japanese/CJK wide characters",
+      "Greek",
+      "emoji",
+      "syntax-highlighted TypeScript code fence",
+      "completion marker per turn"
+    ],
+    "synthetic_server": "deterministic loopback Anthropic Messages SSE",
+    "terminal_initial": [
+      32,
+      100
+    ],
+    "terminal_resize": [
+      24,
+      80
+    ],
+    "tool_grants": [],
+    "turns_per_arm": 6
+  },
+  "scrollback_limitations": {
+    "alternate_screen_sequence_seen_all_arms": true,
+    "capture_method": "pyte.HistoryScreen history.top + history.bottom",
+    "explicit_tui_scrollback_keys_tested": false,
+    "history_captured_emulator_only": true,
+    "history_equal_all_points": false,
+    "not_a_complete_stable_transcript": true,
+    "per_arm_turn5_history_lines_total": {
+      "default": 46,
+      "static_heap_flags": 54
+    },
+    "prior_turn_detection_equal_all_points": false,
+    "resize_reflow_compared": true,
+    "supported_limitations": [
+      "HistoryScreen rows include dynamic UI chrome/redraw artifacts and are not a complete stable transcript across arms.",
+      "No explicit in-app scrollback navigation key was sent; resize reflow was exercised and compared.",
+      "Visible settled viewport parity is distinct from un-emulated/native terminal scrollback parity."
+    ]
+  },
+  "separate_static_directory_comparison": true,
+  "test_kind": "static runtime heap-flags compatibility",
+  "warnings": [
+    "PTY byte streams differ between default and static_heap_flags due dynamic animation/repaint timing; settled rendered screens match.",
+    "pyte HistoryScreen scrollback rows/hashes differ on some points; visible settled screens and stable message/code regions remain equal.",
+    "Scrollback prior-turn detection differs between default and static_heap_flags; scrollback is not a complete stable transcript."
+  ]
+}

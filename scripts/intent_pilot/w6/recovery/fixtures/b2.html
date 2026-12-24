@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>E2 B2 recovery harness</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1rem; }
+  [hidden] { display: none !important; }
+  #rows { min-height: 2rem; border: 1px solid #888; padding: 0.5rem; }
+  nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
+  textarea { display: block; width: 28rem; max-width: 100%; min-height: 4rem; }
+</style>
+</head>
+<body data-e2="recovery-harness">
+<h1 id="shell-title" tabindex="-1">E2 B2 recovery harness</h1>
+<p id="status" role="status">boot</p>
+<nav aria-label="B2 controls">
+  <button id="load" type="button">Load rows</button>
+  <button id="pressure" type="button">Apply pressure</button>
+  <button id="handoff" type="button">Hand off to full site</button>
+  <button id="post" type="button">Send once</button>
+</nav>
+<p id="exception" role="status"></p>
+<ul id="rows" aria-label="Messages" tabindex="0" hidden></ul>
+<label for="draft">Draft</label>
+<textarea id="draft" aria-label="Draft"></textarea>
+<button id="safe-shell" type="button" hidden>Return to safe shell</button>
+<script>
+(() => {
+  "use strict";
+  const rowsEl = document.getElementById("rows");
+  const statusEl = document.getElementById("status");
+  const exceptionEl = document.getElementById("exception");
+  const draftEl = document.getElementById("draft");
+  const safeShellEl = document.getElementById("safe-shell");
+
+  const state = {
+    rows: [],
+    dirty: false,
+    revalidated: false,
+    persisted: false,
+    safeShell: false,
+    pressure: [],
+    events: [],
+    postAttempts: 0,
+    postResponses: 0,
+    inputEvents: 0,
+    keyEvents: 0,
+    cachePresent: false,
+    loadCount: 0,
+  };
+
+  function setStatus(text) {
+    statusEl.textContent = text;
+  }
+
+  function paintRows(rows) {
+    rowsEl.replaceChildren();
+    for (const row of rows) {
+      const li = document.createElement("li");
+      li.dataset.id = String(row.id);
+      li.dataset.revision = String(row.revision);
+      li.textContent = row.author + ": " + row.text;
+      rowsEl.appendChild(li);
+    }
+    rowsEl.hidden = false;
+  }
+
+  function hideRows() {
+    rowsEl.replaceChildren();
+    rowsEl.hidden = true;
+    state.rows = [];
+  }
+
+  function focusVerifiedRows() {
+    rowsEl.hidden = false;
+    rowsEl.focus();
+  }
+
+  function showSafeShell(reason) {
+    hideRows();
+    state.safeShell = true;
+    state.events.push({ type: "safe-shell", reason });
+    try { localStorage.removeItem("e2_b2_cache"); } catch (_) {}
+    state.cachePresent = false;
+    safeShellEl.hidden = false;
+    safeShellEl.focus();
+    setStatus("unavailable-safe-shell");
+  }
+
+  async function revalidate(kind) {
+    hideRows();
+    state.revalidated = false;
+    state.safeShell = false;
+    safeShellEl.hidden = true;
+    setStatus("revalidating:" + kind);
+    state.events.push({ type: "revalidate-start", kind });
+    try {
+      const response = await fetch("/e2/api/history?channel=a&revalidate=1", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      if (data.tenant !== "demo" || data.channel !== "a" || !Array.isArray(data.rows)) {
+        throw new Error("malformed");
+      }
+      state.rows = data.rows.map((row) => ({
+        id: row.id, revision: row.revision, author: row.author, text: row.text,
+      }));
+      state.revalidated = true;
+      state.safeShell = false;
+      state.events.push({ type: "revalidated", kind });
+      try { localStorage.setItem("e2_b2_cache", JSON.stringify(data)); } catch (_) {}
+      state.cachePresent = true;
+      paintRows(state.rows);
+      focusVerifiedRows();
+      setStatus("revalidated:" + kind);
+    } catch (error) {
+      showSafeShell(error.message);
+    }
+  }
+
+  async function loadInitial() {
+    state.loadCount += 1;
+    hideRows();
+    setStatus("loading");
+    try {
+      const response = await fetch("/e2/api/history?channel=a&v=initial", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      if (data.tenant !== "demo" || data.channel !== "a" || !Array.isArray(data.rows)) {
+        throw new Error("malformed");
+      }
+      state.rows = data.rows.map((row) => ({
+        id: row.id, revision: row.revision, author: row.author, text: row.text,
+      }));
+      state.revalidated = false;
+      state.events.push({ type: "loaded", kind: "initial" });
+      try { localStorage.setItem("e2_b2_cache", JSON.stringify(data)); } catch (_) {}
+      state.cachePresent = true;
+      paintRows(state.rows);
+      setStatus("loaded");
+    } catch (error) {
+      showSafeShell(error.message);
+    }
+  }
+
+  function handlePressure(level) {
+    const protections = [];
+    if (state.dirty) protections.push("dirty-edit");
+    const protectedTab = protections.length > 0;
+    const action = protectedTab ? "protect" : "eligible";
+    const event = {
+      level: level || "critical",
+      action,
+      reason: protectedTab ? protections[0] : "clean",
+      protections,
+      draftLength: draftEl.value.length,
+      focus: document.activeElement ? document.activeElement.id : null,
+    };
+    state.pressure.push(event);
+    state.events.push({ type: "pressure", ...event });
+    exceptionEl.textContent = protectedTab
+      ? "exception:protected:" + event.reason
+      : "eligible:" + action;
+    return event;
+  }
+
+  draftEl.addEventListener("input", () => {
+    state.dirty = draftEl.value.trim().length > 0;
+  });
+
+  window.addEventListener("ozmad-pressure", (event) => {
+    const level = event && event.detail && event.detail.level ? event.detail.level : "critical";
+    handlePressure(level);
+  });
+
+  window.addEventListener("pagehide", (event) => {
+    state.events.push({ type: "pagehide", persisted: event.persisted });
+    if (event.persisted) {
+      // Remove cached rows before the browser snapshots the page for bfcache,
+      // so stale content is never exposed on restore.
+      hideRows();
+      state.revalidated = false;
+      setStatus("restoring");
+    }
+  });
+
+  window.addEventListener("pageshow", (event) => {
+    state.events.push({ type: "pageshow", persisted: event.persisted });
+    if (event.persisted) {
+      state.persisted = true;
+      revalidate("bfcache");
+    }
+  });
+
+  document.getElementById("load").addEventListener("click", loadInitial);
+  document.getElementById("pressure").addEventListener("click", () => handlePressure("critical"));
+  document.getElementById("handoff").addEventListener("click", () => {
+    location.href = "/e2/full-site.html?from=handoff&target=row-3";
+  });
+  document.getElementById("post").addEventListener("click", async () => {
+    state.postAttempts += 1;
+    try {
+      const response = await fetch("/e2/api/post", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ draft: draftEl.value }),
+      });
+      const data = await response.json();
+      state.postResponses += 1;
+      setStatus("posted:" + data.accepted);
+    } catch (_) {
+      setStatus("post-failed");
+    }
+  });
+  document.getElementById("safe-shell").addEventListener("click", () => {
+    setStatus("safe-shell-active");
+  });
+
+  window.__e2B2 = {
+    state,
+    handlePressure,
+    inspect() {
+      return {
+        status: statusEl.textContent,
+        rows: state.rows.map((r) => ({ id: r.id, revision: r.revision, text: r.text })),
+        rowsText: rowsEl.textContent,
+        rowsHidden: rowsEl.hidden,
+        active: document.activeElement ? document.activeElement.id : null,
+        dirty: state.dirty,
+        revalidated: state.revalidated,
+        persisted: state.persisted,
+        safeShell: state.safeShell,
+        pressure: state.pressure.slice(),
+        events: state.events.slice(),
+        postAttempts: state.postAttempts,
+        postResponses: state.postResponses,
+        inputEvents: state.inputEvents,
+        keyEvents: state.keyEvents,
+        cachePresent: state.cachePresent,
+      };
+    },
+  };
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("restore") === "1") {
+    state.cachePresent = localStorage.getItem("e2_b2_cache") !== null;
+    hideRows();
+    safeShellEl.hidden = true;
+    state.events.push({ type: "restore-start", cachePresent: state.cachePresent });
+    revalidate("restore");
+  } else {
+    loadInitial();
+  }
+})();
+</script>
+</body>
+</html>

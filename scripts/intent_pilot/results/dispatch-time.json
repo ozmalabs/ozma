@@ -1,0 +1,40 @@
+{
+  "runs_ms": [
+    {
+      "direct": 41.072186,
+      "native": 39.740067,
+      "engine": 63.955263
+    },
+    {
+      "direct": 40.22021,
+      "engine": 61.578085,
+      "native": 29.323762
+    },
+    {
+      "native": 27.987523,
+      "direct": 41.730041,
+      "engine": 62.353721
+    },
+    {
+      "native": 26.774943,
+      "engine": 60.692239,
+      "direct": 40.416182
+    },
+    {
+      "engine": 57.363705,
+      "direct": 39.936908,
+      "native": 26.558453
+    },
+    {
+      "engine": 57.271843,
+      "native": 26.837954,
+      "direct": 39.956659
+    }
+  ],
+  "median_ms": {
+    "direct": 40.318196,
+    "native": 27.4127385,
+    "engine": 61.135162
+  },
+  "selector_sha256": "073d33adc956ad6af05450ccb633db6d87aefa52fa3e4a0df4ae6bf2b5254002"
+}

@@ -1,0 +1,535 @@
+{
+  "schema": "ozma.intent_pilot.node_pilot.measure.v1",
+  "started_at_utc": "2026-12-23T09:24:10Z",
+  "finished_at_utc": "2026-12-23T09:24:13Z",
+  "host": {
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "system": "Linux",
+    "release": "6.8.0-151-generic",
+    "machine": "x86_64",
+    "python": "3.12.3",
+    "node": "v20.5.1",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "pss_source": "/proc/<pid>/smaps_rollup Pss line (KiB)"
+  },
+  "config": {
+    "seed": 20261223,
+    "workload_lines": 2000,
+    "pairs": 7,
+    "pss_samples_per_run": 5,
+    "pss_interval_ms": 30.0
+  },
+  "commands": {
+    "node": [
+      "node",
+      "worker.js"
+    ],
+    "rust": [
+      "build/node_pilot_rust_worker"
+    ],
+    "rust_build": [
+      "rustc",
+      "-O",
+      "--edition=2021",
+      "rust_worker.rs",
+      "-o",
+      "build/node_pilot_rust_worker"
+    ]
+  },
+  "files": {
+    "reducer": "reducer.js",
+    "node_worker": "worker.js",
+    "rust_source": "rust_worker.rs",
+    "measure_script": "measure.py",
+    "saved_workload": "results/workload.jsonl"
+  },
+  "workload": {
+    "seed": 20261223,
+    "lines_before_shutdown": 2000,
+    "input_bytes": 87353,
+    "sha256": "0f0fdb2043ee34744f44bb207e810926e374a86bd8bb130897eb6153c459185f",
+    "saved_input_with_shutdown_sha256": "da8cac455b57c842323480322aa1d5e8e297c39c3d367517bc2a7bf2a1856cb0",
+    "response_types": [
+      "ready",
+      "result",
+      "error",
+      "shutdown"
+    ]
+  },
+  "parity": {
+    "passed": true,
+    "node_equals_rust_bytes": true,
+    "node_repeat_equals_first": true,
+    "rust_repeat_equals_first": true,
+    "input_sha256": "da8cac455b57c842323480322aa1d5e8e297c39c3d367517bc2a7bf2a1856cb0",
+    "stdout_sha256": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69",
+    "stdout_bytes": 313879,
+    "stdout_lines": 2002,
+    "ready_first_line": true,
+    "shutdown_last_line": true,
+    "error_counts": {
+      "bad_json": 12,
+      "bad_key": 12,
+      "bad_request": 12,
+      "bad_seq": 12,
+      "bad_value": 12,
+      "empty_line": 11,
+      "key_exists": 12,
+      "key_missing": 12,
+      "seq_mismatch": 12,
+      "unknown_op": 12
+    },
+    "expected_error_codes_present": [
+      "bad_json",
+      "bad_request",
+      "unknown_op",
+      "empty_line",
+      "bad_key",
+      "bad_seq",
+      "bad_value",
+      "seq_mismatch",
+      "key_exists",
+      "key_missing"
+    ],
+    "node_batch_wall_ms": 50.161,
+    "rust_batch_wall_ms": 4.562,
+    "repeat_node_wall_ms": 39.597,
+    "repeat_rust_wall_ms": 5.156
+  },
+  "measurement_protocol": {
+    "launch": "each worker launched separately as its own OS process with piped stdin/stdout/stderr",
+    "ready_ms": "spawn to receipt of ready line",
+    "workload_ms": "write workload bytes to stdin through receipt of trailing barrier snapshot reply (excludes PSS settle and shutdown)",
+    "steady_pss_kib": "median of PSS samples after 50 ms settle following barrier, while resident and idle",
+    "total_ms": "spawn through shutdown reply and process exit",
+    "order": "launch order alternates node/rust each pair"
+  },
+  "summary": {
+    "node": {
+      "steady_pss_kib_median": 44473.0,
+      "steady_pss_kib_min": 44364.0,
+      "steady_pss_kib_max": 44601.0,
+      "workload_ms_median": 18.76,
+      "workload_ms_min": 18.076,
+      "workload_ms_max": 20.004,
+      "ready_ms_median": 17.789,
+      "ready_ms_min": 17.037,
+      "ready_ms_max": 18.27,
+      "total_ms_median": 228.484,
+      "total_ms_min": 227.918,
+      "total_ms_max": 229.13
+    },
+    "rust": {
+      "steady_pss_kib_median": 555.0,
+      "steady_pss_kib_min": 522.0,
+      "steady_pss_kib_max": 559.0,
+      "workload_ms_median": 3.317,
+      "workload_ms_min": 3.201,
+      "workload_ms_max": 4.515,
+      "ready_ms_median": 0.422,
+      "ready_ms_min": 0.342,
+      "ready_ms_max": 0.52,
+      "total_ms_median": 175.809,
+      "total_ms_min": 175.585,
+      "total_ms_max": 176.772
+    },
+    "steady_pss_kib_ratio_node_over_rust": 80.132,
+    "steady_pss_kib_delta_node_minus_rust": 43918.0,
+    "workload_ms_speedup_rust_over_node": 5.656,
+    "ready_ms_speedup_rust_over_node": 42.154
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "order": [
+        "node",
+        "rust"
+      ],
+      "node": {
+        "runtime": "node",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 17.037,
+        "workload_ms": 19.077,
+        "shutdown_ms": 15.328,
+        "total_ms": 228.484,
+        "steady_pss_kib_samples": [
+          44516,
+          44516,
+          44516,
+          44516,
+          44516
+        ],
+        "steady_pss_kib_median": 44516.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 1,
+        "stdout_matches_measured_baseline": true
+      },
+      "rust": {
+        "runtime": "rust",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 0.51,
+        "workload_ms": 3.231,
+        "shutdown_ms": 1.096,
+        "total_ms": 175.809,
+        "steady_pss_kib_samples": [
+          555,
+          555,
+          555,
+          555,
+          555
+        ],
+        "steady_pss_kib_median": 555.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 2,
+        "stdout_matches_measured_baseline": true
+      },
+      "stdout_parity": true,
+      "steady_pss_kib_delta_rust_minus_node": -43961.0,
+      "workload_ms_ratio_node_over_rust": 5.904
+    },
+    {
+      "pair": 2,
+      "order": [
+        "rust",
+        "node"
+      ],
+      "rust": {
+        "runtime": "rust",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 0.502,
+        "workload_ms": 3.259,
+        "shutdown_ms": 1.091,
+        "total_ms": 175.77,
+        "steady_pss_kib_samples": [
+          559,
+          559,
+          559,
+          559,
+          559
+        ],
+        "steady_pss_kib_median": 559.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 1,
+        "stdout_matches_measured_baseline": true
+      },
+      "node": {
+        "runtime": "node",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 18.223,
+        "workload_ms": 18.076,
+        "shutdown_ms": 15.287,
+        "total_ms": 228.574,
+        "steady_pss_kib_samples": [
+          44473,
+          44472,
+          44468,
+          44473,
+          44473
+        ],
+        "steady_pss_kib_median": 44473.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 2,
+        "stdout_matches_measured_baseline": true
+      },
+      "stdout_parity": true,
+      "steady_pss_kib_delta_rust_minus_node": -43914.0,
+      "workload_ms_ratio_node_over_rust": 5.546
+    },
+    {
+      "pair": 3,
+      "order": [
+        "node",
+        "rust"
+      ],
+      "node": {
+        "runtime": "node",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 18.27,
+        "workload_ms": 18.259,
+        "shutdown_ms": 15.287,
+        "total_ms": 228.603,
+        "steady_pss_kib_samples": [
+          44364,
+          44364,
+          44364,
+          44364,
+          44364
+        ],
+        "steady_pss_kib_median": 44364.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 1,
+        "stdout_matches_measured_baseline": true
+      },
+      "rust": {
+        "runtime": "rust",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 0.52,
+        "workload_ms": 3.615,
+        "shutdown_ms": 1.104,
+        "total_ms": 176.244,
+        "steady_pss_kib_samples": [
+          555,
+          555,
+          555,
+          555,
+          555
+        ],
+        "steady_pss_kib_median": 555.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 2,
+        "stdout_matches_measured_baseline": true
+      },
+      "stdout_parity": true,
+      "steady_pss_kib_delta_rust_minus_node": -43809.0,
+      "workload_ms_ratio_node_over_rust": 5.051
+    },
+    {
+      "pair": 4,
+      "order": [
+        "rust",
+        "node"
+      ],
+      "rust": {
+        "runtime": "rust",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 0.342,
+        "workload_ms": 3.762,
+        "shutdown_ms": 1.096,
+        "total_ms": 176.182,
+        "steady_pss_kib_samples": [
+          555,
+          555,
+          555,
+          555,
+          555
+        ],
+        "steady_pss_kib_median": 555.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 1,
+        "stdout_matches_measured_baseline": true
+      },
+      "node": {
+        "runtime": "node",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 18.162,
+        "workload_ms": 19.821,
+        "shutdown_ms": 15.284,
+        "total_ms": 229.13,
+        "steady_pss_kib_samples": [
+          44528,
+          44528,
+          44528,
+          44528,
+          44528
+        ],
+        "steady_pss_kib_median": 44528.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 2,
+        "stdout_matches_measured_baseline": true
+      },
+      "stdout_parity": true,
+      "steady_pss_kib_delta_rust_minus_node": -43973.0,
+      "workload_ms_ratio_node_over_rust": 5.269
+    },
+    {
+      "pair": 5,
+      "order": [
+        "node",
+        "rust"
+      ],
+      "node": {
+        "runtime": "node",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 17.706,
+        "workload_ms": 20.004,
+        "shutdown_ms": 15.317,
+        "total_ms": 227.918,
+        "steady_pss_kib_samples": [
+          44469,
+          44470,
+          44470,
+          44472,
+          44472
+        ],
+        "steady_pss_kib_median": 44470.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 1,
+        "stdout_matches_measured_baseline": true
+      },
+      "rust": {
+        "runtime": "rust",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 0.418,
+        "workload_ms": 3.317,
+        "shutdown_ms": 1.105,
+        "total_ms": 175.737,
+        "steady_pss_kib_samples": [
+          555,
+          555,
+          555,
+          555,
+          555
+        ],
+        "steady_pss_kib_median": 555.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 2,
+        "stdout_matches_measured_baseline": true
+      },
+      "stdout_parity": true,
+      "steady_pss_kib_delta_rust_minus_node": -43915.0,
+      "workload_ms_ratio_node_over_rust": 6.031
+    },
+    {
+      "pair": 6,
+      "order": [
+        "rust",
+        "node"
+      ],
+      "rust": {
+        "runtime": "rust",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 0.368,
+        "workload_ms": 4.515,
+        "shutdown_ms": 1.094,
+        "total_ms": 176.772,
+        "steady_pss_kib_samples": [
+          555,
+          555,
+          555,
+          555,
+          555
+        ],
+        "steady_pss_kib_median": 555.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 1,
+        "stdout_matches_measured_baseline": true
+      },
+      "node": {
+        "runtime": "node",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 17.789,
+        "workload_ms": 18.611,
+        "shutdown_ms": 15.296,
+        "total_ms": 228.268,
+        "steady_pss_kib_samples": [
+          44601,
+          44601,
+          44601,
+          44601,
+          44600
+        ],
+        "steady_pss_kib_median": 44601.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 2,
+        "stdout_matches_measured_baseline": true
+      },
+      "stdout_parity": true,
+      "steady_pss_kib_delta_rust_minus_node": -44046.0,
+      "workload_ms_ratio_node_over_rust": 4.122
+    },
+    {
+      "pair": 7,
+      "order": [
+        "node",
+        "rust"
+      ],
+      "node": {
+        "runtime": "node",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 17.674,
+        "workload_ms": 18.76,
+        "shutdown_ms": 15.244,
+        "total_ms": 228.144,
+        "steady_pss_kib_samples": [
+          44469,
+          44469,
+          44469,
+          44469,
+          44469
+        ],
+        "steady_pss_kib_median": 44469.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 1,
+        "stdout_matches_measured_baseline": true
+      },
+      "rust": {
+        "runtime": "rust",
+        "returncode": 0,
+        "stderr_empty": true,
+        "stderr_preview": "",
+        "ready_ms": 0.422,
+        "workload_ms": 3.201,
+        "shutdown_ms": 1.092,
+        "total_ms": 175.585,
+        "steady_pss_kib_samples": [
+          522,
+          522,
+          522,
+          522,
+          522
+        ],
+        "steady_pss_kib_median": 522.0,
+        "stdout_bytes": 315319,
+        "stdout_lines": 2003,
+        "stdout_sha256": "dc5a31f2c9ab511947f09c209b4db63a07508c0a001cd8903a044cda4871cbef",
+        "launch_order": 2,
+        "stdout_matches_measured_baseline": true
+      },
+      "stdout_parity": true,
+      "steady_pss_kib_delta_rust_minus_node": -43947.0,
+      "workload_ms_ratio_node_over_rust": 5.861
+    }
+  ]
+}

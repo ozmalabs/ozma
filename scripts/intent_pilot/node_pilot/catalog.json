@@ -1,0 +1,19 @@
+{
+  "schema": "ozma.worker/1",
+  "domain": "bounded-stream/1",
+  "reducer_view_sha256": "2c6de33a56967898239060fea08123e730cf0f8db2dd19b03b5d0fb60b725400",
+  "stdout_sha256": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69",
+  "imports": ["./reducer.js", "node:fs"],
+  "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+  "packs": [
+    {"id": "worker", "requires": ["reducer"], "pins": ["worker", "binary", "native_source", "workload"]},
+    {"id": "reducer", "requires": [], "pins": ["reducer"]}
+  ],
+  "pins": {
+    "worker": "042b4c5e38decaeb3eca3c12050c8e812a944785505b664c71eeb6dbe5de5c8a",
+    "reducer": "703ba53f6bac5071c5e7160b7b768549f7a03c7133192ed11dcd217bc24b23ed",
+    "binary": "d13c795d494c1b89037f927aa6f3b510216faddbad44d0bbf0ad29e4055968ce",
+    "native_source": "646bb1a0a2d544288bd0199d0de9d34a89b72020610cf1cb62ec9e03f89a53ba",
+    "workload": "da8cac455b57c842323480322aa1d5e8e297c39c3d367517bc2a7bf2a1856cb0"
+  }
+}

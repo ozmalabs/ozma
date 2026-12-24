@@ -1,0 +1,22 @@
+[workspace]
+
+[package]
+name = "w6-view"
+default-run = "w6-view"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "w6_view"
+path = "src/lib.rs"
+
+[[bin]]
+name = "w6-view"
+path = "src/main.rs"
+
+[dependencies]
+intent-pilot = { path = "../../rust" }
+intent-pilot-view = { path = "../../view" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

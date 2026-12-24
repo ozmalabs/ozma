@@ -1,0 +1,476 @@
+{
+  "artifacts": {
+    "changed_operation_control": {
+      "adapter": {
+        "adapter": "ozagia.index.js_graph.aperture_input",
+        "edges": 32,
+        "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+        "nodes": 30,
+        "ok": true,
+        "schema": "ozagia.js-component/2",
+        "source_bytes": 283,
+        "source_sha256": "21d5f0125bbe370329575c27e4bef0c8d231de334aad008442128425a8784488"
+      },
+      "generation": {
+        "arity": 3,
+        "expression_nodes": 6,
+        "generated_bytes": 1690,
+        "generated_fnv1a64": "6e24525156cb8612",
+        "ok": true,
+        "schema": "ozagia.js-component/2",
+        "stats": {
+          "add": 0,
+          "literals": 0,
+          "max_expr_depth": 3,
+          "mul": 0,
+          "neg": 0,
+          "param_uses": 3,
+          "sub": 2
+        }
+      },
+      "graph_sha256": "fc4dd8a1c9ce04db9cf8ebc8545e8812737895569bc5c343184b15da0a64d4c7",
+      "rust_sha256": "278bdb17ef0086d94ccb125e3857ad75b4e6c53141919f1c760ae1681ccb50d5",
+      "source": "js/window_changed.js",
+      "source_sha256": "21d5f0125bbe370329575c27e4bef0c8d231de334aad008442128425a8784488"
+    },
+    "window": {
+      "adapter": {
+        "adapter": "ozagia.index.js_graph.aperture_input",
+        "edges": 32,
+        "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+        "nodes": 30,
+        "ok": true,
+        "schema": "ozagia.js-component/2",
+        "source_bytes": 290,
+        "source_sha256": "c72f311aba59f9d9395423fd1196363ade5b7fb92c658320793f8d05f69f38d0"
+      },
+      "generation": {
+        "arity": 3,
+        "expression_nodes": 6,
+        "generated_bytes": 1690,
+        "generated_fnv1a64": "f7135fe1b7689579",
+        "ok": true,
+        "schema": "ozagia.js-component/2",
+        "stats": {
+          "add": 1,
+          "literals": 0,
+          "max_expr_depth": 3,
+          "mul": 0,
+          "neg": 0,
+          "param_uses": 3,
+          "sub": 1
+        }
+      },
+      "graph_sha256": "096cb634b83240af2e22983aaa256b42ade1b53968b6684c72b0ec69e3cfce75",
+      "rust_sha256": "d9ff413fc1d85bfed383acdf4faf9c3499efc7f3ffef5e78f1c5d5ad4adac879",
+      "source": "js/window_remaining.js",
+      "source_sha256": "c72f311aba59f9d9395423fd1196363ade5b7fb92c658320793f8d05f69f38d0"
+    }
+  },
+  "checks": {
+    "browser_original_baseline_captured": true,
+    "changed_operation_detected": true,
+    "cross_browser_scenario_traces_equal": true,
+    "delegated_native_matches_baseline": true,
+    "disabled_fallback_matches_baseline": true,
+    "failure_fallback_without_duplicate_callback": true
+  },
+  "controls": {
+    "chromium.changed_operation": {
+      "callback_diff_count": 12,
+      "detected_as_different": true,
+      "diagnostics": {
+        "bindingAttempts": 14,
+        "callbacksEmitted": 14,
+        "errors": [],
+        "fallbackCalls": 0,
+        "localCalls": 0,
+        "nativeSuccess": 14,
+        "sources": [
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native"
+        ]
+      },
+      "diff_count": 38,
+      "sample_diffs": [
+        {
+          "left": 92,
+          "path": "$.callbacks[0].value",
+          "right": 108
+        },
+        {
+          "left": 84,
+          "path": "$.callbacks[1].value",
+          "right": 100
+        },
+        {
+          "left": 76,
+          "path": "$.callbacks[2].value",
+          "right": 92
+        },
+        {
+          "left": 0,
+          "path": "$.callbacks[3].value",
+          "right": 10
+        },
+        {
+          "left": -4,
+          "path": "$.callbacks[5].value",
+          "right": 2
+        }
+      ]
+    },
+    "chromium.delegated": {
+      "diagnostics": {
+        "bindingAttempts": 14,
+        "callbacksEmitted": 14,
+        "errors": [],
+        "fallbackCalls": 0,
+        "localCalls": 0,
+        "nativeSuccess": 14,
+        "sources": [
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native"
+        ]
+      },
+      "matches_baseline": true
+    },
+    "chromium.disabled": {
+      "diagnostics": {
+        "bindingAttempts": 0,
+        "callbacksEmitted": 14,
+        "errors": [],
+        "fallbackCalls": 0,
+        "localCalls": 14,
+        "nativeSuccess": 0,
+        "sources": [
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local"
+        ]
+      },
+      "matches_baseline": true
+    },
+    "chromium.failure_fallback": {
+      "callback_count": 14,
+      "diagnostics": {
+        "bindingAttempts": 14,
+        "callbacksEmitted": 14,
+        "errors": [
+          "injected binding failure at operation 2",
+          "injected binding failure at operation 5",
+          "injected binding failure at operation 8",
+          "injected binding failure at operation 11"
+        ],
+        "fallbackCalls": 4,
+        "localCalls": 0,
+        "nativeSuccess": 10,
+        "sources": [
+          "native",
+          "native",
+          "fallback",
+          "native",
+          "native",
+          "fallback",
+          "native",
+          "native",
+          "fallback",
+          "native",
+          "native",
+          "fallback",
+          "native",
+          "native"
+        ]
+      },
+      "duplicate_callback": false,
+      "failed_indices": [
+        2,
+        5,
+        8,
+        11
+      ],
+      "matches_baseline": true
+    },
+    "firefox.changed_operation": {
+      "callback_diff_count": 12,
+      "detected_as_different": true,
+      "diagnostics": {
+        "bindingAttempts": 14,
+        "callbacksEmitted": 14,
+        "errors": [],
+        "fallbackCalls": 0,
+        "localCalls": 0,
+        "nativeSuccess": 14,
+        "sources": [
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native"
+        ]
+      },
+      "diff_count": 38,
+      "sample_diffs": [
+        {
+          "left": 92,
+          "path": "$.callbacks[0].value",
+          "right": 108
+        },
+        {
+          "left": 84,
+          "path": "$.callbacks[1].value",
+          "right": 100
+        },
+        {
+          "left": 76,
+          "path": "$.callbacks[2].value",
+          "right": 92
+        },
+        {
+          "left": 0,
+          "path": "$.callbacks[3].value",
+          "right": 10
+        },
+        {
+          "left": -4,
+          "path": "$.callbacks[5].value",
+          "right": 2
+        }
+      ]
+    },
+    "firefox.delegated": {
+      "diagnostics": {
+        "bindingAttempts": 14,
+        "callbacksEmitted": 14,
+        "errors": [],
+        "fallbackCalls": 0,
+        "localCalls": 0,
+        "nativeSuccess": 14,
+        "sources": [
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native",
+          "native"
+        ]
+      },
+      "matches_baseline": true
+    },
+    "firefox.disabled": {
+      "diagnostics": {
+        "bindingAttempts": 0,
+        "callbacksEmitted": 14,
+        "errors": [],
+        "fallbackCalls": 0,
+        "localCalls": 14,
+        "nativeSuccess": 0,
+        "sources": [
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local",
+          "local"
+        ]
+      },
+      "matches_baseline": true
+    },
+    "firefox.failure_fallback": {
+      "callback_count": 14,
+      "diagnostics": {
+        "bindingAttempts": 14,
+        "callbacksEmitted": 14,
+        "errors": [
+          "injected binding failure at operation 2",
+          "injected binding failure at operation 5",
+          "injected binding failure at operation 8",
+          "injected binding failure at operation 11"
+        ],
+        "fallbackCalls": 4,
+        "localCalls": 0,
+        "nativeSuccess": 10,
+        "sources": [
+          "native",
+          "native",
+          "fallback",
+          "native",
+          "native",
+          "fallback",
+          "native",
+          "native",
+          "fallback",
+          "native",
+          "native",
+          "fallback",
+          "native",
+          "native"
+        ]
+      },
+      "duplicate_callback": false,
+      "failed_indices": [
+        2,
+        5,
+        8,
+        11
+      ],
+      "matches_baseline": true
+    }
+  },
+  "cross_browser_traces_equal": {
+    "baseline": true,
+    "changed_operation": true,
+    "delegated": true,
+    "disabled": true,
+    "failure_fallback": true
+  },
+  "engines": {
+    "chromium": "chromium 145.0.7632.6",
+    "firefox": "firefox 146.0.1",
+    "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "failures": [],
+  "inputs": {
+    "count": 14,
+    "fail_indices": [
+      2,
+      5,
+      8,
+      11
+    ],
+    "operations": [
+      [
+        0,
+        8,
+        100
+      ],
+      [
+        8,
+        8,
+        100
+      ],
+      [
+        16,
+        8,
+        100
+      ],
+      [
+        0,
+        5,
+        5
+      ],
+      [
+        5,
+        0,
+        5
+      ],
+      [
+        10,
+        3,
+        9
+      ],
+      [
+        90,
+        15,
+        100
+      ],
+      [
+        2,
+        7,
+        64
+      ],
+      [
+        1,
+        1,
+        3
+      ],
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        33,
+        10,
+        200
+      ],
+      [
+        0,
+        20,
+        17
+      ],
+      [
+        -5,
+        12,
+        40
+      ],
+      [
+        9007199254739000,
+        1000,
+        9007199254740991
+      ]
+    ]
+  },
+  "ok": true,
+  "pilot": "J9 separate browser computation substitution"
+}

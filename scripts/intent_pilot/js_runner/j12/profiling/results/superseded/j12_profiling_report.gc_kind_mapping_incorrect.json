@@ -1,0 +1,5140 @@
+{
+  "arms": {
+    "loader_default": {
+      "arm": "loader_default",
+      "calibration": {
+        "forced_gc_used": false,
+        "inspector_mode": "local in-process node:inspector Session.connect()",
+        "network_debugger": false,
+        "profiler_sampling_interval_us": 1000,
+        "profiler_segment_ms": 500,
+        "sample_interval_ms": 200
+      },
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_by_request_bytes_drop": false,
+        "detected_events": false,
+        "event_counts": {},
+        "event_types": [],
+        "events": 0,
+        "first_request_bytes": 56498,
+        "last_request_bytes": 1732526,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_errors": [],
+      "counts": {
+        "expected_completion_response_count": 32,
+        "expected_output_marker_count": 32,
+        "expected_server_response_count": 32,
+        "expected_turn_completion_request_count": 32,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 32,
+        "observed_output_marker_count": 32,
+        "output_marker_count_ok": true,
+        "provider_request_count": 32,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 32,
+        "turn_completion_request_count": 32
+      },
+      "cpu_profile": {
+        "app_source_positions": [
+          {
+            "column": 7539,
+            "line": 4948,
+            "repeated_across_segments": true,
+            "samples": 7840,
+            "script_label": "app_bundle",
+            "segments_present": 89
+          },
+          {
+            "column": 1785,
+            "line": 5288,
+            "repeated_across_segments": true,
+            "samples": 1347,
+            "script_label": "app_bundle",
+            "segments_present": 82
+          },
+          {
+            "column": 12981,
+            "line": 5317,
+            "repeated_across_segments": true,
+            "samples": 1018,
+            "script_label": "app_bundle",
+            "segments_present": 80
+          },
+          {
+            "column": 7082,
+            "line": 4954,
+            "repeated_across_segments": true,
+            "samples": 743,
+            "script_label": "app_bundle",
+            "segments_present": 79
+          },
+          {
+            "column": 2582,
+            "line": 4955,
+            "repeated_across_segments": true,
+            "samples": 550,
+            "script_label": "app_bundle",
+            "segments_present": 78
+          },
+          {
+            "column": 46242,
+            "line": 4968,
+            "repeated_across_segments": true,
+            "samples": 485,
+            "script_label": "app_bundle",
+            "segments_present": 76
+          },
+          {
+            "column": 6886,
+            "line": 5288,
+            "repeated_across_segments": true,
+            "samples": 478,
+            "script_label": "app_bundle",
+            "segments_present": 85
+          },
+          {
+            "column": 47651,
+            "line": 4968,
+            "repeated_across_segments": true,
+            "samples": 408,
+            "script_label": "app_bundle",
+            "segments_present": 63
+          },
+          {
+            "column": 13434,
+            "line": 2968,
+            "repeated_across_segments": true,
+            "samples": 359,
+            "script_label": "app_bundle",
+            "segments_present": 88
+          },
+          {
+            "column": 26563,
+            "line": 4967,
+            "repeated_across_segments": true,
+            "samples": 324,
+            "script_label": "app_bundle",
+            "segments_present": 65
+          },
+          {
+            "column": 15,
+            "line": 5315,
+            "repeated_across_segments": true,
+            "samples": 315,
+            "script_label": "app_bundle",
+            "segments_present": 75
+          },
+          {
+            "column": 462,
+            "line": 5318,
+            "repeated_across_segments": true,
+            "samples": 300,
+            "script_label": "app_bundle",
+            "segments_present": 70
+          },
+          {
+            "column": 45578,
+            "line": 4968,
+            "repeated_across_segments": true,
+            "samples": 298,
+            "script_label": "app_bundle",
+            "segments_present": 68
+          },
+          {
+            "column": 945,
+            "line": 2964,
+            "repeated_across_segments": true,
+            "samples": 295,
+            "script_label": "app_bundle",
+            "segments_present": 83
+          },
+          {
+            "column": 53880,
+            "line": 4936,
+            "repeated_across_segments": true,
+            "samples": 292,
+            "script_label": "app_bundle",
+            "segments_present": 84
+          },
+          {
+            "column": 3100,
+            "line": 4973,
+            "repeated_across_segments": true,
+            "samples": 280,
+            "script_label": "app_bundle",
+            "segments_present": 73
+          },
+          {
+            "column": 13459,
+            "line": 5317,
+            "repeated_across_segments": true,
+            "samples": 274,
+            "script_label": "app_bundle",
+            "segments_present": 74
+          },
+          {
+            "column": 162287,
+            "line": 4965,
+            "repeated_across_segments": true,
+            "samples": 266,
+            "script_label": "app_bundle",
+            "segments_present": 60
+          },
+          {
+            "column": 244,
+            "line": 4955,
+            "repeated_across_segments": true,
+            "samples": 199,
+            "script_label": "app_bundle",
+            "segments_present": 63
+          },
+          {
+            "column": 1849,
+            "line": 4954,
+            "repeated_across_segments": true,
+            "samples": 189,
+            "script_label": "app_bundle",
+            "segments_present": 65
+          },
+          {
+            "column": 1251,
+            "line": 4955,
+            "repeated_across_segments": false,
+            "samples": 186,
+            "script_label": "app_bundle",
+            "segments_present": 27
+          },
+          {
+            "column": 748,
+            "line": 4954,
+            "repeated_across_segments": true,
+            "samples": 170,
+            "script_label": "app_bundle",
+            "segments_present": 51
+          },
+          {
+            "column": 2786,
+            "line": 6449,
+            "repeated_across_segments": true,
+            "samples": 170,
+            "script_label": "app_bundle",
+            "segments_present": 70
+          },
+          {
+            "column": 27687,
+            "line": 4967,
+            "repeated_across_segments": true,
+            "samples": 168,
+            "script_label": "app_bundle",
+            "segments_present": 54
+          },
+          {
+            "column": 12735,
+            "line": 5167,
+            "repeated_across_segments": true,
+            "samples": 156,
+            "script_label": "app_bundle",
+            "segments_present": 69
+          },
+          {
+            "column": 24076,
+            "line": 522,
+            "repeated_across_segments": false,
+            "samples": 151,
+            "script_label": "app_bundle",
+            "segments_present": 30
+          },
+          {
+            "column": 3539,
+            "line": 4973,
+            "repeated_across_segments": true,
+            "samples": 142,
+            "script_label": "app_bundle",
+            "segments_present": 64
+          },
+          {
+            "column": 36977,
+            "line": 5728,
+            "repeated_across_segments": true,
+            "samples": 125,
+            "script_label": "app_bundle",
+            "segments_present": 55
+          },
+          {
+            "column": 3853,
+            "line": 1116,
+            "repeated_across_segments": false,
+            "samples": 116,
+            "script_label": "app_bundle",
+            "segments_present": 32
+          },
+          {
+            "column": 6463,
+            "line": 5306,
+            "repeated_across_segments": true,
+            "samples": 116,
+            "script_label": "app_bundle",
+            "segments_present": 66
+          }
+        ],
+        "app_source_positions_total_distinct": 830,
+        "categories": {
+          "app_js": {
+            "samples": 23195,
+            "segments_present": 90
+          },
+          "gc": {
+            "samples": 914,
+            "segments_present": 88
+          },
+          "idle": {
+            "samples": 2704,
+            "segments_present": 47
+          },
+          "native": {
+            "samples": 1866,
+            "segments_present": 90
+          },
+          "node_builtin_js": {
+            "samples": 494,
+            "segments_present": 90
+          },
+          "other_js": {
+            "samples": 202,
+            "segments_present": 74
+          },
+          "probe_js": {
+            "samples": 10,
+            "segments_present": 9
+          },
+          "program": {
+            "samples": 274,
+            "segments_present": 84
+          }
+        },
+        "families": [
+          {
+            "family": "app_code",
+            "repeated_across_segments": true,
+            "samples": 23112,
+            "segments_present": 90
+          },
+          {
+            "family": "idle",
+            "repeated_across_segments": true,
+            "samples": 2704,
+            "segments_present": 47
+          },
+          {
+            "family": "native_runtime",
+            "repeated_across_segments": true,
+            "samples": 1543,
+            "segments_present": 90
+          },
+          {
+            "family": "gc",
+            "repeated_across_segments": true,
+            "samples": 914,
+            "segments_present": 88
+          },
+          {
+            "family": "fs",
+            "repeated_across_segments": false,
+            "samples": 318,
+            "segments_present": 33
+          },
+          {
+            "family": "program",
+            "repeated_across_segments": true,
+            "samples": 274,
+            "segments_present": 84
+          },
+          {
+            "family": "module_loader",
+            "repeated_across_segments": false,
+            "samples": 215,
+            "segments_present": 14
+          },
+          {
+            "family": "other_script",
+            "repeated_across_segments": true,
+            "samples": 202,
+            "segments_present": 74
+          },
+          {
+            "family": "util",
+            "repeated_across_segments": true,
+            "samples": 103,
+            "segments_present": 90
+          },
+          {
+            "family": "array_ops",
+            "repeated_across_segments": true,
+            "samples": 83,
+            "segments_present": 54
+          },
+          {
+            "family": "node_builtin_api",
+            "repeated_across_segments": false,
+            "samples": 48,
+            "segments_present": 24
+          },
+          {
+            "family": "timers",
+            "repeated_across_segments": false,
+            "samples": 37,
+            "segments_present": 28
+          },
+          {
+            "family": "network",
+            "repeated_across_segments": false,
+            "samples": 27,
+            "segments_present": 12
+          },
+          {
+            "family": "string_ops",
+            "repeated_across_segments": false,
+            "samples": 11,
+            "segments_present": 1
+          },
+          {
+            "family": "events",
+            "repeated_across_segments": false,
+            "samples": 10,
+            "segments_present": 10
+          },
+          {
+            "family": "probe_instrumentation",
+            "repeated_across_segments": false,
+            "samples": 10,
+            "segments_present": 9
+          },
+          {
+            "family": "worker",
+            "repeated_across_segments": false,
+            "samples": 9,
+            "segments_present": 9
+          },
+          {
+            "family": "diagnostics",
+            "repeated_across_segments": false,
+            "samples": 8,
+            "segments_present": 8
+          },
+          {
+            "family": "crypto",
+            "repeated_across_segments": false,
+            "samples": 7,
+            "segments_present": 7
+          },
+          {
+            "family": "streams",
+            "repeated_across_segments": false,
+            "samples": 6,
+            "segments_present": 6
+          },
+          {
+            "family": "path",
+            "repeated_across_segments": false,
+            "samples": 4,
+            "segments_present": 3
+          },
+          {
+            "family": "process",
+            "repeated_across_segments": false,
+            "samples": 4,
+            "segments_present": 2
+          },
+          {
+            "family": "process_spawn",
+            "repeated_across_segments": false,
+            "samples": 3,
+            "segments_present": 1
+          },
+          {
+            "family": "buffer_bytes",
+            "repeated_across_segments": false,
+            "samples": 2,
+            "segments_present": 2
+          },
+          {
+            "family": "errors_stack",
+            "repeated_across_segments": false,
+            "samples": 2,
+            "segments_present": 2
+          },
+          {
+            "family": "promise_microtasks",
+            "repeated_across_segments": false,
+            "samples": 2,
+            "segments_present": 2
+          },
+          {
+            "family": "json",
+            "repeated_across_segments": false,
+            "samples": 1,
+            "segments_present": 1
+          }
+        ],
+        "families_total_distinct": 27,
+        "js_vs_gc_vs_native": {
+          "gc_samples": 914,
+          "gc_share": 0.0308,
+          "idle_program_probe_samples": 2988,
+          "js_samples": 23891,
+          "js_share": 0.8055,
+          "native_samples": 1866,
+          "native_share": 0.0629
+        },
+        "last_inflight_segment_not_closed": true,
+        "profile_note": "CPU-profiler sample counts only; source positions are V8 call-frame function start positions, not timestamps or speed measurements. The in-flight segment at process exit is not included.",
+        "samples_total": 29659,
+        "segments_closed": 90
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "event_loop_delay": {
+        "enabled": true,
+        "max_ms": 328.466,
+        "mean_ms": 57.614,
+        "min_ms": 5.722,
+        "p50_ms": 30.261,
+        "p99_ms": 246.94,
+        "profiling_diagnostic_only": true,
+        "resolution_ms": 20,
+        "stddev_ms": 58.057
+      },
+      "failure": null,
+      "gc": {
+        "by_flags": {
+          "0": 318,
+          "64": 5
+        },
+        "by_kind": {
+          "incremental": 5,
+          "major": 0,
+          "minor": 313,
+          "unknown": 0,
+          "weakcb": 5
+        },
+        "forced_gc_used_by_probe": false,
+        "observer_connected": true,
+        "total_events": 323
+      },
+      "launcher_probe": {
+        "app_child_env_flag": false,
+        "cpu_profile": {
+          "categories": {
+            "app_js": {
+              "samples": 0,
+              "segments_present": 0
+            },
+            "gc": {
+              "samples": 1,
+              "segments_present": 1
+            },
+            "idle": {
+              "samples": 43456,
+              "segments_present": 95
+            },
+            "native": {
+              "samples": 4,
+              "segments_present": 4
+            },
+            "node_builtin_js": {
+              "samples": 114,
+              "segments_present": 95
+            },
+            "other_js": {
+              "samples": 0,
+              "segments_present": 0
+            },
+            "probe_js": {
+              "samples": 1,
+              "segments_present": 1
+            },
+            "program": {
+              "samples": 141,
+              "segments_present": 67
+            }
+          },
+          "js_vs_gc_vs_native": {
+            "gc_samples": 1,
+            "gc_share": 0,
+            "idle_program_probe_samples": 43598,
+            "js_samples": 114,
+            "js_share": 0.0026,
+            "native_samples": 4,
+            "native_share": 0.0001
+          },
+          "samples_total": 43717,
+          "segments_closed": 95
+        },
+        "entry_script_bytes": 1310,
+        "entry_script_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+        "event_loop_delay": {
+          "enabled": true,
+          "max_ms": 34.472,
+          "mean_ms": 20.125,
+          "min_ms": 6.283,
+          "p50_ms": 20.136,
+          "p99_ms": 21.971,
+          "profiling_diagnostic_only": true,
+          "resolution_ms": 20,
+          "stddev_ms": 1.404
+        },
+        "gc": {
+          "by_kind": {
+            "incremental": 0,
+            "major": 0,
+            "minor": 13,
+            "unknown": 0,
+            "weakcb": 0
+          },
+          "forced_gc_used_by_probe": false,
+          "observer_connected": true,
+          "total_events": 13
+        },
+        "heap": {
+          "exit_snapshot": {
+            "array_buffers_bytes": 143847,
+            "detached_contexts": 0,
+            "external_bytes": 2649286,
+            "external_memory_bytes": 2649286,
+            "gc_events_total": 13,
+            "global_handles_size_bytes": 98304,
+            "heap_size_limit_bytes": 4496293888,
+            "heap_total_bytes": 9490432,
+            "heap_used_bytes": 7729976,
+            "malloced_memory_bytes": 426096,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 1368416,
+            "rss_bytes": 75743232,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "code_space": {
+                "available_bytes": 178176,
+                "physical_bytes": 524288,
+                "size_bytes": 524288,
+                "used_bytes": 346048
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 266240,
+                "size_bytes": 266240,
+                "used_bytes": 262160
+              },
+              "new_large_object_space": {
+                "available_bytes": 1048576,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "new_space": {
+                "available_bytes": 771208,
+                "physical_bytes": 532480,
+                "size_bytes": 1048576,
+                "used_bytes": 277304
+              },
+              "old_space": {
+                "available_bytes": 456832,
+                "physical_bytes": 6029312,
+                "size_bytes": 5947392,
+                "used_bytes": 5486104
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_space": {
+                "available_bytes": 341216,
+                "physical_bytes": 1835008,
+                "size_bytes": 1703936,
+                "used_bytes": 1359448
+              }
+            },
+            "total_available_size_bytes": 4489600408,
+            "total_heap_size_bytes": 9490432,
+            "total_physical_size_bytes": 9187328,
+            "used_global_handles_size_bytes": 97952
+          },
+          "last": {
+            "array_buffers_bytes": 143847,
+            "detached_contexts": 0,
+            "external_bytes": 2649286,
+            "external_memory_bytes": 2649286,
+            "gc_events_total": 13,
+            "global_handles_size_bytes": 98304,
+            "heap_size_limit_bytes": 4496293888,
+            "heap_total_bytes": 9490432,
+            "heap_used_bytes": 7693680,
+            "malloced_memory_bytes": 426096,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 1368416,
+            "rss_bytes": 75743232,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "code_space": {
+                "available_bytes": 178176,
+                "physical_bytes": 524288,
+                "size_bytes": 524288,
+                "used_bytes": 346048
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 266240,
+                "size_bytes": 266240,
+                "used_bytes": 262160
+              },
+              "new_large_object_space": {
+                "available_bytes": 1048576,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "new_space": {
+                "available_bytes": 792600,
+                "physical_bytes": 274432,
+                "size_bytes": 1048576,
+                "used_bytes": 255912
+              },
+              "old_space": {
+                "available_bytes": 464232,
+                "physical_bytes": 6029312,
+                "size_bytes": 5947392,
+                "used_bytes": 5478704
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_space": {
+                "available_bytes": 348720,
+                "physical_bytes": 1835008,
+                "size_bytes": 1703936,
+                "used_bytes": 1351944
+              }
+            },
+            "total_available_size_bytes": 4489636704,
+            "total_heap_size_bytes": 9490432,
+            "total_physical_size_bytes": 8929280,
+            "used_global_handles_size_bytes": 97696
+          },
+          "peak": {
+            "array_buffers_bytes": 143847,
+            "external_bytes": 2651405,
+            "external_memory_bytes": 2651405,
+            "global_handles_size_bytes": 98304,
+            "heap_total_bytes": 12111872,
+            "heap_used_bytes": 8626504,
+            "malloced_memory_bytes": 1745336,
+            "peak_malloced_memory_bytes": 1368416,
+            "rss_bytes": 75743232,
+            "total_heap_size_bytes": 12111872,
+            "total_physical_size_bytes": 10883072,
+            "used_global_handles_size_bytes": 97696
+          },
+          "samples_count": 240
+        },
+        "observed": true,
+        "pid": 1876266,
+        "ppid": 1876141,
+        "probe_boot_count": 1,
+        "probe_errors": [],
+        "probes": {
+          "duplicate_turn_markers": 0,
+          "event_loop_delay_enabled": true,
+          "gc_observer_connected": true,
+          "gc_observer_events": 13,
+          "heap_statistics_calls": 241,
+          "inspector_session_connected": true,
+          "periodic_sampler_started": true,
+          "probe_turns_observed": 0,
+          "profiler_segments_closed": 95,
+          "profiler_started": true,
+          "stdout_marker_hook_active": true,
+          "stdout_writes_observed": 0
+        },
+        "probes_active": {
+          "event_loop_delay_enabled": true,
+          "gc_observer_connected": true,
+          "heap_statistics_calls_positive": true,
+          "inspector_session_connected": true,
+          "periodic_sampler_started": true,
+          "profiler_segments_closed_positive": true,
+          "profiler_started": true
+        },
+        "runtime_version": "v24.22.1",
+        "v8_version": "13.6.233.17-node.58"
+      },
+      "lines_per_response": 1000,
+      "memory": {
+        "derived": {
+          "peak_peak_array_buffers_bytes_mib": 1.0,
+          "peak_peak_external_bytes_mib": 39.566,
+          "peak_peak_heap_used_bytes_mib": 427.515,
+          "peak_peak_pss_kib_mib": 716.88
+        },
+        "probe_turn_snapshots_matched": 32,
+        "probe_turn_snapshots_observed": 32,
+        "tree_proc_sampling": {
+          "baseline_processes": 2,
+          "baseline_pss_anon_kib": 249984,
+          "baseline_pss_file_kib": 30202,
+          "baseline_pss_kib": 280186,
+          "baseline_rss_kib": 386384,
+          "expected_two_process_tree_all_turns": true,
+          "last_turn_pss_anon_kib": 630868,
+          "last_turn_pss_file_kib": 25860,
+          "last_turn_pss_kib": 656728,
+          "last_turn_rss_kib": 777848,
+          "peak_pss_anon_kib": 701192,
+          "peak_pss_file_kib": 38898,
+          "peak_pss_kib": 734085,
+          "peak_rss_kib": 848172,
+          "process_count_max": 2,
+          "process_count_min": 2
+        },
+        "v8_and_external_probe": {
+          "exit_snapshot": {
+            "array_buffers_bytes": 587929,
+            "detached_contexts": 0,
+            "external_bytes": 41487997,
+            "external_memory_bytes": 41487997,
+            "gc_events_total": 323,
+            "global_handles_size_bytes": 1097728,
+            "heap_size_limit_bytes": 4496293888,
+            "heap_total_bytes": 441552896,
+            "heap_used_bytes": 163460928,
+            "malloced_memory_bytes": 2130000,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 64609680,
+            "rss_bytes": 721391616,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 1060864,
+                "size_bytes": 1060864,
+                "used_bytes": 1055232
+              },
+              "code_space": {
+                "available_bytes": 787808,
+                "physical_bytes": 8126464,
+                "size_bytes": 8126464,
+                "used_bytes": 7337664
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 16400384,
+                "size_bytes": 16400384,
+                "used_bytes": 16319224
+              },
+              "new_large_object_space": {
+                "available_bytes": 60076592,
+                "physical_bytes": 7036928,
+                "size_bytes": 7036928,
+                "used_bytes": 7032272
+              },
+              "new_space": {
+                "available_bytes": 48841792,
+                "physical_bytes": 134217728,
+                "size_bytes": 134217728,
+                "used_bytes": 18262976
+              },
+              "old_space": {
+                "available_bytes": 160426576,
+                "physical_bytes": 263487488,
+                "size_bytes": 263634944,
+                "used_bytes": 103058936
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 196608,
+                "size_bytes": 196608,
+                "used_bytes": 193072
+              },
+              "trusted_space": {
+                "available_bytes": 673984,
+                "physical_bytes": 11010048,
+                "size_bytes": 10878976,
+                "used_bytes": 10202640
+              }
+            },
+            "total_available_size_bytes": 4325548688,
+            "total_heap_size_bytes": 441552896,
+            "total_physical_size_bytes": 441536512,
+            "used_global_handles_size_bytes": 711232
+          },
+          "first": {
+            "array_buffers_bytes": 143847,
+            "detached_contexts": 0,
+            "external_bytes": 2286998,
+            "external_memory_bytes": 2287038,
+            "gc_events_total": 0,
+            "global_handles_size_bytes": 8192,
+            "heap_size_limit_bytes": 4496293888,
+            "heap_total_bytes": 8441856,
+            "heap_used_bytes": 5425640,
+            "malloced_memory_bytes": 426096,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 279776,
+            "rss_bytes": 57606144,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "code_space": {
+                "available_bytes": 489600,
+                "physical_bytes": 524288,
+                "size_bytes": 524288,
+                "used_bytes": 34624
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 266240,
+                "size_bytes": 266240,
+                "used_bytes": 262160
+              },
+              "new_large_object_space": {
+                "available_bytes": 1048512,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "new_space": {
+                "available_bytes": 518120,
+                "physical_bytes": 1839104,
+                "size_bytes": 2097152,
+                "used_bytes": 530392
+              },
+              "old_space": {
+                "available_bytes": 330752,
+                "physical_bytes": 3932160,
+                "size_bytes": 3850240,
+                "used_bytes": 3515200
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_space": {
+                "available_bytes": 590504,
+                "physical_bytes": 1835008,
+                "size_bytes": 1703936,
+                "used_bytes": 1110176
+              }
+            },
+            "total_available_size_bytes": 4490851360,
+            "total_heap_size_bytes": 8441856,
+            "total_physical_size_bytes": 8138752,
+            "used_global_handles_size_bytes": 2688
+          },
+          "first_spaces_used_bytes": {
+            "code_large_object_space": 0,
+            "code_space": 34624,
+            "large_object_space": 262160,
+            "new_large_object_space": 0,
+            "new_space": 530392,
+            "old_space": 3515200,
+            "read_only_space": 0,
+            "shared_large_object_space": 0,
+            "shared_space": 0,
+            "shared_trusted_large_object_space": 0,
+            "shared_trusted_space": 0,
+            "trusted_large_object_space": 0,
+            "trusted_space": 1110176
+          },
+          "last": {
+            "array_buffers_bytes": 587928,
+            "detached_contexts": 0,
+            "external_bytes": 41487996,
+            "external_memory_bytes": 41487996,
+            "gc_events_total": 323,
+            "global_handles_size_bytes": 1097728,
+            "heap_size_limit_bytes": 4496293888,
+            "heap_total_bytes": 434515968,
+            "heap_used_bytes": 143871784,
+            "malloced_memory_bytes": 2130000,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 64609680,
+            "rss_bytes": 714510336,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 1060864,
+                "size_bytes": 1060864,
+                "used_bytes": 1055232
+              },
+              "code_space": {
+                "available_bytes": 818592,
+                "physical_bytes": 8126464,
+                "size_bytes": 8126464,
+                "used_bytes": 7306880
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 16400384,
+                "size_bytes": 16400384,
+                "used_bytes": 16319224
+              },
+              "new_large_object_space": {
+                "available_bytes": 67108864,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "new_space": {
+                "available_bytes": 61087416,
+                "physical_bytes": 134217728,
+                "size_bytes": 134217728,
+                "used_bytes": 6017352
+              },
+              "old_space": {
+                "available_bytes": 160608776,
+                "physical_bytes": 263487488,
+                "size_bytes": 263634944,
+                "used_bytes": 102876936
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 196608,
+                "size_bytes": 196608,
+                "used_bytes": 193072
+              },
+              "trusted_space": {
+                "available_bytes": 772504,
+                "physical_bytes": 11010048,
+                "size_bytes": 10878976,
+                "used_bytes": 10104176
+              }
+            },
+            "total_available_size_bytes": 4352175016,
+            "total_heap_size_bytes": 434515968,
+            "total_physical_size_bytes": 434499584,
+            "used_global_handles_size_bytes": 672800
+          },
+          "last_spaces_used_bytes": {
+            "code_large_object_space": 1055232,
+            "code_space": 7306880,
+            "large_object_space": 16319224,
+            "new_large_object_space": 0,
+            "new_space": 6017352,
+            "old_space": 102876936,
+            "read_only_space": 0,
+            "shared_large_object_space": 0,
+            "shared_space": 0,
+            "shared_trusted_large_object_space": 0,
+            "shared_trusted_space": 0,
+            "trusted_large_object_space": 193072,
+            "trusted_space": 10104176
+          },
+          "max_detached_contexts": 0,
+          "max_native_contexts": 1,
+          "peak": {
+            "array_buffers_bytes": 1048320,
+            "external_bytes": 41488184,
+            "external_memory_bytes": 41488184,
+            "global_handles_size_bytes": 1097728,
+            "heap_total_bytes": 541147136,
+            "heap_used_bytes": 448281640,
+            "malloced_memory_bytes": 5275776,
+            "peak_malloced_memory_bytes": 64609680,
+            "rss_bytes": 813998080,
+            "total_heap_size_bytes": 541147136,
+            "total_physical_size_bytes": 541360128,
+            "used_global_handles_size_bytes": 1057536
+          },
+          "peak_spaces_used_bytes": {
+            "code_large_object_space": 1055232,
+            "code_space": 7433792,
+            "large_object_space": 93336752,
+            "new_large_object_space": 26809256,
+            "new_space": 63555960,
+            "old_space": 269023200,
+            "read_only_space": 0,
+            "shared_large_object_space": 0,
+            "shared_space": 0,
+            "shared_trusted_large_object_space": 0,
+            "shared_trusted_space": 0,
+            "trusted_large_object_space": 606160,
+            "trusted_space": 10264088
+          },
+          "samples_count": 183
+        }
+      },
+      "node_options": [],
+      "probe_errors": [],
+      "probe_identity": {
+        "app_child_env_flag": true,
+        "arch": "x64",
+        "entry_script_bytes": 16030,
+        "entry_script_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+        "loader_pid_env_matches_ppid": true,
+        "pid": 1876281,
+        "platform": "linux",
+        "ppid": 1876266,
+        "preload_sha256": "412e408a38f25f718349c85e5b9a373b51a5c4689813e05cf3da0452ed767231",
+        "probe_boot_count": 1,
+        "runtime_version": "v24.22.1",
+        "self_exe_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+        "v8_version": "13.6.233.17-node.58"
+      },
+      "probe_verification": {
+        "all_probes_active": true,
+        "app_child_boot_count": 1,
+        "app_child_entry_script_bytes": 16030,
+        "app_child_entry_script_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+        "app_child_is_child_of_pty_root": true,
+        "app_child_main_thread": true,
+        "app_child_node_options_has_require": true,
+        "app_child_opt_in": true,
+        "app_child_pid": 1876281,
+        "app_child_ppid": 1876266,
+        "app_child_probe_candidates": 1,
+        "app_child_probe_observed": true,
+        "app_child_role_hints_match": true,
+        "app_child_runtime_version": "v24.22.1",
+        "app_child_schema": "ozma-js-j12-probe/1",
+        "app_child_schema_matches": true,
+        "app_child_self_exe_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+        "entry_script_sha_matches_index": true,
+        "launcher_entry_script_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+        "launcher_entry_script_sha_matches_loader": true,
+        "launcher_pid_matches_pty_child": true,
+        "launcher_ppid_matches_runner": true,
+        "launcher_probe_boot_count": 1,
+        "launcher_probe_candidates": 1,
+        "launcher_probe_observed": true,
+        "launcher_probe_pid": 1876266,
+        "launcher_probes_active": {
+          "event_loop_delay_enabled": true,
+          "gc_observer_connected": true,
+          "heap_statistics_calls_positive": true,
+          "inspector_session_connected": true,
+          "periodic_sampler_started": true,
+          "profiler_segments_closed_positive": true,
+          "profiler_started": true
+        },
+        "launcher_role_hint_is_not_app_child": true,
+        "preload_sha256": "412e408a38f25f718349c85e5b9a373b51a5c4689813e05cf3da0452ed767231",
+        "preload_sha_matches_current_file": true,
+        "private_probe_files_deleted": true,
+        "probe_error_count": 0,
+        "probe_files_observed": 2,
+        "probes_active": {
+          "event_loop_delay_enabled": true,
+          "gc_observer_connected": true,
+          "gc_observer_events_positive": true,
+          "heap_statistics_calls_positive": true,
+          "inspector_session_connected": true,
+          "periodic_sampler_started": true,
+          "probe_turns_observed": 32,
+          "probe_turns_observed_matches_turns": true,
+          "profiler_samples_positive": true,
+          "profiler_segments_closed_positive": true,
+          "profiler_started": true,
+          "stdout_marker_hook_active": true,
+          "stdout_writes_observed_positive": true
+        },
+        "pty_child_pid": 1876266,
+        "runtime_version_matches_expected": true,
+        "self_exe_sha_matches_engine": true,
+        "spawn_count": 1
+      },
+      "process_tree": {
+        "app_child_pid": 1876281,
+        "expected_process_count": 2,
+        "launcher_and_app_child_pids_distinct": true,
+        "launcher_pid": 1876266,
+        "matches_launcher_plus_app_child": true,
+        "process_count_max": 2,
+        "process_count_min": 2
+      },
+      "pty_completed": true,
+      "request_fields": {
+        "auth_headers_present": false,
+        "stream_requested": true
+      },
+      "request_response": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1732526,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 32,
+        "provider_requests": 32,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 32,
+        "turn_completion_requests": 32,
+        "visible_output_markers": 32
+      },
+      "tool_grants": [],
+      "turns_completed": 32,
+      "turns_requested": 32,
+      "visible_markers": {
+        "all_observed": true,
+        "expected": 32,
+        "expected_sequence_sha256": "e025513ca661aa2a9aab1ad1d5ac62a4811f3b27048e1224c7f480327b03896b",
+        "missing": 0,
+        "observed": 32,
+        "sequence_matches_expected": true,
+        "sequence_sha256": "e025513ca661aa2a9aab1ad1d5ac62a4811f3b27048e1224c7f480327b03896b"
+      },
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    "loader_optimize": {
+      "arm": "loader_optimize",
+      "calibration": {
+        "forced_gc_used": false,
+        "inspector_mode": "local in-process node:inspector Session.connect()",
+        "network_debugger": false,
+        "profiler_sampling_interval_us": 1000,
+        "profiler_segment_ms": 500,
+        "sample_interval_ms": 200
+      },
+      "close": {
+        "clean": true,
+        "eof_seen": true,
+        "exit_status": 0,
+        "method": "exit",
+        "signal": null
+      },
+      "compaction": {
+        "detected_by_request_bytes_drop": false,
+        "detected_events": false,
+        "event_counts": {},
+        "event_types": [],
+        "events": 0,
+        "first_request_bytes": 56498,
+        "last_request_bytes": 1732526,
+        "max_prompt_tokens_env": 1000000,
+        "max_request_bytes_drop": 0,
+        "observed": false,
+        "request_bytes_drop_events": [],
+        "request_bytes_monotonic_non_decreasing": true
+      },
+      "completed": true,
+      "completion_errors": [],
+      "counts": {
+        "expected_completion_response_count": 32,
+        "expected_output_marker_count": 32,
+        "expected_server_response_count": 32,
+        "expected_turn_completion_request_count": 32,
+        "extra_provider_request_count": 0,
+        "matched_completion_response_count": 32,
+        "observed_output_marker_count": 32,
+        "output_marker_count_ok": true,
+        "provider_request_count": 32,
+        "provider_requests_without_completed_output": 0,
+        "request_count_ok": true,
+        "response_count_ok": true,
+        "server_response_count": 32,
+        "turn_completion_request_count": 32
+      },
+      "cpu_profile": {
+        "app_source_positions": [
+          {
+            "column": 7539,
+            "line": 4948,
+            "repeated_across_segments": true,
+            "samples": 7788,
+            "script_label": "app_bundle",
+            "segments_present": 131
+          },
+          {
+            "column": 47651,
+            "line": 4968,
+            "repeated_across_segments": true,
+            "samples": 6781,
+            "script_label": "app_bundle",
+            "segments_present": 107
+          },
+          {
+            "column": 12981,
+            "line": 5317,
+            "repeated_across_segments": true,
+            "samples": 1842,
+            "script_label": "app_bundle",
+            "segments_present": 122
+          },
+          {
+            "column": 462,
+            "line": 5318,
+            "repeated_across_segments": true,
+            "samples": 1818,
+            "script_label": "app_bundle",
+            "segments_present": 121
+          },
+          {
+            "column": 1785,
+            "line": 5288,
+            "repeated_across_segments": true,
+            "samples": 1567,
+            "script_label": "app_bundle",
+            "segments_present": 120
+          },
+          {
+            "column": 7082,
+            "line": 4954,
+            "repeated_across_segments": true,
+            "samples": 1083,
+            "script_label": "app_bundle",
+            "segments_present": 121
+          },
+          {
+            "column": 46242,
+            "line": 4968,
+            "repeated_across_segments": true,
+            "samples": 1019,
+            "script_label": "app_bundle",
+            "segments_present": 116
+          },
+          {
+            "column": 13434,
+            "line": 2968,
+            "repeated_across_segments": true,
+            "samples": 830,
+            "script_label": "app_bundle",
+            "segments_present": 130
+          },
+          {
+            "column": 27687,
+            "line": 4967,
+            "repeated_across_segments": true,
+            "samples": 824,
+            "script_label": "app_bundle",
+            "segments_present": 121
+          },
+          {
+            "column": 162287,
+            "line": 4965,
+            "repeated_across_segments": true,
+            "samples": 809,
+            "script_label": "app_bundle",
+            "segments_present": 118
+          },
+          {
+            "column": 11924,
+            "line": 5317,
+            "repeated_across_segments": true,
+            "samples": 702,
+            "script_label": "app_bundle",
+            "segments_present": 110
+          },
+          {
+            "column": 1251,
+            "line": 4955,
+            "repeated_across_segments": true,
+            "samples": 660,
+            "script_label": "app_bundle",
+            "segments_present": 118
+          },
+          {
+            "column": 6886,
+            "line": 5288,
+            "repeated_across_segments": true,
+            "samples": 645,
+            "script_label": "app_bundle",
+            "segments_present": 118
+          },
+          {
+            "column": 1101,
+            "line": 5319,
+            "repeated_across_segments": true,
+            "samples": 571,
+            "script_label": "app_bundle",
+            "segments_present": 118
+          },
+          {
+            "column": 45578,
+            "line": 4968,
+            "repeated_across_segments": true,
+            "samples": 532,
+            "script_label": "app_bundle",
+            "segments_present": 111
+          },
+          {
+            "column": 166162,
+            "line": 4965,
+            "repeated_across_segments": true,
+            "samples": 469,
+            "script_label": "app_bundle",
+            "segments_present": 115
+          },
+          {
+            "column": 13459,
+            "line": 5317,
+            "repeated_across_segments": true,
+            "samples": 425,
+            "script_label": "app_bundle",
+            "segments_present": 108
+          },
+          {
+            "column": 15,
+            "line": 5315,
+            "repeated_across_segments": true,
+            "samples": 414,
+            "script_label": "app_bundle",
+            "segments_present": 109
+          },
+          {
+            "column": 1088,
+            "line": 5325,
+            "repeated_across_segments": true,
+            "samples": 399,
+            "script_label": "app_bundle",
+            "segments_present": 107
+          },
+          {
+            "column": 14002,
+            "line": 5317,
+            "repeated_across_segments": true,
+            "samples": 395,
+            "script_label": "app_bundle",
+            "segments_present": 110
+          },
+          {
+            "column": 46811,
+            "line": 4968,
+            "repeated_across_segments": true,
+            "samples": 384,
+            "script_label": "app_bundle",
+            "segments_present": 116
+          },
+          {
+            "column": 748,
+            "line": 4954,
+            "repeated_across_segments": true,
+            "samples": 382,
+            "script_label": "app_bundle",
+            "segments_present": 104
+          },
+          {
+            "column": 26563,
+            "line": 4967,
+            "repeated_across_segments": true,
+            "samples": 374,
+            "script_label": "app_bundle",
+            "segments_present": 103
+          },
+          {
+            "column": 244,
+            "line": 4955,
+            "repeated_across_segments": true,
+            "samples": 356,
+            "script_label": "app_bundle",
+            "segments_present": 106
+          },
+          {
+            "column": 2582,
+            "line": 4955,
+            "repeated_across_segments": true,
+            "samples": 326,
+            "script_label": "app_bundle",
+            "segments_present": 102
+          },
+          {
+            "column": 945,
+            "line": 2964,
+            "repeated_across_segments": true,
+            "samples": 324,
+            "script_label": "app_bundle",
+            "segments_present": 115
+          },
+          {
+            "column": 3100,
+            "line": 4973,
+            "repeated_across_segments": true,
+            "samples": 320,
+            "script_label": "app_bundle",
+            "segments_present": 104
+          },
+          {
+            "column": 53880,
+            "line": 4936,
+            "repeated_across_segments": true,
+            "samples": 300,
+            "script_label": "app_bundle",
+            "segments_present": 112
+          },
+          {
+            "column": 1711,
+            "line": 4955,
+            "repeated_across_segments": true,
+            "samples": 297,
+            "script_label": "app_bundle",
+            "segments_present": 101
+          },
+          {
+            "column": 2924,
+            "line": 4968,
+            "repeated_across_segments": true,
+            "samples": 252,
+            "script_label": "app_bundle",
+            "segments_present": 98
+          }
+        ],
+        "app_source_positions_total_distinct": 1101,
+        "categories": {
+          "app_js": {
+            "samples": 44227,
+            "segments_present": 132
+          },
+          "gc": {
+            "samples": 12697,
+            "segments_present": 132
+          },
+          "idle": {
+            "samples": 1679,
+            "segments_present": 50
+          },
+          "native": {
+            "samples": 1834,
+            "segments_present": 132
+          },
+          "node_builtin_js": {
+            "samples": 894,
+            "segments_present": 132
+          },
+          "other_js": {
+            "samples": 220,
+            "segments_present": 100
+          },
+          "probe_js": {
+            "samples": 18,
+            "segments_present": 17
+          },
+          "program": {
+            "samples": 243,
+            "segments_present": 109
+          }
+        },
+        "families": [
+          {
+            "family": "app_code",
+            "repeated_across_segments": true,
+            "samples": 44104,
+            "segments_present": 132
+          },
+          {
+            "family": "gc",
+            "repeated_across_segments": true,
+            "samples": 12697,
+            "segments_present": 132
+          },
+          {
+            "family": "idle",
+            "repeated_across_segments": false,
+            "samples": 1679,
+            "segments_present": 50
+          },
+          {
+            "family": "native_runtime",
+            "repeated_across_segments": true,
+            "samples": 1467,
+            "segments_present": 131
+          },
+          {
+            "family": "util",
+            "repeated_across_segments": true,
+            "samples": 295,
+            "segments_present": 132
+          },
+          {
+            "family": "fs",
+            "repeated_across_segments": false,
+            "samples": 278,
+            "segments_present": 30
+          },
+          {
+            "family": "program",
+            "repeated_across_segments": true,
+            "samples": 243,
+            "segments_present": 109
+          },
+          {
+            "family": "other_script",
+            "repeated_across_segments": true,
+            "samples": 220,
+            "segments_present": 100
+          },
+          {
+            "family": "module_loader",
+            "repeated_across_segments": false,
+            "samples": 208,
+            "segments_present": 16
+          },
+          {
+            "family": "array_ops",
+            "repeated_across_segments": true,
+            "samples": 120,
+            "segments_present": 77
+          },
+          {
+            "family": "diagnostics",
+            "repeated_across_segments": true,
+            "samples": 102,
+            "segments_present": 77
+          },
+          {
+            "family": "node_builtin_api",
+            "repeated_across_segments": false,
+            "samples": 97,
+            "segments_present": 45
+          },
+          {
+            "family": "json",
+            "repeated_across_segments": false,
+            "samples": 87,
+            "segments_present": 10
+          },
+          {
+            "family": "timers",
+            "repeated_across_segments": false,
+            "samples": 55,
+            "segments_present": 43
+          },
+          {
+            "family": "events",
+            "repeated_across_segments": false,
+            "samples": 37,
+            "segments_present": 32
+          },
+          {
+            "family": "network",
+            "repeated_across_segments": false,
+            "samples": 36,
+            "segments_present": 23
+          },
+          {
+            "family": "probe_instrumentation",
+            "repeated_across_segments": false,
+            "samples": 18,
+            "segments_present": 17
+          },
+          {
+            "family": "streams",
+            "repeated_across_segments": false,
+            "samples": 13,
+            "segments_present": 12
+          },
+          {
+            "family": "crypto",
+            "repeated_across_segments": false,
+            "samples": 12,
+            "segments_present": 12
+          },
+          {
+            "family": "worker",
+            "repeated_across_segments": false,
+            "samples": 11,
+            "segments_present": 10
+          },
+          {
+            "family": "process",
+            "repeated_across_segments": false,
+            "samples": 9,
+            "segments_present": 6
+          },
+          {
+            "family": "string_ops",
+            "repeated_across_segments": false,
+            "samples": 9,
+            "segments_present": 1
+          },
+          {
+            "family": "regexp",
+            "repeated_across_segments": false,
+            "samples": 4,
+            "segments_present": 2
+          },
+          {
+            "family": "buffer_bytes",
+            "repeated_across_segments": false,
+            "samples": 3,
+            "segments_present": 3
+          },
+          {
+            "family": "errors_stack",
+            "repeated_across_segments": false,
+            "samples": 3,
+            "segments_present": 3
+          },
+          {
+            "family": "compression",
+            "repeated_across_segments": false,
+            "samples": 1,
+            "segments_present": 1
+          },
+          {
+            "family": "path",
+            "repeated_across_segments": false,
+            "samples": 1,
+            "segments_present": 1
+          },
+          {
+            "family": "process_spawn",
+            "repeated_across_segments": false,
+            "samples": 1,
+            "segments_present": 1
+          },
+          {
+            "family": "promise_microtasks",
+            "repeated_across_segments": false,
+            "samples": 1,
+            "segments_present": 1
+          },
+          {
+            "family": "url",
+            "repeated_across_segments": false,
+            "samples": 1,
+            "segments_present": 1
+          }
+        ],
+        "families_total_distinct": 30,
+        "js_vs_gc_vs_native": {
+          "gc_samples": 12697,
+          "gc_share": 0.2054,
+          "idle_program_probe_samples": 1940,
+          "js_samples": 45341,
+          "js_share": 0.7335,
+          "native_samples": 1834,
+          "native_share": 0.0297
+        },
+        "last_inflight_segment_not_closed": true,
+        "profile_note": "CPU-profiler sample counts only; source positions are V8 call-frame function start positions, not timestamps or speed measurements. The in-flight segment at process exit is not included.",
+        "samples_total": 61812,
+        "segments_closed": 132
+      },
+      "credentials": {
+        "github_token_env": false,
+        "provider_api_key_env": false,
+        "provider_bearer_token_env": false
+      },
+      "event_loop_delay": {
+        "enabled": true,
+        "max_ms": 473.956,
+        "mean_ms": 87.815,
+        "min_ms": 0.523,
+        "p50_ms": 36.831,
+        "p99_ms": 359.662,
+        "profiling_diagnostic_only": true,
+        "resolution_ms": 20,
+        "stddev_ms": 95.368
+      },
+      "failure": null,
+      "gc": {
+        "by_flags": {
+          "0": 18116,
+          "64": 330
+        },
+        "by_kind": {
+          "incremental": 544,
+          "major": 0,
+          "minor": 17358,
+          "unknown": 0,
+          "weakcb": 544
+        },
+        "forced_gc_used_by_probe": false,
+        "observer_connected": true,
+        "total_events": 18446
+      },
+      "launcher_probe": {
+        "app_child_env_flag": false,
+        "cpu_profile": {
+          "categories": {
+            "app_js": {
+              "samples": 0,
+              "segments_present": 0
+            },
+            "gc": {
+              "samples": 7,
+              "segments_present": 3
+            },
+            "idle": {
+              "samples": 70555,
+              "segments_present": 155
+            },
+            "native": {
+              "samples": 6,
+              "segments_present": 5
+            },
+            "node_builtin_js": {
+              "samples": 173,
+              "segments_present": 155
+            },
+            "other_js": {
+              "samples": 0,
+              "segments_present": 0
+            },
+            "probe_js": {
+              "samples": 0,
+              "segments_present": 0
+            },
+            "program": {
+              "samples": 320,
+              "segments_present": 131
+            }
+          },
+          "js_vs_gc_vs_native": {
+            "gc_samples": 7,
+            "gc_share": 0.0001,
+            "idle_program_probe_samples": 70875,
+            "js_samples": 173,
+            "js_share": 0.0024,
+            "native_samples": 6,
+            "native_share": 0.0001
+          },
+          "samples_total": 71061,
+          "segments_closed": 155
+        },
+        "entry_script_bytes": 1310,
+        "entry_script_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+        "event_loop_delay": {
+          "enabled": true,
+          "max_ms": 52.756,
+          "mean_ms": 20.153,
+          "min_ms": 0.018,
+          "p50_ms": 20.136,
+          "p99_ms": 30.065,
+          "profiling_diagnostic_only": true,
+          "resolution_ms": 20,
+          "stddev_ms": 1.72
+        },
+        "gc": {
+          "by_kind": {
+            "incremental": 2,
+            "major": 0,
+            "minor": 19,
+            "unknown": 0,
+            "weakcb": 2
+          },
+          "forced_gc_used_by_probe": false,
+          "observer_connected": true,
+          "total_events": 23
+        },
+        "heap": {
+          "exit_snapshot": {
+            "array_buffers_bytes": 143811,
+            "detached_contexts": 0,
+            "external_bytes": 2649250,
+            "external_memory_bytes": 2649250,
+            "gc_events_total": 23,
+            "global_handles_size_bytes": 98304,
+            "heap_size_limit_bytes": 4298113024,
+            "heap_total_bytes": 8441856,
+            "heap_used_bytes": 7640880,
+            "malloced_memory_bytes": 278592,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 1368416,
+            "rss_bytes": 74940416,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "code_space": {
+                "available_bytes": 181760,
+                "physical_bytes": 376832,
+                "size_bytes": 524288,
+                "used_bytes": 342464
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 266240,
+                "size_bytes": 266240,
+                "used_bytes": 262160
+              },
+              "new_large_object_space": {
+                "available_bytes": 1048576,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "new_space": {
+                "available_bytes": 433944,
+                "physical_bytes": 790528,
+                "size_bytes": 1048576,
+                "used_bytes": 614568
+              },
+              "old_space": {
+                "available_bytes": 54320,
+                "physical_bytes": 5160960,
+                "size_bytes": 5160960,
+                "used_bytes": 5097472
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_space": {
+                "available_bytes": 116152,
+                "physical_bytes": 1441792,
+                "size_bytes": 1441792,
+                "used_bytes": 1325304
+              }
+            },
+            "total_available_size_bytes": 4291506864,
+            "total_heap_size_bytes": 8441856,
+            "total_physical_size_bytes": 8036352,
+            "used_global_handles_size_bytes": 96000
+          },
+          "last": {
+            "array_buffers_bytes": 143811,
+            "detached_contexts": 0,
+            "external_bytes": 2649250,
+            "external_memory_bytes": 2649250,
+            "gc_events_total": 23,
+            "global_handles_size_bytes": 98304,
+            "heap_size_limit_bytes": 4298113024,
+            "heap_total_bytes": 8441856,
+            "heap_used_bytes": 7541208,
+            "malloced_memory_bytes": 278592,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 1368416,
+            "rss_bytes": 74940416,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "code_space": {
+                "available_bytes": 187904,
+                "physical_bytes": 376832,
+                "size_bytes": 524288,
+                "used_bytes": 336320
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 266240,
+                "size_bytes": 266240,
+                "used_bytes": 262160
+              },
+              "new_large_object_space": {
+                "available_bytes": 1048576,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "new_space": {
+                "available_bytes": 509184,
+                "physical_bytes": 790528,
+                "size_bytes": 1048576,
+                "used_bytes": 539328
+              },
+              "old_space": {
+                "available_bytes": 62640,
+                "physical_bytes": 5160960,
+                "size_bytes": 5160960,
+                "used_bytes": 5089200
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_space": {
+                "available_bytes": 126184,
+                "physical_bytes": 1441792,
+                "size_bytes": 1441792,
+                "used_bytes": 1315288
+              }
+            },
+            "total_available_size_bytes": 4291606600,
+            "total_heap_size_bytes": 8441856,
+            "total_physical_size_bytes": 8036352,
+            "used_global_handles_size_bytes": 95296
+          },
+          "peak": {
+            "array_buffers_bytes": 143847,
+            "external_bytes": 2651405,
+            "external_memory_bytes": 2651405,
+            "global_handles_size_bytes": 98304,
+            "heap_total_bytes": 10276864,
+            "heap_used_bytes": 7999648,
+            "malloced_memory_bytes": 1597832,
+            "peak_malloced_memory_bytes": 1368416,
+            "rss_bytes": 74940416,
+            "total_heap_size_bytes": 10276864,
+            "total_physical_size_bytes": 10489856,
+            "used_global_handles_size_bytes": 96192
+          },
+          "samples_count": 388
+        },
+        "observed": true,
+        "pid": 1881300,
+        "ppid": 1876141,
+        "probe_boot_count": 1,
+        "probe_errors": [],
+        "probes": {
+          "duplicate_turn_markers": 0,
+          "event_loop_delay_enabled": true,
+          "gc_observer_connected": true,
+          "gc_observer_events": 23,
+          "heap_statistics_calls": 389,
+          "inspector_session_connected": true,
+          "periodic_sampler_started": true,
+          "probe_turns_observed": 0,
+          "profiler_segments_closed": 155,
+          "profiler_started": true,
+          "stdout_marker_hook_active": true,
+          "stdout_writes_observed": 0
+        },
+        "probes_active": {
+          "event_loop_delay_enabled": true,
+          "gc_observer_connected": true,
+          "heap_statistics_calls_positive": true,
+          "inspector_session_connected": true,
+          "periodic_sampler_started": true,
+          "profiler_segments_closed_positive": true,
+          "profiler_started": true
+        },
+        "runtime_version": "v24.22.1",
+        "v8_version": "13.6.233.17-node.58"
+      },
+      "lines_per_response": 1000,
+      "memory": {
+        "derived": {
+          "peak_peak_array_buffers_bytes_mib": 1.0,
+          "peak_peak_external_bytes_mib": 39.56,
+          "peak_peak_heap_used_bytes_mib": 118.39,
+          "peak_peak_pss_kib_mib": 381.265
+        },
+        "probe_turn_snapshots_matched": 32,
+        "probe_turn_snapshots_observed": 32,
+        "tree_proc_sampling": {
+          "baseline_processes": 2,
+          "baseline_pss_anon_kib": 192556,
+          "baseline_pss_file_kib": 23191,
+          "baseline_pss_kib": 215747,
+          "baseline_rss_kib": 328984,
+          "expected_two_process_tree_all_turns": true,
+          "last_turn_pss_anon_kib": 310744,
+          "last_turn_pss_file_kib": 32722,
+          "last_turn_pss_kib": 343466,
+          "last_turn_rss_kib": 458008,
+          "peak_pss_anon_kib": 310744,
+          "peak_pss_file_kib": 90766,
+          "peak_pss_kib": 390415,
+          "peak_rss_kib": 458008,
+          "process_count_max": 2,
+          "process_count_min": 2
+        },
+        "v8_and_external_probe": {
+          "exit_snapshot": {
+            "array_buffers_bytes": 587898,
+            "detached_contexts": 0,
+            "external_bytes": 41481327,
+            "external_memory_bytes": 41481327,
+            "gc_events_total": 18446,
+            "global_handles_size_bytes": 425984,
+            "heap_size_limit_bytes": 4298113024,
+            "heap_total_bytes": 118784000,
+            "heap_used_bytes": 100208664,
+            "malloced_memory_bytes": 2130000,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 64576904,
+            "rss_bytes": 372019200,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 1060864,
+                "size_bytes": 1060864,
+                "used_bytes": 1055232
+              },
+              "code_space": {
+                "available_bytes": 722272,
+                "physical_bytes": 6938624,
+                "size_bytes": 7077888,
+                "used_bytes": 6354752
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 8687616,
+                "size_bytes": 8687616,
+                "used_bytes": 8620344
+              },
+              "new_large_object_space": {
+                "available_bytes": 1048576,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "new_space": {
+                "available_bytes": 848016,
+                "physical_bytes": 2097152,
+                "size_bytes": 2097152,
+                "used_bytes": 200496
+              },
+              "old_space": {
+                "available_bytes": 14513408,
+                "physical_bytes": 81227776,
+                "size_bytes": 92192768,
+                "used_bytes": 77487256
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 196608,
+                "size_bytes": 196608,
+                "used_bytes": 193072
+              },
+              "trusted_space": {
+                "available_bytes": 1164976,
+                "physical_bytes": 7471104,
+                "size_bytes": 7471104,
+                "used_bytes": 6298600
+              }
+            },
+            "total_available_size_bytes": 4197627216,
+            "total_heap_size_bytes": 118784000,
+            "total_physical_size_bytes": 107679744,
+            "used_global_handles_size_bytes": 341120
+          },
+          "first": {
+            "array_buffers_bytes": 143847,
+            "detached_contexts": 0,
+            "external_bytes": 2286998,
+            "external_memory_bytes": 2287038,
+            "gc_events_total": 0,
+            "global_handles_size_bytes": 8192,
+            "heap_size_limit_bytes": 4298113024,
+            "heap_total_bytes": 7393280,
+            "heap_used_bytes": 5878960,
+            "malloced_memory_bytes": 426096,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 320984,
+            "rss_bytes": 57409536,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "code_space": {
+                "available_bytes": 489600,
+                "physical_bytes": 524288,
+                "size_bytes": 524288,
+                "used_bytes": 34624
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 266240,
+                "size_bytes": 266240,
+                "used_bytes": 262160
+              },
+              "new_large_object_space": {
+                "available_bytes": 1048512,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "new_space": {
+                "available_bytes": 521240,
+                "physical_bytes": 1839104,
+                "size_bytes": 2097152,
+                "used_bytes": 527272
+              },
+              "old_space": {
+                "available_bytes": 408624,
+                "physical_bytes": 3932160,
+                "size_bytes": 3850240,
+                "used_bytes": 3437296
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_space": {
+                "available_bytes": 590504,
+                "physical_bytes": 1835008,
+                "size_bytes": 1703936,
+                "used_bytes": 1110176
+              }
+            },
+            "total_available_size_bytes": 4292751480,
+            "total_heap_size_bytes": 8441856,
+            "total_physical_size_bytes": 8138752,
+            "used_global_handles_size_bytes": 2688
+          },
+          "first_spaces_used_bytes": {
+            "code_large_object_space": 0,
+            "code_space": 34624,
+            "large_object_space": 262160,
+            "new_large_object_space": 0,
+            "new_space": 527272,
+            "old_space": 3437296,
+            "read_only_space": 0,
+            "shared_large_object_space": 0,
+            "shared_space": 0,
+            "shared_trusted_large_object_space": 0,
+            "shared_trusted_space": 0,
+            "trusted_large_object_space": 0,
+            "trusted_space": 1110176
+          },
+          "last": {
+            "array_buffers_bytes": 587898,
+            "detached_contexts": 0,
+            "external_bytes": 41481327,
+            "external_memory_bytes": 41481327,
+            "gc_events_total": 18441,
+            "global_handles_size_bytes": 425984,
+            "heap_size_limit_bytes": 4298113024,
+            "heap_total_bytes": 119738368,
+            "heap_used_bytes": 99892000,
+            "malloced_memory_bytes": 2130000,
+            "native_contexts": 1,
+            "peak_malloced_memory_bytes": 64576904,
+            "rss_bytes": 372363264,
+            "spaces": {
+              "code_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 1060864,
+                "size_bytes": 1060864,
+                "used_bytes": 1055232
+              },
+              "code_space": {
+                "available_bytes": 729888,
+                "physical_bytes": 6938624,
+                "size_bytes": 7077888,
+                "used_bytes": 6347136
+              },
+              "large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 8687616,
+                "size_bytes": 8687616,
+                "used_bytes": 8620344
+              },
+              "new_large_object_space": {
+                "available_bytes": 105216,
+                "physical_bytes": 954368,
+                "size_bytes": 954368,
+                "used_bytes": 943360
+              },
+              "new_space": {
+                "available_bytes": 308904,
+                "physical_bytes": 2097152,
+                "size_bytes": 2097152,
+                "used_bytes": 739608
+              },
+              "old_space": {
+                "available_bytes": 16222368,
+                "physical_bytes": 80478208,
+                "size_bytes": 92192768,
+                "used_bytes": 75779608
+              },
+              "read_only_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "shared_trusted_space": {
+                "available_bytes": 0,
+                "physical_bytes": 0,
+                "size_bytes": 0,
+                "used_bytes": 0
+              },
+              "trusted_large_object_space": {
+                "available_bytes": 0,
+                "physical_bytes": 196608,
+                "size_bytes": 196608,
+                "used_bytes": 193072
+              },
+              "trusted_space": {
+                "available_bytes": 1248848,
+                "physical_bytes": 7196672,
+                "size_bytes": 7471104,
+                "used_bytes": 6214728
+              }
+            },
+            "total_available_size_bytes": 4196990824,
+            "total_heap_size_bytes": 119738368,
+            "total_physical_size_bytes": 107610112,
+            "used_global_handles_size_bytes": 331840
+          },
+          "last_spaces_used_bytes": {
+            "code_large_object_space": 1055232,
+            "code_space": 6347136,
+            "large_object_space": 8620344,
+            "new_large_object_space": 943360,
+            "new_space": 739608,
+            "old_space": 75779608,
+            "read_only_space": 0,
+            "shared_large_object_space": 0,
+            "shared_space": 0,
+            "shared_trusted_large_object_space": 0,
+            "shared_trusted_space": 0,
+            "trusted_large_object_space": 193072,
+            "trusted_space": 6214728
+          },
+          "max_detached_contexts": 0,
+          "max_native_contexts": 1,
+          "peak": {
+            "array_buffers_bytes": 1048320,
+            "external_bytes": 41481383,
+            "external_memory_bytes": 41481383,
+            "global_handles_size_bytes": 425984,
+            "heap_total_bytes": 128708608,
+            "heap_used_bytes": 124140512,
+            "malloced_memory_bytes": 8007584,
+            "peak_malloced_memory_bytes": 64576904,
+            "rss_bytes": 393789440,
+            "total_heap_size_bytes": 128708608,
+            "total_physical_size_bytes": 128450560,
+            "used_global_handles_size_bytes": 391616
+          },
+          "peak_spaces_used_bytes": {
+            "code_large_object_space": 1055232,
+            "code_space": 6496896,
+            "large_object_space": 17650176,
+            "new_large_object_space": 3357560,
+            "new_space": 7443000,
+            "old_space": 99260872,
+            "read_only_space": 0,
+            "shared_large_object_space": 0,
+            "shared_space": 0,
+            "shared_trusted_large_object_space": 0,
+            "shared_trusted_space": 0,
+            "trusted_large_object_space": 193072,
+            "trusted_space": 6466040
+          },
+          "samples_count": 242
+        }
+      },
+      "node_options": [
+        "--optimize-for-size"
+      ],
+      "probe_errors": [],
+      "probe_identity": {
+        "app_child_env_flag": true,
+        "arch": "x64",
+        "entry_script_bytes": 16030,
+        "entry_script_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+        "loader_pid_env_matches_ppid": true,
+        "pid": 1881313,
+        "platform": "linux",
+        "ppid": 1881300,
+        "preload_sha256": "412e408a38f25f718349c85e5b9a373b51a5c4689813e05cf3da0452ed767231",
+        "probe_boot_count": 1,
+        "runtime_version": "v24.22.1",
+        "self_exe_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+        "v8_version": "13.6.233.17-node.58"
+      },
+      "probe_verification": {
+        "all_probes_active": true,
+        "app_child_boot_count": 1,
+        "app_child_entry_script_bytes": 16030,
+        "app_child_entry_script_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+        "app_child_is_child_of_pty_root": true,
+        "app_child_main_thread": true,
+        "app_child_node_options_has_require": true,
+        "app_child_opt_in": true,
+        "app_child_pid": 1881313,
+        "app_child_ppid": 1881300,
+        "app_child_probe_candidates": 1,
+        "app_child_probe_observed": true,
+        "app_child_role_hints_match": true,
+        "app_child_runtime_version": "v24.22.1",
+        "app_child_schema": "ozma-js-j12-probe/1",
+        "app_child_schema_matches": true,
+        "app_child_self_exe_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+        "entry_script_sha_matches_index": true,
+        "launcher_entry_script_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+        "launcher_entry_script_sha_matches_loader": true,
+        "launcher_pid_matches_pty_child": true,
+        "launcher_ppid_matches_runner": true,
+        "launcher_probe_boot_count": 1,
+        "launcher_probe_candidates": 1,
+        "launcher_probe_observed": true,
+        "launcher_probe_pid": 1881300,
+        "launcher_probes_active": {
+          "event_loop_delay_enabled": true,
+          "gc_observer_connected": true,
+          "heap_statistics_calls_positive": true,
+          "inspector_session_connected": true,
+          "periodic_sampler_started": true,
+          "profiler_segments_closed_positive": true,
+          "profiler_started": true
+        },
+        "launcher_role_hint_is_not_app_child": true,
+        "preload_sha256": "412e408a38f25f718349c85e5b9a373b51a5c4689813e05cf3da0452ed767231",
+        "preload_sha_matches_current_file": true,
+        "private_probe_files_deleted": true,
+        "probe_error_count": 0,
+        "probe_files_observed": 2,
+        "probes_active": {
+          "event_loop_delay_enabled": true,
+          "gc_observer_connected": true,
+          "gc_observer_events_positive": true,
+          "heap_statistics_calls_positive": true,
+          "inspector_session_connected": true,
+          "periodic_sampler_started": true,
+          "probe_turns_observed": 32,
+          "probe_turns_observed_matches_turns": true,
+          "profiler_samples_positive": true,
+          "profiler_segments_closed_positive": true,
+          "profiler_started": true,
+          "stdout_marker_hook_active": true,
+          "stdout_writes_observed_positive": true
+        },
+        "pty_child_pid": 1881300,
+        "runtime_version_matches_expected": true,
+        "self_exe_sha_matches_engine": true,
+        "spawn_count": 1
+      },
+      "process_tree": {
+        "app_child_pid": 1881313,
+        "expected_process_count": 2,
+        "launcher_and_app_child_pids_distinct": true,
+        "launcher_pid": 1881300,
+        "matches_launcher_plus_app_child": true,
+        "process_count_max": 2,
+        "process_count_min": 2
+      },
+      "pty_completed": true,
+      "request_fields": {
+        "auth_headers_present": false,
+        "stream_requested": true
+      },
+      "request_response": {
+        "extra_provider_requests": 0,
+        "last_request_bytes": 1732526,
+        "last_response_bytes": 51056,
+        "matched_completion_responses": 32,
+        "provider_requests": 32,
+        "requests_have_current_prompt_marker": true,
+        "responses_have_current_end_marker": true,
+        "server_responses_generated": 32,
+        "turn_completion_requests": 32,
+        "visible_output_markers": 32
+      },
+      "tool_grants": [],
+      "turns_completed": 32,
+      "turns_requested": 32,
+      "visible_markers": {
+        "all_observed": true,
+        "expected": 32,
+        "expected_sequence_sha256": "e025513ca661aa2a9aab1ad1d5ac62a4811f3b27048e1224c7f480327b03896b",
+        "missing": 0,
+        "observed": 32,
+        "sequence_matches_expected": true,
+        "sequence_sha256": "e025513ca661aa2a9aab1ad1d5ac62a4811f3b27048e1224c7f480327b03896b"
+      },
+      "workspace": {
+        "disposable_cleaned": true,
+        "empty_at_start": true,
+        "home_files_created": 8,
+        "session_only_folder_confirmation": true,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    }
+  },
+  "calibration": {
+    "event_loop_delay_resolution_ms": 20,
+    "forced_gc_used": false,
+    "gc_observer_entry_type": "gc",
+    "no_network_debugger": true,
+    "profiler_sampling_interval_us": 1000,
+    "profiler_segment_ms": 500,
+    "sample_interval_ms": 200
+  },
+  "comparisons": {
+    "default": "loader_default",
+    "delta_definition": "optimize_for_size minus default",
+    "metrics": {
+      "cpu_profile_app_js_samples": {
+        "default": 23195,
+        "delta": 21032,
+        "delta_pct": 90.67,
+        "optimize_for_size": 44227
+      },
+      "cpu_profile_gc_samples": {
+        "default": 914,
+        "delta": 11783,
+        "delta_pct": 1289.17,
+        "optimize_for_size": 12697
+      },
+      "cpu_profile_native_samples": {
+        "default": 1866,
+        "delta": -32,
+        "delta_pct": -1.71,
+        "optimize_for_size": 1834
+      },
+      "cpu_profile_node_builtin_samples": {
+        "default": 494,
+        "delta": 400,
+        "delta_pct": 80.97,
+        "optimize_for_size": 894
+      },
+      "cpu_profile_samples": {
+        "default": 29659,
+        "delta": 32153,
+        "delta_pct": 108.41,
+        "optimize_for_size": 61812
+      },
+      "cpu_profile_segments_closed": {
+        "default": 90,
+        "delta": 42,
+        "delta_pct": 46.67,
+        "optimize_for_size": 132
+      },
+      "gc_incremental": {
+        "default": 5,
+        "delta": 539,
+        "delta_pct": 10780.0,
+        "optimize_for_size": 544
+      },
+      "gc_major": {
+        "default": 0,
+        "delta": 0,
+        "delta_pct": null,
+        "optimize_for_size": 0
+      },
+      "gc_minor": {
+        "default": 313,
+        "delta": 17045,
+        "delta_pct": 5445.69,
+        "optimize_for_size": 17358
+      },
+      "gc_total_events": {
+        "default": 323,
+        "delta": 18123,
+        "delta_pct": 5610.84,
+        "optimize_for_size": 18446
+      },
+      "gc_weakcb": {
+        "default": 5,
+        "delta": 539,
+        "delta_pct": 10780.0,
+        "optimize_for_size": 544
+      },
+      "last_external_bytes": {
+        "default": 41487996,
+        "delta": -6669,
+        "delta_pct": -0.02,
+        "optimize_for_size": 41481327
+      },
+      "last_heap_used_bytes": {
+        "default": 143871784,
+        "delta": -43979784,
+        "delta_pct": -30.57,
+        "optimize_for_size": 99892000
+      },
+      "last_turn_pss_anon_kib": {
+        "default": 630868,
+        "delta": -320124,
+        "delta_pct": -50.74,
+        "optimize_for_size": 310744
+      },
+      "last_turn_pss_file_kib": {
+        "default": 25860,
+        "delta": 6862,
+        "delta_pct": 26.54,
+        "optimize_for_size": 32722
+      },
+      "last_turn_pss_kib": {
+        "default": 656728,
+        "delta": -313262,
+        "delta_pct": -47.7,
+        "optimize_for_size": 343466
+      },
+      "peak_array_buffers_bytes": {
+        "default": 1048320,
+        "delta": 0,
+        "delta_pct": 0.0,
+        "optimize_for_size": 1048320
+      },
+      "peak_external_bytes": {
+        "default": 41488184,
+        "delta": -6801,
+        "delta_pct": -0.02,
+        "optimize_for_size": 41481383
+      },
+      "peak_heap_total_bytes": {
+        "default": 541147136,
+        "delta": -412438528,
+        "delta_pct": -76.22,
+        "optimize_for_size": 128708608
+      },
+      "peak_heap_used_bytes": {
+        "default": 448281640,
+        "delta": -324141128,
+        "delta_pct": -72.31,
+        "optimize_for_size": 124140512
+      },
+      "peak_malloced_memory_bytes": {
+        "default": 5275776,
+        "delta": 2731808,
+        "delta_pct": 51.78,
+        "optimize_for_size": 8007584
+      },
+      "peak_pss_anon_kib": {
+        "default": 701192,
+        "delta": -390448,
+        "delta_pct": -55.68,
+        "optimize_for_size": 310744
+      },
+      "peak_pss_file_kib": {
+        "default": 38898,
+        "delta": 51868,
+        "delta_pct": 133.34,
+        "optimize_for_size": 90766
+      },
+      "peak_pss_kib": {
+        "default": 734085,
+        "delta": -343670,
+        "delta_pct": -46.82,
+        "optimize_for_size": 390415
+      },
+      "peak_rss_kib": {
+        "default": 848172,
+        "delta": -390164,
+        "delta_pct": -46.0,
+        "optimize_for_size": 458008
+      }
+    },
+    "optimize_for_size": "loader_optimize"
+  },
+  "execution": {
+    "arms_sequential_order": [
+      "loader_default",
+      "loader_optimize"
+    ],
+    "elapsed_time_omitted": true,
+    "isolation": {
+      "credentials_in_child_env": false,
+      "disposable_home_and_workdir": true,
+      "network": {
+        "ambient_env_forwarded": false,
+        "credentials_in_child_env": false,
+        "default_route_present": false,
+        "external_connect": "denied",
+        "external_probe_errno": "ENETUNREACH",
+        "interfaces": [
+          "lo"
+        ],
+        "loopback_connect": "allowed",
+        "method": "unshare --user --net network namespace; only loopback up",
+        "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+      },
+      "tool_grants": [],
+      "upstream_and_sibling_files_untouched": true
+    },
+    "lines_per_response": 1000,
+    "probe_instrumentation": {
+      "cpu_profiler": "local in-process node:inspector Session.connect, no network debugger",
+      "event_loop_delay": "perf_hooks monitorEventLoopDelay, profiling diagnostic only",
+      "external_memory": "process memoryUsage external and arrayBuffers plus heap external_memory",
+      "gc_observer": "perf_hooks PerformanceObserver gc entries, natural GC, no forced GC",
+      "heap_statistics": "v8 getHeapStatistics and getHeapSpaceStatistics",
+      "raw_profile_or_heap_saved": false
+    },
+    "probe_opt_in": "NODE_OPTIONS --require preload with explicit opt-in environment flag on the actual application child",
+    "settle_diagnostic_seconds_from_runner": 0.02,
+    "turns_per_arm": 32
+  },
+  "limits": [
+    "Profiling only: no runner-owned incremental pressure relief policy, native backing change, prompt edit, compaction edit or saved-session edit was implemented.",
+    "No raw heap snapshot or raw CPU profile was saved; only aggregate counters and fixed labels are retained in evidence.",
+    "Per-object retaining edges were not established from aggregates; native-backing ownership is not proven for live JS values, so native eviction is not attempted.",
+    "No timing or throughput claim: elapsed wall time is intentionally omitted; event-loop-delay values are diagnostic instrumentation only; CPU-profiler sample counts are not durations.",
+    "One synthetic loopback pair of 32-turn arms with 1000-line deterministic replies on embedded Node 24.22.1 and Copilot 1.0.63 npm-loader; no real inference, account, credential or tool grant was used.",
+    "Network denial applies only to the private user and network namespace created by the runner; only loopback was reachable.",
+    "Observed outcome is one pair; larger memory targets and continuous 650-turn controls are not claimed here."
+  ],
+  "no_timing_claims": true,
+  "ownership_conclusions": {
+    "representation_attribution": {
+      "external_and_array_buffer_memory": {
+        "default_peak_array_buffers_bytes": 1048320,
+        "default_peak_external_bytes": 41488184,
+        "default_peak_malloced_memory_bytes": 5275776,
+        "external_is_small_fraction_of_v8_heap": true,
+        "external_to_heap_used_ratio": {
+          "default": 0.0925,
+          "optimize_for_size": 0.3341
+        },
+        "optimize_peak_array_buffers_bytes": 1048320,
+        "optimize_peak_external_bytes": 41481383,
+        "optimize_peak_malloced_memory_bytes": 8007584
+      },
+      "private_anonymous_pages": {
+        "default_last_pss_anon_kib": 630868,
+        "default_peak_pss_anon_kib": 701192,
+        "optimize_last_pss_anon_kib": 310744,
+        "optimize_peak_pss_anon_kib": 310744
+      },
+      "process_boundary": {
+        "app_child_heap_dominates_launcher_heap": true,
+        "app_child_heap_peak_used_bytes": {
+          "default": 448281640,
+          "optimize_for_size": 124140512
+        },
+        "evidence": {
+          "default_app_child_pid": 1876281,
+          "default_launcher_pid": 1876266,
+          "default_process_count_max": 2,
+          "default_process_count_min": 2,
+          "optimize_app_child_pid": 1881313,
+          "optimize_launcher_pid": 1881300,
+          "optimize_process_count_max": 2,
+          "optimize_process_count_min": 2
+        },
+        "launcher_heap_peak_used_bytes": {
+          "default": 8626504,
+          "optimize_for_size": 7999648
+        },
+        "launcher_probe_pid_is_pty_root_both_arms": true,
+        "launcher_spawns_application_child": true,
+        "probe_pid_is_application_child_both_arms": true,
+        "separate_terminal_application_child_observed": true,
+        "two_process_launcher_and_app_child_both_arms": true
+      },
+      "shared_file_backed_runtime_pages": {
+        "default_last_pss_file_kib": 25860,
+        "default_peak_pss_file_kib": 38898,
+        "note": "Shared file-backed PSS belongs to mapped runtime and package files, not private JS retention.",
+        "optimize_last_pss_file_kib": 32722,
+        "optimize_peak_pss_file_kib": 90766
+      },
+      "v8_heap_dominant_over_external": true,
+      "v8_js_heap": {
+        "default_peak_heap_total_bytes": 541147136,
+        "default_peak_heap_used_bytes": 448281640,
+        "default_peak_spaces_used_bytes": {
+          "code_large_object_space": 1055232,
+          "code_space": 7433792,
+          "large_object_space": 93336752,
+          "new_large_object_space": 26809256,
+          "new_space": 63555960,
+          "old_space": 269023200,
+          "read_only_space": 0,
+          "shared_large_object_space": 0,
+          "shared_space": 0,
+          "shared_trusted_large_object_space": 0,
+          "shared_trusted_space": 0,
+          "trusted_large_object_space": 606160,
+          "trusted_space": 10264088
+        },
+        "optimize_peak_heap_total_bytes": 128708608,
+        "optimize_peak_heap_used_bytes": 124140512,
+        "optimize_peak_spaces_used_bytes": {
+          "code_large_object_space": 1055232,
+          "code_space": 6496896,
+          "large_object_space": 17650176,
+          "new_large_object_space": 3357560,
+          "new_space": 7443000,
+          "old_space": 99260872,
+          "read_only_space": 0,
+          "shared_large_object_space": 0,
+          "shared_space": 0,
+          "shared_trusted_large_object_space": 0,
+          "shared_trusted_space": 0,
+          "trusted_large_object_space": 193072,
+          "trusted_space": 6466040
+        },
+        "peak_heap_used_to_peak_rss_ratio": {
+          "default": 0.5161,
+          "optimize_for_size": 0.2647
+        },
+        "size_policy_changed_heap_retention": true
+      }
+    },
+    "retaining_edge_assessment": {
+      "conclusion": "Aggregate heap statistics and turn series show retained bytes in the V8 heap and a size-policy difference in heap retention. Exact object retaining edges were not collected because raw heap snapshots were intentionally avoided. Native-backing ownership is therefore not established for live JS values, the native eviction gate is not passed, and no native backing or live JS object was evicted, wrapped or shadow-copied.",
+      "per_object_retaining_edges_established": false,
+      "raw_cpu_profile_saved": false,
+      "raw_heap_snapshot_collected": false,
+      "size_policy_changes_retained_v8_bytes": true,
+      "v8_heap_retention_observed_across_turns": true
+    },
+    "stop_boundary": [
+      "Profiling only: no runner memory relief policy, native backing change, prompt change, compaction change or saved-session change was implemented.",
+      "No shadow copy or user-value wrapper was introduced; no live JS object was evicted.",
+      "The stop is documented: object-level retaining edges remain unproven from aggregates, so native-backing eviction is not attempted."
+    ],
+    "summary": "Ownership conclusion: the PTY root is the npm-loader launcher process, which spawns the actual embedded-Node application child; retained V8 heap bytes are concentrated in that application child, external and array-buffer allocations are secondary, and shared file-backed PSS is non-private mapping."
+  },
+  "parity": {
+    "all_probes_active_in_correct_process": true,
+    "both_arms_completed": true,
+    "both_clean_exit_via_exit_command": true,
+    "expected_visible_marker_sequence_sha256": "e025513ca661aa2a9aab1ad1d5ac62a4811f3b27048e1224c7f480327b03896b",
+    "identical_visible_markers": true,
+    "launcher_plus_app_child_process_tree_both_arms": true,
+    "marker_count_per_arm": 32,
+    "probe_file_deleted_after_sanitized_extraction": true,
+    "raw_temp_evidence_retained": false,
+    "request_and_compaction_accounting_present": true,
+    "visible_marker_sequence_sha256": "e025513ca661aa2a9aab1ad1d5ac62a4811f3b27048e1224c7f480327b03896b"
+  },
+  "per_turn_memory_series": {
+    "loader_default": [
+      {
+        "probe_array_buffers_bytes": 587907,
+        "probe_code_space_used_bytes": 5360256,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41487975,
+        "probe_external_memory_bytes": 41487975,
+        "probe_gc_events_total": 26,
+        "probe_heap_total_bytes": 222543872,
+        "probe_heap_used_bytes": 139328488,
+        "probe_large_object_space_used_bytes": 2273840,
+        "probe_malloced_memory_bytes": 5841640,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 52518640,
+        "probe_old_space_used_bytes": 67716832,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 429010944,
+        "processes": 2,
+        "pty_pss_anon_kib": 352124,
+        "pty_pss_file_kib": 32019,
+        "pty_pss_kib": 384143,
+        "pty_rss_kib": 493988,
+        "turn": 0
+      },
+      {
+        "probe_array_buffers_bytes": 587908,
+        "probe_code_space_used_bytes": 5806848,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41487976,
+        "probe_external_memory_bytes": 41487976,
+        "probe_gc_events_total": 34,
+        "probe_heap_total_bytes": 235536384,
+        "probe_heap_used_bytes": 156726864,
+        "probe_large_object_space_used_bytes": 3459488,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 56835216,
+        "probe_old_space_used_bytes": 78796864,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 447520768,
+        "processes": 2,
+        "pty_pss_anon_kib": 370432,
+        "pty_pss_file_kib": 28471,
+        "pty_pss_kib": 398903,
+        "pty_rss_kib": 512296,
+        "turn": 1
+      },
+      {
+        "probe_array_buffers_bytes": 587909,
+        "probe_code_space_used_bytes": 6154240,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41487977,
+        "probe_external_memory_bytes": 41487977,
+        "probe_gc_events_total": 42,
+        "probe_heap_total_bytes": 252862464,
+        "probe_heap_used_bytes": 145339424,
+        "probe_large_object_space_used_bytes": 5303552,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 27889856,
+        "probe_old_space_used_bytes": 93961768,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 466259968,
+        "processes": 2,
+        "pty_pss_anon_kib": 386456,
+        "pty_pss_file_kib": 25087,
+        "pty_pss_kib": 411543,
+        "pty_rss_kib": 528320,
+        "turn": 2
+      },
+      {
+        "probe_array_buffers_bytes": 587940,
+        "probe_code_space_used_bytes": 6321344,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488008,
+        "probe_external_memory_bytes": 41488008,
+        "probe_gc_events_total": 50,
+        "probe_heap_total_bytes": 269135872,
+        "probe_heap_used_bytes": 159567864,
+        "probe_large_object_space_used_bytes": 7659528,
+        "probe_malloced_memory_bytes": 2969208,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 25944896,
+        "probe_old_space_used_bytes": 107500584,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 484073472,
+        "processes": 2,
+        "pty_pss_anon_kib": 404460,
+        "pty_pss_file_kib": 25080,
+        "pty_pss_kib": 429540,
+        "pty_rss_kib": 546324,
+        "turn": 3
+      },
+      {
+        "probe_array_buffers_bytes": 587971,
+        "probe_code_space_used_bytes": 6472000,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488039,
+        "probe_external_memory_bytes": 41488039,
+        "probe_gc_events_total": 59,
+        "probe_heap_total_bytes": 282341376,
+        "probe_heap_used_bytes": 210725120,
+        "probe_large_object_space_used_bytes": 9843072,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 63954960,
+        "probe_old_space_used_bytes": 118204008,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 498995200,
+        "processes": 2,
+        "pty_pss_anon_kib": 418516,
+        "pty_pss_file_kib": 24730,
+        "pty_pss_kib": 443246,
+        "pty_rss_kib": 560380,
+        "turn": 4
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 5393088,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488070,
+        "probe_external_memory_bytes": 41488070,
+        "probe_gc_events_total": 68,
+        "probe_heap_total_bytes": 274485248,
+        "probe_heap_used_bytes": 82104288,
+        "probe_large_object_space_used_bytes": 3127008,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 2599320,
+        "probe_old_space_used_bytes": 61036336,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 506843136,
+        "processes": 2,
+        "pty_pss_anon_kib": 426676,
+        "pty_pss_file_kib": 28404,
+        "pty_pss_kib": 455080,
+        "pty_rss_kib": 568540,
+        "turn": 5
+      },
+      {
+        "probe_array_buffers_bytes": 587924,
+        "probe_code_space_used_bytes": 5760448,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41487992,
+        "probe_external_memory_bytes": 41487992,
+        "probe_gc_events_total": 78,
+        "probe_heap_total_bytes": 277004288,
+        "probe_heap_used_bytes": 107371520,
+        "probe_large_object_space_used_bytes": 5370432,
+        "probe_malloced_memory_bytes": 2376296,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 12063856,
+        "probe_old_space_used_bytes": 73910888,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 511086592,
+        "processes": 2,
+        "pty_pss_anon_kib": 430368,
+        "pty_pss_file_kib": 25028,
+        "pty_pss_kib": 455396,
+        "pty_rss_kib": 572232,
+        "turn": 6
+      },
+      {
+        "probe_array_buffers_bytes": 587955,
+        "probe_code_space_used_bytes": 5995648,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488023,
+        "probe_external_memory_bytes": 41488023,
+        "probe_gc_events_total": 87,
+        "probe_heap_total_bytes": 280219648,
+        "probe_heap_used_bytes": 142603624,
+        "probe_large_object_space_used_bytes": 8152504,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 28920352,
+        "probe_old_space_used_bytes": 88734304,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 514564096,
+        "processes": 2,
+        "pty_pss_anon_kib": 434080,
+        "pty_pss_file_kib": 24992,
+        "pty_pss_kib": 459072,
+        "pty_rss_kib": 575944,
+        "turn": 7
+      },
+      {
+        "probe_array_buffers_bytes": 587956,
+        "probe_code_space_used_bytes": 6268352,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488024,
+        "probe_external_memory_bytes": 41488024,
+        "probe_gc_events_total": 96,
+        "probe_heap_total_bytes": 283602944,
+        "probe_heap_used_bytes": 144238960,
+        "probe_large_object_space_used_bytes": 11665320,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 12827048,
+        "probe_old_space_used_bytes": 102960624,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 517894144,
+        "processes": 2,
+        "pty_pss_anon_kib": 437448,
+        "pty_pss_file_kib": 30237,
+        "pty_pss_kib": 467685,
+        "pty_rss_kib": 579312,
+        "turn": 8
+      },
+      {
+        "probe_array_buffers_bytes": 587987,
+        "probe_code_space_used_bytes": 6362560,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488055,
+        "probe_external_memory_bytes": 41488055,
+        "probe_gc_events_total": 106,
+        "probe_heap_total_bytes": 287158272,
+        "probe_heap_used_bytes": 213436280,
+        "probe_large_object_space_used_bytes": 14784168,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 65106808,
+        "probe_old_space_used_bytes": 116183136,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 522911744,
+        "processes": 2,
+        "pty_pss_anon_kib": 443284,
+        "pty_pss_file_kib": 32024,
+        "pty_pss_kib": 475308,
+        "pty_rss_kib": 585148,
+        "turn": 9
+      },
+      {
+        "probe_array_buffers_bytes": 587988,
+        "probe_code_space_used_bytes": 6411200,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488056,
+        "probe_external_memory_bytes": 41488056,
+        "probe_gc_events_total": 115,
+        "probe_heap_total_bytes": 304685056,
+        "probe_heap_used_bytes": 179645640,
+        "probe_large_object_space_used_bytes": 18815728,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 12061816,
+        "probe_old_space_used_bytes": 131727704,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 527458304,
+        "processes": 2,
+        "pty_pss_anon_kib": 447920,
+        "pty_pss_file_kib": 32024,
+        "pty_pss_kib": 479944,
+        "pty_rss_kib": 589784,
+        "turn": 10
+      },
+      {
+        "probe_array_buffers_bytes": 588019,
+        "probe_code_space_used_bytes": 6446208,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488087,
+        "probe_external_memory_bytes": 41488087,
+        "probe_gc_events_total": 123,
+        "probe_heap_total_bytes": 322609152,
+        "probe_heap_used_bytes": 199067168,
+        "probe_large_object_space_used_bytes": 22630072,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 13561176,
+        "probe_old_space_used_bytes": 145566600,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 546029568,
+        "processes": 2,
+        "pty_pss_anon_kib": 466184,
+        "pty_pss_file_kib": 32021,
+        "pty_pss_kib": 498205,
+        "pty_rss_kib": 608048,
+        "turn": 11
+      },
+      {
+        "probe_array_buffers_bytes": 588050,
+        "probe_code_space_used_bytes": 6474112,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488118,
+        "probe_external_memory_bytes": 41488118,
+        "probe_gc_events_total": 132,
+        "probe_heap_total_bytes": 340631552,
+        "probe_heap_used_bytes": 215601192,
+        "probe_large_object_space_used_bytes": 26688216,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 11944272,
+        "probe_old_space_used_bytes": 159809120,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 565436416,
+        "processes": 2,
+        "pty_pss_anon_kib": 485092,
+        "pty_pss_file_kib": 32024,
+        "pty_pss_kib": 517116,
+        "pty_rss_kib": 626956,
+        "turn": 12
+      },
+      {
+        "probe_array_buffers_bytes": 588051,
+        "probe_code_space_used_bytes": 6976832,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488119,
+        "probe_external_memory_bytes": 41488119,
+        "probe_gc_events_total": 138,
+        "probe_heap_total_bytes": 354230272,
+        "probe_heap_used_bytes": 269121456,
+        "probe_large_object_space_used_bytes": 28195072,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 51730896,
+        "probe_old_space_used_bytes": 169258208,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 612298752,
+        "processes": 2,
+        "pty_pss_anon_kib": 531160,
+        "pty_pss_file_kib": 32018,
+        "pty_pss_kib": 563178,
+        "pty_rss_kib": 673024,
+        "turn": 13
+      },
+      {
+        "probe_array_buffers_bytes": 588082,
+        "probe_code_space_used_bytes": 7079232,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488150,
+        "probe_external_memory_bytes": 41488150,
+        "probe_gc_events_total": 151,
+        "probe_heap_total_bytes": 378150912,
+        "probe_heap_used_bytes": 253637544,
+        "probe_large_object_space_used_bytes": 35087352,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 11955400,
+        "probe_old_space_used_bytes": 188330560,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 637870080,
+        "processes": 2,
+        "pty_pss_anon_kib": 555768,
+        "pty_pss_file_kib": 32023,
+        "pty_pss_kib": 587791,
+        "pty_rss_kib": 697632,
+        "turn": 14
+      },
+      {
+        "probe_array_buffers_bytes": 588083,
+        "probe_code_space_used_bytes": 7107904,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488151,
+        "probe_external_memory_bytes": 41488151,
+        "probe_gc_events_total": 161,
+        "probe_heap_total_bytes": 398749696,
+        "probe_heap_used_bytes": 274047456,
+        "probe_large_object_space_used_bytes": 39681520,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 11954456,
+        "probe_old_space_used_bytes": 204091208,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 659996672,
+        "processes": 2,
+        "pty_pss_anon_kib": 576456,
+        "pty_pss_file_kib": 32023,
+        "pty_pss_kib": 608479,
+        "pty_rss_kib": 718320,
+        "turn": 15
+      },
+      {
+        "probe_array_buffers_bytes": 588084,
+        "probe_code_space_used_bytes": 7166016,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488152,
+        "probe_external_memory_bytes": 41488152,
+        "probe_gc_events_total": 171,
+        "probe_heap_total_bytes": 417759232,
+        "probe_heap_used_bytes": 345078984,
+        "probe_large_object_space_used_bytes": 43984872,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 64026000,
+        "probe_old_space_used_bytes": 217845528,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 680251392,
+        "processes": 2,
+        "pty_pss_anon_kib": 596824,
+        "pty_pss_file_kib": 32023,
+        "pty_pss_kib": 628847,
+        "pty_rss_kib": 738688,
+        "turn": 16
+      },
+      {
+        "probe_array_buffers_bytes": 588085,
+        "probe_code_space_used_bytes": 7210816,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488153,
+        "probe_external_memory_bytes": 41488153,
+        "probe_gc_events_total": 180,
+        "probe_heap_total_bytes": 439660544,
+        "probe_heap_used_bytes": 333584304,
+        "probe_large_object_space_used_bytes": 49348584,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 30350016,
+        "probe_old_space_used_bytes": 234574784,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 703348736,
+        "processes": 2,
+        "pty_pss_anon_kib": 618868,
+        "pty_pss_file_kib": 32023,
+        "pty_pss_kib": 650891,
+        "pty_rss_kib": 760732,
+        "turn": 17
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 6921792,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41487961,
+        "probe_external_memory_bytes": 41487961,
+        "probe_gc_events_total": 191,
+        "probe_heap_total_bytes": 376213504,
+        "probe_heap_used_bytes": 110556056,
+        "probe_large_object_space_used_bytes": 6528856,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 12108304,
+        "probe_old_space_used_bytes": 74012536,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 670228480,
+        "processes": 2,
+        "pty_pss_anon_kib": 586432,
+        "pty_pss_file_kib": 32023,
+        "pty_pss_kib": 618455,
+        "pty_rss_kib": 728296,
+        "turn": 18
+      },
+      {
+        "probe_array_buffers_bytes": 587894,
+        "probe_code_space_used_bytes": 7083648,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41487962,
+        "probe_external_memory_bytes": 41487962,
+        "probe_gc_events_total": 200,
+        "probe_heap_total_bytes": 382435328,
+        "probe_heap_used_bytes": 167625056,
+        "probe_large_object_space_used_bytes": 11409056,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 47935096,
+        "probe_old_space_used_bytes": 89244976,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 679763968,
+        "processes": 2,
+        "pty_pss_anon_kib": 596068,
+        "pty_pss_file_kib": 32031,
+        "pty_pss_kib": 628099,
+        "pty_rss_kib": 737932,
+        "turn": 19
+      },
+      {
+        "probe_array_buffers_bytes": 587925,
+        "probe_code_space_used_bytes": 7164672,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41487993,
+        "probe_external_memory_bytes": 41487993,
+        "probe_gc_events_total": 210,
+        "probe_heap_total_bytes": 388386816,
+        "probe_heap_used_bytes": 152424224,
+        "probe_large_object_space_used_bytes": 17616808,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 11943240,
+        "probe_old_space_used_bytes": 104470888,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 686006272,
+        "processes": 2,
+        "pty_pss_anon_kib": 601880,
+        "pty_pss_file_kib": 38898,
+        "pty_pss_kib": 640778,
+        "pty_rss_kib": 743744,
+        "turn": 20
+      },
+      {
+        "probe_array_buffers_bytes": 587956,
+        "probe_code_space_used_bytes": 7221632,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488024,
+        "probe_external_memory_bytes": 41488024,
+        "probe_gc_events_total": 219,
+        "probe_heap_total_bytes": 395595776,
+        "probe_heap_used_bytes": 206874088,
+        "probe_large_object_space_used_bytes": 23225184,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 43711232,
+        "probe_old_space_used_bytes": 120623856,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 693497856,
+        "processes": 2,
+        "pty_pss_anon_kib": 609288,
+        "pty_pss_file_kib": 33008,
+        "pty_pss_kib": 642296,
+        "pty_rss_kib": 751152,
+        "turn": 21
+      },
+      {
+        "probe_array_buffers_bytes": 587957,
+        "probe_code_space_used_bytes": 7242688,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488025,
+        "probe_external_memory_bytes": 41488025,
+        "probe_gc_events_total": 230,
+        "probe_heap_total_bytes": 402571264,
+        "probe_heap_used_bytes": 248744336,
+        "probe_large_object_space_used_bytes": 29394296,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 64927800,
+        "probe_old_space_used_bytes": 134791408,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 699887616,
+        "processes": 2,
+        "pty_pss_anon_kib": 615820,
+        "pty_pss_file_kib": 33833,
+        "pty_pss_kib": 649653,
+        "pty_rss_kib": 762736,
+        "turn": 22
+      },
+      {
+        "probe_array_buffers_bytes": 587988,
+        "probe_code_space_used_bytes": 7248000,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488056,
+        "probe_external_memory_bytes": 41488056,
+        "probe_gc_events_total": 239,
+        "probe_heap_total_bytes": 409305088,
+        "probe_heap_used_bytes": 253393144,
+        "probe_large_object_space_used_bytes": 35586272,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 46075944,
+        "probe_old_space_used_bytes": 152088096,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 706572288,
+        "processes": 2,
+        "pty_pss_anon_kib": 622348,
+        "pty_pss_file_kib": 32896,
+        "pty_pss_kib": 655244,
+        "pty_rss_kib": 769264,
+        "turn": 23
+      },
+      {
+        "probe_array_buffers_bytes": 587989,
+        "probe_code_space_used_bytes": 7259712,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488057,
+        "probe_external_memory_bytes": 41488057,
+        "probe_gc_events_total": 249,
+        "probe_heap_total_bytes": 417009664,
+        "probe_heap_used_bytes": 261597928,
+        "probe_large_object_space_used_bytes": 42706248,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 30347744,
+        "probe_old_space_used_bytes": 168580944,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 714223616,
+        "processes": 2,
+        "pty_pss_anon_kib": 630044,
+        "pty_pss_file_kib": 32884,
+        "pty_pss_kib": 662928,
+        "pty_rss_kib": 776960,
+        "turn": 24
+      },
+      {
+        "probe_array_buffers_bytes": 587990,
+        "probe_code_space_used_bytes": 7272000,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488058,
+        "probe_external_memory_bytes": 41488058,
+        "probe_gc_events_total": 258,
+        "probe_heap_total_bytes": 426676224,
+        "probe_heap_used_bytes": 300673888,
+        "probe_large_object_space_used_bytes": 52098328,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 45022136,
+        "probe_old_space_used_bytes": 183568984,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 724480000,
+        "processes": 2,
+        "pty_pss_anon_kib": 639604,
+        "pty_pss_file_kib": 32892,
+        "pty_pss_kib": 672496,
+        "pty_rss_kib": 786520,
+        "turn": 25
+      },
+      {
+        "probe_array_buffers_bytes": 588021,
+        "probe_code_space_used_bytes": 7353664,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488089,
+        "probe_external_memory_bytes": 41488089,
+        "probe_gc_events_total": 268,
+        "probe_heap_total_bytes": 433639424,
+        "probe_heap_used_bytes": 289749488,
+        "probe_large_object_space_used_bytes": 59366648,
+        "probe_malloced_memory_bytes": 2286656,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 11953504,
+        "probe_old_space_used_bytes": 199656432,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 732045312,
+        "processes": 2,
+        "pty_pss_anon_kib": 646836,
+        "pty_pss_file_kib": 32887,
+        "pty_pss_kib": 679723,
+        "pty_rss_kib": 793752,
+        "turn": 26
+      },
+      {
+        "probe_array_buffers_bytes": 588022,
+        "probe_code_space_used_bytes": 7383744,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488090,
+        "probe_external_memory_bytes": 41488090,
+        "probe_gc_events_total": 278,
+        "probe_heap_total_bytes": 441188352,
+        "probe_heap_used_bytes": 314072576,
+        "probe_large_object_space_used_bytes": 66895144,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 11928584,
+        "probe_old_space_used_bytes": 216416872,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 740085760,
+        "processes": 2,
+        "pty_pss_anon_kib": 654576,
+        "pty_pss_file_kib": 32887,
+        "pty_pss_kib": 687463,
+        "pty_rss_kib": 801492,
+        "turn": 27
+      },
+      {
+        "probe_array_buffers_bytes": 588023,
+        "probe_code_space_used_bytes": 7404800,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488091,
+        "probe_external_memory_bytes": 41488091,
+        "probe_gc_events_total": 287,
+        "probe_heap_total_bytes": 463872000,
+        "probe_heap_used_bytes": 376640656,
+        "probe_large_object_space_used_bytes": 73776752,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 49872408,
+        "probe_old_space_used_bytes": 232754048,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 748421120,
+        "processes": 2,
+        "pty_pss_anon_kib": 662940,
+        "pty_pss_file_kib": 32890,
+        "pty_pss_kib": 695830,
+        "pty_rss_kib": 809920,
+        "turn": 28
+      },
+      {
+        "probe_array_buffers_bytes": 588024,
+        "probe_code_space_used_bytes": 7411840,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488092,
+        "probe_external_memory_bytes": 41488092,
+        "probe_gc_events_total": 298,
+        "probe_heap_total_bytes": 487919616,
+        "probe_heap_used_bytes": 363121464,
+        "probe_large_object_space_used_bytes": 82136024,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 11952808,
+        "probe_old_space_used_bytes": 250137880,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 759398400,
+        "processes": 2,
+        "pty_pss_anon_kib": 673884,
+        "pty_pss_file_kib": 32890,
+        "pty_pss_kib": 706774,
+        "pty_rss_kib": 820864,
+        "turn": 29
+      },
+      {
+        "probe_array_buffers_bytes": 588025,
+        "probe_code_space_used_bytes": 7430976,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41488093,
+        "probe_external_memory_bytes": 41488093,
+        "probe_gc_events_total": 308,
+        "probe_heap_total_bytes": 514191360,
+        "probe_heap_used_bytes": 425850616,
+        "probe_large_object_space_used_bytes": 89455656,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 48170376,
+        "probe_old_space_used_bytes": 267931776,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 786911232,
+        "processes": 2,
+        "pty_pss_anon_kib": 701192,
+        "pty_pss_file_kib": 32893,
+        "pty_pss_kib": 734085,
+        "pty_rss_kib": 848172,
+        "turn": 30
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 7246848,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41487991,
+        "probe_external_memory_bytes": 41487991,
+        "probe_gc_events_total": 321,
+        "probe_heap_total_bytes": 435208192,
+        "probe_heap_used_bytes": 201971968,
+        "probe_large_object_space_used_bytes": 15902952,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 64818352,
+        "probe_old_space_used_bytes": 101340152,
+        "probe_peak_malloced_memory_bytes": 64609680,
+        "probe_rss_bytes": 715247616,
+        "processes": 2,
+        "pty_pss_anon_kib": 630868,
+        "pty_pss_file_kib": 25860,
+        "pty_pss_kib": 656728,
+        "pty_rss_kib": 777848,
+        "turn": 31
+      }
+    ],
+    "loader_optimize": [
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 4219584,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 519,
+        "probe_heap_total_bytes": 90005504,
+        "probe_heap_used_bytes": 86463808,
+        "probe_large_object_space_used_bytes": 2164520,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 691208,
+        "probe_old_space_used_bytes": 73590768,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 296271872,
+        "processes": 2,
+        "pty_pss_anon_kib": 220936,
+        "pty_pss_file_kib": 32011,
+        "pty_pss_kib": 252947,
+        "pty_rss_kib": 362828,
+        "turn": 0
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 4414528,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 897,
+        "probe_heap_total_bytes": 92336128,
+        "probe_heap_used_bytes": 82773592,
+        "probe_large_object_space_used_bytes": 2396160,
+        "probe_malloced_memory_bytes": 2765848,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 320904,
+        "probe_old_space_used_bytes": 69630976,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 301608960,
+        "processes": 2,
+        "pty_pss_anon_kib": 225700,
+        "pty_pss_file_kib": 32019,
+        "pty_pss_kib": 257719,
+        "pty_rss_kib": 367592,
+        "turn": 1
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 4745600,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 1490,
+        "probe_heap_total_bytes": 93024256,
+        "probe_heap_used_bytes": 86026056,
+        "probe_large_object_space_used_bytes": 2817808,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 208400,
+        "probe_old_space_used_bytes": 72096208,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 304644096,
+        "processes": 2,
+        "pty_pss_anon_kib": 226084,
+        "pty_pss_file_kib": 32082,
+        "pty_pss_kib": 258166,
+        "pty_rss_kib": 368360,
+        "turn": 2
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 4718272,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 1839,
+        "probe_heap_total_bytes": 92680192,
+        "probe_heap_used_bytes": 89127568,
+        "probe_large_object_space_used_bytes": 2995248,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 600008,
+        "probe_old_space_used_bytes": 74646696,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 308895744,
+        "processes": 2,
+        "pty_pss_anon_kib": 230752,
+        "pty_pss_file_kib": 32082,
+        "pty_pss_kib": 262834,
+        "pty_rss_kib": 373028,
+        "turn": 3
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 4826304,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 2341,
+        "probe_heap_total_bytes": 93163520,
+        "probe_heap_used_bytes": 89893312,
+        "probe_large_object_space_used_bytes": 3211888,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 957168,
+        "probe_old_space_used_bytes": 74658728,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 309825536,
+        "processes": 2,
+        "pty_pss_anon_kib": 234472,
+        "pty_pss_file_kib": 32082,
+        "pty_pss_kib": 266554,
+        "pty_rss_kib": 376748,
+        "turn": 4
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 4894976,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 2964,
+        "probe_heap_total_bytes": 95199232,
+        "probe_heap_used_bytes": 91194008,
+        "probe_large_object_space_used_bytes": 3409024,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 442712,
+        "probe_old_space_used_bytes": 76146648,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 312393728,
+        "processes": 2,
+        "pty_pss_anon_kib": 235984,
+        "pty_pss_file_kib": 32082,
+        "pty_pss_kib": 268066,
+        "pty_rss_kib": 378260,
+        "turn": 5
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 5017984,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 3574,
+        "probe_heap_total_bytes": 96870400,
+        "probe_heap_used_bytes": 93019368,
+        "probe_large_object_space_used_bytes": 4025976,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 528024,
+        "probe_old_space_used_bytes": 77076648,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 314867712,
+        "processes": 2,
+        "pty_pss_anon_kib": 238112,
+        "pty_pss_file_kib": 32082,
+        "pty_pss_kib": 270194,
+        "pty_rss_kib": 380388,
+        "turn": 6
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 5141952,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 4090,
+        "probe_heap_total_bytes": 89055232,
+        "probe_heap_used_bytes": 76383240,
+        "probe_large_object_space_used_bytes": 3813544,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 106432,
+        "probe_old_space_used_bytes": 60922072,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 302755840,
+        "processes": 2,
+        "pty_pss_anon_kib": 226464,
+        "pty_pss_file_kib": 32082,
+        "pty_pss_kib": 258546,
+        "pty_rss_kib": 368740,
+        "turn": 7
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 5318848,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 4614,
+        "probe_heap_total_bytes": 101445632,
+        "probe_heap_used_bytes": 93763448,
+        "probe_large_object_space_used_bytes": 4140920,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 630744,
+        "probe_old_space_used_bytes": 77130120,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 318394368,
+        "processes": 2,
+        "pty_pss_anon_kib": 244652,
+        "pty_pss_file_kib": 47054,
+        "pty_pss_kib": 291706,
+        "pty_rss_kib": 386928,
+        "turn": 8
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 5391872,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 5160,
+        "probe_heap_total_bytes": 89174016,
+        "probe_heap_used_bytes": 78420592,
+        "probe_large_object_space_used_bytes": 4192072,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 142176,
+        "probe_old_space_used_bytes": 62096760,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 304128000,
+        "processes": 2,
+        "pty_pss_anon_kib": 228292,
+        "pty_pss_file_kib": 47059,
+        "pty_pss_kib": 275351,
+        "pty_rss_kib": 370568,
+        "turn": 9
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 5351872,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 5668,
+        "probe_heap_total_bytes": 92323840,
+        "probe_heap_used_bytes": 81240912,
+        "probe_large_object_space_used_bytes": 5764368,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 452624,
+        "probe_old_space_used_bytes": 63138040,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 306892800,
+        "processes": 2,
+        "pty_pss_anon_kib": 233788,
+        "pty_pss_file_kib": 90752,
+        "pty_pss_kib": 324540,
+        "pty_rss_kib": 376064,
+        "turn": 10
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 5385088,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 6414,
+        "probe_heap_total_bytes": 98209792,
+        "probe_heap_used_bytes": 86300512,
+        "probe_large_object_space_used_bytes": 4838648,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 746016,
+        "probe_old_space_used_bytes": 68794192,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 313671680,
+        "processes": 2,
+        "pty_pss_anon_kib": 236996,
+        "pty_pss_file_kib": 90766,
+        "pty_pss_kib": 327762,
+        "pty_rss_kib": 379272,
+        "turn": 11
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 5393856,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 6952,
+        "probe_heap_total_bytes": 105988096,
+        "probe_heap_used_bytes": 97649872,
+        "probe_large_object_space_used_bytes": 5013992,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 909992,
+        "probe_old_space_used_bytes": 79786208,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 323186688,
+        "processes": 2,
+        "pty_pss_anon_kib": 247468,
+        "pty_pss_file_kib": 90765,
+        "pty_pss_kib": 338233,
+        "pty_rss_kib": 389744,
+        "turn": 12
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 5914048,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 7485,
+        "probe_heap_total_bytes": 105521152,
+        "probe_heap_used_bytes": 101730952,
+        "probe_large_object_space_used_bytes": 5067152,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 385440,
+        "probe_old_space_used_bytes": 83354560,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 355831808,
+        "processes": 2,
+        "pty_pss_anon_kib": 278776,
+        "pty_pss_file_kib": 90766,
+        "pty_pss_kib": 369542,
+        "pty_rss_kib": 426040,
+        "turn": 13
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 5914112,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 8042,
+        "probe_heap_total_bytes": 95268864,
+        "probe_heap_used_bytes": 83741768,
+        "probe_large_object_space_used_bytes": 5044496,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 480432,
+        "probe_old_space_used_bytes": 65307192,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 341319680,
+        "processes": 2,
+        "pty_pss_anon_kib": 264644,
+        "pty_pss_file_kib": 90766,
+        "pty_pss_kib": 355410,
+        "pty_rss_kib": 411908,
+        "turn": 14
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 6030336,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 8555,
+        "probe_heap_total_bytes": 99684352,
+        "probe_heap_used_bytes": 86191864,
+        "probe_large_object_space_used_bytes": 5778264,
+        "probe_malloced_memory_bytes": 2236528,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 177776,
+        "probe_old_space_used_bytes": 67086144,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 346095616,
+        "processes": 2,
+        "pty_pss_anon_kib": 270272,
+        "pty_pss_file_kib": 77321,
+        "pty_pss_kib": 347593,
+        "pty_rss_kib": 417536,
+        "turn": 15
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6120704,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 9078,
+        "probe_heap_total_bytes": 115007488,
+        "probe_heap_used_bytes": 111593040,
+        "probe_large_object_space_used_bytes": 5899784,
+        "probe_malloced_memory_bytes": 2170976,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 2137128,
+        "probe_old_space_used_bytes": 90224776,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 366776320,
+        "processes": 2,
+        "pty_pss_anon_kib": 270888,
+        "pty_pss_file_kib": 77514,
+        "pty_pss_kib": 348402,
+        "pty_rss_kib": 418152,
+        "turn": 16
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6093056,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 9839,
+        "probe_heap_total_bytes": 99258368,
+        "probe_heap_used_bytes": 87049240,
+        "probe_large_object_space_used_bytes": 5882896,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 576552,
+        "probe_old_space_used_bytes": 67370968,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 346705920,
+        "processes": 2,
+        "pty_pss_anon_kib": 269608,
+        "pty_pss_file_kib": 50744,
+        "pty_pss_kib": 320352,
+        "pty_rss_kib": 416872,
+        "turn": 17
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6101888,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 10360,
+        "probe_heap_total_bytes": 102723584,
+        "probe_heap_used_bytes": 89488432,
+        "probe_large_object_space_used_bytes": 6462416,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 974776,
+        "probe_old_space_used_bytes": 68764408,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 350035968,
+        "processes": 2,
+        "pty_pss_anon_kib": 274064,
+        "pty_pss_file_kib": 49713,
+        "pty_pss_kib": 323777,
+        "pty_rss_kib": 421328,
+        "turn": 18
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6278848,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 11044,
+        "probe_heap_total_bytes": 116932608,
+        "probe_heap_used_bytes": 113492232,
+        "probe_large_object_space_used_bytes": 6517912,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 1561608,
+        "probe_old_space_used_bytes": 91748416,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 373469184,
+        "processes": 2,
+        "pty_pss_anon_kib": 274664,
+        "pty_pss_file_kib": 57937,
+        "pty_pss_kib": 332601,
+        "pty_rss_kib": 421928,
+        "turn": 19
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6263808,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 11638,
+        "probe_heap_total_bytes": 114434048,
+        "probe_heap_used_bytes": 110209440,
+        "probe_large_object_space_used_bytes": 6895808,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 587936,
+        "probe_old_space_used_bytes": 89158968,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 371920896,
+        "processes": 2,
+        "pty_pss_anon_kib": 294968,
+        "pty_pss_file_kib": 50438,
+        "pty_pss_kib": 345406,
+        "pty_rss_kib": 442232,
+        "turn": 20
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6302144,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 12103,
+        "probe_heap_total_bytes": 118558720,
+        "probe_heap_used_bytes": 114243912,
+        "probe_large_object_space_used_bytes": 7085048,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 784688,
+        "probe_old_space_used_bytes": 92672040,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 376152064,
+        "processes": 2,
+        "pty_pss_anon_kib": 299668,
+        "pty_pss_file_kib": 90747,
+        "pty_pss_kib": 390415,
+        "pty_rss_kib": 446932,
+        "turn": 21
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6257536,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 12823,
+        "probe_heap_total_bytes": 114790400,
+        "probe_heap_used_bytes": 107933264,
+        "probe_large_object_space_used_bytes": 7776304,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 39912,
+        "probe_old_space_used_bytes": 86534392,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 373559296,
+        "processes": 2,
+        "pty_pss_anon_kib": 295164,
+        "pty_pss_file_kib": 50748,
+        "pty_pss_kib": 345912,
+        "pty_rss_kib": 442428,
+        "turn": 22
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6290240,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 13421,
+        "probe_heap_total_bytes": 115351552,
+        "probe_heap_used_bytes": 109543664,
+        "probe_large_object_space_used_bytes": 7812504,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 499736,
+        "probe_old_space_used_bytes": 87580752,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 374161408,
+        "processes": 2,
+        "pty_pss_anon_kib": 296656,
+        "pty_pss_file_kib": 47711,
+        "pty_pss_kib": 344367,
+        "pty_rss_kib": 443920,
+        "turn": 23
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6318016,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 13848,
+        "probe_heap_total_bytes": 122155008,
+        "probe_heap_used_bytes": 118611192,
+        "probe_large_object_space_used_bytes": 7541624,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 1013880,
+        "probe_old_space_used_bytes": 96322984,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 381063168,
+        "processes": 2,
+        "pty_pss_anon_kib": 304524,
+        "pty_pss_file_kib": 50484,
+        "pty_pss_kib": 355008,
+        "pty_rss_kib": 451788,
+        "turn": 24
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6358400,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 14505,
+        "probe_heap_total_bytes": 121843712,
+        "probe_heap_used_bytes": 117713296,
+        "probe_large_object_space_used_bytes": 7752312,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 310592,
+        "probe_old_space_used_bytes": 95832128,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 381825024,
+        "processes": 2,
+        "pty_pss_anon_kib": 304776,
+        "pty_pss_file_kib": 62349,
+        "pty_pss_kib": 367125,
+        "pty_rss_kib": 452040,
+        "turn": 25
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6359104,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 15145,
+        "probe_heap_total_bytes": 116805632,
+        "probe_heap_used_bytes": 112360784,
+        "probe_large_object_space_used_bytes": 7955288,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 168088,
+        "probe_old_space_used_bytes": 90442336,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 377655296,
+        "processes": 2,
+        "pty_pss_anon_kib": 300712,
+        "pty_pss_file_kib": 36619,
+        "pty_pss_kib": 337331,
+        "pty_rss_kib": 447976,
+        "turn": 26
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6417536,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 15825,
+        "probe_heap_total_bytes": 123748352,
+        "probe_heap_used_bytes": 119558984,
+        "probe_large_object_space_used_bytes": 8343144,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 387912,
+        "probe_old_space_used_bytes": 96898488,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 385728512,
+        "processes": 2,
+        "pty_pss_anon_kib": 286524,
+        "pty_pss_file_kib": 31679,
+        "pty_pss_kib": 318203,
+        "pty_rss_kib": 433788,
+        "turn": 27
+      },
+      {
+        "probe_array_buffers_bytes": 587893,
+        "probe_code_space_used_bytes": 6492544,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481322,
+        "probe_external_memory_bytes": 41481322,
+        "probe_gc_events_total": 16386,
+        "probe_heap_total_bytes": 123043840,
+        "probe_heap_used_bytes": 118976168,
+        "probe_large_object_space_used_bytes": 8166536,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 585824,
+        "probe_old_space_used_bytes": 96169120,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 385019904,
+        "processes": 2,
+        "pty_pss_anon_kib": 307960,
+        "pty_pss_file_kib": 25623,
+        "pty_pss_kib": 333583,
+        "pty_rss_kib": 455224,
+        "turn": 28
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6427840,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 16943,
+        "probe_heap_total_bytes": 123760640,
+        "probe_heap_used_bytes": 119735760,
+        "probe_large_object_space_used_bytes": 8358088,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 552272,
+        "probe_old_space_used_bytes": 96883352,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 386752512,
+        "processes": 2,
+        "pty_pss_anon_kib": 309600,
+        "pty_pss_file_kib": 32712,
+        "pty_pss_kib": 342312,
+        "pty_rss_kib": 456864,
+        "turn": 29
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6451200,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 17717,
+        "probe_heap_total_bytes": 124518400,
+        "probe_heap_used_bytes": 115676928,
+        "probe_large_object_space_used_bytes": 9887840,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 997832,
+        "probe_old_space_used_bytes": 90829312,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 386928640,
+        "processes": 2,
+        "pty_pss_anon_kib": 309212,
+        "pty_pss_file_kib": 32722,
+        "pty_pss_kib": 341934,
+        "pty_rss_kib": 456476,
+        "turn": 30
+      },
+      {
+        "probe_array_buffers_bytes": 587923,
+        "probe_code_space_used_bytes": 6399104,
+        "probe_detached_contexts": 0,
+        "probe_external_bytes": 41481352,
+        "probe_external_memory_bytes": 41481352,
+        "probe_gc_events_total": 18322,
+        "probe_heap_total_bytes": 123760640,
+        "probe_heap_used_bytes": 119036144,
+        "probe_large_object_space_used_bytes": 9394600,
+        "probe_malloced_memory_bytes": 2130000,
+        "probe_native_contexts": 1,
+        "probe_new_space_used_bytes": 129184,
+        "probe_old_space_used_bytes": 95634384,
+        "probe_peak_malloced_memory_bytes": 64576904,
+        "probe_rss_bytes": 386809856,
+        "processes": 2,
+        "pty_pss_anon_kib": 310744,
+        "pty_pss_file_kib": 32722,
+        "pty_pss_kib": 343466,
+        "pty_rss_kib": 458008,
+        "turn": 31
+      }
+    ],
+    "note": "Per-turn process-tree memory and per-turn application-child V8 heap snapshots; markers and inputs omitted. Turn numbers only."
+  },
+  "pins": {
+    "all_source_inputs_unchanged": true,
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "copilot_version": "1.0.63",
+    "engine_runtime_version": "v24.22.1",
+    "engine_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "package_file_count": 316,
+    "package_tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "package_tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "preload_sha256": "412e408a38f25f718349c85e5b9a373b51a5c4689813e05cf3da0452ed767231",
+    "preload_sha256_after": "412e408a38f25f718349c85e5b9a373b51a5c4689813e05cf3da0452ed767231",
+    "pty_engine24_sha256": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "pty_engine24_sha256_after": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "runner_sha256": "0b535f3a3efd871560f11d762008b4e4cb822bfea662ed1e32c6739c4749abc2",
+    "runner_sha256_after": "0b535f3a3efd871560f11d762008b4e4cb822bfea662ed1e32c6739c4749abc2"
+  },
+  "process_obligations": {
+    "full_100_turn_or_650_turn_claims": false,
+    "reason": "This directory is the J12 profiling study with 32 turns per policy and no timing claims; memory optimization targets and long-run qualification are separate work.",
+    "target_15_percent_extra_runner_cost_claimed": false,
+    "target_25_percent_peak_pss_reduction_claimed": false
+  },
+  "repeated_work_conclusions": {
+    "default": {
+      "js_vs_gc_vs_native": {
+        "gc_samples": 914,
+        "gc_share": 0.0308,
+        "idle_program_probe_samples": 2988,
+        "js_samples": 23891,
+        "js_share": 0.8055,
+        "native_samples": 1866,
+        "native_share": 0.0629
+      },
+      "profile_samples_total": 29659,
+      "profile_segments_closed": 90,
+      "top_app_source_positions": [
+        {
+          "column": 7539,
+          "line": 4948,
+          "repeated_across_segments": true,
+          "samples": 7840,
+          "script_label": "app_bundle",
+          "segments_present": 89
+        },
+        {
+          "column": 1785,
+          "line": 5288,
+          "repeated_across_segments": true,
+          "samples": 1347,
+          "script_label": "app_bundle",
+          "segments_present": 82
+        },
+        {
+          "column": 12981,
+          "line": 5317,
+          "repeated_across_segments": true,
+          "samples": 1018,
+          "script_label": "app_bundle",
+          "segments_present": 80
+        },
+        {
+          "column": 7082,
+          "line": 4954,
+          "repeated_across_segments": true,
+          "samples": 743,
+          "script_label": "app_bundle",
+          "segments_present": 79
+        },
+        {
+          "column": 2582,
+          "line": 4955,
+          "repeated_across_segments": true,
+          "samples": 550,
+          "script_label": "app_bundle",
+          "segments_present": 78
+        },
+        {
+          "column": 46242,
+          "line": 4968,
+          "repeated_across_segments": true,
+          "samples": 485,
+          "script_label": "app_bundle",
+          "segments_present": 76
+        },
+        {
+          "column": 6886,
+          "line": 5288,
+          "repeated_across_segments": true,
+          "samples": 478,
+          "script_label": "app_bundle",
+          "segments_present": 85
+        },
+        {
+          "column": 47651,
+          "line": 4968,
+          "repeated_across_segments": true,
+          "samples": 408,
+          "script_label": "app_bundle",
+          "segments_present": 63
+        }
+      ],
+      "top_repeated_app_source_positions": [
+        {
+          "column": 7539,
+          "line": 4948,
+          "repeated_across_segments": true,
+          "samples": 7840,
+          "script_label": "app_bundle",
+          "segments_present": 89
+        },
+        {
+          "column": 1785,
+          "line": 5288,
+          "repeated_across_segments": true,
+          "samples": 1347,
+          "script_label": "app_bundle",
+          "segments_present": 82
+        },
+        {
+          "column": 12981,
+          "line": 5317,
+          "repeated_across_segments": true,
+          "samples": 1018,
+          "script_label": "app_bundle",
+          "segments_present": 80
+        },
+        {
+          "column": 7082,
+          "line": 4954,
+          "repeated_across_segments": true,
+          "samples": 743,
+          "script_label": "app_bundle",
+          "segments_present": 79
+        },
+        {
+          "column": 2582,
+          "line": 4955,
+          "repeated_across_segments": true,
+          "samples": 550,
+          "script_label": "app_bundle",
+          "segments_present": 78
+        },
+        {
+          "column": 46242,
+          "line": 4968,
+          "repeated_across_segments": true,
+          "samples": 485,
+          "script_label": "app_bundle",
+          "segments_present": 76
+        },
+        {
+          "column": 6886,
+          "line": 5288,
+          "repeated_across_segments": true,
+          "samples": 478,
+          "script_label": "app_bundle",
+          "segments_present": 85
+        },
+        {
+          "column": 47651,
+          "line": 4968,
+          "repeated_across_segments": true,
+          "samples": 408,
+          "script_label": "app_bundle",
+          "segments_present": 63
+        }
+      ],
+      "top_repeated_work_families": [
+        {
+          "family": "app_code",
+          "repeated_across_segments": true,
+          "samples": 23112,
+          "segments_present": 90
+        },
+        {
+          "family": "native_runtime",
+          "repeated_across_segments": true,
+          "samples": 1543,
+          "segments_present": 90
+        },
+        {
+          "family": "other_script",
+          "repeated_across_segments": true,
+          "samples": 202,
+          "segments_present": 74
+        },
+        {
+          "family": "util",
+          "repeated_across_segments": true,
+          "samples": 103,
+          "segments_present": 90
+        },
+        {
+          "family": "array_ops",
+          "repeated_across_segments": true,
+          "samples": 83,
+          "segments_present": 54
+        }
+      ],
+      "top_work_families": [
+        {
+          "family": "app_code",
+          "repeated_across_segments": true,
+          "samples": 23112,
+          "segments_present": 90
+        },
+        {
+          "family": "native_runtime",
+          "repeated_across_segments": true,
+          "samples": 1543,
+          "segments_present": 90
+        },
+        {
+          "family": "fs",
+          "repeated_across_segments": false,
+          "samples": 318,
+          "segments_present": 33
+        },
+        {
+          "family": "module_loader",
+          "repeated_across_segments": false,
+          "samples": 215,
+          "segments_present": 14
+        },
+        {
+          "family": "other_script",
+          "repeated_across_segments": true,
+          "samples": 202,
+          "segments_present": 74
+        },
+        {
+          "family": "util",
+          "repeated_across_segments": true,
+          "samples": 103,
+          "segments_present": 90
+        },
+        {
+          "family": "array_ops",
+          "repeated_across_segments": true,
+          "samples": 83,
+          "segments_present": 54
+        },
+        {
+          "family": "node_builtin_api",
+          "repeated_across_segments": false,
+          "samples": 48,
+          "segments_present": 24
+        },
+        {
+          "family": "timers",
+          "repeated_across_segments": false,
+          "samples": 37,
+          "segments_present": 28
+        },
+        {
+          "family": "network",
+          "repeated_across_segments": false,
+          "samples": 27,
+          "segments_present": 12
+        }
+      ]
+    },
+    "optimize_for_size": {
+      "js_vs_gc_vs_native": {
+        "gc_samples": 12697,
+        "gc_share": 0.2054,
+        "idle_program_probe_samples": 1940,
+        "js_samples": 45341,
+        "js_share": 0.7335,
+        "native_samples": 1834,
+        "native_share": 0.0297
+      },
+      "profile_samples_total": 61812,
+      "profile_segments_closed": 132,
+      "top_app_source_positions": [
+        {
+          "column": 7539,
+          "line": 4948,
+          "repeated_across_segments": true,
+          "samples": 7788,
+          "script_label": "app_bundle",
+          "segments_present": 131
+        },
+        {
+          "column": 47651,
+          "line": 4968,
+          "repeated_across_segments": true,
+          "samples": 6781,
+          "script_label": "app_bundle",
+          "segments_present": 107
+        },
+        {
+          "column": 12981,
+          "line": 5317,
+          "repeated_across_segments": true,
+          "samples": 1842,
+          "script_label": "app_bundle",
+          "segments_present": 122
+        },
+        {
+          "column": 462,
+          "line": 5318,
+          "repeated_across_segments": true,
+          "samples": 1818,
+          "script_label": "app_bundle",
+          "segments_present": 121
+        },
+        {
+          "column": 1785,
+          "line": 5288,
+          "repeated_across_segments": true,
+          "samples": 1567,
+          "script_label": "app_bundle",
+          "segments_present": 120
+        },
+        {
+          "column": 7082,
+          "line": 4954,
+          "repeated_across_segments": true,
+          "samples": 1083,
+          "script_label": "app_bundle",
+          "segments_present": 121
+        },
+        {
+          "column": 46242,
+          "line": 4968,
+          "repeated_across_segments": true,
+          "samples": 1019,
+          "script_label": "app_bundle",
+          "segments_present": 116
+        },
+        {
+          "column": 13434,
+          "line": 2968,
+          "repeated_across_segments": true,
+          "samples": 830,
+          "script_label": "app_bundle",
+          "segments_present": 130
+        }
+      ],
+      "top_repeated_app_source_positions": [
+        {
+          "column": 7539,
+          "line": 4948,
+          "repeated_across_segments": true,
+          "samples": 7788,
+          "script_label": "app_bundle",
+          "segments_present": 131
+        },
+        {
+          "column": 47651,
+          "line": 4968,
+          "repeated_across_segments": true,
+          "samples": 6781,
+          "script_label": "app_bundle",
+          "segments_present": 107
+        },
+        {
+          "column": 12981,
+          "line": 5317,
+          "repeated_across_segments": true,
+          "samples": 1842,
+          "script_label": "app_bundle",
+          "segments_present": 122
+        },
+        {
+          "column": 462,
+          "line": 5318,
+          "repeated_across_segments": true,
+          "samples": 1818,
+          "script_label": "app_bundle",
+          "segments_present": 121
+        },
+        {
+          "column": 1785,
+          "line": 5288,
+          "repeated_across_segments": true,
+          "samples": 1567,
+          "script_label": "app_bundle",
+          "segments_present": 120
+        },
+        {
+          "column": 7082,
+          "line": 4954,
+          "repeated_across_segments": true,
+          "samples": 1083,
+          "script_label": "app_bundle",
+          "segments_present": 121
+        },
+        {
+          "column": 46242,
+          "line": 4968,
+          "repeated_across_segments": true,
+          "samples": 1019,
+          "script_label": "app_bundle",
+          "segments_present": 116
+        },
+        {
+          "column": 13434,
+          "line": 2968,
+          "repeated_across_segments": true,
+          "samples": 830,
+          "script_label": "app_bundle",
+          "segments_present": 130
+        }
+      ],
+      "top_repeated_work_families": [
+        {
+          "family": "app_code",
+          "repeated_across_segments": true,
+          "samples": 44104,
+          "segments_present": 132
+        },
+        {
+          "family": "native_runtime",
+          "repeated_across_segments": true,
+          "samples": 1467,
+          "segments_present": 131
+        },
+        {
+          "family": "util",
+          "repeated_across_segments": true,
+          "samples": 295,
+          "segments_present": 132
+        },
+        {
+          "family": "other_script",
+          "repeated_across_segments": true,
+          "samples": 220,
+          "segments_present": 100
+        },
+        {
+          "family": "array_ops",
+          "repeated_across_segments": true,
+          "samples": 120,
+          "segments_present": 77
+        },
+        {
+          "family": "diagnostics",
+          "repeated_across_segments": true,
+          "samples": 102,
+          "segments_present": 77
+        }
+      ],
+      "top_work_families": [
+        {
+          "family": "app_code",
+          "repeated_across_segments": true,
+          "samples": 44104,
+          "segments_present": 132
+        },
+        {
+          "family": "native_runtime",
+          "repeated_across_segments": true,
+          "samples": 1467,
+          "segments_present": 131
+        },
+        {
+          "family": "util",
+          "repeated_across_segments": true,
+          "samples": 295,
+          "segments_present": 132
+        },
+        {
+          "family": "fs",
+          "repeated_across_segments": false,
+          "samples": 278,
+          "segments_present": 30
+        },
+        {
+          "family": "other_script",
+          "repeated_across_segments": true,
+          "samples": 220,
+          "segments_present": 100
+        },
+        {
+          "family": "module_loader",
+          "repeated_across_segments": false,
+          "samples": 208,
+          "segments_present": 16
+        },
+        {
+          "family": "array_ops",
+          "repeated_across_segments": true,
+          "samples": 120,
+          "segments_present": 77
+        },
+        {
+          "family": "diagnostics",
+          "repeated_across_segments": true,
+          "samples": 102,
+          "segments_present": 77
+        },
+        {
+          "family": "node_builtin_api",
+          "repeated_across_segments": false,
+          "samples": 97,
+          "segments_present": 45
+        },
+        {
+          "family": "json",
+          "repeated_across_segments": false,
+          "samples": 87,
+          "segments_present": 10
+        }
+      ]
+    },
+    "summary": {
+      "attribution_basis": "V8 CPU-profiler sample counts aggregated into fixed JS, GC and native categories, fixed builtin and API family labels, and numeric app source call-frame positions. Source positions are function start line and column, not per-statement execution lines.",
+      "conclusion": "Repeated CPU-profiler work in both policies is attributed to the listed builtin or API families and app source positions that recur in at least half of the closed profiling segments; JS, GC and native sample counts are reported separately. These are profiling sample attributions only, not elapsed-time or speed claims, and no operation was replaced.",
+      "default_repeated_family_names": [
+        "app_code",
+        "native_runtime",
+        "other_script",
+        "util",
+        "array_ops"
+      ],
+      "default_repeated_source_positions": [
+        "app_bundle:4948:7539",
+        "app_bundle:5288:1785",
+        "app_bundle:5317:12981",
+        "app_bundle:4954:7082",
+        "app_bundle:4955:2582",
+        "app_bundle:4968:46242"
+      ],
+      "optimize_repeated_family_names": [
+        "app_code",
+        "native_runtime",
+        "util",
+        "other_script",
+        "array_ops",
+        "diagnostics"
+      ],
+      "optimize_repeated_source_positions": [
+        "app_bundle:4948:7539",
+        "app_bundle:4968:47651",
+        "app_bundle:5317:12981",
+        "app_bundle:5318:462",
+        "app_bundle:5288:1785",
+        "app_bundle:4954:7082"
+      ]
+    }
+  },
+  "research": "J12 profiling of embedded Node 24 and Copilot 1.0.63 npm-loader PTY arms",
+  "schema": "ozma-js-j12-profiling-report/1",
+  "scope": "Profiling only; no memory optimization, policy enforcement or upstream edit"
+}

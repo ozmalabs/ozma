@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>E2 lazy chunk harness</title>
+<link rel="stylesheet" href="/components/channel-controls.css">
+<link rel="stylesheet" href="/components/message-list.css">
+</head>
+<body data-e2="recovery-harness">
+<h1>E2 lazy chunk harness</h1>
+<ul id="rows" aria-label="Messages" tabindex="0"></ul>
+<p id="lazy-status" role="status">loading</p>
+<script>
+(async () => {
+  "use strict";
+  window.__e2Lazy = { ready: false, rev: null, error: null };
+  try {
+    // Dynamically import the unmodified W6 message-list component (or the
+    // fault-injected replacement at the same route).
+    await import("/components/message-list.js");
+    const list = window.OzmaMessageList.create(document.getElementById("rows"));
+    const rows = [
+      { id: 3, revision: 1, author: "Ada", text: "lazy-3" },
+      { id: 4, revision: 1, author: "Ada", text: "lazy-4" },
+    ];
+    list.render(rows, false);
+    const rev = window.__ozmaMessageListRev || "original";
+    document.getElementById("lazy-status").textContent = "lazy-ready:" + rev;
+    window.__e2Lazy = { ready: true, rev, error: null };
+  } catch (error) {
+    document.getElementById("lazy-status").textContent = "lazy-error:" + error.message;
+    window.__e2Lazy = { ready: false, rev: null, error: String(error) };
+  }
+})();
+</script>
+</body>
+</html>

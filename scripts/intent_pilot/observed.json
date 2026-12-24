@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provenance": "observed",
+  "live_access": false,
+  "operations": [
+    {"method": "GET", "path": "/history", "parameters": ["channel"], "collection": "rows", "fields": ["channel", "next", "rows", "seq", "tenant"], "gestures": ["open", "switch"]},
+    {"method": "GET", "path": "/history", "parameters": ["channel", "cursor"], "collection": "rows", "fields": ["channel", "next", "rows", "seq", "tenant"], "gestures": ["older"]},
+    {"method": "GET", "path": "/events", "parameters": ["after", "channel"], "collection": "events", "fields": ["channel", "events", "tenant"], "gestures": ["events"]}
+  ]
+}

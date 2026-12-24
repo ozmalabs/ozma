@@ -1,0 +1,436 @@
+{
+  "probe": "i0-b2-lifecycle",
+  "timestamp_utc": "2026-12-23T23:15:08.108734+00:00",
+  "engine": "chromium",
+  "executable": "$HOME/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome",
+  "executable_basename": "chrome",
+  "headed": true,
+  "headless": false,
+  "display": ":100",
+  "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+  "python_version": "3.12.3",
+  "playwright_version": "1.58.0",
+  "psutil_version": "5.9.8",
+  "fixture_url_sanitized": "http://127.0.0.1:<port>/",
+  "fixture_origin_sanitized": "http://127.0.0.1:<port>",
+  "instrumentation_key": "__b2_headroom_instrumentation_v1",
+  "memory_samples": [
+    {
+      "pss_mib": 360.16,
+      "processes": 10,
+      "stage": "baseline_fixture_and_shell",
+      "elapsed_seconds": 2.047
+    },
+    {
+      "pss_mib": 458.61,
+      "processes": 11,
+      "stage": "after_protected_retained",
+      "elapsed_seconds": 2.631
+    },
+    {
+      "pss_mib": 464.46,
+      "processes": 12,
+      "stage": "after_unknown_retained",
+      "elapsed_seconds": 3.112
+    },
+    {
+      "pss_mib": 477.47,
+      "processes": 12,
+      "stage": "before_freeze",
+      "elapsed_seconds": 3.679
+    },
+    {
+      "pss_mib": 480.03,
+      "processes": 12,
+      "stage": "frozen",
+      "elapsed_seconds": 4.648
+    },
+    {
+      "pss_mib": 481.37,
+      "processes": 12,
+      "stage": "resumed",
+      "elapsed_seconds": 6.918
+    },
+    {
+      "pss_mib": 484.86,
+      "processes": 12,
+      "stage": "before_discard",
+      "elapsed_seconds": 8.596
+    },
+    {
+      "pss_mib": 472.37,
+      "processes": 11,
+      "stage": "discarded",
+      "elapsed_seconds": 8.665
+    },
+    {
+      "pss_mib": 480.52,
+      "processes": 12,
+      "stage": "restored",
+      "elapsed_seconds": 9.231
+    }
+  ],
+  "stages": {
+    "freeze": {
+      "before_requests": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/?protected=1",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico"
+      ],
+      "during_requests": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/?protected=1",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico"
+      ],
+      "after_resume_requests": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/?protected=1",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico"
+      ],
+      "row_when_frozen": {
+        "title": "Ozma W6 synthetic channel fixture",
+        "visibility": "hidden",
+        "loading_state": "loaded",
+        "lifecycle_state": "frozen",
+        "reason": "\u2718\ufe0f [View Reason] Tab is recently visible",
+        "actions": "[Load] [Urgent Discard] [Proactive Discard] [Freeze]"
+      },
+      "row_after_resume": {
+        "title": "Ozma W6 synthetic channel fixture",
+        "visibility": "hidden",
+        "loading_state": "loaded",
+        "lifecycle_state": "hidden",
+        "reason": "\u2718\ufe0f [View Reason] Tab is recently visible",
+        "actions": "[Load] [Urgent Discard] [Proactive Discard] [Freeze]"
+      }
+    },
+    "discard_restore": {
+      "user_action_requests": [
+        "/history?channel=a&cursor=older",
+        "/events?channel=a&after=0"
+      ],
+      "requests_before_discard": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/?protected=1",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/history?channel=a&cursor=older",
+        "/events?channel=a&after=0"
+      ],
+      "requests_after_discard": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/?protected=1",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/history?channel=a&cursor=older",
+        "/events?channel=a&after=0"
+      ],
+      "requests_after_restore": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/?protected=1",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico",
+        "/history?channel=a&cursor=older",
+        "/events?channel=a&after=0",
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico"
+      ],
+      "requests_added_by_restore": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/favicon.ico"
+      ],
+      "row_before_discard": {
+        "title": "Ozma W6 synthetic channel fixture",
+        "visibility": "hidden",
+        "loading_state": "loaded",
+        "lifecycle_state": "hidden",
+        "reason": "\u2718\ufe0f [View Reason] Tab is recently visible",
+        "actions": "[Load] [Urgent Discard] [Proactive Discard] [Freeze]"
+      },
+      "row_discarded": {
+        "title": "Ozma W6 synthetic channel fixture",
+        "visibility": "hidden",
+        "loading_state": "unloaded",
+        "lifecycle_state": "discarded (urgent) at 24/12/2026, 10:15:16",
+        "reason": "\u2718\ufe0f [View Reason] Tab doesn't have a main frame",
+        "actions": "[Load] [Urgent Discard] [Proactive Discard] [Freeze]"
+      },
+      "row_after_restore": {
+        "title": "Ozma W6 synthetic channel fixture",
+        "visibility": "hidden",
+        "loading_state": "unloaded",
+        "lifecycle_state": "discarded (urgent) at 24/12/2026, 10:15:16",
+        "reason": "\u2718\ufe0f [View Reason] Tab doesn't have a main frame",
+        "actions": "[Load] [Urgent Discard] [Proactive Discard] [Freeze]"
+      },
+      "view_before_discard": {
+        "rows": [
+          {
+            "id": 1,
+            "revision": 1,
+            "text": "a-1"
+          },
+          {
+            "id": 2,
+            "revision": 1,
+            "text": "a-2"
+          },
+          {
+            "id": 3,
+            "revision": 2,
+            "text": "a-3-edited"
+          },
+          {
+            "id": 5,
+            "revision": 1,
+            "text": "a-5"
+          }
+        ],
+        "status": "Channel a \u2014 applied 3 events, sequence 3.",
+        "loadId": "mtla3wm2",
+        "loadAt": 1798067708768,
+        "wasDiscarded": false,
+        "draftDirty": false,
+        "visibility": "visible"
+      },
+      "view_restored": {
+        "rows": [
+          {
+            "id": 3,
+            "revision": 1,
+            "text": "a-3"
+          },
+          {
+            "id": 4,
+            "revision": 1,
+            "text": "a-4"
+          }
+        ],
+        "status": "Channel a \u2014 loaded 2 messages.",
+        "loadId": "wpo8getj",
+        "loadAt": 1798067716790,
+        "wasDiscarded": true,
+        "draftDirty": false,
+        "visibility": "hidden"
+      },
+      "initial_load_id": "mtla3wm2",
+      "restored_load_id": "wpo8getj",
+      "initial_load_events": [
+        "init",
+        "pageshow",
+        "visibilitychange",
+        "freeze",
+        "resume",
+        "visibilitychange",
+        "visibilitychange",
+        "visibilitychange",
+        "visibilitychange"
+      ],
+      "restored_load_events": [
+        "init",
+        "pageshow"
+      ],
+      "old_request_log_preserved": true
+    }
+  },
+  "checks": {
+    "b2_fixture_eligible": true,
+    "b2_protected_ineligible": true,
+    "b2_unknown_ineligible": true,
+    "b2_fixed_background_ineligible": true,
+    "protected_draft_recorded": true,
+    "real_freeze_observed": true,
+    "freeze_no_requests_replayed": true,
+    "real_discard_observed": true,
+    "discard_no_network": true,
+    "restore_was_discarded": true,
+    "real_restore_new_load": true,
+    "freeze_resume_instrumented": true,
+    "restored_fresh_view_no_gesture_replay": true,
+    "before_discard_gesture_state_present": true,
+    "restore_no_older_or_events_replay": true,
+    "no_post_anywhere": true,
+    "restore_only_read_reload": true,
+    "retained_pages_present": true,
+    "retained_protected_untouched": true
+  },
+  "browser_version": "159.0.8154.6",
+  "debug_pages_enabled_from": "Enable internal debugging pages",
+  "b2_eligibility": {
+    "fixture_foreground": {
+      "eligible": true,
+      "reasons": [],
+      "origin": "http://127.0.0.1:44405",
+      "role": "foreground"
+    },
+    "protected_dirty_edit": {
+      "eligible": false,
+      "reasons": [
+        "dirty-edit"
+      ],
+      "origin": "http://127.0.0.1:44405",
+      "role": "foreground"
+    },
+    "unknown_page": {
+      "eligible": false,
+      "reasons": [
+        "unknown-origin"
+      ],
+      "origin": null,
+      "role": "foreground"
+    },
+    "fixed_background_fixture_origin": {
+      "eligible": false,
+      "reasons": [
+        "not-foreground"
+      ],
+      "origin": "http://127.0.0.1:44405",
+      "role": "fixed-background"
+    }
+  },
+  "retained_pages": {
+    "protected": {
+      "title": "Protected W6 fixture",
+      "origin": "http://127.0.0.1:44405",
+      "classification": {
+        "eligible": false,
+        "reasons": [
+          "dirty-edit"
+        ],
+        "origin": "http://127.0.0.1:44405",
+        "role": "foreground"
+      },
+      "draft_value": "unsent draft",
+      "load_id": "w1iddqc5",
+      "load_at": 1798067710174,
+      "released": false,
+      "still_present": true,
+      "cost_estimate": {
+        "before_pss_mib": 360.16,
+        "after_pss_mib": 458.61,
+        "delta_pss_mib": 98.45
+      },
+      "final_state": {
+        "loadId": "w1iddqc5",
+        "loadAt": 1798067710174,
+        "draftDirty": true,
+        "draftValue": "unsent draft",
+        "wasDiscarded": false
+      }
+    },
+    "unknown": {
+      "title": "Unknown page",
+      "origin": null,
+      "classification": {
+        "eligible": false,
+        "reasons": [
+          "unknown-origin"
+        ],
+        "origin": null,
+        "role": "foreground"
+      },
+      "released": false,
+      "still_present": true,
+      "cost_estimate": {
+        "before_pss_mib": 458.61,
+        "after_pss_mib": 464.46,
+        "delta_pss_mib": 5.85
+      }
+    }
+  },
+  "memory_effects": {
+    "baseline_pss_mib": 360.16,
+    "frozen_pss_mib": 480.03,
+    "resumed_pss_mib": 481.37,
+    "before_discard_pss_mib": 484.86,
+    "discarded_pss_mib": 472.37,
+    "restored_pss_mib": 480.52,
+    "discard_pss_drop_mib": 12.49,
+    "restore_pss_increase_mib": 8.15,
+    "retained_protected_cost_delta_mib": 98.45,
+    "retained_unknown_cost_delta_mib": 5.85
+  },
+  "instrumentation_summary": {
+    "log_entry_count": 11,
+    "initial_load_id": "mtla3wm2",
+    "restored_load_id": "wpo8getj",
+    "initial_load_events": [
+      "init",
+      "pageshow",
+      "visibilitychange",
+      "freeze",
+      "resume",
+      "visibilitychange",
+      "visibilitychange",
+      "visibilitychange",
+      "visibilitychange"
+    ],
+    "restored_load_events": [
+      "init",
+      "pageshow"
+    ],
+    "restored_load_id_matches_state": true,
+    "restored_was_discarded_flag": true,
+    "initialize_count_for_fixture_tab": 2
+  },
+  "passed": true
+}

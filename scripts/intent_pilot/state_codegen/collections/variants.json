@@ -1,0 +1,42 @@
+{
+  "products": {
+    "at_capacity_update": true,
+    "build": {
+      "ms": 54.569,
+      "pins": {
+        "kernel_store": "91a4bd2bbbf8939236e1ea63ac0a59d837f70fe89dafbb2a9f064cc8cf436264",
+        "kernel_view": "3edbd8b677c6d54b8f6f3271a0f89fcf461765ac9c3da1093c2589fa632fcc73",
+        "main": "688e9667e0a7ff467069b0c397f230abbb6d9a82d8f4be456b3f277b7c4eedaa"
+      },
+      "rebuilt": [],
+      "reused": [
+        "kernel_store",
+        "kernel_view",
+        "main"
+      ]
+    },
+    "capacity_trace": "b69453c37d1bd26d0399959c00301cec04b140483495a4bf5088f5c61caf5303",
+    "extra_insert_rejected": true,
+    "graph": "c178a19e363180b6cd314ef7a2bebdce073d23932c745dc1f7c1fa65c0ac977b"
+  },
+  "queue": {
+    "at_capacity_update": true,
+    "build": {
+      "ms": 54.12,
+      "pins": {
+        "kernel_store": "91a4bd2bbbf8939236e1ea63ac0a59d837f70fe89dafbb2a9f064cc8cf436264",
+        "kernel_view": "3edbd8b677c6d54b8f6f3271a0f89fcf461765ac9c3da1093c2589fa632fcc73",
+        "main": "612e7d95154aeefddf4a5e1728b5a226596def392820ef5847fa7d9d1a4df18d"
+      },
+      "rebuilt": [],
+      "reused": [
+        "kernel_store",
+        "kernel_view",
+        "main"
+      ]
+    },
+    "capacity_trace": "c272ddac69e2b60518ba0c4960f9d22ad0ede6946295db01d0b34316c55833c7",
+    "extra_insert_rejected": true,
+    "graph": "b6cb6a8cbc122beacd64034d73601e14c97892fd564b84822c4eb30384415fdd"
+  }
+}

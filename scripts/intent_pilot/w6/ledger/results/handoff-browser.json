@@ -1,0 +1,1096 @@
+{
+  "generated_at": "2026-12-23T23:12:15.899072+00:00",
+  "browser_only": true,
+  "binary": null,
+  "confirmation_flag": false,
+  "browser": {
+    "engine": "159.0.8154.6",
+    "profile_persistent": true
+  },
+  "profile": {
+    "same_context_across_cases": true,
+    "persistent": true,
+    "fresh_page_per_handoff": true
+  },
+  "coverage": null,
+  "cases": [
+    {
+      "name": "browser-only:match-a",
+      "mode": null,
+      "channel": "a",
+      "expected_entity": {
+        "tenant": "demo",
+        "channel": "a"
+      },
+      "confirmation": {
+        "required": true,
+        "unconfirmed_blocked": true,
+        "confirmed": true
+      },
+      "trusted_origin": {
+        "target_valid": true,
+        "trusted_origin": "http://127.0.0.1:35957",
+        "location_origin_ok": true,
+        "untrusted_attempts": 0
+      },
+      "disable": {
+        "ok": true,
+        "handoff": true,
+        "snapshot_present": false,
+        "error_present": false
+      },
+      "native": null,
+      "navigation": {
+        "target_path": "/",
+        "fresh_page": true,
+        "response_status": 200,
+        "entity": {
+          "tenant": "demo",
+          "channel": "a",
+          "seq": 0
+        },
+        "entity_match": true,
+        "fresh_state": {
+          "active_channel": "a",
+          "row_count": 2,
+          "focused": "body",
+          "focused_tag": "body"
+        },
+        "document_requested": true,
+        "api_paths": [
+          "/history?channel=a"
+        ],
+        "obsolete_row_count": 4
+      },
+      "focus": {
+        "kind": "target",
+        "target": "rows",
+        "active_element": "rows",
+        "safe": true
+      },
+      "keyboard": {
+        "kind": "fresh_tab_enter",
+        "keys": [
+          "Tab",
+          "Enter"
+        ],
+        "tab_requests_added": 0,
+        "enter_requests_added": 1,
+        "request_paths": [
+          "/history?channel=a&cursor=older"
+        ],
+        "interaction_response_entity": {
+          "tenant": "demo",
+          "channel": "a",
+          "seq": 0
+        },
+        "row_count_before": 2,
+        "row_count_after": 4,
+        "active_channel_after": "a"
+      },
+      "server": {
+        "requests_at_start": 0,
+        "requests_after_navigation": 5,
+        "requests_after_keyboard": 6,
+        "navigation_delta_paths": [
+          "/",
+          "/components/channel-controls.css",
+          "/components/message-list.css",
+          "/components/message-list.js",
+          "/history?channel=a"
+        ]
+      },
+      "errors": [],
+      "requests_seen": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a",
+        "/history?channel=a&cursor=older"
+      ]
+    },
+    {
+      "name": "browser-only:match-b",
+      "mode": null,
+      "channel": "b",
+      "expected_entity": {
+        "tenant": "demo",
+        "channel": "b"
+      },
+      "confirmation": {
+        "required": true,
+        "unconfirmed_blocked": true,
+        "confirmed": true
+      },
+      "trusted_origin": {
+        "target_valid": true,
+        "trusted_origin": "http://127.0.0.1:40705",
+        "location_origin_ok": true,
+        "untrusted_attempts": 0
+      },
+      "disable": {
+        "ok": true,
+        "handoff": true,
+        "snapshot_present": false,
+        "error_present": false
+      },
+      "native": null,
+      "navigation": {
+        "target_path": "/?initial=b",
+        "fresh_page": true,
+        "response_status": 200,
+        "entity": {
+          "tenant": "demo",
+          "channel": "b",
+          "seq": 0
+        },
+        "entity_match": true,
+        "fresh_state": {
+          "active_channel": "b",
+          "row_count": 2,
+          "focused": "body",
+          "focused_tag": "body"
+        },
+        "document_requested": true,
+        "api_paths": [
+          "/history?channel=b"
+        ],
+        "obsolete_row_count": 4
+      },
+      "focus": {
+        "kind": "target",
+        "target": "rows",
+        "active_element": "rows",
+        "safe": true
+      },
+      "keyboard": {
+        "kind": "fresh_tab_enter",
+        "keys": [
+          "Tab",
+          "Enter"
+        ],
+        "tab_requests_added": 0,
+        "enter_requests_added": 1,
+        "request_paths": [
+          "/history?channel=b&cursor=older"
+        ],
+        "interaction_response_entity": {
+          "tenant": "demo",
+          "channel": "b",
+          "seq": 0
+        },
+        "row_count_before": 2,
+        "row_count_after": 4,
+        "active_channel_after": "b"
+      },
+      "server": {
+        "requests_at_start": 0,
+        "requests_after_navigation": 5,
+        "requests_after_keyboard": 6,
+        "navigation_delta_paths": [
+          "/?initial=b",
+          "/components/channel-controls.css",
+          "/components/message-list.js",
+          "/components/message-list.css",
+          "/history?channel=b"
+        ]
+      },
+      "errors": [],
+      "requests_seen": [
+        "/?initial=b",
+        "/components/channel-controls.css",
+        "/components/message-list.js",
+        "/components/message-list.css",
+        "/history?channel=b",
+        "/history?channel=b&cursor=older"
+      ]
+    },
+    {
+      "name": "browser-only:mismatch-tenant",
+      "mode": null,
+      "channel": "a",
+      "expected_entity": {
+        "tenant": "demo",
+        "channel": "a"
+      },
+      "confirmation": {
+        "required": true,
+        "unconfirmed_blocked": true,
+        "confirmed": true
+      },
+      "trusted_origin": {
+        "target_valid": true,
+        "trusted_origin": "http://127.0.0.1:33811",
+        "location_origin_ok": true,
+        "untrusted_attempts": 0
+      },
+      "disable": {
+        "ok": true,
+        "handoff": true,
+        "snapshot_present": false,
+        "error_present": false
+      },
+      "native": null,
+      "navigation": {
+        "target_path": "/",
+        "fresh_page": true,
+        "response_status": 200,
+        "entity": {
+          "tenant": "other",
+          "channel": "a",
+          "seq": 0
+        },
+        "entity_match": false,
+        "fresh_state": {
+          "active_channel": "a",
+          "row_count": 0,
+          "focused": "body",
+          "focused_tag": "body"
+        },
+        "document_requested": true,
+        "api_paths": [
+          "/history?channel=a"
+        ],
+        "obsolete_row_count": 4
+      },
+      "focus": {
+        "kind": "safe-shell",
+        "target": "body",
+        "active_element": "body",
+        "safe": true
+      },
+      "keyboard": {
+        "kind": "safe_shell_keys",
+        "keys": [
+          "Enter",
+          "Space"
+        ],
+        "requests_added": 0,
+        "request_paths": [],
+        "row_count_before": 0,
+        "row_count_after": 0
+      },
+      "server": {
+        "requests_at_start": 0,
+        "requests_after_navigation": 5,
+        "requests_after_keyboard": 5,
+        "navigation_delta_paths": [
+          "/",
+          "/components/channel-controls.css",
+          "/components/message-list.css",
+          "/components/message-list.js",
+          "/history?channel=a"
+        ]
+      },
+      "errors": [],
+      "requests_seen": [
+        "/",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=a"
+      ]
+    },
+    {
+      "name": "browser-only:mismatch-channel",
+      "mode": null,
+      "channel": "b",
+      "expected_entity": {
+        "tenant": "demo",
+        "channel": "b"
+      },
+      "confirmation": {
+        "required": true,
+        "unconfirmed_blocked": true,
+        "confirmed": true
+      },
+      "trusted_origin": {
+        "target_valid": true,
+        "trusted_origin": "http://127.0.0.1:44695",
+        "location_origin_ok": true,
+        "untrusted_attempts": 0
+      },
+      "disable": {
+        "ok": true,
+        "handoff": true,
+        "snapshot_present": false,
+        "error_present": false
+      },
+      "native": null,
+      "navigation": {
+        "target_path": "/?initial=b",
+        "fresh_page": true,
+        "response_status": 200,
+        "entity": {
+          "tenant": "demo",
+          "channel": "a",
+          "seq": 0
+        },
+        "entity_match": false,
+        "fresh_state": {
+          "active_channel": "b",
+          "row_count": 0,
+          "focused": "body",
+          "focused_tag": "body"
+        },
+        "document_requested": true,
+        "api_paths": [
+          "/history?channel=b"
+        ],
+        "obsolete_row_count": 4
+      },
+      "focus": {
+        "kind": "safe-shell",
+        "target": "body",
+        "active_element": "body",
+        "safe": true
+      },
+      "keyboard": {
+        "kind": "safe_shell_keys",
+        "keys": [
+          "Enter",
+          "Space"
+        ],
+        "requests_added": 0,
+        "request_paths": [],
+        "row_count_before": 0,
+        "row_count_after": 0
+      },
+      "server": {
+        "requests_at_start": 0,
+        "requests_after_navigation": 5,
+        "requests_after_keyboard": 5,
+        "navigation_delta_paths": [
+          "/?initial=b",
+          "/components/channel-controls.css",
+          "/components/message-list.css",
+          "/components/message-list.js",
+          "/history?channel=b"
+        ]
+      },
+      "errors": [],
+      "requests_seen": [
+        "/?initial=b",
+        "/components/channel-controls.css",
+        "/components/message-list.css",
+        "/components/message-list.js",
+        "/history?channel=b"
+      ]
+    },
+    {
+      "name": "browser-only:untrusted-origin",
+      "mode": null,
+      "channel": "a",
+      "expected_entity": {
+        "tenant": "demo",
+        "channel": "a"
+      },
+      "confirmation": {
+        "required": true,
+        "unconfirmed_blocked": true,
+        "confirmed": true
+      },
+      "trusted_origin": {
+        "target_valid": false,
+        "trusted_origin": "http://127.0.0.1:35659",
+        "location_origin_ok": null,
+        "untrusted_attempts": 0,
+        "rejected_targets": {
+          "wrong-host": true,
+          "wrong-port": true,
+          "https-scheme": true,
+          "bad-path": true
+        }
+      },
+      "disable": {
+        "ok": true,
+        "handoff": true,
+        "snapshot_present": false,
+        "error_present": false
+      },
+      "native": null,
+      "navigation": null,
+      "focus": null,
+      "keyboard": null,
+      "server": null,
+      "errors": [],
+      "requests_seen": []
+    }
+  ],
+  "checks": [
+    {
+      "case": "browser-only:match-a",
+      "name": "confirmation.unconfirmed_blocked",
+      "ok": true
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "confirmation.false_handoff_no_page_or_request",
+      "ok": true,
+      "detail": {
+        "blocked": true,
+        "pages_before": 0,
+        "pages_after": 0,
+        "requests_before": 0,
+        "requests_after": 0
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "navigation.fresh_page",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "navigation.full_document_requested",
+      "ok": true,
+      "detail": {
+        "target_path": "/",
+        "document_paths": [
+          "/"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "trusted_origin.location_matches",
+      "ok": true,
+      "detail": {
+        "location_origin": "http://127.0.0.1:35957",
+        "trusted_origin": "http://127.0.0.1:35957",
+        "untrusted_attempts": 0
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "response.tenant_channel_actual",
+      "ok": true,
+      "detail": {
+        "tenant": "demo",
+        "channel": "a",
+        "seq": 0
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "response.entity_match",
+      "ok": true,
+      "detail": {
+        "expected_match": true,
+        "expected": {
+          "tenant": "demo",
+          "channel": "a"
+        },
+        "actual": {
+          "tenant": "demo",
+          "channel": "a",
+          "seq": 0
+        }
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "navigation.api_only_fresh_history",
+      "ok": true,
+      "detail": {
+        "actual": [
+          "/history?channel=a"
+        ],
+        "expected": [
+          "/history?channel=a"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "navigation.fresh_state_not_obsolete",
+      "ok": true,
+      "detail": {
+        "fresh_row_count": 2,
+        "expected_fresh_row_count": 2,
+        "response_seq": 0,
+        "simulated_or_native_old_row_count": 4
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "focus.safe_target_rows",
+      "ok": true,
+      "detail": {
+        "active_channel": "a",
+        "row_count": 2,
+        "focused": "rows",
+        "focused_tag": "ul"
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "focus.tab_reaches_older",
+      "ok": true,
+      "detail": {
+        "active_channel": "a",
+        "row_count": 2,
+        "focused": "older",
+        "focused_tag": "button"
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "keyboard.tab_no_request",
+      "ok": true,
+      "detail": {
+        "delta": 0
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "keyboard.enter_one_request",
+      "ok": true,
+      "detail": {
+        "actual": [
+          "/history?channel=a&cursor=older"
+        ],
+        "expected": [
+          "/history?channel=a&cursor=older"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "keyboard.interaction_entity",
+      "ok": true,
+      "detail": {
+        "tenant": "demo",
+        "channel": "a",
+        "seq": 0
+      }
+    },
+    {
+      "case": "browser-only:match-a",
+      "name": "keyboard.fresh_rows",
+      "ok": true,
+      "detail": {
+        "active_channel": "a",
+        "row_count": 4,
+        "focused": "body",
+        "focused_tag": "body"
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "confirmation.unconfirmed_blocked",
+      "ok": true
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "confirmation.false_handoff_no_page_or_request",
+      "ok": true,
+      "detail": {
+        "blocked": true,
+        "pages_before": 0,
+        "pages_after": 0,
+        "requests_before": 0,
+        "requests_after": 0
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "navigation.fresh_page",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "navigation.full_document_requested",
+      "ok": true,
+      "detail": {
+        "target_path": "/?initial=b",
+        "document_paths": [
+          "/?initial=b"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "trusted_origin.location_matches",
+      "ok": true,
+      "detail": {
+        "location_origin": "http://127.0.0.1:40705",
+        "trusted_origin": "http://127.0.0.1:40705",
+        "untrusted_attempts": 0
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "response.tenant_channel_actual",
+      "ok": true,
+      "detail": {
+        "tenant": "demo",
+        "channel": "b",
+        "seq": 0
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "response.entity_match",
+      "ok": true,
+      "detail": {
+        "expected_match": true,
+        "expected": {
+          "tenant": "demo",
+          "channel": "b"
+        },
+        "actual": {
+          "tenant": "demo",
+          "channel": "b",
+          "seq": 0
+        }
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "navigation.api_only_fresh_history",
+      "ok": true,
+      "detail": {
+        "actual": [
+          "/history?channel=b"
+        ],
+        "expected": [
+          "/history?channel=b"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "navigation.fresh_state_not_obsolete",
+      "ok": true,
+      "detail": {
+        "fresh_row_count": 2,
+        "expected_fresh_row_count": 2,
+        "response_seq": 0,
+        "simulated_or_native_old_row_count": 4
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "focus.safe_target_rows",
+      "ok": true,
+      "detail": {
+        "active_channel": "b",
+        "row_count": 2,
+        "focused": "rows",
+        "focused_tag": "ul"
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "focus.tab_reaches_older",
+      "ok": true,
+      "detail": {
+        "active_channel": "b",
+        "row_count": 2,
+        "focused": "older",
+        "focused_tag": "button"
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "keyboard.tab_no_request",
+      "ok": true,
+      "detail": {
+        "delta": 0
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "keyboard.enter_one_request",
+      "ok": true,
+      "detail": {
+        "actual": [
+          "/history?channel=b&cursor=older"
+        ],
+        "expected": [
+          "/history?channel=b&cursor=older"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "keyboard.interaction_entity",
+      "ok": true,
+      "detail": {
+        "tenant": "demo",
+        "channel": "b",
+        "seq": 0
+      }
+    },
+    {
+      "case": "browser-only:match-b",
+      "name": "keyboard.fresh_rows",
+      "ok": true,
+      "detail": {
+        "active_channel": "b",
+        "row_count": 4,
+        "focused": "body",
+        "focused_tag": "body"
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "confirmation.unconfirmed_blocked",
+      "ok": true
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "confirmation.false_handoff_no_page_or_request",
+      "ok": true,
+      "detail": {
+        "blocked": true,
+        "pages_before": 0,
+        "pages_after": 0,
+        "requests_before": 0,
+        "requests_after": 0
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "navigation.fresh_page",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "navigation.full_document_requested",
+      "ok": true,
+      "detail": {
+        "target_path": "/",
+        "document_paths": [
+          "/"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "trusted_origin.location_matches",
+      "ok": true,
+      "detail": {
+        "location_origin": "http://127.0.0.1:33811",
+        "trusted_origin": "http://127.0.0.1:33811",
+        "untrusted_attempts": 0
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "response.tenant_channel_actual",
+      "ok": true,
+      "detail": {
+        "tenant": "other",
+        "channel": "a",
+        "seq": 0
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "response.entity_match",
+      "ok": true,
+      "detail": {
+        "expected_match": false,
+        "expected": {
+          "tenant": "demo",
+          "channel": "a"
+        },
+        "actual": {
+          "tenant": "other",
+          "channel": "a",
+          "seq": 0
+        }
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "navigation.api_only_fresh_history",
+      "ok": true,
+      "detail": {
+        "actual": [
+          "/history?channel=a"
+        ],
+        "expected": [
+          "/history?channel=a"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "navigation.fresh_state_not_obsolete",
+      "ok": true,
+      "detail": {
+        "fresh_row_count": 0,
+        "expected_fresh_row_count": 0,
+        "response_seq": 0,
+        "simulated_or_native_old_row_count": 4
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "focus.safe_shell_fallback",
+      "ok": true,
+      "detail": {
+        "active_channel": "a",
+        "row_count": 0,
+        "focused": "body",
+        "focused_tag": "body"
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "keyboard.safe_shell_no_request",
+      "ok": true,
+      "detail": {
+        "actual": []
+      }
+    },
+    {
+      "case": "browser-only:mismatch-tenant",
+      "name": "keyboard.safe_shell_state_unchanged",
+      "ok": true,
+      "detail": {
+        "before": {
+          "active_channel": "a",
+          "row_count": 0,
+          "focused": "body",
+          "focused_tag": "body"
+        },
+        "after": {
+          "active_channel": "a",
+          "row_count": 0,
+          "focused": "body",
+          "focused_tag": "body"
+        }
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "confirmation.unconfirmed_blocked",
+      "ok": true
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "confirmation.false_handoff_no_page_or_request",
+      "ok": true,
+      "detail": {
+        "blocked": true,
+        "pages_before": 0,
+        "pages_after": 0,
+        "requests_before": 0,
+        "requests_after": 0
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "navigation.fresh_page",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 1
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "navigation.full_document_requested",
+      "ok": true,
+      "detail": {
+        "target_path": "/?initial=b",
+        "document_paths": [
+          "/?initial=b"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "trusted_origin.location_matches",
+      "ok": true,
+      "detail": {
+        "location_origin": "http://127.0.0.1:44695",
+        "trusted_origin": "http://127.0.0.1:44695",
+        "untrusted_attempts": 0
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "response.tenant_channel_actual",
+      "ok": true,
+      "detail": {
+        "tenant": "demo",
+        "channel": "a",
+        "seq": 0
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "response.entity_match",
+      "ok": true,
+      "detail": {
+        "expected_match": false,
+        "expected": {
+          "tenant": "demo",
+          "channel": "b"
+        },
+        "actual": {
+          "tenant": "demo",
+          "channel": "a",
+          "seq": 0
+        }
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "navigation.api_only_fresh_history",
+      "ok": true,
+      "detail": {
+        "actual": [
+          "/history?channel=b"
+        ],
+        "expected": [
+          "/history?channel=b"
+        ]
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "navigation.fresh_state_not_obsolete",
+      "ok": true,
+      "detail": {
+        "fresh_row_count": 0,
+        "expected_fresh_row_count": 0,
+        "response_seq": 0,
+        "simulated_or_native_old_row_count": 4
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "focus.safe_shell_fallback",
+      "ok": true,
+      "detail": {
+        "active_channel": "b",
+        "row_count": 0,
+        "focused": "body",
+        "focused_tag": "body"
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "keyboard.safe_shell_no_request",
+      "ok": true,
+      "detail": {
+        "actual": []
+      }
+    },
+    {
+      "case": "browser-only:mismatch-channel",
+      "name": "keyboard.safe_shell_state_unchanged",
+      "ok": true,
+      "detail": {
+        "before": {
+          "active_channel": "b",
+          "row_count": 0,
+          "focused": "body",
+          "focused_tag": "body"
+        },
+        "after": {
+          "active_channel": "b",
+          "row_count": 0,
+          "focused": "body",
+          "focused_tag": "body"
+        }
+      }
+    },
+    {
+      "case": "browser-only:untrusted-origin",
+      "name": "confirmation.unconfirmed_blocked",
+      "ok": true
+    },
+    {
+      "case": "browser-only:untrusted-origin",
+      "name": "confirmation.false_handoff_no_page_or_request",
+      "ok": true,
+      "detail": {
+        "blocked": true,
+        "pages_before": 0,
+        "pages_after": 0,
+        "requests_before": 0,
+        "requests_after": 0
+      }
+    },
+    {
+      "case": "browser-only:untrusted-origin",
+      "name": "trusted_origin.rejected_targets",
+      "ok": true,
+      "detail": {
+        "wrong-host": true,
+        "wrong-port": true,
+        "https-scheme": true,
+        "bad-path": true
+      }
+    },
+    {
+      "case": "browser-only:untrusted-origin",
+      "name": "trusted_origin.no_request_before_navigation",
+      "ok": true,
+      "detail": {
+        "start": 0,
+        "after": 0
+      }
+    },
+    {
+      "case": "browser-only:untrusted-origin",
+      "name": "trusted_origin.bridge_rejects_before_page",
+      "ok": true,
+      "detail": "rejected"
+    },
+    {
+      "case": "browser-only:untrusted-origin",
+      "name": "trusted_origin.no_extra_page",
+      "ok": true,
+      "detail": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    {
+      "case": "browser-only:untrusted-origin",
+      "name": "trusted_origin.no_requests_after_rejection",
+      "ok": true
+    },
+    {
+      "case": "profile",
+      "name": "same_persistent_profile_reused",
+      "ok": true,
+      "detail": {
+        "same_context": true
+      }
+    },
+    {
+      "case": "report",
+      "name": "no_raw_content_or_headers_stored",
+      "ok": true
+    },
+    {
+      "case": "report",
+      "name": "no_raw_fixture_content_or_header_values_stored",
+      "ok": true
+    }
+  ],
+  "missing_observables": [],
+  "passed": true
+}

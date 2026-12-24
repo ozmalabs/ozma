@@ -1,0 +1,73 @@
+{
+  "rejected": [
+    "remove sort",
+    "increment step",
+    "checksum operator",
+    "guard binding",
+    "dispatch label",
+    "op type guard",
+    "key type guard",
+    "wrapper response key",
+    "error helper contract",
+    "key pattern",
+    "checksum separator",
+    "removed lookup guard"
+  ],
+  "traces": {
+    "base": {
+      "lines": 2002,
+      "rebuilt": [
+        "kernel_checksum",
+        "kernel_key",
+        "main"
+      ],
+      "stdout": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69"
+    },
+    "prime": {
+      "lines": 2002,
+      "rebuilt": [
+        "kernel_checksum",
+        "main"
+      ],
+      "stdout": "ff1a3b6abfb030eb67eb87097ba9f953a7856b047db28ea94ccf5aa4aa1bb895"
+    },
+    "rename": {
+      "lines": 2002,
+      "rebuilt": [],
+      "stdout": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69"
+    },
+    "reorder": {
+      "lines": 2002,
+      "rebuilt": [],
+      "stdout": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69"
+    },
+    "reply code": {
+      "lines": 2002,
+      "rebuilt": [
+        "main"
+      ],
+      "stdout": "aebf4a1ebfe12d956edf8631b2ec43a0daa2316317553016de4badb2db6c7f77"
+    },
+    "response deleted key": {
+      "lines": 2002,
+      "rebuilt": [
+        "main"
+      ],
+      "stdout": "3b78d6321958542a3975d97e80f4528be94a30577ca168f6d08dac910e888cd6"
+    },
+    "response items key": {
+      "lines": 2002,
+      "rebuilt": [
+        "main"
+      ],
+      "stdout": "674f40bf734a1525d664fb5c4c0151d295c1b78051c26a45d1555a565c1082c5"
+    },
+    "response result label": {
+      "lines": 2002,
+      "rebuilt": [
+        "main"
+      ],
+      "stdout": "2e5e5517ef7fb19e5e83096a09aa8825859fbf9e4924101891050fa42ec73d3b"
+    }
+  }
+}

@@ -1,0 +1,397 @@
+{
+  "arithmetic": {
+    "amortized": {
+      "domain": "arithmetic/1",
+      "end_to_end_ms": 3.806,
+      "output_sha256": "fec55f1aeab276cca41859d40352dcf450dde2e855b6c59837eb78e58994a8d0",
+      "reason": "placement: qualified native lowest measured cost",
+      "selected": "native"
+    },
+    "bridge": {
+      "end_to_end_ms": 13.079,
+      "reason": "placement: bun has lower measured cost",
+      "selected": "bun"
+    },
+    "cold": {
+      "end_to_end_ms": 14.197,
+      "reason": "placement: bun has lower measured cost",
+      "selected": "bun"
+    },
+    "costs": {
+      "bun": {
+        "kib": 24006,
+        "us": 11308
+      },
+      "native": {
+        "kib": 412,
+        "us": 1163
+      },
+      "node": {
+        "kib": 37675,
+        "us": 27660
+      }
+    },
+    "disabled": {
+      "end_to_end_ms": 29.744,
+      "reason": "disabled or retained",
+      "selected": "node"
+    },
+    "drift": {
+      "end_to_end_ms": 12.247,
+      "reason": "artifact pin mismatch: worker changed",
+      "selected": "bun"
+    },
+    "manifest": "cc5c5a1abca83cfb24415890d72c3320349ceb9b569538a9020c596c2d1dc542",
+    "retained": {
+      "end_to_end_ms": 13.404,
+      "reason": "disabled or retained",
+      "selected": "bun"
+    },
+    "warm": {
+      "domain": "arithmetic/1",
+      "end_to_end_ms": 3.971,
+      "output_sha256": "fec55f1aeab276cca41859d40352dcf450dde2e855b6c59837eb78e58994a8d0",
+      "reason": "placement: qualified native lowest measured cost",
+      "selected": "native"
+    }
+  },
+  "catalog": {
+    "cycle": {
+      "error": "dependency cycle",
+      "ok": false,
+      "roundtrip_ms": 0.021
+    },
+    "factor": {
+      "added": [
+        "main"
+      ],
+      "apps": 7,
+      "identities": {
+        "kernel_store": "9e1e4b325de5f9612174593c00407440070245e2ae6949ef7e9f5fba6e75dbca",
+        "kernel_view": "6cedb41910bb4483835058f1c374ad0df247771a3fa999e4657dc51e749117e7",
+        "main": "26816a1a20ba867e06a686f9253dcbbee9feb6ab8578f8f8a0d28ad35100b5d6"
+      },
+      "invalidated": [
+        "main"
+      ],
+      "ok": true,
+      "reused": [
+        "kernel_store",
+        "kernel_view"
+      ],
+      "roundtrip_ms": 0.034,
+      "unique": 14
+    },
+    "inventory": {
+      "added": [
+        "kernel_0ac59f4f65404912cfcc1f80d501a22f97b80571eb6ebba74d7179d7f06fc16f",
+        "main"
+      ],
+      "apps": 2,
+      "identities": {
+        "kernel_0ac59f4f65404912cfcc1f80d501a22f97b80571eb6ebba74d7179d7f06fc16f": "91843624f0f6d99d7c53a7ea3a4005979b60513d705e1cf4cde9a9792ae093e8",
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "12fd0d266e9c4681ff060d51a5188dd36fc1062fd33475297988f70a036e5af8",
+        "main": "c1b129a19d20eeef3e3e6d5a3a68956fa245be1aa91bf63684106120a8812fe3"
+      },
+      "invalidated": [],
+      "ok": true,
+      "reused": [
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca"
+      ],
+      "roundtrip_ms": 0.067,
+      "unique": 4
+    },
+    "invoice": {
+      "added": [
+        "kernel_309e4b9ea9b3d8ab5a35778edcdc27a34029f8b1637738e6e36ede934fb98523",
+        "main"
+      ],
+      "apps": 4,
+      "identities": {
+        "kernel_309e4b9ea9b3d8ab5a35778edcdc27a34029f8b1637738e6e36ede934fb98523": "ea9efbdb6cbac8351d66196c4b017e785d5297a35f2c6eea85fb876651aee6a5",
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "12fd0d266e9c4681ff060d51a5188dd36fc1062fd33475297988f70a036e5af8",
+        "main": "12557ac773f958235f609dc28c3a55cdee3b2056c42ad57f3aec59b6286a102d"
+      },
+      "invalidated": [],
+      "ok": true,
+      "reused": [
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca"
+      ],
+      "roundtrip_ms": 0.043,
+      "unique": 7
+    },
+    "meter": {
+      "added": [
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca",
+        "main"
+      ],
+      "apps": 1,
+      "identities": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "12fd0d266e9c4681ff060d51a5188dd36fc1062fd33475297988f70a036e5af8",
+        "main": "54e5cbe96d46da206d947e8e8d2bd7bc44ec4a72d39b906857259bd97fa553e1"
+      },
+      "invalidated": [],
+      "ok": true,
+      "reused": [],
+      "roundtrip_ms": 0.174,
+      "unique": 2
+    },
+    "products": {
+      "added": [
+        "main"
+      ],
+      "apps": 7,
+      "identities": {
+        "kernel_store": "9e1e4b325de5f9612174593c00407440070245e2ae6949ef7e9f5fba6e75dbca",
+        "kernel_view": "6cedb41910bb4483835058f1c374ad0df247771a3fa999e4657dc51e749117e7",
+        "main": "c3cd3ea8f41375d10b1bd9aa2a58b70e6c76eb27a76a627f53e1729d415b69d6"
+      },
+      "invalidated": [],
+      "ok": true,
+      "reused": [
+        "kernel_store",
+        "kernel_view"
+      ],
+      "roundtrip_ms": 0.033,
+      "unique": 14
+    },
+    "products_lookup": {
+      "identities": {
+        "kernel_store": "9e1e4b325de5f9612174593c00407440070245e2ae6949ef7e9f5fba6e75dbca",
+        "kernel_view": "6cedb41910bb4483835058f1c374ad0df247771a3fa999e4657dc51e749117e7",
+        "main": "c3cd3ea8f41375d10b1bd9aa2a58b70e6c76eb27a76a627f53e1729d415b69d6"
+      },
+      "ok": true,
+      "roundtrip_ms": 0.016
+    },
+    "queue": {
+      "added": [
+        "kernel_store",
+        "kernel_view",
+        "main"
+      ],
+      "apps": 6,
+      "identities": {
+        "kernel_store": "9e1e4b325de5f9612174593c00407440070245e2ae6949ef7e9f5fba6e75dbca",
+        "kernel_view": "6cedb41910bb4483835058f1c374ad0df247771a3fa999e4657dc51e749117e7",
+        "main": "8f1b4824edc2a3808f45e432600cc0d9f4f1acdf9caec7211682da47db9d9366"
+      },
+      "invalidated": [],
+      "ok": true,
+      "reused": [],
+      "roundtrip_ms": 0.033,
+      "unique": 13
+    },
+    "queue_lookup": {
+      "identities": {
+        "kernel_store": "9e1e4b325de5f9612174593c00407440070245e2ae6949ef7e9f5fba6e75dbca",
+        "kernel_view": "be7757ec470fb25bb39da40fea8c8d0e3cb46a601069f0f0b34cf370d1ee047b",
+        "main": "eaf4484541c464b5bde6291aa19883464d411afe3bea39e73a49e25506c962fd"
+      },
+      "ok": true,
+      "roundtrip_ms": 0.017
+    },
+    "reducer": {
+      "added": [
+        "kernel_checksum",
+        "kernel_key",
+        "main"
+      ],
+      "apps": 5,
+      "identities": {
+        "kernel_checksum": "de0c5494a031b1d2a6182ab459e1ffeea6a2e05b504604a4d253e2db90b0e7b6",
+        "kernel_key": "897ae41557eac681742e3164a400eea948dc52ec8fd546f2df634fac95bbd626",
+        "main": "844edfb4e9190d4a1c42350beedc8b4c36cac630625cd01e88b85c8af9cce3ef"
+      },
+      "invalidated": [],
+      "ok": true,
+      "reused": [],
+      "roundtrip_ms": 0.043,
+      "unique": 10
+    },
+    "restore": {
+      "added": [
+        "main"
+      ],
+      "apps": 7,
+      "identities": {
+        "kernel_store": "9e1e4b325de5f9612174593c00407440070245e2ae6949ef7e9f5fba6e75dbca",
+        "kernel_view": "6cedb41910bb4483835058f1c374ad0df247771a3fa999e4657dc51e749117e7",
+        "main": "8f1b4824edc2a3808f45e432600cc0d9f4f1acdf9caec7211682da47db9d9366"
+      },
+      "invalidated": [
+        "kernel_view",
+        "main"
+      ],
+      "ok": true,
+      "reused": [
+        "kernel_store",
+        "kernel_view"
+      ],
+      "roundtrip_ms": 0.031,
+      "unique": 14
+    },
+    "tracker": {
+      "added": [
+        "main"
+      ],
+      "apps": 3,
+      "identities": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "12fd0d266e9c4681ff060d51a5188dd36fc1062fd33475297988f70a036e5af8",
+        "main": "97031bd02479f7e24482fd4124122803d83f7dd3f3971e1293458f3089a554f1"
+      },
+      "invalidated": [],
+      "ok": true,
+      "reused": [
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca"
+      ],
+      "roundtrip_ms": 0.034,
+      "unique": 5
+    },
+    "view": {
+      "added": [
+        "kernel_view",
+        "main"
+      ],
+      "apps": 7,
+      "identities": {
+        "kernel_store": "9e1e4b325de5f9612174593c00407440070245e2ae6949ef7e9f5fba6e75dbca",
+        "kernel_view": "be7757ec470fb25bb39da40fea8c8d0e3cb46a601069f0f0b34cf370d1ee047b",
+        "main": "eaf4484541c464b5bde6291aa19883464d411afe3bea39e73a49e25506c962fd"
+      },
+      "invalidated": [
+        "kernel_view",
+        "main"
+      ],
+      "ok": true,
+      "reused": [
+        "kernel_store"
+      ],
+      "roundtrip_ms": 0.039,
+      "unique": 15
+    }
+  },
+  "collection": {
+    "amortized": {
+      "domain": "collection/1",
+      "end_to_end_ms": 15.004,
+      "output_sha256": "b5e6182091f2a4eb88f4905f776af267e142029bf64692dbf021cf20a77aacbd",
+      "reason": "placement: qualified native lowest measured cost",
+      "selected": "native"
+    },
+    "bridge": {
+      "end_to_end_ms": 48.319,
+      "reason": "placement: bun has lower measured cost",
+      "selected": "bun"
+    },
+    "cold": {
+      "end_to_end_ms": 50.811,
+      "reason": "placement: bun has lower measured cost",
+      "selected": "bun"
+    },
+    "costs": {
+      "bun": {
+        "kib": 27452,
+        "us": 48228
+      },
+      "native": {
+        "kib": 513,
+        "us": 11135
+      },
+      "node": {
+        "kib": 38954,
+        "us": 62744
+      }
+    },
+    "disabled": {
+      "end_to_end_ms": 66.155,
+      "reason": "disabled or retained",
+      "selected": "node"
+    },
+    "drift": {
+      "end_to_end_ms": 47.963,
+      "reason": "artifact pin mismatch: worker changed",
+      "selected": "bun"
+    },
+    "manifest": "254d8d3df105f2fb4cdc8715c2b371c5053e918d3f25893ab65ae6f2e0159b4f",
+    "retained": {
+      "end_to_end_ms": 49.76,
+      "reason": "disabled or retained",
+      "selected": "bun"
+    },
+    "warm": {
+      "domain": "collection/1",
+      "end_to_end_ms": 15.333,
+      "output_sha256": "b5e6182091f2a4eb88f4905f776af267e142029bf64692dbf021cf20a77aacbd",
+      "reason": "placement: qualified native lowest measured cost",
+      "selected": "native"
+    }
+  },
+  "reducer": {
+    "amortized": {
+      "domain": "reducer/1",
+      "end_to_end_ms": 9.533,
+      "output_sha256": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69",
+      "reason": "placement: qualified native lowest measured cost",
+      "selected": "native"
+    },
+    "bridge": {
+      "end_to_end_ms": 27.296,
+      "reason": "placement: bun has lower measured cost",
+      "selected": "bun"
+    },
+    "cold": {
+      "end_to_end_ms": 26.585,
+      "reason": "placement: bun has lower measured cost",
+      "selected": "bun"
+    },
+    "costs": {
+      "bun": {
+        "kib": 37720,
+        "us": 24313
+      },
+      "native": {
+        "kib": 408,
+        "us": 3705
+      },
+      "node": {
+        "kib": 43969,
+        "us": 41371
+      }
+    },
+    "disabled": {
+      "end_to_end_ms": 43.807,
+      "reason": "disabled or retained",
+      "selected": "node"
+    },
+    "drift": {
+      "end_to_end_ms": 25.355,
+      "reason": "artifact pin mismatch: worker changed",
+      "selected": "bun"
+    },
+    "manifest": "f007e4c0d077171a2405681887ef903b1d45462ac453c7a3d9455de3d7d5ae40",
+    "retained": {
+      "end_to_end_ms": 27.099,
+      "reason": "disabled or retained",
+      "selected": "bun"
+    },
+    "warm": {
+      "domain": "reducer/1",
+      "end_to_end_ms": 9.996,
+      "output_sha256": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69",
+      "reason": "placement: qualified native lowest measured cost",
+      "selected": "native"
+    }
+  },
+  "ui": {
+    "authorized": false,
+    "bun": {
+      "latency_first": "retained-batch",
+      "memory_first": "retained-batch"
+    },
+    "node": {
+      "latency_first": "retained-batch",
+      "memory_first": "js"
+    }
+  }
+}

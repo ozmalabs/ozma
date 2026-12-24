@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>E2 full-site handoff target</title>
+<style>
+  [hidden] { display: none !important; }
+  body { font-family: system-ui, sans-serif; margin: 1rem; }
+  #full-draft { display: block; width: 28rem; max-width: 100%; min-height: 4rem; }
+</style>
+</head>
+<body data-e2="recovery-harness">
+<h1 id="full-title" tabindex="-1">Full site handoff target</h1>
+<p id="full-status" role="status">loading</p>
+<label for="full-draft">Full site input</label>
+<textarea id="full-draft" aria-label="Full site input"></textarea>
+<button id="row-3" type="button" hidden>Verified row 3</button>
+<button id="safe-shell" type="button" hidden>Safe shell control</button>
+<script>
+(() => {
+  "use strict";
+  const statusEl = document.getElementById("full-status");
+  const draftEl = document.getElementById("full-draft");
+  const events = [];
+  window.__e2Full = {
+    ready: false,
+    verified: false,
+    safeShell: false,
+    focus: null,
+    target: null,
+    events,
+    inspect() {
+      return {
+        ready: window.__e2Full.ready,
+        verified: window.__e2Full.verified,
+        safeShell: window.__e2Full.safeShell,
+        focus: window.__e2Full.focus,
+        active: document.activeElement ? document.activeElement.id : null,
+        target: window.__e2Full.target,
+        draft: draftEl.value,
+        status: statusEl.textContent,
+        events: events.slice(),
+      };
+    },
+  };
+  draftEl.addEventListener("input", () => events.push("input"));
+  document.addEventListener("keydown", (event) => events.push("keydown:" + event.key));
+  document.addEventListener("keyup", (event) => events.push("keyup:" + event.key));
+
+  function focusSafeShell() {
+    const safe = document.getElementById("safe-shell");
+    safe.hidden = false;
+    safe.focus();
+    window.__e2Full.verified = false;
+    window.__e2Full.safeShell = true;
+    window.__e2Full.focus = document.activeElement ? document.activeElement.id : null;
+    window.__e2Full.ready = true;
+    statusEl.textContent = "safe-shell";
+  }
+
+  (async () => {
+    const params = new URLSearchParams(location.search);
+    const target = params.get("target") || "";
+    window.__e2Full.target = target;
+    try {
+      const response = await fetch("/e2/api/verify?target=" + encodeURIComponent(target), {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        redirect: "error",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.ok !== true) {
+        focusSafeShell();
+        return;
+      }
+      const element = document.getElementById(target);
+      if (!element) {
+        focusSafeShell();
+        return;
+      }
+      element.hidden = false;
+      element.focus();
+      window.__e2Full.verified = true;
+      window.__e2Full.safeShell = false;
+      window.__e2Full.focus = document.activeElement ? document.activeElement.id : null;
+      window.__e2Full.ready = true;
+      statusEl.textContent = "verified";
+    } catch (_) {
+      focusSafeShell();
+    }
+  })();
+})();
+</script>
+</body>
+</html>

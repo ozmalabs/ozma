@@ -1,0 +1,80 @@
+{
+  "suite": "from_string",
+  "ok": true,
+  "node": "24.22.1",
+  "napi": "10",
+  "checks": 4732,
+  "categories": [
+    "argument-contract",
+    "empty-string",
+    "primitive-equivalence-and-sealed",
+    "handle-cap-fallback",
+    "byte-cap-fallback"
+  ],
+  "capabilities": {
+    "module_api_version": 10,
+    "external_string_utf16": true,
+    "sealed_memfd": true,
+    "required_seals": 15,
+    "max_backing_bytes": 268435456,
+    "max_range_units": 33554432,
+    "max_live_sealed_bytes": 100663296,
+    "max_live_backings": 64
+  },
+  "initial_stats": {
+    "open_handles": 0,
+    "live_backings": 0,
+    "mapped_bytes": 0,
+    "total_backings": 0,
+    "unmapped_backings": 0,
+    "sealed_copy_bytes": 0,
+    "strings": 0,
+    "external": 0,
+    "copied": 0,
+    "copied_units": 0,
+    "finalized": 0,
+    "live_external": 0,
+    "from_string_calls": 0,
+    "from_string_external": 0,
+    "from_string_fallbacks_capacity": 0,
+    "from_string_fallbacks_error": 0,
+    "from_string_empty": 0,
+    "from_string_copied_bytes": 0
+  },
+  "handle_cap": {
+    "cap": 64,
+    "live_backings_at_cap": 64,
+    "fallback_original_equal": true,
+    "fallbacks_capacity_delta": 1
+  },
+  "byte_cap": {
+    "cap_bytes": 100663296,
+    "string_units": 33554432,
+    "string_bytes": 67108864,
+    "first_external": true,
+    "second_fallback_original_equal": true,
+    "mapped_bytes_at_cap": 67108864,
+    "capacity_fallbacks_delta": 1
+  },
+  "final_stats": {
+    "open_handles": 0,
+    "live_backings": 0,
+    "mapped_bytes": 0,
+    "total_backings": 77,
+    "unmapped_backings": 77,
+    "sealed_copy_bytes": 67119450,
+    "strings": 77,
+    "external": 77,
+    "copied": 0,
+    "copied_units": 0,
+    "finalized": 77,
+    "live_external": 0,
+    "from_string_calls": 80,
+    "from_string_external": 77,
+    "from_string_fallbacks_capacity": 2,
+    "from_string_fallbacks_error": 0,
+    "from_string_empty": 1,
+    "from_string_copied_bytes": 67119450
+  },
+  "error": null
+}

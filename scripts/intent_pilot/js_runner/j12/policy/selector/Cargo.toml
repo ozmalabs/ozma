@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "ozma-j12-policy-selector"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "j12-policy-select"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+debug = false
+codegen-units = 1

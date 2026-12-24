@@ -1,0 +1,13 @@
+{
+  "copy": "results/plan.json",
+  "frozen_before_any_long_arm": true,
+  "frozen_utc": "2026-12-24T02:21:31Z",
+  "label": "independent_long_validation_hgp50_mss8",
+  "plan_bytes": 2895,
+  "plan_sha256": "0014325793cc317c4e237fd7ab6716b8a950c78059e8fc8b3e8f6d1f8fc052c4",
+  "reference_default_sha256": "842210dddb3c9d5398ffd2e84e0482a1d71347a1fa711d1d966527ff5cf8689f",
+  "schema": "ozma-j12-long-static-plan-v1",
+  "sibling_manifest": "results/sibling_files_before.json",
+  "sibling_manifest_sha256": "09e921dddf9bf21bcc4b1e9b62a248dabd3e97d968f60f91da6ba12410c404b3",
+  "sustained_py_sha256": "e2a538e3ab789c03bb6634099c425e847522becffa4acea9e61484ceb370a8ca"
+}

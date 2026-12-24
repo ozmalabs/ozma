@@ -1,0 +1,3900 @@
+{
+  "schema": "ozma.js_runner.residency.factorial/1",
+  "scope": "Four-arm balanced Latin-square PTY trust-screen residency factorial on packaged preview output; pinned upstream Copilot 0.0.369 entry is an external real-world workload, not owned by this project; synthetic/no content; sanitized",
+  "sanitized": true,
+  "generated_at": "2026-12-24T00:26:14.585240+00:00",
+  "artifacts": {
+    "layout_verified": true,
+    "entry_sha256_expected": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "entry_sha256_before": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "entry_sha256_after": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "entry_unchanged": true,
+    "files_sha256": {
+      "ozma-run": "5dcc346641166523438d3f2fd68189afb2200e1e47d0027174c812a6a8d5ca4a",
+      "ozma-js": "50a71638985fbfa2e4647741c22b22702f2ee5cb44279c00f73365d1c9f4c7a1",
+      "dispatch/preload.cjs": "ff8f7c58f71cb8192b3eaba5c97b28ecdc1a4f98622f48354a44afe998c8d9ea",
+      "libozma_dispatch.so": "cc8799187dc135ee8bbfd9788cded2b4cd31f89cafa071d6888e4e91df3cf4db",
+      "node_modules/@github/copilot/index.js": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf"
+    }
+  },
+  "design": {
+    "blocks_run": 4,
+    "planned_blocks": 4,
+    "arms_per_block": 4,
+    "trials_completed": 16,
+    "latin_square": "Williams balanced order-4 Latin square: each arm once per position; every ordered adjacent pair once across 4 blocks",
+    "orders": [
+      [
+        "baseline",
+        "native",
+        "combined",
+        "low_memory"
+      ],
+      [
+        "native",
+        "low_memory",
+        "baseline",
+        "combined"
+      ],
+      [
+        "low_memory",
+        "combined",
+        "native",
+        "baseline"
+      ],
+      [
+        "combined",
+        "baseline",
+        "low_memory",
+        "native"
+      ]
+    ],
+    "arm_definitions": {
+      "baseline": {
+        "flags": [
+          "--disable"
+        ],
+        "expected_addon_mapped": false,
+        "expected_selected": false,
+        "expected_stats_line": false
+      },
+      "native": {
+        "flags": [],
+        "expected_addon_mapped": true,
+        "expected_selected": true,
+        "expected_stats_line": true
+      },
+      "low_memory": {
+        "flags": [
+          "--disable",
+          "--low-memory"
+        ],
+        "expected_addon_mapped": false,
+        "expected_selected": false,
+        "expected_stats_line": false
+      },
+      "combined": {
+        "flags": [
+          "--low-memory"
+        ],
+        "expected_addon_mapped": true,
+        "expected_selected": true,
+        "expected_stats_line": true
+      }
+    },
+    "command_shape": "OUT/ozma-run --host OUT/ozma-js --preload OUT/dispatch/preload.cjs --addon OUT/libozma_dispatch.so --stats [arm flags] OUT/node_modules/@github/copilot/index.js",
+    "settle_seconds": 2.0,
+    "pty_dimensions_initial": [
+      40,
+      120
+    ],
+    "pty_dimensions_resize": [
+      32,
+      100
+    ],
+    "prompt_pattern": "Confirm with number keys",
+    "memory_metric": "sum of /proc/<pid>/smaps_rollup Pss/Rss/Pss_Anon/Pss_File over root and recursive process tree",
+    "addon_validation": "read /proc/<pid>/maps internally; report only booleans for dispatch addon and libnode mapping, no maps content",
+    "network_isolation": "preview/preview_sandbox.py install_no_network() in child preexec before execve (libseccomp + Landlock, fail closed); /proc status Seccomp mode 2 and NoNewPrivs recorded",
+    "isolated_env": "fresh disposable HOME/TMPDIR/cwd/XDG per trial via copilot_pty.make_environment; offline flags and closed loopback proxies; explicit env with no credential keys",
+    "exit_sequence": "unaccepted trust screen, 2s settle, resize/redraw, two Ctrl-C interrupts; no acceptance or login input",
+    "no_content": "sanitized report excludes terminal output, maps lines, environment values, temporary paths and application content",
+    "startup_latency": "spawn to 'Confirm with number keys' match"
+  },
+  "summary": {
+    "baseline": {
+      "trials": 4,
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 2852.77,
+        "mean": 2864.17,
+        "min": 2833.61,
+        "max": 2917.55,
+        "range": 83.94,
+        "stdev": 36.72,
+        "values": [
+          2917.55,
+          2833.61,
+          2853.67,
+          2851.86
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": 9.02,
+        "mean": 9.41,
+        "min": 7.97,
+        "max": 11.63,
+        "range": 3.66,
+        "stdev": 1.66,
+        "values": [
+          9.72,
+          8.32,
+          7.97,
+          11.63
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": 1323.8,
+        "mean": 1324.8,
+        "min": 1323.4,
+        "max": 1328.2,
+        "range": 4.8,
+        "stdev": 2.3,
+        "values": [
+          1324.19,
+          1328.2,
+          1323.4,
+          1323.4
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": 244421.0,
+        "mean": 244391,
+        "min": 244132,
+        "max": 244590,
+        "range": 458,
+        "stdev": 191.43,
+        "values": [
+          244132,
+          244394,
+          244590,
+          244448
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": 251202.0,
+        "mean": 251206,
+        "min": 251056,
+        "max": 251364,
+        "range": 308,
+        "stdev": 126.09,
+        "values": [
+          251192,
+          251056,
+          251364,
+          251212
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 187642.0,
+        "mean": 187670,
+        "min": 187612,
+        "max": 187784,
+        "range": 172,
+        "stdev": 77.32,
+        "values": [
+          187640,
+          187612,
+          187784,
+          187644
+        ]
+      },
+      "confirmation_pss_file_kb": {
+        "count": 4,
+        "median": 56793.0,
+        "mean": 56721,
+        "min": 56492,
+        "max": 56806,
+        "range": 314,
+        "stdev": 153.05,
+        "values": [
+          56492,
+          56782,
+          56806,
+          56804
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": 244417.5,
+        "mean": 244431.25,
+        "min": 244300,
+        "max": 244590,
+        "range": 290,
+        "stdev": 120.62,
+        "values": [
+          244300,
+          244397,
+          244590,
+          244438
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": 251202.0,
+        "mean": 251206,
+        "min": 251056,
+        "max": 251364,
+        "range": 308,
+        "stdev": 126.09,
+        "values": [
+          251192,
+          251056,
+          251364,
+          251212
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": 187642.0,
+        "mean": 187670,
+        "min": 187612,
+        "max": 187784,
+        "range": 172,
+        "stdev": 77.32,
+        "values": [
+          187640,
+          187612,
+          187784,
+          187644
+        ]
+      },
+      "settled_pss_file_kb": {
+        "count": 4,
+        "median": 56789.5,
+        "mean": 56761.25,
+        "min": 56660,
+        "max": 56806,
+        "range": 146,
+        "stdev": 68.05,
+        "values": [
+          56660,
+          56785,
+          56806,
+          56794
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": 1.5,
+        "mean": 40.25,
+        "min": -10,
+        "max": 168,
+        "range": 178,
+        "stdev": 85.35,
+        "values": [
+          168,
+          3,
+          0,
+          -10
+        ]
+      },
+      "settled_minus_confirmation_rss_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": 0,
+        "min": 0,
+        "max": 0,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "settled_minus_confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": 0,
+        "min": 0,
+        "max": 0,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "process_count_confirmation": {
+        "count": 4,
+        "median": 1.0,
+        "mean": 1,
+        "min": 1,
+        "max": 1,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "process_count_settled": {
+        "count": 4,
+        "median": 1.0,
+        "mean": 1,
+        "min": 1,
+        "max": 1,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    "native": {
+      "trials": 4,
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 2863.19,
+        "mean": 2864.18,
+        "min": 2842.44,
+        "max": 2887.92,
+        "range": 45.48,
+        "stdev": 18.91,
+        "values": [
+          2887.92,
+          2867.35,
+          2859.03,
+          2842.44
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": 8.79,
+        "mean": 9.13,
+        "min": 7.27,
+        "max": 11.69,
+        "range": 4.42,
+        "stdev": 1.85,
+        "values": [
+          8.63,
+          7.27,
+          11.69,
+          8.95
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": 1327.48,
+        "mean": 1327.92,
+        "min": 1326.05,
+        "max": 1330.67,
+        "range": 4.62,
+        "stdev": 1.98,
+        "values": [
+          1327.87,
+          1330.67,
+          1326.05,
+          1327.1
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": 259939.0,
+        "mean": 259936,
+        "min": 259109,
+        "max": 260757,
+        "range": 1648,
+        "stdev": 851.4,
+        "values": [
+          260757,
+          259300,
+          260578,
+          259109
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": 266708.0,
+        "mean": 266715,
+        "min": 265872,
+        "max": 267572,
+        "range": 1700,
+        "stdev": 859.07,
+        "values": [
+          267572,
+          266088,
+          267328,
+          265872
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 202946.0,
+        "mean": 202968,
+        "min": 202100,
+        "max": 203880,
+        "range": 1780,
+        "stdev": 896.37,
+        "values": [
+          203880,
+          202304,
+          203588,
+          202100
+        ]
+      },
+      "confirmation_pss_file_kb": {
+        "count": 4,
+        "median": 56993.0,
+        "mean": 56968,
+        "min": 56877,
+        "max": 57009,
+        "range": 132,
+        "stdev": 61.18,
+        "values": [
+          56877,
+          56996,
+          56990,
+          57009
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": 259928.5,
+        "mean": 259955.75,
+        "min": 259109,
+        "max": 260857,
+        "range": 1748,
+        "stdev": 884.32,
+        "values": [
+          260857,
+          259290,
+          260567,
+          259109
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": 266708.0,
+        "mean": 266715,
+        "min": 265872,
+        "max": 267572,
+        "range": 1700,
+        "stdev": 859.07,
+        "values": [
+          267572,
+          266088,
+          267328,
+          265872
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": 202946.0,
+        "mean": 202968,
+        "min": 202100,
+        "max": 203880,
+        "range": 1780,
+        "stdev": 896.37,
+        "values": [
+          203880,
+          202304,
+          203588,
+          202100
+        ]
+      },
+      "settled_pss_file_kb": {
+        "count": 4,
+        "median": 56982.5,
+        "mean": 56987.75,
+        "min": 56977,
+        "max": 57009,
+        "range": 32,
+        "stdev": 14.68,
+        "values": [
+          56977,
+          56986,
+          56979,
+          57009
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": -5.0,
+        "mean": 19.75,
+        "min": -11,
+        "max": 100,
+        "range": 111,
+        "stdev": 53.73,
+        "values": [
+          100,
+          -10,
+          -11,
+          0
+        ]
+      },
+      "settled_minus_confirmation_rss_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": 0,
+        "min": 0,
+        "max": 0,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "settled_minus_confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": 0,
+        "min": 0,
+        "max": 0,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "process_count_confirmation": {
+        "count": 4,
+        "median": 1.0,
+        "mean": 1,
+        "min": 1,
+        "max": 1,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "process_count_settled": {
+        "count": 4,
+        "median": 1.0,
+        "mean": 1,
+        "min": 1,
+        "max": 1,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    "low_memory": {
+      "trials": 4,
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 2908.2,
+        "mean": 2908.59,
+        "min": 2874.25,
+        "max": 2943.7,
+        "range": 69.45,
+        "stdev": 29.77,
+        "values": [
+          2919.3,
+          2897.11,
+          2943.7,
+          2874.25
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": 7.08,
+        "mean": 7.16,
+        "min": 6.92,
+        "max": 7.56,
+        "range": 0.64,
+        "stdev": 0.28,
+        "values": [
+          7.17,
+          6.92,
+          7.0,
+          7.56
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": 1323.55,
+        "mean": 1324.1,
+        "min": 1321.94,
+        "max": 1327.35,
+        "range": 5.41,
+        "stdev": 2.37,
+        "values": [
+          1322.83,
+          1327.35,
+          1324.26,
+          1321.94
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": 212481.0,
+        "mean": 212344.5,
+        "min": 211515,
+        "max": 212901,
+        "range": 1386,
+        "stdev": 600.01,
+        "values": [
+          212901,
+          212331,
+          212631,
+          211515
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": 219232.0,
+        "mean": 219037,
+        "min": 218212,
+        "max": 219472,
+        "range": 1260,
+        "stdev": 568.4,
+        "values": [
+          219472,
+          219124,
+          219340,
+          218212
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 155686.0,
+        "mean": 155558,
+        "min": 154720,
+        "max": 156140,
+        "range": 1420,
+        "stdev": 612.01,
+        "values": [
+          156140,
+          155528,
+          155844,
+          154720
+        ]
+      },
+      "confirmation_pss_file_kb": {
+        "count": 4,
+        "median": 56791.0,
+        "mean": 56786.5,
+        "min": 56761,
+        "max": 56803,
+        "range": 42,
+        "stdev": 18.21,
+        "values": [
+          56761,
+          56803,
+          56787,
+          56795
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": 212482.0,
+        "mean": 212345.25,
+        "min": 211515,
+        "max": 212902,
+        "range": 1387,
+        "stdev": 600.14,
+        "values": [
+          212902,
+          212334,
+          212630,
+          211515
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": 219232.0,
+        "mean": 219037,
+        "min": 218212,
+        "max": 219472,
+        "range": 1260,
+        "stdev": 568.4,
+        "values": [
+          219472,
+          219124,
+          219340,
+          218212
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": 155686.0,
+        "mean": 155558,
+        "min": 154720,
+        "max": 156140,
+        "range": 1420,
+        "stdev": 612.01,
+        "values": [
+          156140,
+          155528,
+          155844,
+          154720
+        ]
+      },
+      "settled_pss_file_kb": {
+        "count": 4,
+        "median": 56790.5,
+        "mean": 56787.25,
+        "min": 56762,
+        "max": 56806,
+        "range": 44,
+        "stdev": 18.71,
+        "values": [
+          56762,
+          56806,
+          56786,
+          56795
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": 0.5,
+        "mean": 0.75,
+        "min": -1,
+        "max": 3,
+        "range": 4,
+        "stdev": 1.71,
+        "values": [
+          1,
+          3,
+          -1,
+          0
+        ]
+      },
+      "settled_minus_confirmation_rss_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": 0,
+        "min": 0,
+        "max": 0,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "settled_minus_confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": 0,
+        "min": 0,
+        "max": 0,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "process_count_confirmation": {
+        "count": 4,
+        "median": 1.0,
+        "mean": 1,
+        "min": 1,
+        "max": 1,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "process_count_settled": {
+        "count": 4,
+        "median": 1.0,
+        "mean": 1,
+        "min": 1,
+        "max": 1,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    "combined": {
+      "trials": 4,
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 2934.78,
+        "mean": 2931.9,
+        "min": 2913.53,
+        "max": 2944.52,
+        "range": 30.99,
+        "stdev": 14.08,
+        "values": [
+          2913.53,
+          2941.16,
+          2944.52,
+          2928.4
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": 7.64,
+        "mean": 7.52,
+        "min": 6.33,
+        "max": 8.46,
+        "range": 2.13,
+        "stdev": 1.09,
+        "values": [
+          8.46,
+          6.86,
+          8.42,
+          6.33
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": 1323.72,
+        "mean": 1323.95,
+        "min": 1323.25,
+        "max": 1325.12,
+        "range": 1.87,
+        "stdev": 0.83,
+        "values": [
+          1323.25,
+          1323.52,
+          1325.12,
+          1323.92
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": 210981.5,
+        "mean": 204615.75,
+        "min": 184321,
+        "max": 212179,
+        "range": 27858,
+        "stdev": 13549.9,
+        "values": [
+          212179,
+          211562,
+          210401,
+          184321
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": 218634.0,
+        "mean": 218439,
+        "min": 217164,
+        "max": 219324,
+        "range": 2160,
+        "stdev": 951.03,
+        "values": [
+          218972,
+          218296,
+          217164,
+          219324
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 154936.0,
+        "mean": 154708,
+        "min": 153412,
+        "max": 155548,
+        "range": 2136,
+        "stdev": 959.17,
+        "values": [
+          155304,
+          154568,
+          153412,
+          155548
+        ]
+      },
+      "confirmation_pss_file_kb": {
+        "count": 4,
+        "median": 56932.0,
+        "mean": 49907.75,
+        "min": 28773,
+        "max": 56994,
+        "range": 28221,
+        "stdev": 14089.94,
+        "values": [
+          56875,
+          56994,
+          56989,
+          28773
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": 210981.5,
+        "mean": 204615.5,
+        "min": 184320,
+        "max": 212179,
+        "range": 27859,
+        "stdev": 13550.4,
+        "values": [
+          212179,
+          211562,
+          210401,
+          184320
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": 218634.0,
+        "mean": 218439,
+        "min": 217164,
+        "max": 219324,
+        "range": 2160,
+        "stdev": 951.03,
+        "values": [
+          218972,
+          218296,
+          217164,
+          219324
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": 154936.0,
+        "mean": 154708,
+        "min": 153412,
+        "max": 155548,
+        "range": 2136,
+        "stdev": 959.17,
+        "values": [
+          155304,
+          154568,
+          153412,
+          155548
+        ]
+      },
+      "settled_pss_file_kb": {
+        "count": 4,
+        "median": 56932.0,
+        "mean": 49907.5,
+        "min": 28772,
+        "max": 56994,
+        "range": 28222,
+        "stdev": 14090.44,
+        "values": [
+          56875,
+          56994,
+          56989,
+          28772
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": -0.25,
+        "min": -1,
+        "max": 0,
+        "range": 1,
+        "stdev": 0.5,
+        "values": [
+          0,
+          0,
+          0,
+          -1
+        ]
+      },
+      "settled_minus_confirmation_rss_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": 0,
+        "min": 0,
+        "max": 0,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "settled_minus_confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 0.0,
+        "mean": 0,
+        "min": 0,
+        "max": 0,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "process_count_confirmation": {
+        "count": 4,
+        "median": 1.0,
+        "mean": 1,
+        "min": 1,
+        "max": 1,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          1,
+          1,
+          1,
+          1
+        ]
+      },
+      "process_count_settled": {
+        "count": 4,
+        "median": 1.0,
+        "mean": 1,
+        "min": 1,
+        "max": 1,
+        "range": 0,
+        "stdev": 0.0,
+        "values": [
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  },
+  "paired_contrasts": {
+    "native_minus_baseline": {
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": -2.03,
+        "mean": 0.01,
+        "min": -29.63,
+        "max": 33.74,
+        "range": 63.37,
+        "stdev": 26.67,
+        "values": [
+          -29.63,
+          33.74,
+          5.36,
+          -9.42
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": -1.07,
+        "mean": -0.28,
+        "min": -2.68,
+        "max": 3.72,
+        "range": 6.4,
+        "stdev": 2.77,
+        "values": [
+          -1.09,
+          -1.05,
+          3.72,
+          -2.68
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": 3.16,
+        "mean": 3.12,
+        "min": 2.47,
+        "max": 3.7,
+        "range": 1.23,
+        "stdev": 0.66,
+        "values": [
+          3.68,
+          2.47,
+          2.65,
+          3.7
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": 15447.0,
+        "mean": 15545,
+        "min": 14661,
+        "max": 16625,
+        "range": 1964,
+        "stdev": 922.39,
+        "values": [
+          16625,
+          14906,
+          15988,
+          14661
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": 15498.0,
+        "mean": 15509,
+        "min": 14660,
+        "max": 16380,
+        "range": 1720,
+        "stdev": 798.75,
+        "values": [
+          16380,
+          15032,
+          15964,
+          14660
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": 15248.0,
+        "mean": 15298,
+        "min": 14456,
+        "max": 16240,
+        "range": 1784,
+        "stdev": 860.16,
+        "values": [
+          16240,
+          14692,
+          15804,
+          14456
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": 15435.0,
+        "mean": 15524.5,
+        "min": 14671,
+        "max": 16557,
+        "range": 1886,
+        "stdev": 894.07,
+        "values": [
+          16557,
+          14893,
+          15977,
+          14671
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": 15498.0,
+        "mean": 15509,
+        "min": 14660,
+        "max": 16380,
+        "range": 1720,
+        "stdev": 798.75,
+        "values": [
+          16380,
+          15032,
+          15964,
+          14660
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": 15248.0,
+        "mean": 15298,
+        "min": 14456,
+        "max": 16240,
+        "range": 1784,
+        "stdev": 860.16,
+        "values": [
+          16240,
+          14692,
+          15804,
+          14456
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": -12.0,
+        "mean": -20.5,
+        "min": -68,
+        "max": 10,
+        "range": 78,
+        "stdev": 33.33,
+        "values": [
+          -68,
+          -13,
+          -11,
+          10
+        ]
+      }
+    },
+    "low_memory_minus_baseline": {
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 42.94,
+        "mean": 44.42,
+        "min": 1.75,
+        "max": 90.03,
+        "range": 88.28,
+        "stdev": 39.79,
+        "values": [
+          1.75,
+          63.5,
+          90.03,
+          22.39
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": -1.98,
+        "mean": -2.25,
+        "min": -4.07,
+        "max": -0.97,
+        "range": 3.1,
+        "stdev": 1.39,
+        "values": [
+          -2.55,
+          -1.4,
+          -0.97,
+          -4.07
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": -1.11,
+        "mean": -0.7,
+        "min": -1.46,
+        "max": 0.86,
+        "range": 2.32,
+        "stdev": 1.08,
+        "values": [
+          -1.36,
+          -0.85,
+          0.86,
+          -1.46
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": -32011.0,
+        "mean": -32046.5,
+        "min": -32933,
+        "max": -31231,
+        "range": 1702,
+        "stdev": 697.34,
+        "values": [
+          -31231,
+          -32063,
+          -31959,
+          -32933
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": -31978.0,
+        "mean": -32169,
+        "min": -33000,
+        "max": -31720,
+        "range": 1280,
+        "stdev": 568.44,
+        "values": [
+          -31720,
+          -31932,
+          -32024,
+          -33000
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": -32012.0,
+        "mean": -32112,
+        "min": -32924,
+        "max": -31500,
+        "range": 1424,
+        "stdev": 595.61,
+        "values": [
+          -31500,
+          -32084,
+          -31940,
+          -32924
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": -32011.5,
+        "mean": -32086,
+        "min": -32923,
+        "max": -31398,
+        "range": 1525,
+        "stdev": 629.9,
+        "values": [
+          -31398,
+          -32063,
+          -31960,
+          -32923
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": -31978.0,
+        "mean": -32169,
+        "min": -33000,
+        "max": -31720,
+        "range": 1280,
+        "stdev": 568.44,
+        "values": [
+          -31720,
+          -31932,
+          -32024,
+          -33000
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": -32012.0,
+        "mean": -32112,
+        "min": -32924,
+        "max": -31500,
+        "range": 1424,
+        "stdev": 595.61,
+        "values": [
+          -31500,
+          -32084,
+          -31940,
+          -32924
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": -0.5,
+        "mean": -39.5,
+        "min": -167,
+        "max": 10,
+        "range": 177,
+        "stdev": 85.14,
+        "values": [
+          -167,
+          0,
+          -1,
+          10
+        ]
+      }
+    },
+    "combined_minus_baseline": {
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 83.69,
+        "mean": 67.73,
+        "min": -4.02,
+        "max": 107.55,
+        "range": 111.57,
+        "stdev": 49.48,
+        "values": [
+          -4.02,
+          107.55,
+          90.85,
+          76.54
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": -1.36,
+        "mean": -1.89,
+        "min": -5.3,
+        "max": 0.45,
+        "range": 5.75,
+        "stdev": 2.43,
+        "values": [
+          -1.26,
+          -1.46,
+          0.45,
+          -5.3
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": -0.21,
+        "mean": -0.85,
+        "min": -4.68,
+        "max": 1.72,
+        "range": 6.4,
+        "stdev": 2.78,
+        "values": [
+          -0.94,
+          -4.68,
+          1.72,
+          0.52
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": -33510.5,
+        "mean": -39775.25,
+        "min": -60127,
+        "max": -31953,
+        "range": 28174,
+        "stdev": 13598.97,
+        "values": [
+          -31953,
+          -32832,
+          -34189,
+          -60127
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": -32490.0,
+        "mean": -32767,
+        "min": -34200,
+        "max": -31888,
+        "range": 2312,
+        "stdev": 1020.68,
+        "values": [
+          -32220,
+          -32760,
+          -34200,
+          -31888
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": -32690.0,
+        "mean": -32962,
+        "min": -34372,
+        "max": -32096,
+        "range": 2276,
+        "stdev": 1022.52,
+        "values": [
+          -32336,
+          -33044,
+          -34372,
+          -32096
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": -33512.0,
+        "mean": -39815.75,
+        "min": -60118,
+        "max": -32121,
+        "range": 27997,
+        "stdev": 13561.98,
+        "values": [
+          -32121,
+          -32835,
+          -34189,
+          -60118
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": -32490.0,
+        "mean": -32767,
+        "min": -34200,
+        "max": -31888,
+        "range": 2312,
+        "stdev": 1020.68,
+        "values": [
+          -32220,
+          -32760,
+          -34200,
+          -31888
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": -32690.0,
+        "mean": -32962,
+        "min": -34372,
+        "max": -32096,
+        "range": 2276,
+        "stdev": 1022.52,
+        "values": [
+          -32336,
+          -33044,
+          -34372,
+          -32096
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": -1.5,
+        "mean": -40.5,
+        "min": -168,
+        "max": 9,
+        "range": 177,
+        "stdev": 85.15,
+        "values": [
+          -168,
+          -3,
+          0,
+          9
+        ]
+      }
+    },
+    "combined_minus_low_memory": {
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 22.43,
+        "mean": 23.31,
+        "min": -5.77,
+        "max": 54.15,
+        "range": 59.92,
+        "stdev": 30.18,
+        "values": [
+          -5.77,
+          44.05,
+          0.82,
+          54.15
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": 0.62,
+        "mean": 0.36,
+        "min": -1.23,
+        "max": 1.42,
+        "range": 2.65,
+        "stdev": 1.25,
+        "values": [
+          1.29,
+          -0.06,
+          1.42,
+          -1.23
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": 0.64,
+        "mean": -0.14,
+        "min": -3.83,
+        "max": 1.98,
+        "range": 5.81,
+        "stdev": 2.54,
+        "values": [
+          0.42,
+          -3.83,
+          0.86,
+          1.98
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": -1499.5,
+        "mean": -7728.75,
+        "min": -27194,
+        "max": -722,
+        "range": 26472,
+        "stdev": 12995.7,
+        "values": [
+          -722,
+          -769,
+          -2230,
+          -27194
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": -664.0,
+        "mean": -598,
+        "min": -2176,
+        "max": 1112,
+        "range": 3288,
+        "stdev": 1351.13,
+        "values": [
+          -500,
+          -828,
+          -2176,
+          1112
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": -898.0,
+        "mean": -850,
+        "min": -2432,
+        "max": 828,
+        "range": 3260,
+        "stdev": 1333.0,
+        "values": [
+          -836,
+          -960,
+          -2432,
+          828
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": -1500.5,
+        "mean": -7729.75,
+        "min": -27195,
+        "max": -723,
+        "range": 26472,
+        "stdev": 12995.63,
+        "values": [
+          -723,
+          -772,
+          -2229,
+          -27195
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": -664.0,
+        "mean": -598,
+        "min": -2176,
+        "max": 1112,
+        "range": 3288,
+        "stdev": 1351.13,
+        "values": [
+          -500,
+          -828,
+          -2176,
+          1112
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": -898.0,
+        "mean": -850,
+        "min": -2432,
+        "max": 828,
+        "range": 3260,
+        "stdev": 1333.0,
+        "values": [
+          -836,
+          -960,
+          -2432,
+          828
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": -1.0,
+        "mean": -1,
+        "min": -3,
+        "max": 1,
+        "range": 4,
+        "stdev": 1.63,
+        "values": [
+          -1,
+          -3,
+          1,
+          -1
+        ]
+      }
+    },
+    "combined_minus_native": {
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 79.65,
+        "mean": 67.72,
+        "min": 25.61,
+        "max": 85.96,
+        "range": 60.35,
+        "stdev": 28.63,
+        "values": [
+          25.61,
+          73.81,
+          85.49,
+          85.96
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": -1.51,
+        "mean": -1.62,
+        "min": -3.27,
+        "max": -0.17,
+        "range": 3.1,
+        "stdev": 1.56,
+        "values": [
+          -0.17,
+          -0.41,
+          -3.27,
+          -2.62
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": -3.9,
+        "mean": -3.97,
+        "min": -7.15,
+        "max": -0.93,
+        "range": 6.22,
+        "stdev": 2.61,
+        "values": [
+          -4.62,
+          -7.15,
+          -0.93,
+          -3.18
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": -49377.5,
+        "mean": -55320.25,
+        "min": -74788,
+        "max": -47738,
+        "range": 27050,
+        "stdev": 13017.87,
+        "values": [
+          -48578,
+          -47738,
+          -50177,
+          -74788
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": -48196.0,
+        "mean": -48276,
+        "min": -50164,
+        "max": -46548,
+        "range": 3616,
+        "stdev": 1515.45,
+        "values": [
+          -48600,
+          -47792,
+          -50164,
+          -46548
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": -48156.0,
+        "mean": -48260,
+        "min": -50176,
+        "max": -46552,
+        "range": 3624,
+        "stdev": 1523.46,
+        "values": [
+          -48576,
+          -47736,
+          -50176,
+          -46552
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": -49422.0,
+        "mean": -55340.25,
+        "min": -74789,
+        "max": -47728,
+        "range": 27061,
+        "stdev": 13004.6,
+        "values": [
+          -48678,
+          -47728,
+          -50166,
+          -74789
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": -48196.0,
+        "mean": -48276,
+        "min": -50164,
+        "max": -46548,
+        "range": 3616,
+        "stdev": 1515.45,
+        "values": [
+          -48600,
+          -47792,
+          -50164,
+          -46548
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": -48156.0,
+        "mean": -48260,
+        "min": -50176,
+        "max": -46552,
+        "range": 3624,
+        "stdev": 1523.46,
+        "values": [
+          -48576,
+          -47736,
+          -50176,
+          -46552
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": 4.5,
+        "mean": -20,
+        "min": -100,
+        "max": 11,
+        "range": 111,
+        "stdev": 53.61,
+        "values": [
+          -100,
+          10,
+          11,
+          -1
+        ]
+      }
+    },
+    "low_memory_minus_native": {
+      "confirmation_latency_ms": {
+        "count": 4,
+        "median": 31.6,
+        "mean": 44.4,
+        "min": 29.76,
+        "max": 84.67,
+        "range": 54.91,
+        "stdev": 26.86,
+        "values": [
+          31.38,
+          29.76,
+          84.67,
+          31.81
+        ]
+      },
+      "resize_redraw_latency_ms": {
+        "count": 4,
+        "median": -1.43,
+        "mean": -1.97,
+        "min": -4.69,
+        "max": -0.35,
+        "range": 4.34,
+        "stdev": 1.88,
+        "values": [
+          -1.46,
+          -0.35,
+          -4.69,
+          -1.39
+        ]
+      },
+      "exit_latency_ms": {
+        "count": 4,
+        "median": -4.18,
+        "mean": -3.83,
+        "min": -5.16,
+        "max": -1.79,
+        "range": 3.37,
+        "stdev": 1.6,
+        "values": [
+          -5.04,
+          -3.32,
+          -1.79,
+          -5.16
+        ]
+      },
+      "confirmation_pss_kb": {
+        "count": 4,
+        "median": -47725.0,
+        "mean": -47591.5,
+        "min": -47947,
+        "max": -46969,
+        "range": 978,
+        "stdev": 441.15,
+        "values": [
+          -47856,
+          -46969,
+          -47947,
+          -47594
+        ]
+      },
+      "confirmation_rss_kb": {
+        "count": 4,
+        "median": -47824.0,
+        "mean": -47678,
+        "min": -48100,
+        "max": -46964,
+        "range": 1136,
+        "stdev": 511.31,
+        "values": [
+          -48100,
+          -46964,
+          -47988,
+          -47660
+        ]
+      },
+      "confirmation_pss_anon_kb": {
+        "count": 4,
+        "median": -47560.0,
+        "mean": -47410,
+        "min": -47744,
+        "max": -46776,
+        "range": 968,
+        "stdev": 455.82,
+        "values": [
+          -47740,
+          -46776,
+          -47744,
+          -47380
+        ]
+      },
+      "settled_pss_kb": {
+        "count": 4,
+        "median": -47765.5,
+        "mean": -47610.5,
+        "min": -47955,
+        "max": -46956,
+        "range": 999,
+        "stdev": 466.88,
+        "values": [
+          -47955,
+          -46956,
+          -47937,
+          -47594
+        ]
+      },
+      "settled_rss_kb": {
+        "count": 4,
+        "median": -47824.0,
+        "mean": -47678,
+        "min": -48100,
+        "max": -46964,
+        "range": 1136,
+        "stdev": 511.31,
+        "values": [
+          -48100,
+          -46964,
+          -47988,
+          -47660
+        ]
+      },
+      "settled_pss_anon_kb": {
+        "count": 4,
+        "median": -47560.0,
+        "mean": -47410,
+        "min": -47744,
+        "max": -46776,
+        "range": 968,
+        "stdev": 455.82,
+        "values": [
+          -47740,
+          -46776,
+          -47744,
+          -47380
+        ]
+      },
+      "settled_minus_confirmation_pss_kb": {
+        "count": 4,
+        "median": 5.0,
+        "mean": -19,
+        "min": -99,
+        "max": 13,
+        "range": 112,
+        "stdev": 53.62,
+        "values": [
+          -99,
+          13,
+          10,
+          0
+        ]
+      }
+    }
+  },
+  "factorial_effects": {
+    "confirmation_latency_ms": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": -2.03,
+        "mean": 0.01,
+        "min": -29.63,
+        "max": 33.74,
+        "range": 63.37,
+        "stdev": 26.67,
+        "values": [
+          -29.63,
+          33.74,
+          5.36,
+          -9.42
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": 22.43,
+        "mean": 23.31,
+        "min": -5.77,
+        "max": 54.15,
+        "range": 59.92,
+        "stdev": 30.18,
+        "values": [
+          -5.77,
+          44.05,
+          0.82,
+          54.15
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": 42.94,
+        "mean": 44.42,
+        "min": 1.75,
+        "max": 90.03,
+        "range": 88.28,
+        "stdev": 39.79,
+        "values": [
+          1.75,
+          63.5,
+          90.03,
+          22.39
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": 79.65,
+        "mean": 67.72,
+        "min": 25.61,
+        "max": 85.96,
+        "range": 60.35,
+        "stdev": 28.63,
+        "values": [
+          25.61,
+          73.81,
+          85.49,
+          85.96
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": 17.09,
+        "mean": 23.3,
+        "min": -4.54,
+        "max": 63.57,
+        "range": 68.11,
+        "stdev": 29.24,
+        "values": [
+          23.86,
+          10.31,
+          -4.54,
+          63.57
+        ]
+      }
+    },
+    "resize_redraw_latency_ms": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": -1.07,
+        "mean": -0.28,
+        "min": -2.68,
+        "max": 3.72,
+        "range": 6.4,
+        "stdev": 2.77,
+        "values": [
+          -1.09,
+          -1.05,
+          3.72,
+          -2.68
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": 0.62,
+        "mean": 0.36,
+        "min": -1.23,
+        "max": 1.42,
+        "range": 2.65,
+        "stdev": 1.25,
+        "values": [
+          1.29,
+          -0.06,
+          1.42,
+          -1.23
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -1.98,
+        "mean": -2.25,
+        "min": -4.07,
+        "max": -0.97,
+        "range": 3.1,
+        "stdev": 1.39,
+        "values": [
+          -2.55,
+          -1.4,
+          -0.97,
+          -4.07
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": -1.51,
+        "mean": -1.62,
+        "min": -3.27,
+        "max": -0.17,
+        "range": 3.1,
+        "stdev": 1.56,
+        "values": [
+          -0.17,
+          -0.41,
+          -3.27,
+          -2.62
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": 1.22,
+        "mean": 0.63,
+        "min": -2.3,
+        "max": 2.38,
+        "range": 4.68,
+        "stdev": 2.04,
+        "values": [
+          2.38,
+          0.99,
+          -2.3,
+          1.45
+        ]
+      }
+    },
+    "exit_latency_ms": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": 3.16,
+        "mean": 3.12,
+        "min": 2.47,
+        "max": 3.7,
+        "range": 1.23,
+        "stdev": 0.66,
+        "values": [
+          3.68,
+          2.47,
+          2.65,
+          3.7
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": 0.64,
+        "mean": -0.14,
+        "min": -3.83,
+        "max": 1.98,
+        "range": 5.81,
+        "stdev": 2.54,
+        "values": [
+          0.42,
+          -3.83,
+          0.86,
+          1.98
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -1.11,
+        "mean": -0.7,
+        "min": -1.46,
+        "max": 0.86,
+        "range": 2.32,
+        "stdev": 1.08,
+        "values": [
+          -1.36,
+          -0.85,
+          0.86,
+          -1.46
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": -3.9,
+        "mean": -3.97,
+        "min": -7.15,
+        "max": -0.93,
+        "range": 6.22,
+        "stdev": 2.61,
+        "values": [
+          -4.62,
+          -7.15,
+          -0.93,
+          -3.18
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": -2.52,
+        "mean": -3.27,
+        "min": -6.3,
+        "max": -1.72,
+        "range": 4.58,
+        "stdev": 2.14,
+        "values": [
+          -3.26,
+          -6.3,
+          -1.79,
+          -1.72
+        ]
+      }
+    },
+    "confirmation_pss_kb": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": 15447.0,
+        "mean": 15545,
+        "min": 14661,
+        "max": 16625,
+        "range": 1964,
+        "stdev": 922.39,
+        "values": [
+          16625,
+          14906,
+          15988,
+          14661
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": -1499.5,
+        "mean": -7728.75,
+        "min": -27194,
+        "max": -722,
+        "range": 26472,
+        "stdev": 12995.7,
+        "values": [
+          -722,
+          -769,
+          -2230,
+          -27194
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -32011.0,
+        "mean": -32046.5,
+        "min": -32933,
+        "max": -31231,
+        "range": 1702,
+        "stdev": 697.34,
+        "values": [
+          -31231,
+          -32063,
+          -31959,
+          -32933
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": -49377.5,
+        "mean": -55320.25,
+        "min": -74788,
+        "max": -47738,
+        "range": 27050,
+        "stdev": 13017.87,
+        "values": [
+          -48578,
+          -47738,
+          -50177,
+          -74788
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": -17782.5,
+        "mean": -23273.75,
+        "min": -41855,
+        "max": -15675,
+        "range": 26180,
+        "stdev": 12432.36,
+        "values": [
+          -17347,
+          -15675,
+          -18218,
+          -41855
+        ]
+      }
+    },
+    "confirmation_rss_kb": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": 15498.0,
+        "mean": 15509,
+        "min": 14660,
+        "max": 16380,
+        "range": 1720,
+        "stdev": 798.75,
+        "values": [
+          16380,
+          15032,
+          15964,
+          14660
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": -664.0,
+        "mean": -598,
+        "min": -2176,
+        "max": 1112,
+        "range": 3288,
+        "stdev": 1351.13,
+        "values": [
+          -500,
+          -828,
+          -2176,
+          1112
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -31978.0,
+        "mean": -32169,
+        "min": -33000,
+        "max": -31720,
+        "range": 1280,
+        "stdev": 568.44,
+        "values": [
+          -31720,
+          -31932,
+          -32024,
+          -33000
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": -48196.0,
+        "mean": -48276,
+        "min": -50164,
+        "max": -46548,
+        "range": 3616,
+        "stdev": 1515.45,
+        "values": [
+          -48600,
+          -47792,
+          -50164,
+          -46548
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": -16370.0,
+        "mean": -16107,
+        "min": -18140,
+        "max": -13548,
+        "range": 4592,
+        "stdev": 1944.23,
+        "values": [
+          -16880,
+          -15860,
+          -18140,
+          -13548
+        ]
+      }
+    },
+    "confirmation_pss_anon_kb": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": 15248.0,
+        "mean": 15298,
+        "min": 14456,
+        "max": 16240,
+        "range": 1784,
+        "stdev": 860.16,
+        "values": [
+          16240,
+          14692,
+          15804,
+          14456
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": -898.0,
+        "mean": -850,
+        "min": -2432,
+        "max": 828,
+        "range": 3260,
+        "stdev": 1333.0,
+        "values": [
+          -836,
+          -960,
+          -2432,
+          828
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -32012.0,
+        "mean": -32112,
+        "min": -32924,
+        "max": -31500,
+        "range": 1424,
+        "stdev": 595.61,
+        "values": [
+          -31500,
+          -32084,
+          -31940,
+          -32924
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": -48156.0,
+        "mean": -48260,
+        "min": -50176,
+        "max": -46552,
+        "range": 3624,
+        "stdev": 1523.46,
+        "values": [
+          -48576,
+          -47736,
+          -50176,
+          -46552
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": -16364.0,
+        "mean": -16148,
+        "min": -18236,
+        "max": -13628,
+        "range": 4608,
+        "stdev": 1984.72,
+        "values": [
+          -17076,
+          -15652,
+          -18236,
+          -13628
+        ]
+      }
+    },
+    "settled_pss_kb": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": 15435.0,
+        "mean": 15524.5,
+        "min": 14671,
+        "max": 16557,
+        "range": 1886,
+        "stdev": 894.07,
+        "values": [
+          16557,
+          14893,
+          15977,
+          14671
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": -1500.5,
+        "mean": -7729.75,
+        "min": -27195,
+        "max": -723,
+        "range": 26472,
+        "stdev": 12995.63,
+        "values": [
+          -723,
+          -772,
+          -2229,
+          -27195
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -32011.5,
+        "mean": -32086,
+        "min": -32923,
+        "max": -31398,
+        "range": 1525,
+        "stdev": 629.9,
+        "values": [
+          -31398,
+          -32063,
+          -31960,
+          -32923
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": -49422.0,
+        "mean": -55340.25,
+        "min": -74789,
+        "max": -47728,
+        "range": 27061,
+        "stdev": 13004.6,
+        "values": [
+          -48678,
+          -47728,
+          -50166,
+          -74789
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": -17743.0,
+        "mean": -23254.25,
+        "min": -41866,
+        "max": -15665,
+        "range": 26201,
+        "stdev": 12452.18,
+        "values": [
+          -17280,
+          -15665,
+          -18206,
+          -41866
+        ]
+      }
+    },
+    "settled_rss_kb": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": 15498.0,
+        "mean": 15509,
+        "min": 14660,
+        "max": 16380,
+        "range": 1720,
+        "stdev": 798.75,
+        "values": [
+          16380,
+          15032,
+          15964,
+          14660
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": -664.0,
+        "mean": -598,
+        "min": -2176,
+        "max": 1112,
+        "range": 3288,
+        "stdev": 1351.13,
+        "values": [
+          -500,
+          -828,
+          -2176,
+          1112
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -31978.0,
+        "mean": -32169,
+        "min": -33000,
+        "max": -31720,
+        "range": 1280,
+        "stdev": 568.44,
+        "values": [
+          -31720,
+          -31932,
+          -32024,
+          -33000
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": -48196.0,
+        "mean": -48276,
+        "min": -50164,
+        "max": -46548,
+        "range": 3616,
+        "stdev": 1515.45,
+        "values": [
+          -48600,
+          -47792,
+          -50164,
+          -46548
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": -16370.0,
+        "mean": -16107,
+        "min": -18140,
+        "max": -13548,
+        "range": 4592,
+        "stdev": 1944.23,
+        "values": [
+          -16880,
+          -15860,
+          -18140,
+          -13548
+        ]
+      }
+    },
+    "settled_pss_anon_kb": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": 15248.0,
+        "mean": 15298,
+        "min": 14456,
+        "max": 16240,
+        "range": 1784,
+        "stdev": 860.16,
+        "values": [
+          16240,
+          14692,
+          15804,
+          14456
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": -898.0,
+        "mean": -850,
+        "min": -2432,
+        "max": 828,
+        "range": 3260,
+        "stdev": 1333.0,
+        "values": [
+          -836,
+          -960,
+          -2432,
+          828
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -32012.0,
+        "mean": -32112,
+        "min": -32924,
+        "max": -31500,
+        "range": 1424,
+        "stdev": 595.61,
+        "values": [
+          -31500,
+          -32084,
+          -31940,
+          -32924
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": -48156.0,
+        "mean": -48260,
+        "min": -50176,
+        "max": -46552,
+        "range": 3624,
+        "stdev": 1523.46,
+        "values": [
+          -48576,
+          -47736,
+          -50176,
+          -46552
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": -16364.0,
+        "mean": -16148,
+        "min": -18236,
+        "max": -13628,
+        "range": 4608,
+        "stdev": 1984.72,
+        "values": [
+          -17076,
+          -15652,
+          -18236,
+          -13628
+        ]
+      }
+    },
+    "settled_minus_confirmation_pss_kb": {
+      "dispatch_effect_default_memory": {
+        "count": 4,
+        "median": -12.0,
+        "mean": -20.5,
+        "min": -68,
+        "max": 10,
+        "range": 78,
+        "stdev": 33.33,
+        "values": [
+          -68,
+          -13,
+          -11,
+          10
+        ]
+      },
+      "dispatch_effect_low_memory": {
+        "count": 4,
+        "median": -1.0,
+        "mean": -1,
+        "min": -3,
+        "max": 1,
+        "range": 4,
+        "stdev": 1.63,
+        "values": [
+          -1,
+          -3,
+          1,
+          -1
+        ]
+      },
+      "low_memory_effect_dispatch_disabled": {
+        "count": 4,
+        "median": -0.5,
+        "mean": -39.5,
+        "min": -167,
+        "max": 10,
+        "range": 177,
+        "stdev": 85.14,
+        "values": [
+          -167,
+          0,
+          -1,
+          10
+        ]
+      },
+      "low_memory_effect_dispatch_enabled": {
+        "count": 4,
+        "median": 4.5,
+        "mean": -20,
+        "min": -100,
+        "max": 11,
+        "range": 111,
+        "stdev": 53.61,
+        "values": [
+          -100,
+          10,
+          11,
+          -1
+        ]
+      },
+      "interaction_difference_of_differences": {
+        "count": 4,
+        "median": 11.0,
+        "mean": 19.5,
+        "min": -11,
+        "max": 67,
+        "range": 78,
+        "stdev": 33.33,
+        "values": [
+          67,
+          10,
+          12,
+          -11
+        ]
+      }
+    }
+  },
+  "checks": {
+    "entry_unchanged": true,
+    "all_expected_trial_count": true,
+    "all_confirmation_observed": true,
+    "all_same_executable": true,
+    "all_libnode_mapped": true,
+    "all_addon_mapping_matches_arm": true,
+    "all_network_sandbox_active": true,
+    "all_no_credentials": true,
+    "all_fresh_isolated_home": true,
+    "all_resize_redrew_prompt": true,
+    "all_double_ctrl_c_clean_exit": true,
+    "no_trust_accepted_or_login_attempted": true,
+    "all_selection_matches_arm": true,
+    "all_preload_stats_presence_matches_arm": true,
+    "all_checks_passed": true
+  },
+  "error": null,
+  "trials": [
+    {
+      "block": 1,
+      "position": 1,
+      "order": "baselinenativecombinedlow_memory",
+      "arm": "baseline",
+      "flags": [
+        "--disable"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2917.55,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": false,
+        "expected_dispatch_addon_mapped": false,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 244132,
+        "rss_kb": 251192,
+        "pss_anon_kb": 187640,
+        "pss_file_kb": 56492
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 244300,
+        "rss_kb": 251192,
+        "pss_anon_kb": 187640,
+        "pss_file_kb": 56660
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 168,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 9.72,
+      "exit_latency_ms": 1324.19,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": false,
+        "reason": "disabled"
+      },
+      "preload_stats": null,
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 1,
+      "position": 2,
+      "order": "baselinenativecombinedlow_memory",
+      "arm": "native",
+      "flags": [],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2887.92,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": true,
+        "expected_dispatch_addon_mapped": true,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 260757,
+        "rss_kb": 267572,
+        "pss_anon_kb": 203880,
+        "pss_file_kb": 56877
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 260857,
+        "rss_kb": 267572,
+        "pss_anon_kb": 203880,
+        "pss_file_kb": 56977
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 100,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 8.63,
+      "exit_latency_ms": 1327.87,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "preload_stats": {
+        "native_calls": 55,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 294
+      },
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 1,
+      "position": 3,
+      "order": "baselinenativecombinedlow_memory",
+      "arm": "combined",
+      "flags": [
+        "--low-memory"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2913.53,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": true,
+        "expected_dispatch_addon_mapped": true,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 212179,
+        "rss_kb": 218972,
+        "pss_anon_kb": 155304,
+        "pss_file_kb": 56875
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 212179,
+        "rss_kb": 218972,
+        "pss_anon_kb": 155304,
+        "pss_file_kb": 56875
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 0,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 8.46,
+      "exit_latency_ms": 1323.25,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "preload_stats": {
+        "native_calls": 55,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 298
+      },
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 1,
+      "position": 4,
+      "order": "baselinenativecombinedlow_memory",
+      "arm": "low_memory",
+      "flags": [
+        "--disable",
+        "--low-memory"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2919.3,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": false,
+        "expected_dispatch_addon_mapped": false,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 212901,
+        "rss_kb": 219472,
+        "pss_anon_kb": 156140,
+        "pss_file_kb": 56761
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 212902,
+        "rss_kb": 219472,
+        "pss_anon_kb": 156140,
+        "pss_file_kb": 56762
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 1,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 7.17,
+      "exit_latency_ms": 1322.83,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": false,
+        "reason": "disabled"
+      },
+      "preload_stats": null,
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 2,
+      "position": 1,
+      "order": "nativelow_memorybaselinecombined",
+      "arm": "native",
+      "flags": [],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2867.35,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": true,
+        "expected_dispatch_addon_mapped": true,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 259300,
+        "rss_kb": 266088,
+        "pss_anon_kb": 202304,
+        "pss_file_kb": 56996
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 259290,
+        "rss_kb": 266088,
+        "pss_anon_kb": 202304,
+        "pss_file_kb": 56986
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": -10,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 7.27,
+      "exit_latency_ms": 1330.67,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "preload_stats": {
+        "native_calls": 55,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 294
+      },
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 2,
+      "position": 2,
+      "order": "nativelow_memorybaselinecombined",
+      "arm": "low_memory",
+      "flags": [
+        "--disable",
+        "--low-memory"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2897.11,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": false,
+        "expected_dispatch_addon_mapped": false,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 212331,
+        "rss_kb": 219124,
+        "pss_anon_kb": 155528,
+        "pss_file_kb": 56803
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 212334,
+        "rss_kb": 219124,
+        "pss_anon_kb": 155528,
+        "pss_file_kb": 56806
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 3,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 6.92,
+      "exit_latency_ms": 1327.35,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": false,
+        "reason": "disabled"
+      },
+      "preload_stats": null,
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 2,
+      "position": 3,
+      "order": "nativelow_memorybaselinecombined",
+      "arm": "baseline",
+      "flags": [
+        "--disable"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2833.61,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": false,
+        "expected_dispatch_addon_mapped": false,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 244394,
+        "rss_kb": 251056,
+        "pss_anon_kb": 187612,
+        "pss_file_kb": 56782
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 244397,
+        "rss_kb": 251056,
+        "pss_anon_kb": 187612,
+        "pss_file_kb": 56785
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 3,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 8.32,
+      "exit_latency_ms": 1328.2,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": false,
+        "reason": "disabled"
+      },
+      "preload_stats": null,
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 2,
+      "position": 4,
+      "order": "nativelow_memorybaselinecombined",
+      "arm": "combined",
+      "flags": [
+        "--low-memory"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2941.16,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": true,
+        "expected_dispatch_addon_mapped": true,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 211562,
+        "rss_kb": 218296,
+        "pss_anon_kb": 154568,
+        "pss_file_kb": 56994
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 211562,
+        "rss_kb": 218296,
+        "pss_anon_kb": 154568,
+        "pss_file_kb": 56994
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 0,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 6.86,
+      "exit_latency_ms": 1323.52,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "preload_stats": {
+        "native_calls": 55,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 298
+      },
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 3,
+      "position": 1,
+      "order": "low_memorycombinednativebaseline",
+      "arm": "low_memory",
+      "flags": [
+        "--disable",
+        "--low-memory"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2943.7,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": false,
+        "expected_dispatch_addon_mapped": false,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 212631,
+        "rss_kb": 219340,
+        "pss_anon_kb": 155844,
+        "pss_file_kb": 56787
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 212630,
+        "rss_kb": 219340,
+        "pss_anon_kb": 155844,
+        "pss_file_kb": 56786
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": -1,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 7.0,
+      "exit_latency_ms": 1324.26,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": false,
+        "reason": "disabled"
+      },
+      "preload_stats": null,
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 3,
+      "position": 2,
+      "order": "low_memorycombinednativebaseline",
+      "arm": "combined",
+      "flags": [
+        "--low-memory"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2944.52,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": true,
+        "expected_dispatch_addon_mapped": true,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 210401,
+        "rss_kb": 217164,
+        "pss_anon_kb": 153412,
+        "pss_file_kb": 56989
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 210401,
+        "rss_kb": 217164,
+        "pss_anon_kb": 153412,
+        "pss_file_kb": 56989
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 0,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 8.42,
+      "exit_latency_ms": 1325.12,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "preload_stats": {
+        "native_calls": 55,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 298
+      },
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 3,
+      "position": 3,
+      "order": "low_memorycombinednativebaseline",
+      "arm": "native",
+      "flags": [],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2859.03,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": true,
+        "expected_dispatch_addon_mapped": true,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 260578,
+        "rss_kb": 267328,
+        "pss_anon_kb": 203588,
+        "pss_file_kb": 56990
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 260567,
+        "rss_kb": 267328,
+        "pss_anon_kb": 203588,
+        "pss_file_kb": 56979
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": -11,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 11.69,
+      "exit_latency_ms": 1326.05,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "preload_stats": {
+        "native_calls": 55,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 294
+      },
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 3,
+      "position": 4,
+      "order": "low_memorycombinednativebaseline",
+      "arm": "baseline",
+      "flags": [
+        "--disable"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2853.67,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": false,
+        "expected_dispatch_addon_mapped": false,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 244590,
+        "rss_kb": 251364,
+        "pss_anon_kb": 187784,
+        "pss_file_kb": 56806
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 244590,
+        "rss_kb": 251364,
+        "pss_anon_kb": 187784,
+        "pss_file_kb": 56806
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 0,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 7.97,
+      "exit_latency_ms": 1323.4,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": false,
+        "reason": "disabled"
+      },
+      "preload_stats": null,
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 4,
+      "position": 1,
+      "order": "combinedbaselinelow_memorynative",
+      "arm": "combined",
+      "flags": [
+        "--low-memory"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2928.4,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": true,
+        "expected_dispatch_addon_mapped": true,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 184321,
+        "rss_kb": 219324,
+        "pss_anon_kb": 155548,
+        "pss_file_kb": 28773
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 184320,
+        "rss_kb": 219324,
+        "pss_anon_kb": 155548,
+        "pss_file_kb": 28772
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": -1,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 6.33,
+      "exit_latency_ms": 1323.92,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "preload_stats": {
+        "native_calls": 55,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 298
+      },
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 4,
+      "position": 2,
+      "order": "combinedbaselinelow_memorynative",
+      "arm": "baseline",
+      "flags": [
+        "--disable"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2851.86,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": false,
+        "expected_dispatch_addon_mapped": false,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 244448,
+        "rss_kb": 251212,
+        "pss_anon_kb": 187644,
+        "pss_file_kb": 56804
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 244438,
+        "rss_kb": 251212,
+        "pss_anon_kb": 187644,
+        "pss_file_kb": 56794
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": -10,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 11.63,
+      "exit_latency_ms": 1323.4,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": false,
+        "reason": "disabled"
+      },
+      "preload_stats": null,
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 4,
+      "position": 3,
+      "order": "combinedbaselinelow_memorynative",
+      "arm": "low_memory",
+      "flags": [
+        "--disable",
+        "--low-memory"
+      ],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2874.25,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": false,
+        "expected_dispatch_addon_mapped": false,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 211515,
+        "rss_kb": 218212,
+        "pss_anon_kb": 154720,
+        "pss_file_kb": 56795
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 211515,
+        "rss_kb": 218212,
+        "pss_anon_kb": 154720,
+        "pss_file_kb": 56795
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 0,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 7.56,
+      "exit_latency_ms": 1321.94,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": false,
+        "reason": "disabled"
+      },
+      "preload_stats": null,
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    },
+    {
+      "block": 4,
+      "position": 4,
+      "order": "combinedbaselinelow_memorynative",
+      "arm": "native",
+      "flags": [],
+      "fresh_home_empty_before": true,
+      "credential_keys_in_spawn_env": [],
+      "confirmation": true,
+      "accepted_trust": false,
+      "login_attempted": false,
+      "keys_sent": [
+        "C-c",
+        "C-c"
+      ],
+      "same_executable": true,
+      "confirmation_latency_ms": 2842.44,
+      "root_pid_matches_host": true,
+      "validation": {
+        "maps_readable": true,
+        "dispatch_addon_mapped": true,
+        "expected_dispatch_addon_mapped": true,
+        "addon_mapping_matches_arm": true,
+        "libnode_mapped": true,
+        "seccomp_mode": 2,
+        "no_new_privs": true,
+        "network_sandbox_active": true,
+        "credential_env_keys_in_spawn_env": [],
+        "root_environ_credential_keys": [],
+        "root_environ_home_isolated": true,
+        "no_credentials": true
+      },
+      "at_confirmation": {
+        "process_count": 1,
+        "pss_kb": 259109,
+        "rss_kb": 265872,
+        "pss_anon_kb": 202100,
+        "pss_file_kb": 57009
+      },
+      "settled_after_2s": {
+        "process_count": 1,
+        "pss_kb": 259109,
+        "rss_kb": 265872,
+        "pss_anon_kb": 202100,
+        "pss_file_kb": 57009
+      },
+      "settled_minus_confirmation": {
+        "pss_kb": 0,
+        "rss_kb": 0,
+        "pss_anon_kb": 0
+      },
+      "resize_redrew_prompt": true,
+      "resize_redraw_latency_ms": 8.95,
+      "exit_latency_ms": 1327.1,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "preload_stats": {
+        "native_calls": 55,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 294
+      },
+      "selection_matches_arm": true,
+      "preload_stats_matches_arm": true,
+      "clean_exit": true
+    }
+  ]
+}

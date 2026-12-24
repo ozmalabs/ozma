@@ -1,0 +1,35 @@
+{
+  "suite": "equivalence",
+  "ok": true,
+  "checks": 680591,
+  "cases": 78,
+  "categories": [
+    "differential-js"
+  ],
+  "node": "24.22.1",
+  "napi": "10",
+  "capabilities": {
+    "module_api_version": 10,
+    "external_string_latin1": true,
+    "synthetic_fixture": "pty_engine24.synthetic_reply",
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536,
+    "max_live_bytes": 41943040,
+    "max_live_strings": 4096
+  },
+  "final_stats": {
+    "live_bytes": 0,
+    "live_strings": 0,
+    "max_live_bytes": 41943040,
+    "max_live_strings": 4096,
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536,
+    "total_generated": 78,
+    "total_generated_bytes": 677956,
+    "total_released": 78,
+    "copied_events": 0
+  },
+  "error": null
+}

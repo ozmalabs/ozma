@@ -1,0 +1,54 @@
+{
+  "suite": "lifetime",
+  "ok": true,
+  "checks": 7831,
+  "categories": [
+    "retained-650-copy-accounting",
+    "bounded-8-copy-accounting",
+    "final-accounting"
+  ],
+  "retained_650": {
+    "retention": "retained",
+    "turns": 650,
+    "lines": 1000,
+    "output_bytes": 33726400,
+    "max_reply_bytes": 52056,
+    "peak_temp_box_bytes": 52056,
+    "live_box_bytes_end": 0,
+    "copy_calls_delta": 650,
+    "total_copied_bytes_delta": 33726400,
+    "generated_delta": 650,
+    "released_delta": 650,
+    "calls": 650
+  },
+  "bounded_8": {
+    "retention": "bounded",
+    "turns": 650,
+    "lines": 1000,
+    "output_bytes": 33726400,
+    "max_reply_bytes": 52056,
+    "peak_temp_box_bytes": 52056,
+    "live_box_bytes_end": 0,
+    "copy_calls_delta": 650,
+    "total_copied_bytes_delta": 33726400,
+    "generated_delta": 650,
+    "released_delta": 650,
+    "calls": 650
+  },
+  "final_copy_stats": {
+    "live_box_bytes": 0,
+    "live_box_strings": 0,
+    "peak_temp_box_bytes": 52056,
+    "copy_calls": 1300,
+    "total_copied_bytes": 67452800,
+    "total_generated": 1300,
+    "total_generated_bytes": 67452800,
+    "total_released": 1300,
+    "copied_events": 0,
+    "max_live_bytes": 41943040,
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536
+  },
+  "error": null
+}

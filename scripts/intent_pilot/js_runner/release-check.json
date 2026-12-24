@@ -1,0 +1,9 @@
+{
+  "archive_sha256": "038f8946ac7233ad0ce33ddb5a8a6820fc66f10f7a7cfa38b67c57e0db614614",
+  "source_files": 61,
+  "runs": 9,
+  "output_sha256": {
+    "--version": "2805afb8326a92b1bdbe206d4c03e0a7a06defb1bd2b7041af1a02d9e0c45606",
+    "--help": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33"
+  }
+}

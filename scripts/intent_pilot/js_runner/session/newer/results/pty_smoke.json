@@ -1,0 +1,146 @@
+{
+  "all_prompt_markers_in_requests": true,
+  "all_turns_one_request": true,
+  "all_visible_markers_seen": true,
+  "arm": "default",
+  "arm_limit_seconds": 1080,
+  "baseline_memory": {
+    "processes": 2,
+    "pss_anon_kib": 220216,
+    "pss_file_kib": 52318,
+    "pss_kib": 272534,
+    "rss_kib": 352788
+  },
+  "checkpoints": [
+    {
+      "elapsed_s": 6.588,
+      "processes": 2,
+      "pss_kib": 371509,
+      "request_total": 3,
+      "rss_kib": 451740,
+      "turn": 2,
+      "turns_completed": 3
+    }
+  ],
+  "close": {
+    "clean": true,
+    "eof_seen": true,
+    "exit_status": 0,
+    "method": "/exit",
+    "signal": null
+  },
+  "completed": true,
+  "copilot_version": "1.0.63",
+  "credentials": {
+    "github_token_env": false,
+    "provider_api_key_env": false,
+    "provider_bearer_token_env": false
+  },
+  "elapsed_s": 6.848,
+  "entry": "official index.js",
+  "failure": null,
+  "first_marker": "ENDREPLY0000",
+  "host": "embedded ozma-js",
+  "last_marker": "ENDREPLY0002",
+  "last_turn_pss_kib": 371509,
+  "lines_per_response": 1000,
+  "model": "claude-sonnet-4.6",
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "node_options": [],
+  "peak_pss_kib": 371509,
+  "peak_rss_kib": 451740,
+  "provider": "documented BYOK anthropic loopback",
+  "provider_limits_env": {
+    "max_output_tokens": 32000,
+    "max_prompt_tokens": 100000000
+  },
+  "request_count_expected": 3,
+  "request_count_observed": 3,
+  "request_count_ok": true,
+  "row_fields": [
+    "turn",
+    "marker",
+    "visible",
+    "new_requests",
+    "request_total",
+    "request_bytes",
+    "prompt_marker_in_request",
+    "pss_kib",
+    "pss_anon_kib",
+    "pss_file_kib",
+    "rss_kib",
+    "processes"
+  ],
+  "rows": [
+    [
+      0,
+      "ENDREPLY0000",
+      true,
+      1,
+      1,
+      56483,
+      true,
+      315105,
+      254400,
+      60705,
+      392632,
+      2
+    ],
+    [
+      1,
+      "ENDREPLY0001",
+      true,
+      1,
+      2,
+      109871,
+      true,
+      356160,
+      298036,
+      58124,
+      436268,
+      2
+    ],
+    [
+      2,
+      "ENDREPLY0002",
+      true,
+      1,
+      3,
+      163259,
+      true,
+      371509,
+      313508,
+      58001,
+      451740,
+      2
+    ]
+  ],
+  "settle_s": 0.02,
+  "slug": "default",
+  "timed_out": false,
+  "tool_grants": [],
+  "turns_completed": 3,
+  "turns_requested": 3,
+  "unexpected_requests": 0,
+  "visible_markers_checked": 3,
+  "workspace": {
+    "disposable_cleaned": true,
+    "empty_at_start": true,
+    "home_files_created": 8,
+    "session_only_folder_confirmation": true,
+    "trusted_folder_persisted": false,
+    "workdir_unchanged": true
+  }
+}

@@ -1,0 +1,70 @@
+[
+  {
+    "browser_version": "146.0.1",
+    "checks": {
+      "altered_differs": true,
+      "altered_dom_text_differs": true,
+      "anchor_preserved": {
+        "altered": true,
+        "minified": true,
+        "original": true,
+        "renamed": true
+      },
+      "original_renamed_equal": true
+    },
+    "engine": "firefox",
+    "minified": {
+      "bytes": 898,
+      "digest": "sha256:82f985c71704a82057cfbd9f4d19471db3e7f212e26f397f3ed04c4e0ecbb7c6",
+      "equivalent_on_fixture": true,
+      "esbuild": "0.25.12"
+    },
+    "ok": true,
+    "source_digests": {
+      "altered": "sha256:d86f50b215c603f256a23122f99a1813171e33324e6a3da6b6be3e83b35eb408",
+      "original": "sha256:55c761b41940e981b51d57f5fbf4cc8656614ec62cbda077733103747a9c39b9",
+      "renamed": "sha256:ea128d1f3f6e9a9d5fb010ee61beae45977f8567c6d1c1d925dc6d4f66194160"
+    },
+    "steps": [
+      "open",
+      "older",
+      "events",
+      "switch_b",
+      "return_a"
+    ]
+  },
+  {
+    "browser_version": "159.0.8154.6",
+    "checks": {
+      "altered_differs": true,
+      "altered_dom_text_differs": true,
+      "anchor_preserved": {
+        "altered": true,
+        "minified": true,
+        "original": true,
+        "renamed": true
+      },
+      "original_renamed_equal": true
+    },
+    "engine": "chromium",
+    "minified": {
+      "bytes": 898,
+      "digest": "sha256:82f985c71704a82057cfbd9f4d19471db3e7f212e26f397f3ed04c4e0ecbb7c6",
+      "equivalent_on_fixture": true,
+      "esbuild": "0.25.12"
+    },
+    "ok": true,
+    "source_digests": {
+      "altered": "sha256:d86f50b215c603f256a23122f99a1813171e33324e6a3da6b6be3e83b35eb408",
+      "original": "sha256:55c761b41940e981b51d57f5fbf4cc8656614ec62cbda077733103747a9c39b9",
+      "renamed": "sha256:ea128d1f3f6e9a9d5fb010ee61beae45977f8567c6d1c1d925dc6d4f66194160"
+    },
+    "steps": [
+      "open",
+      "older",
+      "events",
+      "switch_b",
+      "return_a"
+    ]
+  }
+]

@@ -1,0 +1,27 @@
+{
+  "suite": "python_fixture",
+  "ok": true,
+  "cases": 40,
+  "turns": [
+    0,
+    1,
+    7,
+    12,
+    42,
+    99,
+    100,
+    649,
+    999,
+    9999
+  ],
+  "lines": [
+    0,
+    1,
+    10,
+    1000
+  ],
+  "exact_bytes_match": true,
+  "max_reply_bytes": 53056,
+  "max_reply_sha256": "f58d61fdd60a2d205bfc55b166a5e5f1f402da55187c0b961ed9294c8f3d7f0c",
+  "error": null
+}

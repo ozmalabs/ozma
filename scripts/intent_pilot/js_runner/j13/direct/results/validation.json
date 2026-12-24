@@ -1,0 +1,26 @@
+{
+  "suite": "validation",
+  "ok": true,
+  "turns": 650,
+  "lines": 1000,
+  "checks": 1950,
+  "distinct_hashes": 650,
+  "viewport_units": 1920,
+  "content_ok": true,
+  "stock_join_equal": true,
+  "stock_buffer_equal": true,
+  "final_stats": {
+    "live_bytes": 0,
+    "live_strings": 0,
+    "max_live_bytes": 41943040,
+    "max_live_strings": 4096,
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536,
+    "total_generated": 650,
+    "total_generated_bytes": 33726400,
+    "total_released": 650,
+    "copied_events": 0
+  },
+  "error": null
+}

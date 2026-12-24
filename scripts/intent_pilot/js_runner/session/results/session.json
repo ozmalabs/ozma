@@ -1,0 +1,503 @@
+{
+  "hosts": {
+    "bun": {
+      "runtime": "1.5.0",
+      "scenarios": {
+        "help": {
+          "--help": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 4789,
+            "stdout_sha256": "95a900eae40e274e6bc90626e364bf7b52ed2744acf01179526539dc1504c209",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "--version": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 26,
+            "stdout_sha256": "97026814af30d04a97b9fd9478632bd4b7766f35c64bced237e2f3fd2eff2aa7",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help commands": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 2016,
+            "stdout_sha256": "6617be0f1f43255ca21e19e842e053db8eb183b0dcf32285a9e8a97bd968f2a3",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help config": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1808,
+            "stdout_sha256": "281b1ee763003643dbda33205c34120da6b2e710291978cc516cbd7208fd11e0",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help environment": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1202,
+            "stdout_sha256": "88f8d162c429dc96825770522f3a652d65964923012d0e34e89256ac7c618723",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help logging": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 427,
+            "stdout_sha256": "7c9690515227ce1908a47407e161d033c1420def4e0c5a30dc4e0367626120d1",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help permissions": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1671,
+            "stdout_sha256": "e78da6f96092f1b988cd9a2e2b326f63ffb0d3dc418dc6c9c21b38014dd927f8",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          }
+        },
+        "interrupt_exit": {
+          "disposable_cleaned": true,
+          "eof_seen": true,
+          "exit_status": 0,
+          "home_files_created": 4,
+          "interrupts_to_exit": 2,
+          "shutdown_text_seen": true,
+          "signal": null,
+          "trusted_folder_persisted": false,
+          "workdir_unchanged": true,
+          "zero_code_changes_reported": true,
+          "zero_premium_requests_reported": true
+        },
+        "startup_decline": {
+          "decline": {
+            "eof_seen": true,
+            "exit_status": 1,
+            "input": "3",
+            "signal": null
+          },
+          "disposable_cleaned": true,
+          "home_files_created": 4,
+          "resize": {
+            "pty_dimensions": [
+              32,
+              100
+            ],
+            "redrew_prompt": true,
+            "redrew_trust_question": true,
+            "requested_dimensions": [
+              32,
+              100
+            ]
+          },
+          "startup": {
+            "banner_seen": true,
+            "confirm_instruction_seen": true,
+            "trust_heading_seen": true,
+            "trust_option_no_escape": true,
+            "trust_option_remember": true,
+            "trust_option_yes": true,
+            "trust_question_seen": true,
+            "version_commit_seen": true
+          },
+          "trusted_folder_persisted": false,
+          "workdir_unchanged": true
+        }
+      }
+    },
+    "node": {
+      "runtime": "v22.22.0",
+      "scenarios": {
+        "help": {
+          "--help": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 4789,
+            "stdout_sha256": "95a900eae40e274e6bc90626e364bf7b52ed2744acf01179526539dc1504c209",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "--version": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 26,
+            "stdout_sha256": "97026814af30d04a97b9fd9478632bd4b7766f35c64bced237e2f3fd2eff2aa7",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help commands": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 2016,
+            "stdout_sha256": "6617be0f1f43255ca21e19e842e053db8eb183b0dcf32285a9e8a97bd968f2a3",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help config": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1808,
+            "stdout_sha256": "281b1ee763003643dbda33205c34120da6b2e710291978cc516cbd7208fd11e0",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help environment": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1202,
+            "stdout_sha256": "88f8d162c429dc96825770522f3a652d65964923012d0e34e89256ac7c618723",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help logging": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 427,
+            "stdout_sha256": "7c9690515227ce1908a47407e161d033c1420def4e0c5a30dc4e0367626120d1",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help permissions": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1671,
+            "stdout_sha256": "e78da6f96092f1b988cd9a2e2b326f63ffb0d3dc418dc6c9c21b38014dd927f8",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          }
+        },
+        "interrupt_exit": {
+          "disposable_cleaned": true,
+          "eof_seen": true,
+          "exit_status": 0,
+          "home_files_created": 3,
+          "interrupts_to_exit": 2,
+          "shutdown_text_seen": true,
+          "signal": null,
+          "trusted_folder_persisted": false,
+          "workdir_unchanged": true,
+          "zero_code_changes_reported": true,
+          "zero_premium_requests_reported": true
+        },
+        "startup_decline": {
+          "decline": {
+            "eof_seen": true,
+            "exit_status": 1,
+            "input": "3",
+            "signal": null
+          },
+          "disposable_cleaned": true,
+          "home_files_created": 3,
+          "resize": {
+            "pty_dimensions": [
+              32,
+              100
+            ],
+            "redrew_prompt": true,
+            "redrew_trust_question": true,
+            "requested_dimensions": [
+              32,
+              100
+            ]
+          },
+          "startup": {
+            "banner_seen": true,
+            "confirm_instruction_seen": true,
+            "trust_heading_seen": true,
+            "trust_option_no_escape": true,
+            "trust_option_remember": true,
+            "trust_option_yes": true,
+            "trust_question_seen": true,
+            "version_commit_seen": true
+          },
+          "trusted_folder_persisted": false,
+          "workdir_unchanged": true
+        }
+      }
+    },
+    "ozma": {
+      "runtime": "v22.22.3",
+      "scenarios": {
+        "help": {
+          "--help": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 4789,
+            "stdout_sha256": "95a900eae40e274e6bc90626e364bf7b52ed2744acf01179526539dc1504c209",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "--version": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 26,
+            "stdout_sha256": "97026814af30d04a97b9fd9478632bd4b7766f35c64bced237e2f3fd2eff2aa7",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help commands": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 2016,
+            "stdout_sha256": "6617be0f1f43255ca21e19e842e053db8eb183b0dcf32285a9e8a97bd968f2a3",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help config": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1808,
+            "stdout_sha256": "281b1ee763003643dbda33205c34120da6b2e710291978cc516cbd7208fd11e0",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help environment": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1202,
+            "stdout_sha256": "88f8d162c429dc96825770522f3a652d65964923012d0e34e89256ac7c618723",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help logging": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 427,
+            "stdout_sha256": "7c9690515227ce1908a47407e161d033c1420def4e0c5a30dc4e0367626120d1",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          },
+          "help permissions": {
+            "clean_exit": true,
+            "disposable_cleaned": true,
+            "exit_status": 0,
+            "signal": null,
+            "stdout_bytes": 1671,
+            "stdout_sha256": "e78da6f96092f1b988cd9a2e2b326f63ffb0d3dc418dc6c9c21b38014dd927f8",
+            "trust_prompt_seen": false,
+            "workdir_unchanged": true
+          }
+        },
+        "interrupt_exit": {
+          "disposable_cleaned": true,
+          "eof_seen": true,
+          "exit_status": 0,
+          "home_files_created": 3,
+          "interrupts_to_exit": 2,
+          "shutdown_text_seen": true,
+          "signal": null,
+          "trusted_folder_persisted": false,
+          "workdir_unchanged": true,
+          "zero_code_changes_reported": true,
+          "zero_premium_requests_reported": true
+        },
+        "startup_decline": {
+          "decline": {
+            "eof_seen": true,
+            "exit_status": 1,
+            "input": "3",
+            "signal": null
+          },
+          "disposable_cleaned": true,
+          "home_files_created": 3,
+          "resize": {
+            "pty_dimensions": [
+              32,
+              100
+            ],
+            "redrew_prompt": true,
+            "redrew_trust_question": true,
+            "requested_dimensions": [
+              32,
+              100
+            ]
+          },
+          "startup": {
+            "banner_seen": true,
+            "confirm_instruction_seen": true,
+            "trust_heading_seen": true,
+            "trust_option_no_escape": true,
+            "trust_option_remember": true,
+            "trust_option_yes": true,
+            "trust_question_seen": true,
+            "version_commit_seen": true
+          },
+          "trusted_folder_persisted": false,
+          "workdir_unchanged": true
+        }
+      }
+    }
+  },
+  "limits": [
+    "No GitHub account, token, login, model provider or inference request was used.",
+    "Documented 0.0.369 CLI options, environment variables, configuration settings, interactive commands and README expose only GitHub login/token authentication and fixed GitHub models; no custom provider, base URL or account-free mode is documented.",
+    "Interactive session parity stops at the folder-trust screen. No folder was trusted, no tool was approved and no shell, edit or model action was exercised.",
+    "Help parity covers --help, --version and the documented help topics; /help inside an authenticated interactive session was not exercised.",
+    "Network denial is enforced for this probe by a private user/network namespace with only loopback and no default route; it is not a production sandbox claim for Copilot.",
+    "Startup, PTY and no-mutation parity cover this pinned Linux x86-64 JavaScript package on Node 22.22.0, Bun 1.5.0 and embedded libnode 22.22.3 (ABI 127); they do not establish full application parity, performance or update compatibility.",
+    "The package is a pre-release preview and its own terms apply; no GitHub software or runtime is redistributed here."
+  ],
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "package": {
+    "commit": "83653a1",
+    "entry_sha256": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "entry_unchanged": true,
+    "file_count": 106,
+    "name": "@github/copilot",
+    "package_tree_sha256": "16cfb91d707758a040885c05f2cfa5c4fe9f2f01f0b0c8ebb14f7c11617f31ab",
+    "package_tree_sha256_after": "16cfb91d707758a040885c05f2cfa5c4fe9f2f01f0b0c8ebb14f7c11617f31ab",
+    "unchanged": true,
+    "version": "0.0.369"
+  },
+  "parity": {
+    "all_required": true,
+    "help": true,
+    "help_bytes": true,
+    "interrupt_exit": true,
+    "no_mutation": true,
+    "startup_decline": true
+  },
+  "pilot": "J5/J9 interactive session feasibility",
+  "provider_capability": {
+    "account_free_loopback_provider": false,
+    "auth_env_names": [
+      "COPILOT_GITHUB_TOKEN",
+      "GH_TOKEN",
+      "GITHUB_TOKEN"
+    ],
+    "authentication_required": true,
+    "cli_provider_or_endpoint_flag": false,
+    "conclusion": "not supported by documented 0.0.369 features",
+    "config_provider_settings": [],
+    "documented_config_settings": [
+      "auto_update",
+      "banner",
+      "beep",
+      "custom_agents.default_local_only",
+      "log_level",
+      "model",
+      "parallel_tool_execution",
+      "render_markdown",
+      "screen_reader",
+      "stream",
+      "theme",
+      "trusted_folders"
+    ],
+    "documented_env_names": [
+      "COLORFGBG",
+      "COPILOT_ALLOW_ALL",
+      "COPILOT_AUTO_UPDATE",
+      "COPILOT_CUSTOM_INSTRUCTIONS_DIRS",
+      "COPILOT_MODEL",
+      "COPILOT_GITHUB_TOKEN",
+      "GH_TOKEN",
+      "GITHUB_TOKEN",
+      "USE_BUILTIN_RIPGREP",
+      "XDG_CONFIG_HOME",
+      "XDG_STATE_HOME"
+    ],
+    "documented_from": [
+      "copilot --help",
+      "copilot help environment",
+      "copilot help config",
+      "copilot help commands",
+      "package README.md"
+    ],
+    "documented_models": [
+      "claude-sonnet-4.5",
+      "claude-haiku-4.5",
+      "claude-opus-4.5",
+      "claude-sonnet-4",
+      "gpt-5.1-codex-max",
+      "gpt-5.1-codex",
+      "gpt-5.2",
+      "gpt-5.1",
+      "gpt-5",
+      "gpt-5.1-codex-mini",
+      "gpt-5-mini",
+      "gpt-4.1",
+      "gemini-3-pro-preview"
+    ],
+    "env_provider_or_endpoint_vars": [],
+    "interactive_login_command_documented": true,
+    "interactive_provider_test": "not possible without account/token",
+    "provider_mechanism_documented": false,
+    "readme_documents_loopback_or_custom_provider": false,
+    "readme_requires_active_subscription": true
+  },
+  "requirements": {
+    "ambient_user_home_used": false,
+    "clean_exit_tested": true,
+    "credentials_used": false,
+    "documented_account_free_loopback_provider": false,
+    "external_network_allowed": false,
+    "interactive_provider_test_performed": false,
+    "login_attempted": false,
+    "network_denial_enforced": true,
+    "no_mutation_verified": true,
+    "provider_test_skipped_reason": "not supported by documented 0.0.369 features",
+    "pty_help_tested": true,
+    "pty_interrupt_tested": true,
+    "pty_resize_tested": true,
+    "pty_startup_tested": true,
+    "pty_trust_decline_tested": true
+  },
+  "scope": "Unmodified @github/copilot 0.0.369 JavaScript entry in disposable PTYs across Node, Bun and ozma-js; documented provider capability, real startup/trust-decline/help/resize/interrupt/clean-exit and no-mutation parity."
+}

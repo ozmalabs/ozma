@@ -1,0 +1,61 @@
+{
+  "suite": "qualify",
+  "ok": true,
+  "checks": 9819,
+  "categories": [
+    "no-writable-mapping",
+    "primitive-equivalence",
+    "stats-invariants",
+    "range-and-handle-validation",
+    "invalid-backing-files",
+    "lifetime-and-finalization"
+  ],
+  "cases": [
+    "ascii",
+    "mixed_utf16",
+    "lone_high",
+    "lone_low",
+    "reversed_pair",
+    "combining_rtl",
+    "json_valid",
+    "json_bad",
+    "uri_space",
+    "uri_bad_percent",
+    "uri_lone_surrogate",
+    "text_with_lines",
+    "line",
+    "large_page_boundary"
+  ],
+  "node": "24.22.1",
+  "napi": "10",
+  "capabilities": {
+    "module_api_version": 10,
+    "external_string_utf16": true,
+    "sealed_memfd": true,
+    "required_seals": 15,
+    "max_backing_bytes": 268435456,
+    "max_range_units": 33554432,
+    "max_live_sealed_bytes": 100663296,
+    "max_live_backings": 64
+  },
+  "global_after_lifetime": {
+    "open_handles": 0,
+    "live_backings": 0,
+    "mapped_bytes": 0,
+    "total_backings": 4,
+    "unmapped_backings": 4,
+    "sealed_copy_bytes": 715196,
+    "strings": 18,
+    "external": 18,
+    "copied": 0,
+    "copied_units": 0,
+    "finalized": 18,
+    "live_external": 0,
+    "from_string_calls": 0,
+    "from_string_external": 0,
+    "from_string_fallbacks_capacity": 0,
+    "from_string_fallbacks_error": 0,
+    "from_string_empty": 0,
+    "from_string_copied_bytes": 0
+  }
+}

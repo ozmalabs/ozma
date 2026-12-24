@@ -1,0 +1,12 @@
+[package]
+name = "strings_napi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "strings_napi"
+crate-type = ["cdylib"]
+
+[dependencies]
+strings_residency = { path = ".." }

@@ -1,0 +1,224 @@
+{
+  "ok": true,
+  "validator": [
+    "ocelot/runners/component_host/target/release/component_contract"
+  ],
+  "accepted_examples": [
+    {
+      "label": "minimal",
+      "input": "{\"op\":\"shutdown\"}\n",
+      "lines": 1,
+      "stdout_sha256": "c9801b319df79e7ffc1bce7fbf0956a2f7b634483a50a9b7099407f56047ea91"
+    },
+    {
+      "label": "full",
+      "input": "{\"op\":\"ready\"}\n{\"op\":\"snapshot\"}\n{\"op\":\"add\",\"key\":\"k.01-a\",\"seq\":1,\"value\":-9007199254740991}\n{\"op\":\"set\",\"key\":\"k.01-a\",\"seq\":2,\"value\":9007199254740991}\n{\"op\":\"get\",\"key\":\"k.01-a\"}\n{\"op\":\"del\",\"key\":\"k.01-a\",\"seq\":3}\n{\"op\":\"get\",\"key\":\"k.01-a\"}\n{\"op\":\"shutdown\"}\n",
+      "lines": 8,
+      "stdout_sha256": "6b52927c8010f83ad016c9a960a0830dfde3315ed3f5b57b8c5771779afa7952"
+    }
+  ],
+  "workloads": [
+    {
+      "seed": 201,
+      "input_lines": 901,
+      "input_bytes": 36015,
+      "input_sha256": "91c6257c0e70f3a5893de3dd7116663e4b45c574b7cb22104a88d54e4570e410",
+      "stdout_sha256": "74867b2365241b075926a07836e293aad608877c7db9857f2ce54daf77ac4c2a",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 134,
+        "del": 122,
+        "get": 116,
+        "ready": 80,
+        "set": 337,
+        "shutdown": 1,
+        "snapshot": 111
+      }
+    },
+    {
+      "seed": 302,
+      "input_lines": 901,
+      "input_bytes": 36240,
+      "input_sha256": "866c91a0507f02712d568075aecc7dcb4dc01a9dc5596d40ff6156063c218304",
+      "stdout_sha256": "6505c29de79361350e2a64827ca00a055f80870818bb9a19a3345916fc6016f8",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 140,
+        "del": 128,
+        "get": 134,
+        "ready": 82,
+        "set": 333,
+        "shutdown": 1,
+        "snapshot": 83
+      }
+    },
+    {
+      "seed": 405,
+      "input_lines": 901,
+      "input_bytes": 35921,
+      "input_sha256": "e6a7c9c496d5cfae550980b5de1bbbf14963e6eb380f8d14b95dede7371de844",
+      "stdout_sha256": "117bbf5c19a4500526e249e44ca5b7d9e7a864a244a1a4cb7402d1f20b803686",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 159,
+        "del": 147,
+        "get": 125,
+        "ready": 81,
+        "set": 281,
+        "shutdown": 1,
+        "snapshot": 107
+      }
+    },
+    {
+      "seed": 508,
+      "input_lines": 901,
+      "input_bytes": 36343,
+      "input_sha256": "6bebe8e95a2a908e492e1d9c0232f699b6400c2ac0c8fec40fb0be32599c0c5f",
+      "stdout_sha256": "b2c4c1ebbea7059d2a4772c13a87645e30989777bf871a58e5343df11a4e646f",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 118,
+        "del": 106,
+        "get": 135,
+        "ready": 77,
+        "set": 354,
+        "shutdown": 1,
+        "snapshot": 110
+      }
+    },
+    {
+      "seed": 610,
+      "input_lines": 901,
+      "input_bytes": 35300,
+      "input_sha256": "4cf778411fe4fff798be304b1b7aaaf8e9741cef0c238601864c5264509a85bf",
+      "stdout_sha256": "35fc582382aed1a34b351f5fbb16954b6cdcf2467489d267413193b72c9a4139",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 145,
+        "del": 137,
+        "get": 134,
+        "ready": 80,
+        "set": 288,
+        "shutdown": 1,
+        "snapshot": 116
+      }
+    },
+    {
+      "seed": 711,
+      "input_lines": 901,
+      "input_bytes": 36804,
+      "input_sha256": "e9eb0679c0c91ba0d221bd50032712e315f490a3121e2a731539e70a8e3a1dda",
+      "stdout_sha256": "b3554d64f56b35668ccad5fd7f6f14f1b8af5830160a00cc56fbb760e9bcc2a0",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 142,
+        "del": 130,
+        "get": 134,
+        "ready": 57,
+        "set": 328,
+        "shutdown": 1,
+        "snapshot": 109
+      }
+    },
+    {
+      "seed": 812,
+      "input_lines": 901,
+      "input_bytes": 35822,
+      "input_sha256": "e8595f1d09f33aeb1cbed60f58d66e5ff4b4f9060530c7cb7019f7f66df596c0",
+      "stdout_sha256": "74444f18a86e6e5335ef7a847c8d0540fc3c5c9730c010cebd93ebc9138a80d4",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 143,
+        "del": 134,
+        "get": 151,
+        "ready": 70,
+        "set": 297,
+        "shutdown": 1,
+        "snapshot": 105
+      }
+    },
+    {
+      "seed": 913,
+      "input_lines": 901,
+      "input_bytes": 35036,
+      "input_sha256": "5a48c056e9f116a7e27216b3d513dcb05cac9bfe2041b49f8776e805062d1fa7",
+      "stdout_sha256": "83205f458a18356de1e7a8521f2738d9d70ca8662b73ab3f563e8f7eef2b986b",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 133,
+        "del": 122,
+        "get": 156,
+        "ready": 82,
+        "set": 301,
+        "shutdown": 1,
+        "snapshot": 106
+      }
+    },
+    {
+      "seed": 1014,
+      "input_lines": 901,
+      "input_bytes": 36246,
+      "input_sha256": "186c00aa72f5698fbcd7ebfc8d2696fac75a51a2514a4fac0430f4265b62aee9",
+      "stdout_sha256": "85030b5cf14533a301b148dc93f12eb77fe0be6bc9affb9e661286e8a02cd0c4",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 137,
+        "del": 127,
+        "get": 125,
+        "ready": 82,
+        "set": 328,
+        "shutdown": 1,
+        "snapshot": 101
+      }
+    },
+    {
+      "seed": 1115,
+      "input_lines": 901,
+      "input_bytes": 35666,
+      "input_sha256": "c0bff7d51916c4fdd6a9569e83ccfb2bcdc3aae4e8cb98151d603b033fdfe3c7",
+      "stdout_sha256": "325215e9cf18e3f4c7542c75b155b94554a70ccd016424cda19739ce8064889b",
+      "node_rust_equal": true,
+      "counts": {
+        "add": 145,
+        "del": 134,
+        "get": 128,
+        "ready": 82,
+        "set": 306,
+        "shutdown": 1,
+        "snapshot": 105
+      }
+    }
+  ],
+  "rejected_controls": [
+    "empty",
+    "active_keys",
+    "missing_shutdown",
+    "shutdown_not_last",
+    "duplicate_shutdown",
+    "duplicate_field",
+    "whitespace",
+    "trailing_space",
+    "field_order",
+    "unknown_op",
+    "unknown_field",
+    "missing_field",
+    "bad_key_char",
+    "empty_key",
+    "key_too_long",
+    "bad_json",
+    "leading_zero",
+    "negative_zero",
+    "float_value",
+    "escaped_key",
+    "crlf",
+    "no_final_lf",
+    "empty_line",
+    "seq_mismatch",
+    "duplicate_add",
+    "missing_set",
+    "missing_del",
+    "value_overflow",
+    "line_too_long",
+    "input_too_large"
+  ]
+}

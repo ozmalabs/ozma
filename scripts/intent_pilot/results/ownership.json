@@ -1,0 +1,153 @@
+{
+  "links": [
+    {
+      "callbacks": [],
+      "enclosing": 20,
+      "export": "OzmaWindowState",
+      "host_binding": 10,
+      "method": "create",
+      "site": 41
+    },
+    {
+      "callbacks": [],
+      "enclosing": 20,
+      "export": "OzmaMessageList",
+      "host_binding": 10,
+      "method": "create",
+      "site": 61
+    },
+    {
+      "enclosing": 83,
+      "factory": 41,
+      "method": "select",
+      "site": 98
+    },
+    {
+      "enclosing": 83,
+      "factory": 61,
+      "method": "render",
+      "site": 109
+    },
+    {
+      "callbacks": [
+        {
+          "argument": 1,
+          "target": 83
+        }
+      ],
+      "enclosing": 20,
+      "export": "OzmaPager",
+      "host_binding": 10,
+      "method": "create",
+      "site": 137
+    },
+    {
+      "enclosing": 20,
+      "factory": 137,
+      "method": "render",
+      "site": 153
+    },
+    {
+      "enclosing": 187,
+      "factory": 41,
+      "method": "current",
+      "site": 202
+    }
+  ],
+  "callback_chain": [
+    [
+      "OzmaWindowState",
+      "select"
+    ],
+    [
+      "OzmaMessageList",
+      "render"
+    ]
+  ],
+  "ownership": {
+    "message-list": [
+      {
+        "owner": "local",
+        "site": 423,
+        "target": 22
+      },
+      {
+        "owner": "local",
+        "site": 456,
+        "target": 210
+      },
+      {
+        "owner": "local",
+        "site": 464,
+        "target": 384
+      },
+      {
+        "owner": "local",
+        "site": 470,
+        "target": 288
+      },
+      {
+        "owner": "local",
+        "site": 480,
+        "target": 384
+      }
+    ],
+    "pager": [
+      {
+        "owner": "local",
+        "site": 529,
+        "target": 393
+      },
+      {
+        "owner": "external",
+        "site": 546,
+        "target": null
+      },
+      {
+        "owner": "local",
+        "site": 576,
+        "target": 490
+      },
+      {
+        "owner": "local",
+        "site": 607,
+        "target": 490
+      },
+      {
+        "owner": "local",
+        "site": 634,
+        "target": 22
+      },
+      {
+        "owner": "local",
+        "site": 662,
+        "target": 393
+      },
+      {
+        "owner": "local",
+        "site": 684,
+        "target": 618
+      }
+    ]
+  },
+  "shared_region": {
+    "optimized": "sha256:edc2b082da7a9aab4ab03d2ebf21839f72015d74a912a9a9a8f1748021f86f40",
+    "dependencies": [
+      "Math",
+      "Number",
+      "RangeError",
+      "globalThis"
+    ],
+    "same_aperture": true
+  },
+  "changed_owner_rejected": true,
+  "reassigned_unresolved": true,
+  "source_digests": {
+    "message-list": "sha256:55c761b41940e981b51d57f5fbf4cc8656614ec62cbda077733103747a9c39b9",
+    "pager": "sha256:126ca2a09705a0c6b5b7647872e2a4f7712d0ae7654b1d778159c18917d14759",
+    "window-state": "sha256:83069fa0473d74c6f9f864e48a99875c56b2d4e0802c76725871a873ab2ed6e2",
+    "channel-composition": "sha256:3527d641f88d14510a8206107a3a497e299793b0ce6b0c12d4cdff17a5789276"
+  },
+  "optimized": "sha256:57508024f0fc7888bf74d3deae56bc5e6daa527538307ac41caa67e1c92c3c66",
+  "live_access": false
+}

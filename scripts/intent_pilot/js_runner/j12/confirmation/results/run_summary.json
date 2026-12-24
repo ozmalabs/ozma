@@ -1,0 +1,31 @@
+{
+  "all_arms_exit_zero": true,
+  "arm_exit_statuses": {
+    "default": 0,
+    "hgp50_mss8": 0
+  },
+  "label": "independent_static_confirmation_same_snapshot_hgp50_mss8_then_default",
+  "no_reroll": true,
+  "order": [
+    "hgp50_mss8",
+    "default"
+  ],
+  "original_pins_unchanged_after": {
+    "files_checked": 16,
+    "mismatched": [],
+    "missing": [],
+    "ok": true,
+    "scope": "pinned harness, read-only helper, timeline Rust gate/source/binary, historical timeline audits and prior long_static reports; runner writes only under j12/confirmation/results."
+  },
+  "original_pins_unchanged_before": {
+    "files_checked": 16,
+    "mismatched": [],
+    "missing": [],
+    "ok": true,
+    "scope": "pinned harness, read-only helper, timeline Rust gate/source/binary, historical timeline audits and prior long_static reports; runner writes only under j12/confirmation/results."
+  },
+  "pins_preserved": true,
+  "plan_sha256": "c4c78b5506b8ea889fc3664f6e27eb1868d169cb6148bf59ae86ad6de31c35c9",
+  "predeclared_both_included": true,
+  "schema": "ozma-j12-confirmation-run-v1"
+}

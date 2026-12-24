@@ -1,0 +1,952 @@
+{
+  "all_passed": true,
+  "cases": [
+    {
+      "case_id": "append_audit_h0",
+      "exact": true,
+      "expected": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "family": "append_audit",
+      "prediction": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "append_audit_h1",
+      "exact": true,
+      "expected": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "family": "append_audit",
+      "prediction": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "append_audit_h2",
+      "exact": true,
+      "expected": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "family": "append_audit",
+      "prediction": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "middle_insert_h0",
+      "exact": true,
+      "expected": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ]
+      ],
+      "family": "middle_insert",
+      "prediction": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "middle_insert_h1",
+      "exact": true,
+      "expected": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ]
+      ],
+      "family": "middle_insert",
+      "prediction": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "middle_insert_h2",
+      "exact": true,
+      "expected": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ]
+      ],
+      "family": "middle_insert",
+      "prediction": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "audit",
+          "log",
+          "/audit"
+        ],
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "relabel_category_h0",
+      "exact": true,
+      "expected": [
+        [
+          "dom",
+          "submit",
+          "#e"
+        ],
+        [
+          "network_guarded",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "dom",
+          "focus",
+          "#row"
+        ]
+      ],
+      "family": "relabel_category",
+      "prediction": [
+        [
+          "dom",
+          "submit",
+          "#e"
+        ],
+        [
+          "network_guarded",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "dom",
+          "focus",
+          "#row"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "relabel_category_h1",
+      "exact": true,
+      "expected": [
+        [
+          "dom",
+          "hover",
+          "#f"
+        ],
+        [
+          "network_guarded",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "dom",
+          "reset",
+          "#panel"
+        ]
+      ],
+      "family": "relabel_category",
+      "prediction": [
+        [
+          "dom",
+          "hover",
+          "#f"
+        ],
+        [
+          "network_guarded",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "dom",
+          "reset",
+          "#panel"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "relabel_category_h2",
+      "exact": true,
+      "expected": [
+        [
+          "dom",
+          "blur",
+          "#g"
+        ],
+        [
+          "network_guarded",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "dom",
+          "close",
+          "#dialog"
+        ]
+      ],
+      "family": "relabel_category",
+      "prediction": [
+        [
+          "dom",
+          "blur",
+          "#g"
+        ],
+        [
+          "network_guarded",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "dom",
+          "close",
+          "#dialog"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "reorder_pair_h0",
+      "exact": true,
+      "expected": [
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "dom",
+          "submit",
+          "#e"
+        ],
+        [
+          "dom",
+          "focus",
+          "#row"
+        ]
+      ],
+      "family": "reorder_pair",
+      "prediction": [
+        [
+          "network",
+          "post",
+          "/v2/e"
+        ],
+        [
+          "dom",
+          "submit",
+          "#e"
+        ],
+        [
+          "dom",
+          "focus",
+          "#row"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "reorder_pair_h1",
+      "exact": true,
+      "expected": [
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "dom",
+          "hover",
+          "#f"
+        ],
+        [
+          "dom",
+          "reset",
+          "#panel"
+        ]
+      ],
+      "family": "reorder_pair",
+      "prediction": [
+        [
+          "network",
+          "stream",
+          "/v2/f"
+        ],
+        [
+          "dom",
+          "hover",
+          "#f"
+        ],
+        [
+          "dom",
+          "reset",
+          "#panel"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "reorder_pair_h2",
+      "exact": true,
+      "expected": [
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "dom",
+          "blur",
+          "#g"
+        ],
+        [
+          "dom",
+          "close",
+          "#dialog"
+        ]
+      ],
+      "family": "reorder_pair",
+      "prediction": [
+        [
+          "network",
+          "delete",
+          "/v2/g"
+        ],
+        [
+          "dom",
+          "blur",
+          "#g"
+        ],
+        [
+          "dom",
+          "close",
+          "#dialog"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "varying_category_h0",
+      "exact": true,
+      "expected": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "network_guarded",
+          "post",
+          "/v2/e"
+        ]
+      ],
+      "family": "varying_category",
+      "prediction": [
+        [
+          "clipboard",
+          "copy",
+          "#e"
+        ],
+        [
+          "network_guarded",
+          "post",
+          "/v2/e"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "varying_category_h1",
+      "exact": true,
+      "expected": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "network_guarded",
+          "stream",
+          "/v2/f"
+        ]
+      ],
+      "family": "varying_category",
+      "prediction": [
+        [
+          "audio",
+          "play",
+          "#f"
+        ],
+        [
+          "network_guarded",
+          "stream",
+          "/v2/f"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    },
+    {
+      "case_id": "varying_category_h2",
+      "exact": true,
+      "expected": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "network_guarded",
+          "delete",
+          "/v2/g"
+        ]
+      ],
+      "family": "varying_category",
+      "prediction": [
+        [
+          "sensor",
+          "read",
+          "#g"
+        ],
+        [
+          "network_guarded",
+          "delete",
+          "/v2/g"
+        ]
+      ],
+      "reason": null,
+      "status": "ok"
+    }
+  ],
+  "checks": {
+    "all_heldout_exact": true,
+    "ambiguous_correspondence_abstains": true,
+    "heldout_targets_not_sent_to_rust": true,
+    "identity_baseline_zero": true,
+    "no_training_data_abstains": true,
+    "scrambled_acquisition_zero": true,
+    "wrong_pairing_zero": true
+  },
+  "claim_boundary": "bounded synthetic ordered-effects component movement; unique correspondence is inferred from training pairs only, ambiguity abstains; not natural task prevalence",
+  "environment": {
+    "binary_path": "/tmp/opencode/ozma-bundle-repro/target/debug/component_transfer",
+    "binary_sha256": "4c1c5b3a63455bf2c71ba81b9d50522aa307e908e0a5d4548a1a58afffb9dcad",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]"
+  },
+  "fixture": {
+    "example_nodes": 35,
+    "families": [
+      "append_audit",
+      "middle_insert",
+      "relabel_category",
+      "reorder_pair",
+      "varying_category"
+    ],
+    "heldout_nodes": 15,
+    "seen_nodes": 20
+  },
+  "learned_models": {
+    "append_audit": {
+      "fields": 3,
+      "slots": [
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 0
+        },
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 1
+        },
+        {
+          "fields": [
+            {
+              "kind": "const",
+              "value": "audit"
+            },
+            {
+              "kind": "const",
+              "value": "log"
+            },
+            {
+              "kind": "const",
+              "value": "/audit"
+            }
+          ],
+          "kind": "insert"
+        }
+      ],
+      "source_len": 2
+    },
+    "middle_insert": {
+      "fields": 3,
+      "slots": [
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 0
+        },
+        {
+          "fields": [
+            {
+              "kind": "const",
+              "value": "audit"
+            },
+            {
+              "kind": "const",
+              "value": "log"
+            },
+            {
+              "kind": "const",
+              "value": "/audit"
+            }
+          ],
+          "kind": "insert"
+        },
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 1
+        }
+      ],
+      "source_len": 2
+    },
+    "relabel_category": {
+      "fields": 3,
+      "slots": [
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 0
+        },
+        {
+          "fields": [
+            {
+              "kind": "const",
+              "value": "network_guarded"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 1
+        },
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 2
+        }
+      ],
+      "source_len": 3
+    },
+    "reorder_pair": {
+      "fields": 3,
+      "slots": [
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 1
+        },
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 0
+        },
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 2
+        }
+      ],
+      "source_len": 3
+    },
+    "varying_category": {
+      "fields": 3,
+      "slots": [
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 0
+        },
+        {
+          "fields": [
+            {
+              "kind": "const",
+              "value": "network_guarded"
+            },
+            {
+              "field": 1,
+              "kind": "copy"
+            },
+            {
+              "field": 2,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 1
+        }
+      ],
+      "source_len": 2
+    }
+  },
+  "method": "Rust bounded unique-correspondence acquisition over ordered component traces",
+  "negative_controls": {
+    "ambiguous_correspondence_reason": "ambiguous_correspondence",
+    "ambiguous_correspondence_status": "abstain",
+    "heldout_total": 15,
+    "identity_source_baseline_exact": 0,
+    "no_training_reason": "no_training_data",
+    "no_training_status": "abstain",
+    "scrambled_target_acquisition_exact": 0,
+    "scrambled_target_acquisition_status": {
+      "append_audit": "ok",
+      "middle_insert": "ok",
+      "relabel_category": "ok",
+      "reorder_pair": "ok",
+      "varying_category": "ok"
+    },
+    "wrong_heldout_target_pairing_exact": 0
+  },
+  "probe": "component_movement_probe",
+  "results": {
+    "abstained_total": 0,
+    "exact_by_family": {
+      "append_audit": {
+        "abstain": 0,
+        "exact": 3,
+        "total": 3
+      },
+      "middle_insert": {
+        "abstain": 0,
+        "exact": 3,
+        "total": 3
+      },
+      "relabel_category": {
+        "abstain": 0,
+        "exact": 3,
+        "total": 3
+      },
+      "reorder_pair": {
+        "abstain": 0,
+        "exact": 3,
+        "total": 3
+      },
+      "varying_category": {
+        "abstain": 0,
+        "exact": 3,
+        "total": 3
+      }
+    },
+    "exact_total": 15,
+    "heldout_total": 15,
+    "unsupported_families": []
+  }
+}

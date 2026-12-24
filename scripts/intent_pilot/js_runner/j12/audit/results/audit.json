@@ -1,0 +1,4020 @@
+{
+  "data_complete": true,
+  "decision": {
+    "confirmed": false,
+    "correctness_gates_passed": true,
+    "data_complete": true,
+    "diagnostic_target_met": false,
+    "exploratory": true,
+    "governor_gate_passed": null,
+    "passed": false,
+    "performance_gates": {
+      "elapsed_overhead_met": false,
+      "elapsed_overhead_pct": 96.1994,
+      "peak_pss_reduction_met": true,
+      "peak_pss_reduction_pct": 51.7478
+    },
+    "reasons": [
+      "elapsed_overhead_above_threshold"
+    ],
+    "single_pair": true,
+    "spec_100_turn_workload": true,
+    "status": "fail",
+    "thresholds": {
+      "max_added_elapsed_time_pct": 15.0,
+      "min_peak_pss_reduction_pct": 25.0,
+      "one_pair_is_exploratory": true,
+      "require_clean_exit": true,
+      "require_identical_request_compaction_accounting": true,
+      "require_identical_visible_markers": true,
+      "require_independent_peak_recomputation": true,
+      "source": "internal/specs/ozma-js-residency-j12.md#4"
+    },
+    "valid": true,
+    "workload_turns": 100
+  },
+  "governor": null,
+  "inputs": {
+    "default": "engine24_loader_default.json",
+    "governor_summary": null,
+    "optimize": "engine24_loader_optimize.json"
+  },
+  "metrics": {
+    "baseline_memory": {
+      "default": {
+        "processes": 2,
+        "pss_anon_kib": 236508,
+        "pss_file_kib": 82953,
+        "pss_kib": 319461,
+        "rss_kib": 366248
+      },
+      "optimize": {
+        "processes": 2,
+        "pss_anon_kib": 183788,
+        "pss_file_kib": 83806,
+        "pss_kib": 267594,
+        "rss_kib": 314344
+      }
+    },
+    "compaction_retention": {
+      "basis": "rows-derived request-byte drop; pre=start..from_turn, post=drop_turn..next_compaction_or_end; retention=post/pre",
+      "default": {
+        "compaction_count": 1,
+        "compactions": [
+          {
+            "drop_bytes": 3257145,
+            "drop_turn": 63,
+            "from_turn": 62,
+            "post": {
+              "pss_anon_kib": {
+                "first": 701752,
+                "last": 757288,
+                "max": 891680,
+                "max_turn": 98,
+                "min": 701752,
+                "min_turn": 63
+              },
+              "pss_kib": {
+                "first": 790383,
+                "last": 845938,
+                "max": 980309,
+                "max_turn": 98,
+                "min": 790383,
+                "min_turn": 63
+              },
+              "rss_kib": {
+                "first": 837084,
+                "last": 892620,
+                "max": 1027012,
+                "max_turn": 98,
+                "min": 837084,
+                "min_turn": 63
+              }
+            },
+            "post_pss": {
+              "first": 790383,
+              "first_turn": 63,
+              "last": 845938,
+              "last_turn": 99,
+              "max": 980309,
+              "max_turn": 98,
+              "min": 790383,
+              "min_turn": 63
+            },
+            "pre": {
+              "last_pss_anon_kib": 702048,
+              "last_pss_kib": 790678,
+              "last_rss_kib": 837380,
+              "last_turn": 62,
+              "peak_pss_anon_kib": 777228,
+              "peak_pss_kib": 865842,
+              "peak_rss_kib": 912560
+            },
+            "retention_pct": {
+              "pss_anon_first_over_pre_last": 99.9578,
+              "pss_anon_last_over_pre_last": 107.8684,
+              "pss_anon_min_over_pre_peak": 90.2891,
+              "pss_first_over_pre_last": 99.9627,
+              "pss_last_over_pre_last": 106.9889,
+              "pss_min_over_pre_peak": 91.2849,
+              "rss_first_over_pre_last": 99.9647,
+              "rss_last_over_pre_last": 106.5968,
+              "rss_min_over_pre_peak": 91.7292
+            },
+            "window_end_turn": 99
+          }
+        ]
+      },
+      "optimize": {
+        "compaction_count": 1,
+        "compactions": [
+          {
+            "drop_bytes": 3257145,
+            "drop_turn": 63,
+            "from_turn": 62,
+            "post": {
+              "pss_anon_kib": {
+                "first": 358068,
+                "last": 376244,
+                "max": 387476,
+                "max_turn": 98,
+                "min": 338620,
+                "min_turn": 68
+              },
+              "pss_kib": {
+                "first": 415216,
+                "last": 440812,
+                "max": 473021,
+                "max_turn": 94,
+                "min": 395801,
+                "min_turn": 65
+              },
+              "rss_kib": {
+                "first": 494280,
+                "last": 512456,
+                "max": 523688,
+                "max_turn": 98,
+                "min": 474832,
+                "min_turn": 68
+              }
+            },
+            "post_pss": {
+              "first": 415216,
+              "first_turn": 63,
+              "last": 440812,
+              "last_turn": 99,
+              "max": 473021,
+              "max_turn": 94,
+              "min": 395801,
+              "min_turn": 65
+            },
+            "pre": {
+              "last_pss_anon_kib": 347056,
+              "last_pss_kib": 403107,
+              "last_rss_kib": 483268,
+              "last_turn": 62,
+              "peak_pss_anon_kib": 355960,
+              "peak_pss_kib": 432587,
+              "peak_rss_kib": 492172
+            },
+            "retention_pct": {
+              "pss_anon_first_over_pre_last": 103.173,
+              "pss_anon_last_over_pre_last": 108.4102,
+              "pss_anon_min_over_pre_peak": 95.1287,
+              "pss_first_over_pre_last": 103.0039,
+              "pss_last_over_pre_last": 109.3536,
+              "pss_min_over_pre_peak": 91.4963,
+              "rss_first_over_pre_last": 102.2787,
+              "rss_last_over_pre_last": 106.0397,
+              "rss_min_over_pre_peak": 96.4768
+            },
+            "window_end_turn": 99
+          }
+        ]
+      },
+      "paired_after_compaction": {
+        "basis": "first_compaction_post_window",
+        "default_post_max_pss_anon_kib": 891680,
+        "default_post_min_pss_anon_kib": 701752,
+        "default_post_min_pss_kib": 790383,
+        "optimize_post_max_pss_anon_kib": 387476,
+        "optimize_post_min_pss_anon_kib": 338620,
+        "optimize_post_min_pss_kib": 395801,
+        "post_min_pss_anon_ratio_optimize_over_default": 0.482535,
+        "post_min_pss_anon_reduction_pct": 51.7465,
+        "post_min_pss_ratio_optimize_over_default": 0.500771,
+        "post_min_pss_reduction_pct": 49.9229
+      }
+    },
+    "latency": {
+      "added_elapsed_pct": 96.1994,
+      "default_elapsed_s": 93.17,
+      "max_added_elapsed_pct": 15.0,
+      "optimize_elapsed_s": 182.799,
+      "optimize_minus_default_s": 89.629,
+      "ratio_optimize_over_default": 1.961994
+    },
+    "paired_same_turn_ratios": {
+      "basis": "optimize / default, same turn index",
+      "lengths_matched": true,
+      "rows": [
+        {
+          "pss_anon_kib": {
+            "default": 331448,
+            "delta_kib": -123808,
+            "optimize": 207640,
+            "ratio_optimize_over_default": 0.626463
+          },
+          "pss_file_kib": {
+            "default": 88581,
+            "delta_kib": 881,
+            "optimize": 89462,
+            "ratio_optimize_over_default": 1.009946
+          },
+          "pss_kib": {
+            "default": 420029,
+            "delta_kib": -122927,
+            "optimize": 297102,
+            "ratio_optimize_over_default": 0.707337
+          },
+          "request_bytes": {
+            "default": 56498,
+            "optimize": 56498,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 466780,
+            "delta_kib": -122928,
+            "optimize": 343852,
+            "ratio_optimize_over_default": 0.736647
+          },
+          "turn": 0
+        },
+        {
+          "pss_anon_kib": {
+            "default": 350324,
+            "delta_kib": -138448,
+            "optimize": 211876,
+            "ratio_optimize_over_default": 0.6048
+          },
+          "pss_file_kib": {
+            "default": 88545,
+            "delta_kib": 917,
+            "optimize": 89462,
+            "ratio_optimize_over_default": 1.010356
+          },
+          "pss_kib": {
+            "default": 438869,
+            "delta_kib": -137531,
+            "optimize": 301338,
+            "ratio_optimize_over_default": 0.686624
+          },
+          "request_bytes": {
+            "default": 109886,
+            "optimize": 109886,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 485656,
+            "delta_kib": -137568,
+            "optimize": 348088,
+            "ratio_optimize_over_default": 0.716738
+          },
+          "turn": 1
+        },
+        {
+          "pss_anon_kib": {
+            "default": 362944,
+            "delta_kib": -160236,
+            "optimize": 202708,
+            "ratio_optimize_over_default": 0.55851
+          },
+          "pss_file_kib": {
+            "default": 88545,
+            "delta_kib": 917,
+            "optimize": 89462,
+            "ratio_optimize_over_default": 1.010356
+          },
+          "pss_kib": {
+            "default": 451489,
+            "delta_kib": -159319,
+            "optimize": 292170,
+            "ratio_optimize_over_default": 0.647125
+          },
+          "request_bytes": {
+            "default": 163274,
+            "optimize": 163274,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 498276,
+            "delta_kib": -159356,
+            "optimize": 338920,
+            "ratio_optimize_over_default": 0.680185
+          },
+          "turn": 2
+        },
+        {
+          "pss_anon_kib": {
+            "default": 376496,
+            "delta_kib": -168372,
+            "optimize": 208124,
+            "ratio_optimize_over_default": 0.552792
+          },
+          "pss_file_kib": {
+            "default": 88545,
+            "delta_kib": 917,
+            "optimize": 89462,
+            "ratio_optimize_over_default": 1.010356
+          },
+          "pss_kib": {
+            "default": 465041,
+            "delta_kib": -167455,
+            "optimize": 297586,
+            "ratio_optimize_over_default": 0.639913
+          },
+          "request_bytes": {
+            "default": 216662,
+            "optimize": 216662,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 511828,
+            "delta_kib": -167492,
+            "optimize": 344336,
+            "ratio_optimize_over_default": 0.672757
+          },
+          "turn": 3
+        },
+        {
+          "pss_anon_kib": {
+            "default": 388268,
+            "delta_kib": -177960,
+            "optimize": 210308,
+            "ratio_optimize_over_default": 0.541657
+          },
+          "pss_file_kib": {
+            "default": 88603,
+            "delta_kib": 842,
+            "optimize": 89445,
+            "ratio_optimize_over_default": 1.009503
+          },
+          "pss_kib": {
+            "default": 476871,
+            "delta_kib": -177118,
+            "optimize": 299753,
+            "ratio_optimize_over_default": 0.628583
+          },
+          "request_bytes": {
+            "default": 270050,
+            "optimize": 270050,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 523600,
+            "delta_kib": -177080,
+            "optimize": 346520,
+            "ratio_optimize_over_default": 0.661803
+          },
+          "turn": 4
+        },
+        {
+          "pss_anon_kib": {
+            "default": 404124,
+            "delta_kib": -181820,
+            "optimize": 222304,
+            "ratio_optimize_over_default": 0.550089
+          },
+          "pss_file_kib": {
+            "default": 88610,
+            "delta_kib": 825,
+            "optimize": 89435,
+            "ratio_optimize_over_default": 1.00931
+          },
+          "pss_kib": {
+            "default": 492734,
+            "delta_kib": -180995,
+            "optimize": 311739,
+            "ratio_optimize_over_default": 0.632672
+          },
+          "request_bytes": {
+            "default": 323438,
+            "optimize": 323438,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 539456,
+            "delta_kib": -180940,
+            "optimize": 358516,
+            "ratio_optimize_over_default": 0.664588
+          },
+          "turn": 5
+        },
+        {
+          "pss_anon_kib": {
+            "default": 419472,
+            "delta_kib": -195288,
+            "optimize": 224184,
+            "ratio_optimize_over_default": 0.534443
+          },
+          "pss_file_kib": {
+            "default": 88617,
+            "delta_kib": 814,
+            "optimize": 89431,
+            "ratio_optimize_over_default": 1.009186
+          },
+          "pss_kib": {
+            "default": 508089,
+            "delta_kib": -194474,
+            "optimize": 313615,
+            "ratio_optimize_over_default": 0.617244
+          },
+          "request_bytes": {
+            "default": 376826,
+            "optimize": 376826,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 554804,
+            "delta_kib": -194408,
+            "optimize": 360396,
+            "ratio_optimize_over_default": 0.649592
+          },
+          "turn": 6
+        },
+        {
+          "pss_anon_kib": {
+            "default": 434040,
+            "delta_kib": -220648,
+            "optimize": 213392,
+            "ratio_optimize_over_default": 0.491641
+          },
+          "pss_file_kib": {
+            "default": 88617,
+            "delta_kib": 811,
+            "optimize": 89428,
+            "ratio_optimize_over_default": 1.009152
+          },
+          "pss_kib": {
+            "default": 522657,
+            "delta_kib": -219837,
+            "optimize": 302820,
+            "ratio_optimize_over_default": 0.579386
+          },
+          "request_bytes": {
+            "default": 430214,
+            "optimize": 430214,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 569372,
+            "delta_kib": -219768,
+            "optimize": 349604,
+            "ratio_optimize_over_default": 0.614017
+          },
+          "turn": 7
+        },
+        {
+          "pss_anon_kib": {
+            "default": 427152,
+            "delta_kib": -214268,
+            "optimize": 212884,
+            "ratio_optimize_over_default": 0.49838
+          },
+          "pss_file_kib": {
+            "default": 88617,
+            "delta_kib": 811,
+            "optimize": 89428,
+            "ratio_optimize_over_default": 1.009152
+          },
+          "pss_kib": {
+            "default": 515769,
+            "delta_kib": -213457,
+            "optimize": 302312,
+            "ratio_optimize_over_default": 0.586138
+          },
+          "request_bytes": {
+            "default": 483602,
+            "optimize": 483602,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 562484,
+            "delta_kib": -213388,
+            "optimize": 349096,
+            "ratio_optimize_over_default": 0.620633
+          },
+          "turn": 8
+        },
+        {
+          "pss_anon_kib": {
+            "default": 430864,
+            "delta_kib": -213972,
+            "optimize": 216892,
+            "ratio_optimize_over_default": 0.503389
+          },
+          "pss_file_kib": {
+            "default": 88612,
+            "delta_kib": 824,
+            "optimize": 89436,
+            "ratio_optimize_over_default": 1.009299
+          },
+          "pss_kib": {
+            "default": 519476,
+            "delta_kib": -213148,
+            "optimize": 306328,
+            "ratio_optimize_over_default": 0.589687
+          },
+          "request_bytes": {
+            "default": 536990,
+            "optimize": 536990,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 50056,
+            "optimize": 50056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 566196,
+            "delta_kib": -213092,
+            "optimize": 353104,
+            "ratio_optimize_over_default": 0.623643
+          },
+          "turn": 9
+        },
+        {
+          "pss_anon_kib": {
+            "default": 434844,
+            "delta_kib": -204484,
+            "optimize": 230360,
+            "ratio_optimize_over_default": 0.529753
+          },
+          "pss_file_kib": {
+            "default": 88617,
+            "delta_kib": 828,
+            "optimize": 89445,
+            "ratio_optimize_over_default": 1.009344
+          },
+          "pss_kib": {
+            "default": 523461,
+            "delta_kib": -203656,
+            "optimize": 319805,
+            "ratio_optimize_over_default": 0.610943
+          },
+          "request_bytes": {
+            "default": 590378,
+            "optimize": 590378,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 570176,
+            "delta_kib": -203604,
+            "optimize": 366572,
+            "ratio_optimize_over_default": 0.64291
+          },
+          "turn": 10
+        },
+        {
+          "pss_anon_kib": {
+            "default": 438252,
+            "delta_kib": -215544,
+            "optimize": 222708,
+            "ratio_optimize_over_default": 0.508173
+          },
+          "pss_file_kib": {
+            "default": 88628,
+            "delta_kib": 815,
+            "optimize": 89443,
+            "ratio_optimize_over_default": 1.009196
+          },
+          "pss_kib": {
+            "default": 526880,
+            "delta_kib": -214729,
+            "optimize": 312151,
+            "ratio_optimize_over_default": 0.592452
+          },
+          "request_bytes": {
+            "default": 644766,
+            "optimize": 644766,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 573584,
+            "delta_kib": -214664,
+            "optimize": 358920,
+            "ratio_optimize_over_default": 0.62575
+          },
+          "turn": 11
+        },
+        {
+          "pss_anon_kib": {
+            "default": 478072,
+            "delta_kib": -257400,
+            "optimize": 220672,
+            "ratio_optimize_over_default": 0.461587
+          },
+          "pss_file_kib": {
+            "default": 88628,
+            "delta_kib": 817,
+            "optimize": 89445,
+            "ratio_optimize_over_default": 1.009218
+          },
+          "pss_kib": {
+            "default": 566700,
+            "delta_kib": -256583,
+            "optimize": 310117,
+            "ratio_optimize_over_default": 0.547233
+          },
+          "request_bytes": {
+            "default": 699154,
+            "optimize": 699154,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 613404,
+            "delta_kib": -256520,
+            "optimize": 356884,
+            "ratio_optimize_over_default": 0.581809
+          },
+          "turn": 12
+        },
+        {
+          "pss_anon_kib": {
+            "default": 482904,
+            "delta_kib": -213400,
+            "optimize": 269504,
+            "ratio_optimize_over_default": 0.55809
+          },
+          "pss_file_kib": {
+            "default": 88625,
+            "delta_kib": 816,
+            "optimize": 89441,
+            "ratio_optimize_over_default": 1.009207
+          },
+          "pss_kib": {
+            "default": 571529,
+            "delta_kib": -212584,
+            "optimize": 358945,
+            "ratio_optimize_over_default": 0.628043
+          },
+          "request_bytes": {
+            "default": 753542,
+            "optimize": 753542,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 618236,
+            "delta_kib": -212520,
+            "optimize": 405716,
+            "ratio_optimize_over_default": 0.656248
+          },
+          "turn": 13
+        },
+        {
+          "pss_anon_kib": {
+            "default": 467360,
+            "delta_kib": -206104,
+            "optimize": 261256,
+            "ratio_optimize_over_default": 0.559004
+          },
+          "pss_file_kib": {
+            "default": 88621,
+            "delta_kib": 841,
+            "optimize": 89462,
+            "ratio_optimize_over_default": 1.00949
+          },
+          "pss_kib": {
+            "default": 555981,
+            "delta_kib": -205263,
+            "optimize": 350718,
+            "ratio_optimize_over_default": 0.630809
+          },
+          "request_bytes": {
+            "default": 807930,
+            "optimize": 807930,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 602692,
+            "delta_kib": -205224,
+            "optimize": 397468,
+            "ratio_optimize_over_default": 0.659488
+          },
+          "turn": 14
+        },
+        {
+          "pss_anon_kib": {
+            "default": 472480,
+            "delta_kib": -199860,
+            "optimize": 272620,
+            "ratio_optimize_over_default": 0.576998
+          },
+          "pss_file_kib": {
+            "default": 88608,
+            "delta_kib": 854,
+            "optimize": 89462,
+            "ratio_optimize_over_default": 1.009638
+          },
+          "pss_kib": {
+            "default": 561088,
+            "delta_kib": -199006,
+            "optimize": 362082,
+            "ratio_optimize_over_default": 0.645321
+          },
+          "request_bytes": {
+            "default": 862318,
+            "optimize": 862318,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 607812,
+            "delta_kib": -198980,
+            "optimize": 408832,
+            "ratio_optimize_over_default": 0.672629
+          },
+          "turn": 15
+        },
+        {
+          "pss_anon_kib": {
+            "default": 478168,
+            "delta_kib": -218348,
+            "optimize": 259820,
+            "ratio_optimize_over_default": 0.543366
+          },
+          "pss_file_kib": {
+            "default": 88621,
+            "delta_kib": 826,
+            "optimize": 89447,
+            "ratio_optimize_over_default": 1.009321
+          },
+          "pss_kib": {
+            "default": 566789,
+            "delta_kib": -217522,
+            "optimize": 349267,
+            "ratio_optimize_over_default": 0.61622
+          },
+          "request_bytes": {
+            "default": 916706,
+            "optimize": 916706,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 613500,
+            "delta_kib": -217468,
+            "optimize": 396032,
+            "ratio_optimize_over_default": 0.645529
+          },
+          "turn": 16
+        },
+        {
+          "pss_anon_kib": {
+            "default": 482476,
+            "delta_kib": -205404,
+            "optimize": 277072,
+            "ratio_optimize_over_default": 0.574271
+          },
+          "pss_file_kib": {
+            "default": 88613,
+            "delta_kib": 834,
+            "optimize": 89447,
+            "ratio_optimize_over_default": 1.009412
+          },
+          "pss_kib": {
+            "default": 571089,
+            "delta_kib": -204570,
+            "optimize": 366519,
+            "ratio_optimize_over_default": 0.64179
+          },
+          "request_bytes": {
+            "default": 971094,
+            "optimize": 971094,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 617808,
+            "delta_kib": -204524,
+            "optimize": 413284,
+            "ratio_optimize_over_default": 0.668952
+          },
+          "turn": 17
+        },
+        {
+          "pss_anon_kib": {
+            "default": 487892,
+            "delta_kib": -209056,
+            "optimize": 278836,
+            "ratio_optimize_over_default": 0.571512
+          },
+          "pss_file_kib": {
+            "default": 88613,
+            "delta_kib": 824,
+            "optimize": 89437,
+            "ratio_optimize_over_default": 1.009299
+          },
+          "pss_kib": {
+            "default": 576505,
+            "delta_kib": -208232,
+            "optimize": 368273,
+            "ratio_optimize_over_default": 0.638803
+          },
+          "request_bytes": {
+            "default": 1025482,
+            "optimize": 1025482,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 623224,
+            "delta_kib": -208176,
+            "optimize": 415048,
+            "ratio_optimize_over_default": 0.665969
+          },
+          "turn": 18
+        },
+        {
+          "pss_anon_kib": {
+            "default": 495076,
+            "delta_kib": -231656,
+            "optimize": 263420,
+            "ratio_optimize_over_default": 0.53208
+          },
+          "pss_file_kib": {
+            "default": 88613,
+            "delta_kib": 824,
+            "optimize": 89437,
+            "ratio_optimize_over_default": 1.009299
+          },
+          "pss_kib": {
+            "default": 583689,
+            "delta_kib": -230832,
+            "optimize": 352857,
+            "ratio_optimize_over_default": 0.604529
+          },
+          "request_bytes": {
+            "default": 1079870,
+            "optimize": 1079870,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 630408,
+            "delta_kib": -230776,
+            "optimize": 399632,
+            "ratio_optimize_over_default": 0.633926
+          },
+          "turn": 19
+        },
+        {
+          "pss_anon_kib": {
+            "default": 503024,
+            "delta_kib": -233836,
+            "optimize": 269188,
+            "ratio_optimize_over_default": 0.535139
+          },
+          "pss_file_kib": {
+            "default": 88605,
+            "delta_kib": 832,
+            "optimize": 89437,
+            "ratio_optimize_over_default": 1.00939
+          },
+          "pss_kib": {
+            "default": 591629,
+            "delta_kib": -233004,
+            "optimize": 358625,
+            "ratio_optimize_over_default": 0.606165
+          },
+          "request_bytes": {
+            "default": 1134258,
+            "optimize": 1134258,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 638356,
+            "delta_kib": -232956,
+            "optimize": 405400,
+            "ratio_optimize_over_default": 0.635069
+          },
+          "turn": 20
+        },
+        {
+          "pss_anon_kib": {
+            "default": 522556,
+            "delta_kib": -250872,
+            "optimize": 271684,
+            "ratio_optimize_over_default": 0.519914
+          },
+          "pss_file_kib": {
+            "default": 88605,
+            "delta_kib": 826,
+            "optimize": 89431,
+            "ratio_optimize_over_default": 1.009322
+          },
+          "pss_kib": {
+            "default": 611161,
+            "delta_kib": -250046,
+            "optimize": 361115,
+            "ratio_optimize_over_default": 0.590867
+          },
+          "request_bytes": {
+            "default": 1188646,
+            "optimize": 1188646,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 657888,
+            "delta_kib": -249992,
+            "optimize": 407896,
+            "ratio_optimize_over_default": 0.620008
+          },
+          "turn": 21
+        },
+        {
+          "pss_anon_kib": {
+            "default": 542064,
+            "delta_kib": -265840,
+            "optimize": 276224,
+            "ratio_optimize_over_default": 0.509578
+          },
+          "pss_file_kib": {
+            "default": 88605,
+            "delta_kib": 844,
+            "optimize": 89449,
+            "ratio_optimize_over_default": 1.009525
+          },
+          "pss_kib": {
+            "default": 630669,
+            "delta_kib": -264996,
+            "optimize": 365673,
+            "ratio_optimize_over_default": 0.579818
+          },
+          "request_bytes": {
+            "default": 1243034,
+            "optimize": 1243034,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 677396,
+            "delta_kib": -264960,
+            "optimize": 412436,
+            "ratio_optimize_over_default": 0.608855
+          },
+          "turn": 22
+        },
+        {
+          "pss_anon_kib": {
+            "default": 561564,
+            "delta_kib": -274888,
+            "optimize": 286676,
+            "ratio_optimize_over_default": 0.510496
+          },
+          "pss_file_kib": {
+            "default": 88605,
+            "delta_kib": 845,
+            "optimize": 89450,
+            "ratio_optimize_over_default": 1.009537
+          },
+          "pss_kib": {
+            "default": 650169,
+            "delta_kib": -274043,
+            "optimize": 376126,
+            "ratio_optimize_over_default": 0.578505
+          },
+          "request_bytes": {
+            "default": 1297422,
+            "optimize": 1297422,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 696896,
+            "delta_kib": -274008,
+            "optimize": 422888,
+            "ratio_optimize_over_default": 0.606817
+          },
+          "turn": 23
+        },
+        {
+          "pss_anon_kib": {
+            "default": 530792,
+            "delta_kib": -257508,
+            "optimize": 273284,
+            "ratio_optimize_over_default": 0.514861
+          },
+          "pss_file_kib": {
+            "default": 88605,
+            "delta_kib": 826,
+            "optimize": 89431,
+            "ratio_optimize_over_default": 1.009322
+          },
+          "pss_kib": {
+            "default": 619397,
+            "delta_kib": -256682,
+            "optimize": 362715,
+            "ratio_optimize_over_default": 0.585594
+          },
+          "request_bytes": {
+            "default": 1351810,
+            "optimize": 1351810,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 666124,
+            "delta_kib": -256628,
+            "optimize": 409496,
+            "ratio_optimize_over_default": 0.614744
+          },
+          "turn": 24
+        },
+        {
+          "pss_anon_kib": {
+            "default": 538660,
+            "delta_kib": -263112,
+            "optimize": 275548,
+            "ratio_optimize_over_default": 0.511543
+          },
+          "pss_file_kib": {
+            "default": 88605,
+            "delta_kib": 833,
+            "optimize": 89438,
+            "ratio_optimize_over_default": 1.009401
+          },
+          "pss_kib": {
+            "default": 627265,
+            "delta_kib": -262279,
+            "optimize": 364986,
+            "ratio_optimize_over_default": 0.581869
+          },
+          "request_bytes": {
+            "default": 1406198,
+            "optimize": 1406198,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 673992,
+            "delta_kib": -262232,
+            "optimize": 411760,
+            "ratio_optimize_over_default": 0.610927
+          },
+          "turn": 25
+        },
+        {
+          "pss_anon_kib": {
+            "default": 548768,
+            "delta_kib": -269256,
+            "optimize": 279512,
+            "ratio_optimize_over_default": 0.509345
+          },
+          "pss_file_kib": {
+            "default": 88605,
+            "delta_kib": 821,
+            "optimize": 89426,
+            "ratio_optimize_over_default": 1.009266
+          },
+          "pss_kib": {
+            "default": 637373,
+            "delta_kib": -268435,
+            "optimize": 368938,
+            "ratio_optimize_over_default": 0.578842
+          },
+          "request_bytes": {
+            "default": 1460586,
+            "optimize": 1460586,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 684100,
+            "delta_kib": -268376,
+            "optimize": 415724,
+            "ratio_optimize_over_default": 0.607695
+          },
+          "turn": 26
+        },
+        {
+          "pss_anon_kib": {
+            "default": 557520,
+            "delta_kib": -260692,
+            "optimize": 296828,
+            "ratio_optimize_over_default": 0.532408
+          },
+          "pss_file_kib": {
+            "default": 88608,
+            "delta_kib": 828,
+            "optimize": 89436,
+            "ratio_optimize_over_default": 1.009345
+          },
+          "pss_kib": {
+            "default": 646128,
+            "delta_kib": -259864,
+            "optimize": 386264,
+            "ratio_optimize_over_default": 0.597813
+          },
+          "request_bytes": {
+            "default": 1514974,
+            "optimize": 1514974,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 692852,
+            "delta_kib": -259812,
+            "optimize": 433040,
+            "ratio_optimize_over_default": 0.625011
+          },
+          "turn": 27
+        },
+        {
+          "pss_anon_kib": {
+            "default": 568656,
+            "delta_kib": -282252,
+            "optimize": 286404,
+            "ratio_optimize_over_default": 0.503651
+          },
+          "pss_file_kib": {
+            "default": 88600,
+            "delta_kib": 787,
+            "optimize": 89387,
+            "ratio_optimize_over_default": 1.008883
+          },
+          "pss_kib": {
+            "default": 657256,
+            "delta_kib": -281465,
+            "optimize": 375791,
+            "ratio_optimize_over_default": 0.571757
+          },
+          "request_bytes": {
+            "default": 1569362,
+            "optimize": 1569362,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 703988,
+            "delta_kib": -281372,
+            "optimize": 422616,
+            "ratio_optimize_over_default": 0.600317
+          },
+          "turn": 28
+        },
+        {
+          "pss_anon_kib": {
+            "default": 576124,
+            "delta_kib": -293192,
+            "optimize": 282932,
+            "ratio_optimize_over_default": 0.491096
+          },
+          "pss_file_kib": {
+            "default": 88601,
+            "delta_kib": 834,
+            "optimize": 89435,
+            "ratio_optimize_over_default": 1.009413
+          },
+          "pss_kib": {
+            "default": 664725,
+            "delta_kib": -292358,
+            "optimize": 372367,
+            "ratio_optimize_over_default": 0.560182
+          },
+          "request_bytes": {
+            "default": 1623750,
+            "optimize": 1623750,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 711456,
+            "delta_kib": -292312,
+            "optimize": 419144,
+            "ratio_optimize_over_default": 0.589136
+          },
+          "turn": 29
+        },
+        {
+          "pss_anon_kib": {
+            "default": 584792,
+            "delta_kib": -287992,
+            "optimize": 296800,
+            "ratio_optimize_over_default": 0.507531
+          },
+          "pss_file_kib": {
+            "default": 88600,
+            "delta_kib": 832,
+            "optimize": 89432,
+            "ratio_optimize_over_default": 1.009391
+          },
+          "pss_kib": {
+            "default": 673392,
+            "delta_kib": -287160,
+            "optimize": 386232,
+            "ratio_optimize_over_default": 0.573562
+          },
+          "request_bytes": {
+            "default": 1678138,
+            "optimize": 1678138,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 720124,
+            "delta_kib": -287112,
+            "optimize": 433012,
+            "ratio_optimize_over_default": 0.601302
+          },
+          "turn": 30
+        },
+        {
+          "pss_anon_kib": {
+            "default": 596520,
+            "delta_kib": -286132,
+            "optimize": 310388,
+            "ratio_optimize_over_default": 0.520331
+          },
+          "pss_file_kib": {
+            "default": 88588,
+            "delta_kib": 868,
+            "optimize": 89456,
+            "ratio_optimize_over_default": 1.009798
+          },
+          "pss_kib": {
+            "default": 685108,
+            "delta_kib": -285264,
+            "optimize": 399844,
+            "ratio_optimize_over_default": 0.583622
+          },
+          "request_bytes": {
+            "default": 1732526,
+            "optimize": 1732526,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 731852,
+            "delta_kib": -285252,
+            "optimize": 446600,
+            "ratio_optimize_over_default": 0.610233
+          },
+          "turn": 31
+        },
+        {
+          "pss_anon_kib": {
+            "default": 603460,
+            "delta_kib": -318936,
+            "optimize": 284524,
+            "ratio_optimize_over_default": 0.471488
+          },
+          "pss_file_kib": {
+            "default": 88592,
+            "delta_kib": 815,
+            "optimize": 89407,
+            "ratio_optimize_over_default": 1.009199
+          },
+          "pss_kib": {
+            "default": 692052,
+            "delta_kib": -318121,
+            "optimize": 373931,
+            "ratio_optimize_over_default": 0.540322
+          },
+          "request_bytes": {
+            "default": 1786914,
+            "optimize": 1786914,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 738792,
+            "delta_kib": -318056,
+            "optimize": 420736,
+            "ratio_optimize_over_default": 0.569492
+          },
+          "turn": 32
+        },
+        {
+          "pss_anon_kib": {
+            "default": 616192,
+            "delta_kib": -325896,
+            "optimize": 290296,
+            "ratio_optimize_over_default": 0.471113
+          },
+          "pss_file_kib": {
+            "default": 88591,
+            "delta_kib": 865,
+            "optimize": 89456,
+            "ratio_optimize_over_default": 1.009764
+          },
+          "pss_kib": {
+            "default": 704783,
+            "delta_kib": -325031,
+            "optimize": 379752,
+            "ratio_optimize_over_default": 0.538821
+          },
+          "request_bytes": {
+            "default": 1841302,
+            "optimize": 1841302,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 751524,
+            "delta_kib": -325016,
+            "optimize": 426508,
+            "ratio_optimize_over_default": 0.567524
+          },
+          "turn": 33
+        },
+        {
+          "pss_anon_kib": {
+            "default": 644448,
+            "delta_kib": -356292,
+            "optimize": 288156,
+            "ratio_optimize_over_default": 0.447136
+          },
+          "pss_file_kib": {
+            "default": 88591,
+            "delta_kib": 816,
+            "optimize": 89407,
+            "ratio_optimize_over_default": 1.009211
+          },
+          "pss_kib": {
+            "default": 733039,
+            "delta_kib": -355476,
+            "optimize": 377563,
+            "ratio_optimize_over_default": 0.515065
+          },
+          "request_bytes": {
+            "default": 1895690,
+            "optimize": 1895690,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 779780,
+            "delta_kib": -355412,
+            "optimize": 424368,
+            "ratio_optimize_over_default": 0.544215
+          },
+          "turn": 34
+        },
+        {
+          "pss_anon_kib": {
+            "default": 672920,
+            "delta_kib": -383404,
+            "optimize": 289516,
+            "ratio_optimize_over_default": 0.430238
+          },
+          "pss_file_kib": {
+            "default": 88541,
+            "delta_kib": 933,
+            "optimize": 89474,
+            "ratio_optimize_over_default": 1.010537
+          },
+          "pss_kib": {
+            "default": 761461,
+            "delta_kib": -382471,
+            "optimize": 378990,
+            "ratio_optimize_over_default": 0.497714
+          },
+          "request_bytes": {
+            "default": 1950078,
+            "optimize": 1950078,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 808252,
+            "delta_kib": -382524,
+            "optimize": 425728,
+            "ratio_optimize_over_default": 0.526727
+          },
+          "turn": 35
+        },
+        {
+          "pss_anon_kib": {
+            "default": 698592,
+            "delta_kib": -404020,
+            "optimize": 294572,
+            "ratio_optimize_over_default": 0.421665
+          },
+          "pss_file_kib": {
+            "default": 88586,
+            "delta_kib": 865,
+            "optimize": 89451,
+            "ratio_optimize_over_default": 1.009765
+          },
+          "pss_kib": {
+            "default": 787178,
+            "delta_kib": -403155,
+            "optimize": 384023,
+            "ratio_optimize_over_default": 0.487848
+          },
+          "request_bytes": {
+            "default": 2004466,
+            "optimize": 2004466,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 833924,
+            "delta_kib": -403140,
+            "optimize": 430784,
+            "ratio_optimize_over_default": 0.516575
+          },
+          "turn": 36
+        },
+        {
+          "pss_anon_kib": {
+            "default": 607300,
+            "delta_kib": -309756,
+            "optimize": 297544,
+            "ratio_optimize_over_default": 0.489946
+          },
+          "pss_file_kib": {
+            "default": 88595,
+            "delta_kib": 857,
+            "optimize": 89452,
+            "ratio_optimize_over_default": 1.009673
+          },
+          "pss_kib": {
+            "default": 695895,
+            "delta_kib": -308899,
+            "optimize": 386996,
+            "ratio_optimize_over_default": 0.556113
+          },
+          "request_bytes": {
+            "default": 2058854,
+            "optimize": 2058854,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 742632,
+            "delta_kib": -308876,
+            "optimize": 433756,
+            "ratio_optimize_over_default": 0.584079
+          },
+          "turn": 37
+        },
+        {
+          "pss_anon_kib": {
+            "default": 616880,
+            "delta_kib": -321620,
+            "optimize": 295260,
+            "ratio_optimize_over_default": 0.478634
+          },
+          "pss_file_kib": {
+            "default": 88590,
+            "delta_kib": 873,
+            "optimize": 89463,
+            "ratio_optimize_over_default": 1.009854
+          },
+          "pss_kib": {
+            "default": 705470,
+            "delta_kib": -320747,
+            "optimize": 384723,
+            "ratio_optimize_over_default": 0.545343
+          },
+          "request_bytes": {
+            "default": 2113242,
+            "optimize": 2113242,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 752212,
+            "delta_kib": -320740,
+            "optimize": 431472,
+            "ratio_optimize_over_default": 0.573604
+          },
+          "turn": 38
+        },
+        {
+          "pss_anon_kib": {
+            "default": 628640,
+            "delta_kib": -329832,
+            "optimize": 298808,
+            "ratio_optimize_over_default": 0.475325
+          },
+          "pss_file_kib": {
+            "default": 88589,
+            "delta_kib": 874,
+            "optimize": 89463,
+            "ratio_optimize_over_default": 1.009866
+          },
+          "pss_kib": {
+            "default": 717229,
+            "delta_kib": -328958,
+            "optimize": 388271,
+            "ratio_optimize_over_default": 0.541349
+          },
+          "request_bytes": {
+            "default": 2167630,
+            "optimize": 2167630,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 763972,
+            "delta_kib": -328952,
+            "optimize": 435020,
+            "ratio_optimize_over_default": 0.569419
+          },
+          "turn": 39
+        },
+        {
+          "pss_anon_kib": {
+            "default": 643128,
+            "delta_kib": -322544,
+            "optimize": 320584,
+            "ratio_optimize_over_default": 0.498476
+          },
+          "pss_file_kib": {
+            "default": 88588,
+            "delta_kib": 875,
+            "optimize": 89463,
+            "ratio_optimize_over_default": 1.009877
+          },
+          "pss_kib": {
+            "default": 731716,
+            "delta_kib": -321669,
+            "optimize": 410047,
+            "ratio_optimize_over_default": 0.560391
+          },
+          "request_bytes": {
+            "default": 2222018,
+            "optimize": 2222018,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 778460,
+            "delta_kib": -321664,
+            "optimize": 456796,
+            "ratio_optimize_over_default": 0.586794
+          },
+          "turn": 40
+        },
+        {
+          "pss_anon_kib": {
+            "default": 655924,
+            "delta_kib": -352952,
+            "optimize": 302972,
+            "ratio_optimize_over_default": 0.461901
+          },
+          "pss_file_kib": {
+            "default": 88601,
+            "delta_kib": 856,
+            "optimize": 89457,
+            "ratio_optimize_over_default": 1.009661
+          },
+          "pss_kib": {
+            "default": 744525,
+            "delta_kib": -352096,
+            "optimize": 392429,
+            "ratio_optimize_over_default": 0.527086
+          },
+          "request_bytes": {
+            "default": 2276406,
+            "optimize": 2276406,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 791256,
+            "delta_kib": -352072,
+            "optimize": 439184,
+            "ratio_optimize_over_default": 0.555047
+          },
+          "turn": 41
+        },
+        {
+          "pss_anon_kib": {
+            "default": 666432,
+            "delta_kib": -361812,
+            "optimize": 304620,
+            "ratio_optimize_over_default": 0.457091
+          },
+          "pss_file_kib": {
+            "default": 88604,
+            "delta_kib": 850,
+            "optimize": 89454,
+            "ratio_optimize_over_default": 1.009593
+          },
+          "pss_kib": {
+            "default": 755036,
+            "delta_kib": -360962,
+            "optimize": 394074,
+            "ratio_optimize_over_default": 0.521927
+          },
+          "request_bytes": {
+            "default": 2330794,
+            "optimize": 2330794,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 801764,
+            "delta_kib": -360932,
+            "optimize": 440832,
+            "ratio_optimize_over_default": 0.549828
+          },
+          "turn": 42
+        },
+        {
+          "pss_anon_kib": {
+            "default": 676840,
+            "delta_kib": -370544,
+            "optimize": 306296,
+            "ratio_optimize_over_default": 0.452538
+          },
+          "pss_file_kib": {
+            "default": 88603,
+            "delta_kib": 839,
+            "optimize": 89442,
+            "ratio_optimize_over_default": 1.009469
+          },
+          "pss_kib": {
+            "default": 765443,
+            "delta_kib": -369705,
+            "optimize": 395738,
+            "ratio_optimize_over_default": 0.517005
+          },
+          "request_bytes": {
+            "default": 2385182,
+            "optimize": 2385182,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 812172,
+            "delta_kib": -369664,
+            "optimize": 442508,
+            "ratio_optimize_over_default": 0.544845
+          },
+          "turn": 43
+        },
+        {
+          "pss_anon_kib": {
+            "default": 687332,
+            "delta_kib": -378856,
+            "optimize": 308476,
+            "ratio_optimize_over_default": 0.448802
+          },
+          "pss_file_kib": {
+            "default": 88584,
+            "delta_kib": -31213,
+            "optimize": 57371,
+            "ratio_optimize_over_default": 0.647645
+          },
+          "pss_kib": {
+            "default": 775916,
+            "delta_kib": -410069,
+            "optimize": 365847,
+            "ratio_optimize_over_default": 0.471503
+          },
+          "request_bytes": {
+            "default": 2439570,
+            "optimize": 2439570,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 822664,
+            "delta_kib": -377976,
+            "optimize": 444688,
+            "ratio_optimize_over_default": 0.540546
+          },
+          "turn": 44
+        },
+        {
+          "pss_anon_kib": {
+            "default": 698128,
+            "delta_kib": -371756,
+            "optimize": 326372,
+            "ratio_optimize_over_default": 0.467496
+          },
+          "pss_file_kib": {
+            "default": 88598,
+            "delta_kib": -32563,
+            "optimize": 56035,
+            "ratio_optimize_over_default": 0.632463
+          },
+          "pss_kib": {
+            "default": 786726,
+            "delta_kib": -404319,
+            "optimize": 382407,
+            "ratio_optimize_over_default": 0.486074
+          },
+          "request_bytes": {
+            "default": 2493958,
+            "optimize": 2493958,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 833460,
+            "delta_kib": -370876,
+            "optimize": 462584,
+            "ratio_optimize_over_default": 0.555016
+          },
+          "turn": 45
+        },
+        {
+          "pss_anon_kib": {
+            "default": 709552,
+            "delta_kib": -399344,
+            "optimize": 310208,
+            "ratio_optimize_over_default": 0.437189
+          },
+          "pss_file_kib": {
+            "default": 88597,
+            "delta_kib": -24691,
+            "optimize": 63906,
+            "ratio_optimize_over_default": 0.721311
+          },
+          "pss_kib": {
+            "default": 798149,
+            "delta_kib": -424035,
+            "optimize": 374114,
+            "ratio_optimize_over_default": 0.468727
+          },
+          "request_bytes": {
+            "default": 2548346,
+            "optimize": 2548346,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 844884,
+            "delta_kib": -398464,
+            "optimize": 446420,
+            "ratio_optimize_over_default": 0.52838
+          },
+          "turn": 46
+        },
+        {
+          "pss_anon_kib": {
+            "default": 721220,
+            "delta_kib": -408144,
+            "optimize": 313076,
+            "ratio_optimize_over_default": 0.434092
+          },
+          "pss_file_kib": {
+            "default": 88589,
+            "delta_kib": 839,
+            "optimize": 89428,
+            "ratio_optimize_over_default": 1.009471
+          },
+          "pss_kib": {
+            "default": 809809,
+            "delta_kib": -407305,
+            "optimize": 402504,
+            "ratio_optimize_over_default": 0.497036
+          },
+          "request_bytes": {
+            "default": 2602734,
+            "optimize": 2602734,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 856552,
+            "delta_kib": -407264,
+            "optimize": 449288,
+            "ratio_optimize_over_default": 0.524531
+          },
+          "turn": 47
+        },
+        {
+          "pss_anon_kib": {
+            "default": 754176,
+            "delta_kib": -423944,
+            "optimize": 330232,
+            "ratio_optimize_over_default": 0.437871
+          },
+          "pss_file_kib": {
+            "default": 88533,
+            "delta_kib": -32662,
+            "optimize": 55871,
+            "ratio_optimize_over_default": 0.631075
+          },
+          "pss_kib": {
+            "default": 842709,
+            "delta_kib": -456606,
+            "optimize": 386103,
+            "ratio_optimize_over_default": 0.458169
+          },
+          "request_bytes": {
+            "default": 2657122,
+            "optimize": 2657122,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 889508,
+            "delta_kib": -423064,
+            "optimize": 466444,
+            "ratio_optimize_over_default": 0.524384
+          },
+          "turn": 48
+        },
+        {
+          "pss_anon_kib": {
+            "default": 641524,
+            "delta_kib": -325428,
+            "optimize": 316096,
+            "ratio_optimize_over_default": 0.492727
+          },
+          "pss_file_kib": {
+            "default": 88596,
+            "delta_kib": -23995,
+            "optimize": 64601,
+            "ratio_optimize_over_default": 0.729164
+          },
+          "pss_kib": {
+            "default": 730120,
+            "delta_kib": -349423,
+            "optimize": 380697,
+            "ratio_optimize_over_default": 0.521417
+          },
+          "request_bytes": {
+            "default": 2711510,
+            "optimize": 2711510,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 776856,
+            "delta_kib": -324548,
+            "optimize": 452308,
+            "ratio_optimize_over_default": 0.582229
+          },
+          "turn": 49
+        },
+        {
+          "pss_anon_kib": {
+            "default": 654108,
+            "delta_kib": -338008,
+            "optimize": 316100,
+            "ratio_optimize_over_default": 0.483254
+          },
+          "pss_file_kib": {
+            "default": 88593,
+            "delta_kib": -32848,
+            "optimize": 55745,
+            "ratio_optimize_over_default": 0.629226
+          },
+          "pss_kib": {
+            "default": 742701,
+            "delta_kib": -370856,
+            "optimize": 371845,
+            "ratio_optimize_over_default": 0.500666
+          },
+          "request_bytes": {
+            "default": 2765898,
+            "optimize": 2765898,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 789440,
+            "delta_kib": -337128,
+            "optimize": 452312,
+            "ratio_optimize_over_default": 0.572953
+          },
+          "turn": 50
+        },
+        {
+          "pss_anon_kib": {
+            "default": 668460,
+            "delta_kib": -330840,
+            "optimize": 337620,
+            "ratio_optimize_over_default": 0.505071
+          },
+          "pss_file_kib": {
+            "default": 88580,
+            "delta_kib": -32526,
+            "optimize": 56054,
+            "ratio_optimize_over_default": 0.632807
+          },
+          "pss_kib": {
+            "default": 757040,
+            "delta_kib": -363366,
+            "optimize": 393674,
+            "ratio_optimize_over_default": 0.520017
+          },
+          "request_bytes": {
+            "default": 2820286,
+            "optimize": 2820286,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 803792,
+            "delta_kib": -329960,
+            "optimize": 473832,
+            "ratio_optimize_over_default": 0.589496
+          },
+          "turn": 51
+        },
+        {
+          "pss_anon_kib": {
+            "default": 681060,
+            "delta_kib": -358720,
+            "optimize": 322340,
+            "ratio_optimize_over_default": 0.473292
+          },
+          "pss_file_kib": {
+            "default": 88540,
+            "delta_kib": -16101,
+            "optimize": 72439,
+            "ratio_optimize_over_default": 0.81815
+          },
+          "pss_kib": {
+            "default": 769600,
+            "delta_kib": -374821,
+            "optimize": 394779,
+            "ratio_optimize_over_default": 0.512966
+          },
+          "request_bytes": {
+            "default": 2874674,
+            "optimize": 2874674,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 816392,
+            "delta_kib": -357840,
+            "optimize": 458552,
+            "ratio_optimize_over_default": 0.561681
+          },
+          "turn": 52
+        },
+        {
+          "pss_anon_kib": {
+            "default": 696868,
+            "delta_kib": -375396,
+            "optimize": 321472,
+            "ratio_optimize_over_default": 0.46131
+          },
+          "pss_file_kib": {
+            "default": 88540,
+            "delta_kib": 898,
+            "optimize": 89438,
+            "ratio_optimize_over_default": 1.010142
+          },
+          "pss_kib": {
+            "default": 785408,
+            "delta_kib": -374498,
+            "optimize": 410910,
+            "ratio_optimize_over_default": 0.52318
+          },
+          "request_bytes": {
+            "default": 2929062,
+            "optimize": 2929062,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 832200,
+            "delta_kib": -374516,
+            "optimize": 457684,
+            "ratio_optimize_over_default": 0.549969
+          },
+          "turn": 53
+        },
+        {
+          "pss_anon_kib": {
+            "default": 710432,
+            "delta_kib": -369088,
+            "optimize": 341344,
+            "ratio_optimize_over_default": 0.480474
+          },
+          "pss_file_kib": {
+            "default": 88592,
+            "delta_kib": -32556,
+            "optimize": 56036,
+            "ratio_optimize_over_default": 0.632518
+          },
+          "pss_kib": {
+            "default": 799024,
+            "delta_kib": -401644,
+            "optimize": 397380,
+            "ratio_optimize_over_default": 0.497332
+          },
+          "request_bytes": {
+            "default": 2983450,
+            "optimize": 2983450,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 845764,
+            "delta_kib": -368208,
+            "optimize": 477556,
+            "ratio_optimize_over_default": 0.564645
+          },
+          "turn": 54
+        },
+        {
+          "pss_anon_kib": {
+            "default": 723300,
+            "delta_kib": -399584,
+            "optimize": 323716,
+            "ratio_optimize_over_default": 0.447554
+          },
+          "pss_file_kib": {
+            "default": 88593,
+            "delta_kib": -24932,
+            "optimize": 63661,
+            "ratio_optimize_over_default": 0.718578
+          },
+          "pss_kib": {
+            "default": 811893,
+            "delta_kib": -424516,
+            "optimize": 387377,
+            "ratio_optimize_over_default": 0.477128
+          },
+          "request_bytes": {
+            "default": 3037838,
+            "optimize": 3037838,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 858632,
+            "delta_kib": -398704,
+            "optimize": 459928,
+            "ratio_optimize_over_default": 0.535652
+          },
+          "turn": 55
+        },
+        {
+          "pss_anon_kib": {
+            "default": 736120,
+            "delta_kib": -392912,
+            "optimize": 343208,
+            "ratio_optimize_over_default": 0.466239
+          },
+          "pss_file_kib": {
+            "default": 88548,
+            "delta_kib": 831,
+            "optimize": 89379,
+            "ratio_optimize_over_default": 1.009385
+          },
+          "pss_kib": {
+            "default": 824668,
+            "delta_kib": -392081,
+            "optimize": 432587,
+            "ratio_optimize_over_default": 0.524559
+          },
+          "request_bytes": {
+            "default": 3092226,
+            "optimize": 3092226,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 871452,
+            "delta_kib": -392032,
+            "optimize": 479420,
+            "ratio_optimize_over_default": 0.550139
+          },
+          "turn": 56
+        },
+        {
+          "pss_anon_kib": {
+            "default": 749176,
+            "delta_kib": -422724,
+            "optimize": 326452,
+            "ratio_optimize_over_default": 0.435748
+          },
+          "pss_file_kib": {
+            "default": 88545,
+            "delta_kib": -31436,
+            "optimize": 57109,
+            "ratio_optimize_over_default": 0.644971
+          },
+          "pss_kib": {
+            "default": 837721,
+            "delta_kib": -454160,
+            "optimize": 383561,
+            "ratio_optimize_over_default": 0.457862
+          },
+          "request_bytes": {
+            "default": 3146614,
+            "optimize": 3146614,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 884508,
+            "delta_kib": -421844,
+            "optimize": 462664,
+            "ratio_optimize_over_default": 0.523075
+          },
+          "turn": 57
+        },
+        {
+          "pss_anon_kib": {
+            "default": 762516,
+            "delta_kib": -434444,
+            "optimize": 328072,
+            "ratio_optimize_over_default": 0.430249
+          },
+          "pss_file_kib": {
+            "default": 88598,
+            "delta_kib": 827,
+            "optimize": 89425,
+            "ratio_optimize_over_default": 1.009334
+          },
+          "pss_kib": {
+            "default": 851114,
+            "delta_kib": -433617,
+            "optimize": 417497,
+            "ratio_optimize_over_default": 0.49053
+          },
+          "request_bytes": {
+            "default": 3201002,
+            "optimize": 3201002,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 897848,
+            "delta_kib": -433564,
+            "optimize": 464284,
+            "ratio_optimize_over_default": 0.517108
+          },
+          "turn": 58
+        },
+        {
+          "pss_anon_kib": {
+            "default": 777228,
+            "delta_kib": -447696,
+            "optimize": 329532,
+            "ratio_optimize_over_default": 0.423984
+          },
+          "pss_file_kib": {
+            "default": 88614,
+            "delta_kib": -32839,
+            "optimize": 55775,
+            "ratio_optimize_over_default": 0.629415
+          },
+          "pss_kib": {
+            "default": 865842,
+            "delta_kib": -480535,
+            "optimize": 385307,
+            "ratio_optimize_over_default": 0.445008
+          },
+          "request_bytes": {
+            "default": 3255390,
+            "optimize": 3255390,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 912560,
+            "delta_kib": -446816,
+            "optimize": 465744,
+            "ratio_optimize_over_default": 0.510371
+          },
+          "turn": 59
+        },
+        {
+          "pss_anon_kib": {
+            "default": 648664,
+            "delta_kib": -314188,
+            "optimize": 334476,
+            "ratio_optimize_over_default": 0.515638
+          },
+          "pss_file_kib": {
+            "default": 88565,
+            "delta_kib": -27352,
+            "optimize": 61213,
+            "ratio_optimize_over_default": 0.691165
+          },
+          "pss_kib": {
+            "default": 737229,
+            "delta_kib": -341540,
+            "optimize": 395689,
+            "ratio_optimize_over_default": 0.536725
+          },
+          "request_bytes": {
+            "default": 3309778,
+            "optimize": 3309778,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 783996,
+            "delta_kib": -313308,
+            "optimize": 470688,
+            "ratio_optimize_over_default": 0.60037
+          },
+          "turn": 60
+        },
+        {
+          "pss_anon_kib": {
+            "default": 666212,
+            "delta_kib": -310252,
+            "optimize": 355960,
+            "ratio_optimize_over_default": 0.534304
+          },
+          "pss_file_kib": {
+            "default": 88614,
+            "delta_kib": -16276,
+            "optimize": 72338,
+            "ratio_optimize_over_default": 0.816327
+          },
+          "pss_kib": {
+            "default": 754826,
+            "delta_kib": -326528,
+            "optimize": 428298,
+            "ratio_optimize_over_default": 0.567413
+          },
+          "request_bytes": {
+            "default": 3364166,
+            "optimize": 3364166,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 801544,
+            "delta_kib": -309372,
+            "optimize": 492172,
+            "ratio_optimize_over_default": 0.61403
+          },
+          "turn": 61
+        },
+        {
+          "pss_anon_kib": {
+            "default": 702048,
+            "delta_kib": -354992,
+            "optimize": 347056,
+            "ratio_optimize_over_default": 0.494348
+          },
+          "pss_file_kib": {
+            "default": 88630,
+            "delta_kib": -32579,
+            "optimize": 56051,
+            "ratio_optimize_over_default": 0.632416
+          },
+          "pss_kib": {
+            "default": 790678,
+            "delta_kib": -387571,
+            "optimize": 403107,
+            "ratio_optimize_over_default": 0.509824
+          },
+          "request_bytes": {
+            "default": 3423702,
+            "optimize": 3423702,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 837380,
+            "delta_kib": -354112,
+            "optimize": 483268,
+            "ratio_optimize_over_default": 0.577119
+          },
+          "turn": 62
+        },
+        {
+          "pss_anon_kib": {
+            "default": 701752,
+            "delta_kib": -343684,
+            "optimize": 358068,
+            "ratio_optimize_over_default": 0.510249
+          },
+          "pss_file_kib": {
+            "default": 88631,
+            "delta_kib": -31483,
+            "optimize": 57148,
+            "ratio_optimize_over_default": 0.644786
+          },
+          "pss_kib": {
+            "default": 790383,
+            "delta_kib": -375167,
+            "optimize": 415216,
+            "ratio_optimize_over_default": 0.525335
+          },
+          "request_bytes": {
+            "default": 166557,
+            "optimize": 166557,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 837084,
+            "delta_kib": -342804,
+            "optimize": 494280,
+            "ratio_optimize_over_default": 0.590478
+          },
+          "turn": 63
+        },
+        {
+          "pss_anon_kib": {
+            "default": 706516,
+            "delta_kib": -350128,
+            "optimize": 356388,
+            "ratio_optimize_over_default": 0.50443
+          },
+          "pss_file_kib": {
+            "default": 88614,
+            "delta_kib": 806,
+            "optimize": 89420,
+            "ratio_optimize_over_default": 1.009096
+          },
+          "pss_kib": {
+            "default": 795130,
+            "delta_kib": -349322,
+            "optimize": 445808,
+            "ratio_optimize_over_default": 0.560673
+          },
+          "request_bytes": {
+            "default": 220945,
+            "optimize": 220945,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 841848,
+            "delta_kib": -349248,
+            "optimize": 492600,
+            "ratio_optimize_over_default": 0.585141
+          },
+          "turn": 64
+        },
+        {
+          "pss_anon_kib": {
+            "default": 705540,
+            "delta_kib": -365920,
+            "optimize": 339620,
+            "ratio_optimize_over_default": 0.481362
+          },
+          "pss_file_kib": {
+            "default": 88612,
+            "delta_kib": -32431,
+            "optimize": 56181,
+            "ratio_optimize_over_default": 0.634011
+          },
+          "pss_kib": {
+            "default": 794152,
+            "delta_kib": -398351,
+            "optimize": 395801,
+            "ratio_optimize_over_default": 0.498395
+          },
+          "request_bytes": {
+            "default": 275333,
+            "optimize": 275333,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 840872,
+            "delta_kib": -365040,
+            "optimize": 475832,
+            "ratio_optimize_over_default": 0.565879
+          },
+          "turn": 65
+        },
+        {
+          "pss_anon_kib": {
+            "default": 707500,
+            "delta_kib": -340668,
+            "optimize": 366832,
+            "ratio_optimize_over_default": 0.51849
+          },
+          "pss_file_kib": {
+            "default": 88605,
+            "delta_kib": -20534,
+            "optimize": 68071,
+            "ratio_optimize_over_default": 0.768252
+          },
+          "pss_kib": {
+            "default": 796105,
+            "delta_kib": -361202,
+            "optimize": 434903,
+            "ratio_optimize_over_default": 0.546288
+          },
+          "request_bytes": {
+            "default": 329721,
+            "optimize": 329721,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 842832,
+            "delta_kib": -339788,
+            "optimize": 503044,
+            "ratio_optimize_over_default": 0.59685
+          },
+          "turn": 66
+        },
+        {
+          "pss_anon_kib": {
+            "default": 712952,
+            "delta_kib": -371128,
+            "optimize": 341824,
+            "ratio_optimize_over_default": 0.479449
+          },
+          "pss_file_kib": {
+            "default": 88601,
+            "delta_kib": 826,
+            "optimize": 89427,
+            "ratio_optimize_over_default": 1.009323
+          },
+          "pss_kib": {
+            "default": 801553,
+            "delta_kib": -370302,
+            "optimize": 431251,
+            "ratio_optimize_over_default": 0.538019
+          },
+          "request_bytes": {
+            "default": 384109,
+            "optimize": 384109,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 848284,
+            "delta_kib": -370248,
+            "optimize": 478036,
+            "ratio_optimize_over_default": 0.563533
+          },
+          "turn": 67
+        },
+        {
+          "pss_anon_kib": {
+            "default": 715700,
+            "delta_kib": -377080,
+            "optimize": 338620,
+            "ratio_optimize_over_default": 0.473131
+          },
+          "pss_file_kib": {
+            "default": 88600,
+            "delta_kib": 827,
+            "optimize": 89427,
+            "ratio_optimize_over_default": 1.009334
+          },
+          "pss_kib": {
+            "default": 804300,
+            "delta_kib": -376253,
+            "optimize": 428047,
+            "ratio_optimize_over_default": 0.532198
+          },
+          "request_bytes": {
+            "default": 438497,
+            "optimize": 438497,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 851032,
+            "delta_kib": -376200,
+            "optimize": 474832,
+            "ratio_optimize_over_default": 0.557948
+          },
+          "turn": 68
+        },
+        {
+          "pss_anon_kib": {
+            "default": 715264,
+            "delta_kib": -376092,
+            "optimize": 339172,
+            "ratio_optimize_over_default": 0.474191
+          },
+          "pss_file_kib": {
+            "default": 88599,
+            "delta_kib": 828,
+            "optimize": 89427,
+            "ratio_optimize_over_default": 1.009345
+          },
+          "pss_kib": {
+            "default": 803863,
+            "delta_kib": -375264,
+            "optimize": 428599,
+            "ratio_optimize_over_default": 0.533174
+          },
+          "request_bytes": {
+            "default": 492885,
+            "optimize": 492885,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 850596,
+            "delta_kib": -375212,
+            "optimize": 475384,
+            "ratio_optimize_over_default": 0.558883
+          },
+          "turn": 69
+        },
+        {
+          "pss_anon_kib": {
+            "default": 721096,
+            "delta_kib": -358972,
+            "optimize": 362124,
+            "ratio_optimize_over_default": 0.502186
+          },
+          "pss_file_kib": {
+            "default": 88599,
+            "delta_kib": 831,
+            "optimize": 89430,
+            "ratio_optimize_over_default": 1.009379
+          },
+          "pss_kib": {
+            "default": 809695,
+            "delta_kib": -358141,
+            "optimize": 451554,
+            "ratio_optimize_over_default": 0.557684
+          },
+          "request_bytes": {
+            "default": 547273,
+            "optimize": 547273,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 856428,
+            "delta_kib": -358092,
+            "optimize": 498336,
+            "ratio_optimize_over_default": 0.581877
+          },
+          "turn": 70
+        },
+        {
+          "pss_anon_kib": {
+            "default": 721272,
+            "delta_kib": -378960,
+            "optimize": 342312,
+            "ratio_optimize_over_default": 0.474595
+          },
+          "pss_file_kib": {
+            "default": 88616,
+            "delta_kib": 810,
+            "optimize": 89426,
+            "ratio_optimize_over_default": 1.009141
+          },
+          "pss_kib": {
+            "default": 809888,
+            "delta_kib": -378150,
+            "optimize": 431738,
+            "ratio_optimize_over_default": 0.533084
+          },
+          "request_bytes": {
+            "default": 601661,
+            "optimize": 601661,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 856604,
+            "delta_kib": -378080,
+            "optimize": 478524,
+            "ratio_optimize_over_default": 0.558629
+          },
+          "turn": 71
+        },
+        {
+          "pss_anon_kib": {
+            "default": 727516,
+            "delta_kib": -363284,
+            "optimize": 364232,
+            "ratio_optimize_over_default": 0.500652
+          },
+          "pss_file_kib": {
+            "default": 88626,
+            "delta_kib": 810,
+            "optimize": 89436,
+            "ratio_optimize_over_default": 1.00914
+          },
+          "pss_kib": {
+            "default": 816142,
+            "delta_kib": -362474,
+            "optimize": 453668,
+            "ratio_optimize_over_default": 0.555869
+          },
+          "request_bytes": {
+            "default": 656049,
+            "optimize": 656049,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 862848,
+            "delta_kib": -362404,
+            "optimize": 500444,
+            "ratio_optimize_over_default": 0.579991
+          },
+          "turn": 72
+        },
+        {
+          "pss_anon_kib": {
+            "default": 728180,
+            "delta_kib": -363304,
+            "optimize": 364876,
+            "ratio_optimize_over_default": 0.501079
+          },
+          "pss_file_kib": {
+            "default": 88620,
+            "delta_kib": 817,
+            "optimize": 89437,
+            "ratio_optimize_over_default": 1.009219
+          },
+          "pss_kib": {
+            "default": 816800,
+            "delta_kib": -362487,
+            "optimize": 454313,
+            "ratio_optimize_over_default": 0.556211
+          },
+          "request_bytes": {
+            "default": 710437,
+            "optimize": 710437,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 863512,
+            "delta_kib": -362424,
+            "optimize": 501088,
+            "ratio_optimize_over_default": 0.580291
+          },
+          "turn": 73
+        },
+        {
+          "pss_anon_kib": {
+            "default": 743396,
+            "delta_kib": -395856,
+            "optimize": 347540,
+            "ratio_optimize_over_default": 0.467503
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 786,
+            "optimize": 89436,
+            "ratio_optimize_over_default": 1.008866
+          },
+          "pss_kib": {
+            "default": 832046,
+            "delta_kib": -395070,
+            "optimize": 436976,
+            "ratio_optimize_over_default": 0.525183
+          },
+          "request_bytes": {
+            "default": 764825,
+            "optimize": 764825,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 878728,
+            "delta_kib": -394976,
+            "optimize": 483752,
+            "ratio_optimize_over_default": 0.550514
+          },
+          "turn": 74
+        },
+        {
+          "pss_anon_kib": {
+            "default": 763936,
+            "delta_kib": -399140,
+            "optimize": 364796,
+            "ratio_optimize_over_default": 0.477522
+          },
+          "pss_file_kib": {
+            "default": 88631,
+            "delta_kib": 792,
+            "optimize": 89423,
+            "ratio_optimize_over_default": 1.008936
+          },
+          "pss_kib": {
+            "default": 852567,
+            "delta_kib": -398348,
+            "optimize": 454219,
+            "ratio_optimize_over_default": 0.532766
+          },
+          "request_bytes": {
+            "default": 819213,
+            "optimize": 819213,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 899268,
+            "delta_kib": -398260,
+            "optimize": 501008,
+            "ratio_optimize_over_default": 0.557129
+          },
+          "turn": 75
+        },
+        {
+          "pss_anon_kib": {
+            "default": 778276,
+            "delta_kib": -429040,
+            "optimize": 349236,
+            "ratio_optimize_over_default": 0.44873
+          },
+          "pss_file_kib": {
+            "default": 88634,
+            "delta_kib": 786,
+            "optimize": 89420,
+            "ratio_optimize_over_default": 1.008868
+          },
+          "pss_kib": {
+            "default": 866910,
+            "delta_kib": -428254,
+            "optimize": 438656,
+            "ratio_optimize_over_default": 0.505999
+          },
+          "request_bytes": {
+            "default": 873601,
+            "optimize": 873601,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 913608,
+            "delta_kib": -428160,
+            "optimize": 485448,
+            "ratio_optimize_over_default": 0.531353
+          },
+          "turn": 76
+        },
+        {
+          "pss_anon_kib": {
+            "default": 795224,
+            "delta_kib": -426244,
+            "optimize": 368980,
+            "ratio_optimize_over_default": 0.463995
+          },
+          "pss_file_kib": {
+            "default": 88634,
+            "delta_kib": 777,
+            "optimize": 89411,
+            "ratio_optimize_over_default": 1.008766
+          },
+          "pss_kib": {
+            "default": 883858,
+            "delta_kib": -425467,
+            "optimize": 458391,
+            "ratio_optimize_over_default": 0.518625
+          },
+          "request_bytes": {
+            "default": 927989,
+            "optimize": 927989,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 930556,
+            "delta_kib": -425364,
+            "optimize": 505192,
+            "ratio_optimize_over_default": 0.542893
+          },
+          "turn": 77
+        },
+        {
+          "pss_anon_kib": {
+            "default": 811824,
+            "delta_kib": -441752,
+            "optimize": 370072,
+            "ratio_optimize_over_default": 0.455853
+          },
+          "pss_file_kib": {
+            "default": 88634,
+            "delta_kib": 772,
+            "optimize": 89406,
+            "ratio_optimize_over_default": 1.00871
+          },
+          "pss_kib": {
+            "default": 900458,
+            "delta_kib": -440980,
+            "optimize": 459478,
+            "ratio_optimize_over_default": 0.510271
+          },
+          "request_bytes": {
+            "default": 982377,
+            "optimize": 982377,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 947156,
+            "delta_kib": -440872,
+            "optimize": 506284,
+            "ratio_optimize_over_default": 0.534531
+          },
+          "turn": 78
+        },
+        {
+          "pss_anon_kib": {
+            "default": 833892,
+            "delta_kib": -462888,
+            "optimize": 371004,
+            "ratio_optimize_over_default": 0.444907
+          },
+          "pss_file_kib": {
+            "default": 88635,
+            "delta_kib": 766,
+            "optimize": 89401,
+            "ratio_optimize_over_default": 1.008642
+          },
+          "pss_kib": {
+            "default": 922527,
+            "delta_kib": -462122,
+            "optimize": 460405,
+            "ratio_optimize_over_default": 0.499069
+          },
+          "request_bytes": {
+            "default": 1036765,
+            "optimize": 1036765,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 969224,
+            "delta_kib": -462008,
+            "optimize": 507216,
+            "ratio_optimize_over_default": 0.523322
+          },
+          "turn": 79
+        },
+        {
+          "pss_anon_kib": {
+            "default": 740016,
+            "delta_kib": -367812,
+            "optimize": 372204,
+            "ratio_optimize_over_default": 0.502968
+          },
+          "pss_file_kib": {
+            "default": 88634,
+            "delta_kib": 772,
+            "optimize": 89406,
+            "ratio_optimize_over_default": 1.00871
+          },
+          "pss_kib": {
+            "default": 828650,
+            "delta_kib": -367040,
+            "optimize": 461610,
+            "ratio_optimize_over_default": 0.557063
+          },
+          "request_bytes": {
+            "default": 1091153,
+            "optimize": 1091153,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 875348,
+            "delta_kib": -366932,
+            "optimize": 508416,
+            "ratio_optimize_over_default": 0.580816
+          },
+          "turn": 80
+        },
+        {
+          "pss_anon_kib": {
+            "default": 747788,
+            "delta_kib": -378128,
+            "optimize": 369660,
+            "ratio_optimize_over_default": 0.494338
+          },
+          "pss_file_kib": {
+            "default": 88641,
+            "delta_kib": 766,
+            "optimize": 89407,
+            "ratio_optimize_over_default": 1.008642
+          },
+          "pss_kib": {
+            "default": 836429,
+            "delta_kib": -377362,
+            "optimize": 459067,
+            "ratio_optimize_over_default": 0.548842
+          },
+          "request_bytes": {
+            "default": 1145541,
+            "optimize": 1145541,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 883120,
+            "delta_kib": -377248,
+            "optimize": 505872,
+            "ratio_optimize_over_default": 0.572824
+          },
+          "turn": 81
+        },
+        {
+          "pss_anon_kib": {
+            "default": 751544,
+            "delta_kib": -398712,
+            "optimize": 352832,
+            "ratio_optimize_over_default": 0.469476
+          },
+          "pss_file_kib": {
+            "default": 88593,
+            "delta_kib": 810,
+            "optimize": 89403,
+            "ratio_optimize_over_default": 1.009143
+          },
+          "pss_kib": {
+            "default": 840137,
+            "delta_kib": -397902,
+            "optimize": 442235,
+            "ratio_optimize_over_default": 0.526384
+          },
+          "request_bytes": {
+            "default": 1199929,
+            "optimize": 1199929,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 886876,
+            "delta_kib": -397832,
+            "optimize": 489044,
+            "ratio_optimize_over_default": 0.551423
+          },
+          "turn": 82
+        },
+        {
+          "pss_anon_kib": {
+            "default": 757080,
+            "delta_kib": -375304,
+            "optimize": 381776,
+            "ratio_optimize_over_default": 0.504274
+          },
+          "pss_file_kib": {
+            "default": 88641,
+            "delta_kib": 761,
+            "optimize": 89402,
+            "ratio_optimize_over_default": 1.008585
+          },
+          "pss_kib": {
+            "default": 845721,
+            "delta_kib": -374543,
+            "optimize": 471178,
+            "ratio_optimize_over_default": 0.557132
+          },
+          "request_bytes": {
+            "default": 1254317,
+            "optimize": 1254317,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 892412,
+            "delta_kib": -374424,
+            "optimize": 517988,
+            "ratio_optimize_over_default": 0.580436
+          },
+          "turn": 83
+        },
+        {
+          "pss_anon_kib": {
+            "default": 762832,
+            "delta_kib": -385964,
+            "optimize": 376868,
+            "ratio_optimize_over_default": 0.494038
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 758,
+            "optimize": 89408,
+            "ratio_optimize_over_default": 1.00855
+          },
+          "pss_kib": {
+            "default": 851482,
+            "delta_kib": -385206,
+            "optimize": 466276,
+            "ratio_optimize_over_default": 0.547605
+          },
+          "request_bytes": {
+            "default": 1308705,
+            "optimize": 1308705,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 898164,
+            "delta_kib": -385084,
+            "optimize": 513080,
+            "ratio_optimize_over_default": 0.571254
+          },
+          "turn": 84
+        },
+        {
+          "pss_anon_kib": {
+            "default": 773692,
+            "delta_kib": -396240,
+            "optimize": 377452,
+            "ratio_optimize_over_default": 0.487858
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 757,
+            "optimize": 89407,
+            "ratio_optimize_over_default": 1.008539
+          },
+          "pss_kib": {
+            "default": 862342,
+            "delta_kib": -395483,
+            "optimize": 466859,
+            "ratio_optimize_over_default": 0.541385
+          },
+          "request_bytes": {
+            "default": 1363093,
+            "optimize": 1363093,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 909024,
+            "delta_kib": -395360,
+            "optimize": 513664,
+            "ratio_optimize_over_default": 0.565072
+          },
+          "turn": 85
+        },
+        {
+          "pss_anon_kib": {
+            "default": 775208,
+            "delta_kib": -411536,
+            "optimize": 363672,
+            "ratio_optimize_over_default": 0.469128
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 755,
+            "optimize": 89405,
+            "ratio_optimize_over_default": 1.008517
+          },
+          "pss_kib": {
+            "default": 863858,
+            "delta_kib": -410781,
+            "optimize": 453077,
+            "ratio_optimize_over_default": 0.524481
+          },
+          "request_bytes": {
+            "default": 1417481,
+            "optimize": 1417481,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 910540,
+            "delta_kib": -410656,
+            "optimize": 499884,
+            "ratio_optimize_over_default": 0.548997
+          },
+          "turn": 86
+        },
+        {
+          "pss_anon_kib": {
+            "default": 781600,
+            "delta_kib": -402404,
+            "optimize": 379196,
+            "ratio_optimize_over_default": 0.485154
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 755,
+            "optimize": 89405,
+            "ratio_optimize_over_default": 1.008517
+          },
+          "pss_kib": {
+            "default": 870250,
+            "delta_kib": -401649,
+            "optimize": 468601,
+            "ratio_optimize_over_default": 0.538467
+          },
+          "request_bytes": {
+            "default": 1471869,
+            "optimize": 1471869,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 916932,
+            "delta_kib": -401524,
+            "optimize": 515408,
+            "ratio_optimize_over_default": 0.562101
+          },
+          "turn": 87
+        },
+        {
+          "pss_anon_kib": {
+            "default": 788204,
+            "delta_kib": -409776,
+            "optimize": 378428,
+            "ratio_optimize_over_default": 0.480114
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 774,
+            "optimize": 89424,
+            "ratio_optimize_over_default": 1.008731
+          },
+          "pss_kib": {
+            "default": 876854,
+            "delta_kib": -409002,
+            "optimize": 467852,
+            "ratio_optimize_over_default": 0.533557
+          },
+          "request_bytes": {
+            "default": 1526257,
+            "optimize": 1526257,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 923536,
+            "delta_kib": -408896,
+            "optimize": 514640,
+            "ratio_optimize_over_default": 0.55725
+          },
+          "turn": 88
+        },
+        {
+          "pss_anon_kib": {
+            "default": 794732,
+            "delta_kib": -415344,
+            "optimize": 379388,
+            "ratio_optimize_over_default": 0.477379
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 774,
+            "optimize": 89424,
+            "ratio_optimize_over_default": 1.008731
+          },
+          "pss_kib": {
+            "default": 883382,
+            "delta_kib": -414570,
+            "optimize": 468812,
+            "ratio_optimize_over_default": 0.530701
+          },
+          "request_bytes": {
+            "default": 1580645,
+            "optimize": 1580645,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 930064,
+            "delta_kib": -414464,
+            "optimize": 515600,
+            "ratio_optimize_over_default": 0.55437
+          },
+          "turn": 89
+        },
+        {
+          "pss_anon_kib": {
+            "default": 806584,
+            "delta_kib": -426440,
+            "optimize": 380144,
+            "ratio_optimize_over_default": 0.471301
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 765,
+            "optimize": 89415,
+            "ratio_optimize_over_default": 1.008629
+          },
+          "pss_kib": {
+            "default": 895234,
+            "delta_kib": -425675,
+            "optimize": 469559,
+            "ratio_optimize_over_default": 0.52451
+          },
+          "request_bytes": {
+            "default": 1635033,
+            "optimize": 1635033,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 941916,
+            "delta_kib": -425560,
+            "optimize": 516356,
+            "ratio_optimize_over_default": 0.548198
+          },
+          "turn": 90
+        },
+        {
+          "pss_anon_kib": {
+            "default": 814208,
+            "delta_kib": -435556,
+            "optimize": 378652,
+            "ratio_optimize_over_default": 0.465056
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": 738,
+            "optimize": 89388,
+            "ratio_optimize_over_default": 1.008325
+          },
+          "pss_kib": {
+            "default": 902858,
+            "delta_kib": -434818,
+            "optimize": 468040,
+            "ratio_optimize_over_default": 0.518398
+          },
+          "request_bytes": {
+            "default": 1689421,
+            "optimize": 1689421,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 949540,
+            "delta_kib": -434676,
+            "optimize": 514864,
+            "ratio_optimize_over_default": 0.542225
+          },
+          "turn": 91
+        },
+        {
+          "pss_anon_kib": {
+            "default": 821088,
+            "delta_kib": -456696,
+            "optimize": 364392,
+            "ratio_optimize_over_default": 0.443792
+          },
+          "pss_file_kib": {
+            "default": 88619,
+            "delta_kib": 788,
+            "optimize": 89407,
+            "ratio_optimize_over_default": 1.008892
+          },
+          "pss_kib": {
+            "default": 909707,
+            "delta_kib": -455908,
+            "optimize": 453799,
+            "ratio_optimize_over_default": 0.498841
+          },
+          "request_bytes": {
+            "default": 1743809,
+            "optimize": 1743809,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 956420,
+            "delta_kib": -455816,
+            "optimize": 500604,
+            "ratio_optimize_over_default": 0.523414
+          },
+          "turn": 92
+        },
+        {
+          "pss_anon_kib": {
+            "default": 828756,
+            "delta_kib": -445628,
+            "optimize": 383128,
+            "ratio_optimize_over_default": 0.462293
+          },
+          "pss_file_kib": {
+            "default": 88630,
+            "delta_kib": 767,
+            "optimize": 89397,
+            "ratio_optimize_over_default": 1.008654
+          },
+          "pss_kib": {
+            "default": 917386,
+            "delta_kib": -444861,
+            "optimize": 472525,
+            "ratio_optimize_over_default": 0.515078
+          },
+          "request_bytes": {
+            "default": 1798197,
+            "optimize": 1798197,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 964088,
+            "delta_kib": -444748,
+            "optimize": 519340,
+            "ratio_optimize_over_default": 0.538685
+          },
+          "turn": 93
+        },
+        {
+          "pss_anon_kib": {
+            "default": 841748,
+            "delta_kib": -458112,
+            "optimize": 383636,
+            "ratio_optimize_over_default": 0.455761
+          },
+          "pss_file_kib": {
+            "default": 88618,
+            "delta_kib": 767,
+            "optimize": 89385,
+            "ratio_optimize_over_default": 1.008655
+          },
+          "pss_kib": {
+            "default": 930366,
+            "delta_kib": -457345,
+            "optimize": 473021,
+            "ratio_optimize_over_default": 0.508425
+          },
+          "request_bytes": {
+            "default": 1852585,
+            "optimize": 1852585,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 977080,
+            "delta_kib": -457232,
+            "optimize": 519848,
+            "ratio_optimize_over_default": 0.532042
+          },
+          "turn": 94
+        },
+        {
+          "pss_anon_kib": {
+            "default": 853968,
+            "delta_kib": -486524,
+            "optimize": 367444,
+            "ratio_optimize_over_default": 0.430278
+          },
+          "pss_file_kib": {
+            "default": 88556,
+            "delta_kib": 829,
+            "optimize": 89385,
+            "ratio_optimize_over_default": 1.009361
+          },
+          "pss_kib": {
+            "default": 942524,
+            "delta_kib": -485695,
+            "optimize": 456829,
+            "ratio_optimize_over_default": 0.484687
+          },
+          "request_bytes": {
+            "default": 1906973,
+            "optimize": 1906973,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 989300,
+            "delta_kib": -485644,
+            "optimize": 503656,
+            "ratio_optimize_over_default": 0.509103
+          },
+          "turn": 95
+        },
+        {
+          "pss_anon_kib": {
+            "default": 861208,
+            "delta_kib": -495936,
+            "optimize": 365272,
+            "ratio_optimize_over_default": 0.424139
+          },
+          "pss_file_kib": {
+            "default": 88556,
+            "delta_kib": 854,
+            "optimize": 89410,
+            "ratio_optimize_over_default": 1.009644
+          },
+          "pss_kib": {
+            "default": 949764,
+            "delta_kib": -495082,
+            "optimize": 454682,
+            "ratio_optimize_over_default": 0.478732
+          },
+          "request_bytes": {
+            "default": 1961361,
+            "optimize": 1961361,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 996540,
+            "delta_kib": -495056,
+            "optimize": 501484,
+            "ratio_optimize_over_default": 0.503225
+          },
+          "turn": 96
+        },
+        {
+          "pss_anon_kib": {
+            "default": 874860,
+            "delta_kib": -502920,
+            "optimize": 371940,
+            "ratio_optimize_over_default": 0.425142
+          },
+          "pss_file_kib": {
+            "default": 88553,
+            "delta_kib": -27429,
+            "optimize": 61124,
+            "ratio_optimize_over_default": 0.690253
+          },
+          "pss_kib": {
+            "default": 963413,
+            "delta_kib": -530349,
+            "optimize": 433064,
+            "ratio_optimize_over_default": 0.44951
+          },
+          "request_bytes": {
+            "default": 2015749,
+            "optimize": 2015749,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 1010192,
+            "delta_kib": -502040,
+            "optimize": 508152,
+            "ratio_optimize_over_default": 0.503025
+          },
+          "turn": 97
+        },
+        {
+          "pss_anon_kib": {
+            "default": 891680,
+            "delta_kib": -504204,
+            "optimize": 387476,
+            "ratio_optimize_over_default": 0.434546
+          },
+          "pss_file_kib": {
+            "default": 88629,
+            "delta_kib": -28839,
+            "optimize": 59790,
+            "ratio_optimize_over_default": 0.67461
+          },
+          "pss_kib": {
+            "default": 980309,
+            "delta_kib": -533043,
+            "optimize": 447266,
+            "ratio_optimize_over_default": 0.45625
+          },
+          "request_bytes": {
+            "default": 2070137,
+            "optimize": 2070137,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 1027012,
+            "delta_kib": -503324,
+            "optimize": 523688,
+            "ratio_optimize_over_default": 0.509914
+          },
+          "turn": 98
+        },
+        {
+          "pss_anon_kib": {
+            "default": 757288,
+            "delta_kib": -381044,
+            "optimize": 376244,
+            "ratio_optimize_over_default": 0.496831
+          },
+          "pss_file_kib": {
+            "default": 88650,
+            "delta_kib": -24082,
+            "optimize": 64568,
+            "ratio_optimize_over_default": 0.728347
+          },
+          "pss_kib": {
+            "default": 845938,
+            "delta_kib": -405126,
+            "optimize": 440812,
+            "ratio_optimize_over_default": 0.521093
+          },
+          "request_bytes": {
+            "default": 2124525,
+            "optimize": 2124525,
+            "ratio_optimize_over_default": 1.0
+          },
+          "response_bytes": {
+            "default": 51056,
+            "optimize": 51056,
+            "ratio_optimize_over_default": 1.0
+          },
+          "rss_kib": {
+            "default": 892620,
+            "delta_kib": -380164,
+            "optimize": 512456,
+            "ratio_optimize_over_default": 0.574103
+          },
+          "turn": 99
+        }
+      ],
+      "summary": {
+        "pss_anon_kib": {
+          "count": 100,
+          "max": 0.626463,
+          "mean": 0.490203,
+          "median": 0.486506,
+          "min": 0.421665
+        },
+        "pss_file_kib": {
+          "count": 100,
+          "max": 1.010537,
+          "mean": 0.940805,
+          "median": 1.009198,
+          "min": 0.629226
+        },
+        "pss_kib": {
+          "count": 100,
+          "max": 0.707337,
+          "mean": 0.546646,
+          "median": 0.538243,
+          "min": 0.445008
+        },
+        "request_bytes": {
+          "count": 100,
+          "max": 1.0,
+          "mean": 1.0,
+          "median": 1.0,
+          "min": 1.0
+        },
+        "response_bytes": {
+          "count": 100,
+          "max": 1.0,
+          "mean": 1.0,
+          "median": 1.0,
+          "min": 1.0
+        },
+        "rss_kib": {
+          "count": 100,
+          "max": 0.736647,
+          "mean": 0.581215,
+          "median": 0.572889,
+          "min": 0.503025
+        }
+      }
+    },
+    "peaks_kib": {
+      "basis": "independently recomputed max of per-turn row samples; reported values are checked against rows",
+      "default": {
+        "recomputed_from_rows": {
+          "pss_anon_kib": 891680,
+          "pss_anon_turn": 98,
+          "pss_file_kib": 88650,
+          "pss_file_turn": 74,
+          "pss_kib": 980309,
+          "pss_turn": 98,
+          "rss_kib": 1027012,
+          "rss_turn": 98
+        },
+        "reported": {
+          "last_turn_pss_kib": 845938,
+          "pss_kib": 980309,
+          "rss_kib": 1027012
+        }
+      },
+      "optimize": {
+        "recomputed_from_rows": {
+          "pss_anon_kib": 387476,
+          "pss_anon_turn": 98,
+          "pss_file_kib": 89474,
+          "pss_file_turn": 35,
+          "pss_kib": 473021,
+          "pss_turn": 94,
+          "rss_kib": 523688,
+          "rss_turn": 98
+        },
+        "reported": {
+          "last_turn_pss_kib": 440812,
+          "pss_kib": 473021,
+          "rss_kib": 523688
+        }
+      },
+      "optimize_minus_default": {
+        "peak_pss_anon_kib": -504204,
+        "peak_pss_anon_pct_change": -56.5454,
+        "peak_pss_anon_reduction_pct": 56.5454,
+        "peak_pss_kib": -507288,
+        "peak_pss_pct_change": -51.7478,
+        "peak_pss_reduction_pct": 51.7478,
+        "peak_rss_kib": -503324,
+        "peak_rss_pct_change": -49.0086
+      }
+    }
+  },
+  "missing_data": [],
+  "mode": "control",
+  "schema": "ozma.j12.report_audit.v1",
+  "valid": true,
+  "validation_errors": []
+}

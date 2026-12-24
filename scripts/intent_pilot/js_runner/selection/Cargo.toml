@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "ozma-selection"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "ozma_selection"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ozma-run"
+path = "src/main.rs"
+
+[[bin]]
+name = "ozma-graph"
+path = "src/bin/ozma_graph.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+debug = false
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,7 @@
+{
+  "name": "ozma-js-chat-demo",
+  "private": true,
+  "dependencies": {
+    "@github/copilot": "1.0.63"
+  }
+}

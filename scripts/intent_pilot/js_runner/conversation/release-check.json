@@ -1,0 +1,94 @@
+{
+  "source_sha256": "e847bf1d3b10216b2ecce9a01e6a8965d73eca007630bccac75080fa1b5a9137",
+  "reproduced": true,
+  "trials": {
+    "default": {
+      "exit": 0,
+      "exact_output": true,
+      "stats": {
+        "fallback_calls": 0,
+        "native_calls": 71,
+        "peak_scratch_bytes": 248
+      },
+      "selection": {
+        "reason": "selected",
+        "selected": true
+      }
+    },
+    "--disable": {
+      "exit": 0,
+      "exact_output": true,
+      "stats": null,
+      "selection": {
+        "reason": "disabled",
+        "selected": false
+      }
+    },
+    "--low-memory": {
+      "exit": 0,
+      "exact_output": true,
+      "stats": {
+        "fallback_calls": 0,
+        "native_calls": 71,
+        "peak_scratch_bytes": 248
+      },
+      "selection": {
+        "reason": "selected",
+        "selected": true
+      }
+    },
+    "--low-memory --disable": {
+      "exit": 0,
+      "exact_output": true,
+      "stats": null,
+      "selection": {
+        "reason": "disabled",
+        "selected": false
+      }
+    },
+    "--direct-entry": {
+      "exit": 0,
+      "exact_output": true,
+      "stats": {
+        "fallback_calls": 0,
+        "native_calls": 45,
+        "peak_scratch_bytes": 248
+      },
+      "selection": {
+        "reason": "selected",
+        "selected": true
+      }
+    },
+    "--direct-entry --disable": {
+      "exit": 0,
+      "exact_output": true,
+      "stats": null,
+      "selection": {
+        "reason": "disabled",
+        "selected": false
+      }
+    },
+    "--direct-entry --low-memory": {
+      "exit": 0,
+      "exact_output": true,
+      "stats": {
+        "fallback_calls": 0,
+        "native_calls": 45,
+        "peak_scratch_bytes": 248
+      },
+      "selection": {
+        "reason": "selected",
+        "selected": true
+      }
+    },
+    "--direct-entry --low-memory --disable": {
+      "exit": 0,
+      "exact_output": true,
+      "stats": null,
+      "selection": {
+        "reason": "disabled",
+        "selected": false
+      }
+    }
+  }
+}

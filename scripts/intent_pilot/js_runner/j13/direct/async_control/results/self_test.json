@@ -1,0 +1,10 @@
+{
+  "suite": "async_control_self_test",
+  "ok": true,
+  "cases": 8,
+  "checks": 142,
+  "turns": 12,
+  "lines": 100,
+  "bounded_turns": 8,
+  "error": null
+}

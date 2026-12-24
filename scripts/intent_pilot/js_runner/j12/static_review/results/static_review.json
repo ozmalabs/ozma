@@ -1,0 +1,437 @@
+{
+  "arm_medians": {
+    "default": {
+      "elapsed_s_median": 102.9065,
+      "elapsed_s_values": [
+        102.348,
+        103.465
+      ],
+      "last_turn_pss_kib_median": 888266.5,
+      "peak_pss_kib_median": 888266.5,
+      "peak_pss_kib_values": [
+        898285.0,
+        878248.0
+      ],
+      "peak_rss_kib_median": 1003622.0,
+      "run_count": 2
+    },
+    "selected": {
+      "elapsed_s_median": 116.0835,
+      "elapsed_s_values": [
+        118.786,
+        113.381
+      ],
+      "last_turn_pss_kib_median": 532559.0,
+      "peak_pss_kib_median": 532559.0,
+      "peak_pss_kib_values": [
+        524249.0,
+        540869.0
+      ],
+      "peak_rss_kib_median": 652926.0,
+      "run_count": 2
+    }
+  },
+  "cross_run": {
+    "compaction_accounting_identical": true,
+    "counts_distinct_identical": true,
+    "extra_provider_request_turns_identical": true,
+    "request_response_evidence_identical": true,
+    "same_turn_markers_and_lengths_identical": true,
+    "same_turn_request_response_accounting_identical": true
+  },
+  "data_complete": true,
+  "decision": {
+    "all_individual_pairs_meet_targets": false,
+    "confirmed": false,
+    "correctness_gates_passed": true,
+    "data_complete": true,
+    "exploratory": true,
+    "individual_target_failures": [
+      "pair1:latency_cap_not_met"
+    ],
+    "label": "exploratory_post_screen_independent_of_primary_failed_selection",
+    "latency_cap_met": true,
+    "median_targets_met": true,
+    "memory_target_met": true,
+    "passed": true,
+    "reasons": [
+      "median_targets_met_exploratory_alternate_followup",
+      "individual_pair_target_exception_reported"
+    ],
+    "status": "pass",
+    "thresholds": {
+      "default_node_options": [],
+      "expected_lines_per_response": 1000,
+      "expected_max_prompt_tokens_env": 1000000,
+      "expected_turns": 100,
+      "fixed_selected_node_options": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ],
+      "max_added_elapsed_fraction": 0.15,
+      "require_child_inheritance": true,
+      "require_clean_exit": true,
+      "require_identical_markers_request_compaction_accounting": true,
+      "require_no_forced_full_gc": true,
+      "require_unavailable_evidence_to_block_pass": true,
+      "source": "internal/specs/ozma-js-residency-j12.md#4 and ../policy/criteria.json",
+      "target_peak_pss_reduction_fraction": 0.25
+    },
+    "valid": true
+  },
+  "evidence": {
+    "child_inheritance": {
+      "pair1_default": {
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "pair1_selected": {
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "pair2_default": {
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "pair2_selected": {
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      }
+    },
+    "fixed_flags": {
+      "pair1_default": {
+        "expected_node_options": [],
+        "forced_full_gc_flags": [],
+        "no_forced_full_gc": true,
+        "node_options": [],
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "pair1_selected": {
+        "expected_node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "forced_full_gc_flags": [],
+        "no_forced_full_gc": true,
+        "node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "pair2_default": {
+        "expected_node_options": [],
+        "forced_full_gc_flags": [],
+        "no_forced_full_gc": true,
+        "node_options": [],
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "pair2_selected": {
+        "expected_node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "forced_full_gc_flags": [],
+        "no_forced_full_gc": true,
+        "node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      }
+    }
+  },
+  "inputs": {
+    "pair1_default": "alternate_pair1_default.json",
+    "pair1_selected": "alternate_pair1_selected.json",
+    "pair2_default": "alternate_pair2_default.json",
+    "pair2_selected": "alternate_pair2_selected.json"
+  },
+  "median_comparison": {
+    "latency_cap_met": true,
+    "median_added_elapsed_fraction": 0.128048,
+    "median_elapsed_ratio": 1.128048,
+    "median_peak_pss_ratio": 0.599549,
+    "median_peak_pss_reduction_fraction": 0.400451,
+    "median_targets_met": true,
+    "memory_target_met": true
+  },
+  "mode": "static_review",
+  "observed_absence": [],
+  "pair_outcomes": [
+    {
+      "added_elapsed_fraction": 0.160609,
+      "both_targets_met": false,
+      "default_elapsed_s": 102.348,
+      "default_peak_pss_kib": 898285,
+      "default_run_id": "alternate_pair1_default",
+      "elapsed_ratio": 1.160609,
+      "expected_order": [
+        "default",
+        "selected"
+      ],
+      "latency_cap_met": false,
+      "memory_reduction_fraction": 0.416389,
+      "memory_target_met": true,
+      "observed_order": [
+        "default",
+        "selected"
+      ],
+      "order_matches": true,
+      "outcome": "meets_memory_target_misses_latency_cap",
+      "pair_id": "pair1",
+      "peak_pss_ratio": 0.583611,
+      "selected_elapsed_s": 118.786,
+      "selected_peak_pss_kib": 524249,
+      "selected_run_id": "alternate_pair1_selected",
+      "valid_runs": true
+    },
+    {
+      "added_elapsed_fraction": 0.095839,
+      "both_targets_met": true,
+      "default_elapsed_s": 103.465,
+      "default_peak_pss_kib": 878248,
+      "default_run_id": "alternate_pair2_default",
+      "elapsed_ratio": 1.095839,
+      "expected_order": [
+        "selected",
+        "default"
+      ],
+      "latency_cap_met": true,
+      "memory_reduction_fraction": 0.38415,
+      "memory_target_met": true,
+      "observed_order": [
+        "selected",
+        "default"
+      ],
+      "order_matches": true,
+      "outcome": "meets_both_targets",
+      "pair_id": "pair2",
+      "peak_pss_ratio": 0.61585,
+      "selected_elapsed_s": 113.381,
+      "selected_peak_pss_kib": 540869,
+      "selected_run_id": "alternate_pair2_selected",
+      "valid_runs": true
+    }
+  ],
+  "paired_medians": {
+    "paired_added_elapsed_fraction_median": 0.128224,
+    "paired_elapsed_ratio_median": 1.128224,
+    "paired_memory_reduction_fraction_median": 0.40027,
+    "paired_peak_pss_ratio_median": 0.599731
+  },
+  "runs": [
+    {
+      "accounting_ok": true,
+      "candidate": "default",
+      "child_inheritance_status": "verified",
+      "close_clean": true,
+      "compaction_observed": true,
+      "completion_checks_ok": true,
+      "elapsed_s": 102.348,
+      "exit_status": 0,
+      "fixed_flags": {
+        "expected_node_options": [],
+        "forced_full_gc_flags": [],
+        "no_forced_full_gc": true,
+        "node_options": [],
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "fixed_flags_status": "verified",
+      "host_load": {
+        "delta_recomputed": 1.48,
+        "end_load1": 11.9,
+        "load1_delta": 1.48,
+        "start_load1": 10.42
+      },
+      "host_load_status": "verified",
+      "input": "alternate_pair1_default.json",
+      "key": "pair1_default",
+      "markers_ok": true,
+      "order_position": 1,
+      "pair_id": "pair1",
+      "recomputed_last_turn_pss_kib": 898285,
+      "recomputed_peak_pss_kib": 898285,
+      "recomputed_peak_rss_kib": 1011444,
+      "reported_last_turn_pss_kib": 898285,
+      "reported_peak_pss_kib": 898285,
+      "reported_peak_rss_kib": 1011444,
+      "role": "default",
+      "rows_count": 100,
+      "run_id": "alternate_pair1_default",
+      "turns_completed": 100,
+      "turns_requested": 100
+    },
+    {
+      "accounting_ok": true,
+      "candidate": "hgp50_mss8",
+      "child_inheritance_status": "verified",
+      "close_clean": true,
+      "compaction_observed": true,
+      "completion_checks_ok": true,
+      "elapsed_s": 118.786,
+      "exit_status": 0,
+      "fixed_flags": {
+        "expected_node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "forced_full_gc_flags": [],
+        "no_forced_full_gc": true,
+        "node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "fixed_flags_status": "verified",
+      "host_load": {
+        "delta_recomputed": 3.29,
+        "end_load1": 15.19,
+        "load1_delta": 3.29,
+        "start_load1": 11.9
+      },
+      "host_load_status": "verified",
+      "input": "alternate_pair1_selected.json",
+      "key": "pair1_selected",
+      "markers_ok": true,
+      "order_position": 2,
+      "pair_id": "pair1",
+      "recomputed_last_turn_pss_kib": 524249,
+      "recomputed_peak_pss_kib": 524249,
+      "recomputed_peak_rss_kib": 647356,
+      "reported_last_turn_pss_kib": 524249,
+      "reported_peak_pss_kib": 524249,
+      "reported_peak_rss_kib": 647356,
+      "role": "selected",
+      "rows_count": 100,
+      "run_id": "alternate_pair1_selected",
+      "turns_completed": 100,
+      "turns_requested": 100
+    },
+    {
+      "accounting_ok": true,
+      "candidate": "hgp50_mss8",
+      "child_inheritance_status": "verified",
+      "close_clean": true,
+      "compaction_observed": true,
+      "completion_checks_ok": true,
+      "elapsed_s": 113.381,
+      "exit_status": 0,
+      "fixed_flags": {
+        "expected_node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "forced_full_gc_flags": [],
+        "no_forced_full_gc": true,
+        "node_options": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "fixed_flags_status": "verified",
+      "host_load": {
+        "delta_recomputed": -4.6,
+        "end_load1": 10.59,
+        "load1_delta": -4.6,
+        "start_load1": 15.19
+      },
+      "host_load_status": "verified",
+      "input": "alternate_pair2_selected.json",
+      "key": "pair2_selected",
+      "markers_ok": true,
+      "order_position": 1,
+      "pair_id": "pair2",
+      "recomputed_last_turn_pss_kib": 540869,
+      "recomputed_peak_pss_kib": 540869,
+      "recomputed_peak_rss_kib": 658496,
+      "reported_last_turn_pss_kib": 540869,
+      "reported_peak_pss_kib": 540869,
+      "reported_peak_rss_kib": 658496,
+      "role": "selected",
+      "rows_count": 100,
+      "run_id": "alternate_pair2_selected",
+      "turns_completed": 100,
+      "turns_requested": 100
+    },
+    {
+      "accounting_ok": true,
+      "candidate": "default",
+      "child_inheritance_status": "verified",
+      "close_clean": true,
+      "compaction_observed": true,
+      "completion_checks_ok": true,
+      "elapsed_s": 103.465,
+      "exit_status": 0,
+      "fixed_flags": {
+        "expected_node_options": [],
+        "forced_full_gc_flags": [],
+        "no_forced_full_gc": true,
+        "node_options": [],
+        "observed_absence": false,
+        "status": "verified",
+        "unavailable": false,
+        "verified": true
+      },
+      "fixed_flags_status": "verified",
+      "host_load": {
+        "delta_recomputed": -1.58,
+        "end_load1": 9.01,
+        "load1_delta": -1.58,
+        "start_load1": 10.59
+      },
+      "host_load_status": "verified",
+      "input": "alternate_pair2_default.json",
+      "key": "pair2_default",
+      "markers_ok": true,
+      "order_position": 2,
+      "pair_id": "pair2",
+      "recomputed_last_turn_pss_kib": 878248,
+      "recomputed_peak_pss_kib": 878248,
+      "recomputed_peak_rss_kib": 995800,
+      "reported_last_turn_pss_kib": 878248,
+      "reported_peak_pss_kib": 878248,
+      "reported_peak_rss_kib": 995800,
+      "role": "default",
+      "rows_count": 100,
+      "run_id": "alternate_pair2_default",
+      "turns_completed": 100,
+      "turns_requested": 100
+    }
+  ],
+  "schema": "ozma.j12.static_review.v1",
+  "unavailable_evidence": [],
+  "valid": true,
+  "validation_errors": []
+}

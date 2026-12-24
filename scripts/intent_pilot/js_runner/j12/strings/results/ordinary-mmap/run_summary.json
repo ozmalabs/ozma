@@ -1,0 +1,67 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "name": "cargo_fmt",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": ""
+    },
+    {
+      "name": "cargo_clippy",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s"
+    },
+    {
+      "name": "cargo_test",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "test tests::maps_private_read_only_and_reads_code_units ... ok\ntest tests::mapping_survives_unlink_and_last_arc_drop_unmaps ... ok\ntest tests::rejects_invalid_files_and_ranges ... ok\ntest tests::shared_backing_is_readable_from_multiple_threads ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests strings_residency\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    },
+    {
+      "name": "build_addon",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Finished `release` profile [optimized] target(s) in 0.00s"
+    },
+    {
+      "name": "qualify",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "qualify ok: 9805 checks across 14 cases"
+    },
+    {
+      "name": "workers",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "workers ok: 4 ready, 48 worker strings, 2 graceful, 2 terminated"
+    },
+    {
+      "name": "worker_only",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "worker_only ok: exit 0, addon only in worker"
+    },
+    {
+      "name": "copy_probe",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "copy_probe ok: native heap delta -448 B vs stock 4192424 B (string 4194304 B), native file PSS delta 4007 KiB"
+    },
+    {
+      "name": "benchmark",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "{\"scenario\": \"stock\", \"content\": \"repeated\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 221710, \"peak_anon_kib\": 215968, \"peak_file_kib\": 5742, \"peak_heap_used_bytes\": 134531080, \"turns_ms\": 1867.31}\n{\"scenario\": \"native\", \"content\": \"repeated\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 22762, \"peak_anon_kib\": 16768, \"peak_file_kib\": 5994, \"peak_heap_used_bytes\": 5549280, \"turns_ms\": 453.519}\n{\"scenario\": \"stock\", \"content\": \"unique\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 221640, \"peak_anon_kib\": 216716, \"peak_file_kib\": 5730, \"peak_heap_used_bytes\": 134621952, \"turns_ms\": 2423.515}\n{\"scenario\": \"native\", \"content\": \"unique\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 59163, \"peak_anon_kib\": 17092, \"peak_file_kib\": 44711, \"peak_heap_used_bytes\": 5574392, \"turns_ms\": 623.385}\n{\"scenario\": \"stock\", \"content\": \"repeated\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 86520, \"peak_anon_kib\": 81912, \"peak_file_kib\": 4608, \"peak_heap_used_bytes\": 41480968, \"turns_ms\": 916.099}\n{\"scenario\": \"native\", \"content\": \"repeated\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 21640, \"peak_anon_kib\": 16780, \"peak_file_kib\": 4860, \"peak_heap_used_bytes\": 5544432, \"turns_ms\": 479.089}\n{\"scenario\": \"stock\", \"content\": \"unique\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 87506, \"peak_anon_kib\": 82912, \"peak_file_kib\": 4595, \"peak_heap_used_bytes\": 41505840, \"turns_ms\": 1069.162}\n{\"scenario\": \"native\", \"content\": \"unique\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 59780, \"peak_anon_kib\": 16948, \"peak_file_kib\": 45664, \"peak_heap_used_bytes\": 5578464, \"turns_ms\": 604.209}"
+    }
+  ],
+  "sanitized_result_files": [
+    "qualify.json",
+    "workers.json",
+    "worker_only.json",
+    "copy_probe.json",
+    "benchmark.json"
+  ],
+  "problems": []
+}

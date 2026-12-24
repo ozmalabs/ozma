@@ -1,0 +1,15 @@
+{
+  "cap_bytes": 4194304,
+  "input_bytes": 671,
+  "output_bytes": 307,
+  "fuel": "trapped",
+  "fuel_recovery": {
+    "linear_bytes": 1245184,
+    "fuel_used": 67125
+  },
+  "epoch": "trapped",
+  "epoch_recovery": {
+    "linear_bytes": 1245184,
+    "fuel_used": 67125
+  }
+}

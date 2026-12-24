@@ -1,0 +1,191 @@
+{
+  "candidate": {
+    "further_candidates": false,
+    "name": "hgp50_mss8",
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "source": "only other tier1 candidate in the frozen primary screening",
+    "tuning_after_results": false
+  },
+  "child_inheritance": {
+    "child_inherited_options": true,
+    "close_after_trust_screen": {
+      "exit_status": 0,
+      "forced": false,
+      "method": "ctrl_c_twice",
+      "signal": null
+    },
+    "disposable_cleaned": true,
+    "network": {
+      "ambient_env_forwarded": false,
+      "credentials_in_child_env": false,
+      "default_route_present": false,
+      "external_connect": "denied",
+      "external_probe_errno": "ENETUNREACH",
+      "interfaces": [
+        "lo"
+      ],
+      "loopback_connect": "allowed",
+      "method": "unshare --user --net network namespace; only loopback up",
+      "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+    },
+    "options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "process_evidence": {
+      "app_child_has_options": true,
+      "app_child_seen": true,
+      "entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [
+            "--heap-growing-percent=50",
+            "--max-semi-space-size=8"
+          ],
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [
+            "--heap-growing-percent=50",
+            "--max-semi-space-size=8"
+          ],
+          "script_basename": "index.js"
+        }
+      ],
+      "expected_node_options": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ],
+      "loader_has_options": true,
+      "loader_seen": true,
+      "process_count": 2
+    }
+  },
+  "criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+  "engine": {
+    "entry": "original npm-loader.js",
+    "runtime_version": "v24.22.1",
+    "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f"
+  },
+  "flags_support": {
+    "command": "ozma-js --v8-options",
+    "exit_status": 0,
+    "matched_option_lines": {
+      "--heap-growing-percent": "--heap-growing-percent (specifies heap growing factor as (1 + heap_growing_percent/100))",
+      "--max-old-space-size": "--max-old-space-size (max size of the old space (in Mbytes))",
+      "--max-semi-space-size": "--max-semi-space-size (max size of a semi-space (in MBytes), the new space consists of two semi-spaces)",
+      "--min-semi-space-size": "--min-semi-space-size (min size of a semi-space (in MBytes), the new space consists of two semi-spaces)",
+      "--optimize-for-size": "--optimize-for-size (Enables optimizations which favor memory size over execution speed)",
+      "--semi-space-growth-factor": "--semi-space-growth-factor (factor by which to grow the new space)"
+    },
+    "supported": {
+      "--heap-growing-percent": true,
+      "--max-old-space-size": true,
+      "--max-semi-space-size": true,
+      "--min-semi-space-size": true,
+      "--optimize-for-size": true,
+      "--semi-space-growth-factor": true
+    }
+  },
+  "followup_independent": true,
+  "frozen": {
+    "copy": "results/plan.json",
+    "frozen_before_any_alternate_arm": true,
+    "frozen_utc": "2026-12-24T13:10:00Z",
+    "label": "exploratory_post_screen_independent_of_primary_failed_selection",
+    "parent_criteria": "../criteria.json",
+    "parent_criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+    "parent_manifest": "results/parent_files_before.json",
+    "parent_manifest_sha256": "508fb193aae1feb49aabe1723143a3a47fc25f18a3d88381bb4ee9975f2c1ef2",
+    "plan_bytes": 3268,
+    "plan_sha256": "53f32ba954fcf96b7e68556e76814cde154516f5c835c399a3eb46fa235ca2f0",
+    "schema": "ozma-j12-policy-alternate-plan-v1"
+  },
+  "invalid_flag_rejected": {
+    "bad_option_message": true,
+    "exit_status": 9,
+    "option": "--not-a-real-flag",
+    "rejected": true
+  },
+  "label": "exploratory_post_screen_independent_of_primary_failed_selection",
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "no_forced_full_gc": true,
+  "node_options_allowlist": {
+    "--heap-growing-percent=50": {
+      "allowed": false,
+      "disallowed_message": true,
+      "exit_status": 9
+    },
+    "--max-semi-space-size=8": {
+      "allowed": true,
+      "disallowed_message": false,
+      "exit_status": 0
+    }
+  },
+  "package": {
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "engine": {
+      "entry": "original npm-loader.js",
+      "runtime_version": "v24.22.1",
+      "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+      "unchanged": true
+    },
+    "file_count": 316,
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "parent_files_unchanged_after": {
+    "external_files_checked": 1,
+    "external_mismatched_files": [],
+    "extra_files": [],
+    "mismatched_files": [],
+    "missing_files": [],
+    "ok": true,
+    "policy_files_checked": 695
+  },
+  "parent_files_unchanged_before": {
+    "external_files_checked": 1,
+    "external_mismatched_files": [],
+    "extra_files": [],
+    "mismatched_files": [],
+    "missing_files": [],
+    "ok": true,
+    "policy_files_checked": 695
+  },
+  "phase": "preflight",
+  "plan_sha256": "53f32ba954fcf96b7e68556e76814cde154516f5c835c399a3eb46fa235ca2f0",
+  "primary_result_preserved": true,
+  "runtime_acceptance": {
+    "exec_argv_matches": true,
+    "exit_status": 0,
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "runtime_version": "v24.22.1",
+    "stderr_empty": true
+  },
+  "schema": "ozma-j12-policy-alternate-preflight-v1"
+}

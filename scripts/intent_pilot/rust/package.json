@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "identity": {
+    "service": "ozma-w6-channel-fixture",
+    "origin": "http://127.0.0.1",
+    "route_scope": "/",
+    "schema": "ozma.site.intent-package.v0"
+  },
+  "binding": {
+    "kind": "declared",
+    "contract": "w6-channel-read/v1",
+    "revision": "2026-12-23"
+  },
+  "operations": [
+    {
+      "id": "history.open",
+      "method": "GET",
+      "path": "/history",
+      "query": [
+        { "name": "channel", "source": "channel", "required": true }
+      ],
+      "response": {
+        "shape": "history",
+        "required_fields": ["tenant", "channel", "seq", "rows", "next"],
+        "row_fields": ["id", "revision", "author", "text"]
+      },
+      "preconditions": ["session.tenant=demo", "channel.allowed", "response.tenant=demo"],
+      "read_only": true,
+      "provenance": "declared"
+    },
+    {
+      "id": "history.older",
+      "method": "GET",
+      "path": "/history",
+      "query": [
+        { "name": "channel", "source": "channel", "required": true },
+        { "name": "cursor", "source": "cursor", "required": true, "const": "older" }
+      ],
+      "response": {
+        "shape": "history",
+        "required_fields": ["tenant", "channel", "seq", "rows", "next"],
+        "row_fields": ["id", "revision", "author", "text"]
+      },
+      "preconditions": ["session.tenant=demo", "history.next=older", "response.tenant=demo"],
+      "read_only": true,
+      "provenance": "declared"
+    },
+    {
+      "id": "events.poll",
+      "method": "GET",
+      "path": "/events",
+      "query": [
+        { "name": "channel", "source": "channel", "required": true },
+        { "name": "after", "source": "after", "required": true }
+      ],
+      "response": {
+        "shape": "events",
+        "required_fields": ["tenant", "channel", "events"],
+        "event_kinds": ["edit", "delete", "add"]
+      },
+      "preconditions": ["session.tenant=demo", "events.after=session.seq", "response.tenant=demo"],
+      "read_only": true,
+      "provenance": "declared"
+    }
+  ],
+  "guards": {
+    "allowed_hosts": ["127.0.0.1"],
+    "allowed_channels": ["a", "b"],
+    "read_only": true,
+    "reject_redirects": true,
+    "max_response_bytes": 65536,
+    "max_channels": 8,
+    "max_rows_per_channel": 128,
+    "cache_bytes": 65536
+  },
+  "lifecycle": {
+    "revision": "w6-fixture-1",
+    "expires": "2027-12-23",
+    "suspend_on_mismatch": true
+  },
+  "requirements": {
+    "semantics": "read-only",
+    "fields": ["tenant", "channel", "seq", "rows", "next", "events"],
+    "scopes": []
+  }
+}

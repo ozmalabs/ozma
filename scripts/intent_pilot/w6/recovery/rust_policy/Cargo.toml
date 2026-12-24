@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "w6-recovery-policy"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde_json = "1"

@@ -1,0 +1,142 @@
+{
+  "checks": {
+    "accounting_identical": true,
+    "accounting_mismatch_fields": [],
+    "all_clean_exit": true,
+    "all_no_tool_grants": true,
+    "all_runs_valid": true,
+    "compaction_observed_all": true,
+    "max_added_elapsed_fraction": 0.15,
+    "pass_targets": false,
+    "target_latency_cap_met": false,
+    "target_memory_reduction_fraction": 0.25,
+    "target_memory_reduction_met": true
+  },
+  "comparison": {
+    "median_added_elapsed_fraction": 0.167872,
+    "median_elapsed_ratio": 1.167872,
+    "median_peak_pss_ratio": 0.571078,
+    "median_peak_pss_reduction_fraction": 0.428922,
+    "paired_added_elapsed_fraction_median": 0.168366,
+    "paired_elapsed_ratio_median": 1.168366,
+    "paired_memory_reduction_fraction_median": 0.428895,
+    "paired_peak_pss_ratio_median": 0.571105
+  },
+  "constraints": {
+    "live_release_claim": false,
+    "native_ownership_claim": false,
+    "no_forced_full_gc": true,
+    "require_request_response_accounting": true
+  },
+  "criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+  "default": {
+    "elapsed_s_median": 102.7065,
+    "elapsed_s_values": [
+      100.812,
+      104.601
+    ],
+    "last_turn_pss_kib_median": 828240.0,
+    "last_turn_pss_kib_values": [
+      872433.0,
+      784047.0
+    ],
+    "peak_pss_kib_median": 864979.0,
+    "peak_pss_kib_values": [
+      857525.0,
+      872433.0
+    ],
+    "peak_rss_kib_median": 980294.0,
+    "peak_rss_kib_values": [
+      989928.0,
+      970660.0
+    ],
+    "run_count": 2
+  },
+  "duplicate_role_count": false,
+  "input_sha256": "20be152840c73227403d470c4245e203259196c0dc9898265fb3571622809f99",
+  "invalid_runs": [],
+  "pairs": [
+    {
+      "added_elapsed_fraction": 0.141557,
+      "default_elapsed_s": 104.601,
+      "default_peak_pss_kib": 872433.0,
+      "default_run_id": "final_pair1_default",
+      "elapsed_ratio": 1.141557,
+      "expected_order": [
+        "default",
+        "selected"
+      ],
+      "memory_reduction_fraction": 0.432015,
+      "observed_order": [
+        "default",
+        "selected"
+      ],
+      "order_matches": true,
+      "pair_id": "pair1",
+      "peak_pss_ratio": 0.567985,
+      "selected_elapsed_s": 119.408,
+      "selected_peak_pss_kib": 495529.0,
+      "selected_run_id": "final_pair1_selected",
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 0.195175,
+      "default_elapsed_s": 100.812,
+      "default_peak_pss_kib": 857525.0,
+      "default_run_id": "final_pair2_default",
+      "elapsed_ratio": 1.195175,
+      "expected_order": [
+        "selected",
+        "default"
+      ],
+      "memory_reduction_fraction": 0.425775,
+      "observed_order": [
+        "selected",
+        "default"
+      ],
+      "order_matches": true,
+      "pair_id": "pair2",
+      "peak_pss_ratio": 0.574225,
+      "selected_elapsed_s": 120.488,
+      "selected_peak_pss_kib": 492412.0,
+      "selected_run_id": "final_pair2_selected",
+      "valid": true
+    }
+  ],
+  "phase": "final_evaluation",
+  "runs_expected": 4,
+  "runs_total": 4,
+  "schema": "ozma-j12-policy-final-evaluation-v1",
+  "selected": {
+    "elapsed_s_median": 119.94800000000001,
+    "elapsed_s_values": [
+      119.408,
+      120.488
+    ],
+    "last_turn_pss_kib_median": 488383.0,
+    "last_turn_pss_kib_values": [
+      484686.0,
+      492080.0
+    ],
+    "peak_pss_kib_median": 493970.5,
+    "peak_pss_kib_values": [
+      492412.0,
+      495529.0
+    ],
+    "peak_rss_kib_median": 606722.0,
+    "peak_rss_kib_values": [
+      603260.0,
+      610184.0
+    ],
+    "run_count": 2
+  },
+  "selected_mode": {
+    "default_node_options": [],
+    "name": "hgp20_mss8",
+    "node_options": [
+      "--heap-growing-percent=20",
+      "--max-semi-space-size=8"
+    ]
+  },
+  "unexpected_run_count": false
+}

@@ -1,0 +1,978 @@
+{
+  "assembly": {
+    "flags": {
+      "common": [
+        "--disable-builtin-mcps",
+        "--no-auto-update",
+        "--model",
+        "claude-sonnet-4.6"
+      ],
+      "mode": "-p",
+      "permission_grants": []
+    },
+    "listen_address": "127.0.0.1 ephemeral",
+    "mode": "noninteractive single -p prompt",
+    "model": "claude-sonnet-4.6",
+    "offline_mode": true,
+    "orders": [
+      [
+        "node22",
+        "bun",
+        "ozma"
+      ],
+      [
+        "bun",
+        "ozma",
+        "node22"
+      ],
+      [
+        "ozma",
+        "node22",
+        "bun"
+      ]
+    ],
+    "prompt_bytes": 8,
+    "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+    "provider_type": "anthropic",
+    "reply_bytes": 2,
+    "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+    "same_prompt_and_reply": true,
+    "stdin": "closed/devnull",
+    "total_trials": 9,
+    "trials_per_engine": 3
+  },
+  "engines": {
+    "bun": {
+      "binary_sha256": "323303f7f3d43ff465f76d452a6a3a4a95c1493f76a4441b3f819f9a4e197f63",
+      "binary_unchanged": true,
+      "correct_trials": 0,
+      "exit_statuses": [
+        1,
+        1,
+        1
+      ],
+      "failure": {
+        "class": "module_resolution_error",
+        "missing_builtin": "node:sea",
+        "reason": "runtime could not resolve a Node built-in required by the unchanged official entry"
+      },
+      "failure_classes": [
+        "module_resolution_error"
+      ],
+      "label": "Bun",
+      "median_peak_pss_kb": 15416,
+      "median_peak_rss_kb": 17592,
+      "median_wall_ms": 40.67,
+      "request_counts": [
+        0,
+        0,
+        0
+      ],
+      "runtime": "bun",
+      "status": "unsupported",
+      "supported": false,
+      "trials": 3,
+      "version": "1.5.0"
+    },
+    "node22": {
+      "binary_sha256": "1bec56ef7cfa9a76f3e0b7c0a87f220eb73f23102b9c0b4c7529a3f7c3ce7c31",
+      "binary_unchanged": true,
+      "correct_trials": 3,
+      "exit_statuses": [
+        0,
+        0,
+        0
+      ],
+      "failure": null,
+      "failure_classes": [],
+      "label": "Node.js 22",
+      "median_peak_pss_kb": 248609,
+      "median_peak_rss_kb": 265692,
+      "median_wall_ms": 1488.75,
+      "request_counts": [
+        1,
+        1,
+        1
+      ],
+      "runtime": "node",
+      "status": "supported",
+      "supported": true,
+      "trials": 3,
+      "version": "v22.22.0"
+    },
+    "ozma": {
+      "binary_sha256": "de9338f1909a9a6e142512913c3134570e93d8a9ff4c9481cf49611a0243e928",
+      "binary_unchanged": true,
+      "correct_trials": 3,
+      "exit_statuses": [
+        0,
+        0,
+        0
+      ],
+      "failure": null,
+      "failure_classes": [],
+      "label": "ozma-js direct entry",
+      "median_peak_pss_kb": 219311,
+      "median_peak_rss_kb": 277640,
+      "median_wall_ms": 1769.23,
+      "request_counts": [
+        1,
+        1,
+        1
+      ],
+      "runtime": "ozma-js",
+      "status": "supported",
+      "supported": true,
+      "trials": 3,
+      "version": "v22.22.3"
+    }
+  },
+  "experiment": "J11 Node/Bun/Ozma direct-entry noninteractive provider controls",
+  "limits": [
+    "Separate J11 controls base comparison only; sibling files, selector tests and preview pins were not edited or replaced.",
+    "The official @github/copilot 1.0.63 index.js entry and listed Node/Bun/ozma-js binaries were reused unchanged; hashes were checked before and after.",
+    "Each engine received one noninteractive -p synthetic prompt and one deterministic synthetic Anthropic Messages loopback reply; no real inference, tools, edits, GitHub login, account token or provider credential was used.",
+    "No permission, tool, URL or folder-trust grants were passed; stdin was closed and fresh disposable HOME/TMPDIR/work directories were used per trial.",
+    "Bun 1.5.0 cannot resolve the Node built-in module node:sea used by the unchanged entry; its trials are reported honestly as unsupported with zero provider requests and are not counted as successes.",
+    "Network denial applies only to the private unshare -Urn user/network namespace used by this probe; it is not a general production sandboxing claim.",
+    "PSS/RSS are /proc smaps_rollup samples summed over the observed process tree at a 3 ms poll interval, including a brief provider hold to capture process proof; shared-page semantics apply and this is not a conversation-history memory claim.",
+    "Results are one Linux x86-64 sample (three trials per engine) and do not establish update compatibility, interactive behavior, multi-turn state, tool safety or performance."
+  ],
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "package": {
+    "commit": "c440c72e8c",
+    "file_count": 316,
+    "files": {
+      "app.js": {
+        "bytes": 9904363,
+        "sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03"
+      },
+      "index.js": {
+        "bytes": 16030,
+        "sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d"
+      },
+      "npm-loader.js": {
+        "bytes": 1310,
+        "sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b"
+      }
+    },
+    "name": "@github/copilot",
+    "package_tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "package_tree_sha256_before": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "requirements": {
+    "engine_binaries_unchanged": true,
+    "loopback_only_namespace": true,
+    "nine_trials_completed": true,
+    "no_permission_grants": true,
+    "no_tokens_or_credentials": true,
+    "package_unchanged": true,
+    "same_prompt_and_reply": true,
+    "sanitized_metadata_only": true,
+    "three_rotating_orders": true,
+    "unsupported_engines_reported_honestly": true
+  },
+  "scope": "Separate controls base comparison only; imports session/newer/probe.py unchanged, uses the unchanged official index.js entry and listed runtime binaries, and does not edit sibling files or selector tests.",
+  "trials": [
+    {
+      "correct": true,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "node22",
+      "exit_status": 0,
+      "failure": null,
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 249076,
+        "peak_rss_kb": 266040,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 249076,
+          "median": 162855,
+          "min": 440
+        },
+        "rss_kb": {
+          "max": 266040,
+          "median": 171892,
+          "min": 776
+        },
+        "sample_count": 217,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 0,
+      "permission_grants": [],
+      "position": 0,
+      "proc_proof": {
+        "all_exe_paths_match_engine": true,
+        "captured": true,
+        "copilot_related_mapping_basenames": [
+          "runtime.node",
+          "session-store.db-shm"
+        ],
+        "copilot_related_mappings": 6,
+        "engine": "node22",
+        "entry_script_basenames": [
+          "index.js"
+        ],
+        "exe_basenames": [
+          "node"
+        ],
+        "external_copilot_binary_seen": false,
+        "libnode_mapped": false,
+        "native_copilot_mappings": 0,
+        "process_count": 1,
+        "sample_while_model_waiting": true
+      },
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": true,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 1,
+      "requests": [
+        {
+          "auth_headers": [],
+          "bytes": 53287,
+          "messages": 1,
+          "method": "POST",
+          "model": "claude-sonnet-4.6",
+          "path": "/v1/messages",
+          "stream": true
+        }
+      ],
+      "sequence": 1,
+      "single_request": true,
+      "stderr_bytes": 64,
+      "stderr_sha256": "eb1b81b4c9577da4701e8e2fdb23145c667d581a3c6848015a1fe013d255b94d",
+      "stdout_bytes": 4,
+      "stdout_sha256": "586cba78dd0cf4b8ef8f078201b85f4a875bc1c419df0a01001810db2f68c841",
+      "timed_out": false,
+      "wall_ms": 1572.15,
+      "workspace": {
+        "home_files_created": 7,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "correct": false,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "bun",
+      "exit_status": 1,
+      "failure": {
+        "class": "module_resolution_error",
+        "missing_builtin": "node:sea",
+        "reason": "runtime could not resolve a Node built-in required by the unchanged official entry"
+      },
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 19047,
+        "peak_rss_kb": 21244,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 19047,
+          "median": 9501.0,
+          "min": 393
+        },
+        "rss_kb": {
+          "max": 21244,
+          "median": 11522.0,
+          "min": 700
+        },
+        "sample_count": 10,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 0,
+      "permission_grants": [],
+      "position": 1,
+      "proc_proof": null,
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": false,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 0,
+      "requests": [],
+      "sequence": 2,
+      "single_request": false,
+      "stderr_bytes": 346,
+      "stderr_sha256": "f6561b87ca88c1f5296bf2458db5224ea75af4b41b73a469955042c9a52d712d",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "timed_out": false,
+      "wall_ms": 40.67,
+      "workspace": {
+        "home_files_created": 0,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "correct": true,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "ozma",
+      "exit_status": 0,
+      "failure": null,
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 219311,
+        "peak_rss_kb": 277624,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 219311,
+          "median": 135890,
+          "min": 218
+        },
+        "rss_kb": {
+          "max": 277624,
+          "median": 175784,
+          "min": 492
+        },
+        "sample_count": 243,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 0,
+      "permission_grants": [],
+      "position": 2,
+      "proc_proof": {
+        "all_exe_paths_match_engine": true,
+        "captured": true,
+        "copilot_related_mapping_basenames": [
+          "runtime.node",
+          "session-store.db-shm"
+        ],
+        "copilot_related_mappings": 6,
+        "engine": "ozma",
+        "entry_script_basenames": [
+          "index.js"
+        ],
+        "exe_basenames": [
+          "ozma-js"
+        ],
+        "external_copilot_binary_seen": false,
+        "libnode_mapped": true,
+        "native_copilot_mappings": 0,
+        "process_count": 1,
+        "sample_while_model_waiting": true
+      },
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": true,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 1,
+      "requests": [
+        {
+          "auth_headers": [],
+          "bytes": 53287,
+          "messages": 1,
+          "method": "POST",
+          "model": "claude-sonnet-4.6",
+          "path": "/v1/messages",
+          "stream": true
+        }
+      ],
+      "sequence": 3,
+      "single_request": true,
+      "stderr_bytes": 64,
+      "stderr_sha256": "eb1b81b4c9577da4701e8e2fdb23145c667d581a3c6848015a1fe013d255b94d",
+      "stdout_bytes": 4,
+      "stdout_sha256": "586cba78dd0cf4b8ef8f078201b85f4a875bc1c419df0a01001810db2f68c841",
+      "timed_out": false,
+      "wall_ms": 1838.14,
+      "workspace": {
+        "home_files_created": 7,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "correct": false,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "bun",
+      "exit_status": 1,
+      "failure": {
+        "class": "module_resolution_error",
+        "missing_builtin": "node:sea",
+        "reason": "runtime could not resolve a Node built-in required by the unchanged official entry"
+      },
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 15310,
+        "peak_rss_kb": 17540,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 15310,
+          "median": 9575.0,
+          "min": 414
+        },
+        "rss_kb": {
+          "max": 17540,
+          "median": 11628.0,
+          "min": 728
+        },
+        "sample_count": 8,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 1,
+      "permission_grants": [],
+      "position": 0,
+      "proc_proof": null,
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": false,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 0,
+      "requests": [],
+      "sequence": 4,
+      "single_request": false,
+      "stderr_bytes": 346,
+      "stderr_sha256": "f6561b87ca88c1f5296bf2458db5224ea75af4b41b73a469955042c9a52d712d",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "timed_out": false,
+      "wall_ms": 31.22,
+      "workspace": {
+        "home_files_created": 0,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "correct": true,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "ozma",
+      "exit_status": 0,
+      "failure": null,
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 219335,
+        "peak_rss_kb": 277640,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 219335,
+          "median": 134970,
+          "min": 238
+        },
+        "rss_kb": {
+          "max": 277640,
+          "median": 174852,
+          "min": 504
+        },
+        "sample_count": 251,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 1,
+      "permission_grants": [],
+      "position": 1,
+      "proc_proof": {
+        "all_exe_paths_match_engine": true,
+        "captured": true,
+        "copilot_related_mapping_basenames": [
+          "runtime.node",
+          "session-store.db-shm"
+        ],
+        "copilot_related_mappings": 6,
+        "engine": "ozma",
+        "entry_script_basenames": [
+          "index.js"
+        ],
+        "exe_basenames": [
+          "ozma-js"
+        ],
+        "external_copilot_binary_seen": false,
+        "libnode_mapped": true,
+        "native_copilot_mappings": 0,
+        "process_count": 1,
+        "sample_while_model_waiting": true
+      },
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": true,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 1,
+      "requests": [
+        {
+          "auth_headers": [],
+          "bytes": 53287,
+          "messages": 1,
+          "method": "POST",
+          "model": "claude-sonnet-4.6",
+          "path": "/v1/messages",
+          "stream": true
+        }
+      ],
+      "sequence": 5,
+      "single_request": true,
+      "stderr_bytes": 64,
+      "stderr_sha256": "eb1b81b4c9577da4701e8e2fdb23145c667d581a3c6848015a1fe013d255b94d",
+      "stdout_bytes": 4,
+      "stdout_sha256": "586cba78dd0cf4b8ef8f078201b85f4a875bc1c419df0a01001810db2f68c841",
+      "timed_out": false,
+      "wall_ms": 1748.07,
+      "workspace": {
+        "home_files_created": 7,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "correct": true,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "node22",
+      "exit_status": 0,
+      "failure": null,
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 248609,
+        "peak_rss_kb": 265692,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 248609,
+          "median": 184296,
+          "min": 379
+        },
+        "rss_kb": {
+          "max": 265692,
+          "median": 193288,
+          "min": 588
+        },
+        "sample_count": 211,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 1,
+      "permission_grants": [],
+      "position": 2,
+      "proc_proof": {
+        "all_exe_paths_match_engine": true,
+        "captured": true,
+        "copilot_related_mapping_basenames": [
+          "runtime.node",
+          "session-store.db-shm"
+        ],
+        "copilot_related_mappings": 6,
+        "engine": "node22",
+        "entry_script_basenames": [
+          "index.js"
+        ],
+        "exe_basenames": [
+          "node"
+        ],
+        "external_copilot_binary_seen": false,
+        "libnode_mapped": false,
+        "native_copilot_mappings": 0,
+        "process_count": 1,
+        "sample_while_model_waiting": true
+      },
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": true,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 1,
+      "requests": [
+        {
+          "auth_headers": [],
+          "bytes": 53287,
+          "messages": 1,
+          "method": "POST",
+          "model": "claude-sonnet-4.6",
+          "path": "/v1/messages",
+          "stream": true
+        }
+      ],
+      "sequence": 6,
+      "single_request": true,
+      "stderr_bytes": 64,
+      "stderr_sha256": "eb1b81b4c9577da4701e8e2fdb23145c667d581a3c6848015a1fe013d255b94d",
+      "stdout_bytes": 4,
+      "stdout_sha256": "586cba78dd0cf4b8ef8f078201b85f4a875bc1c419df0a01001810db2f68c841",
+      "timed_out": false,
+      "wall_ms": 1488.75,
+      "workspace": {
+        "home_files_created": 7,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "correct": true,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "ozma",
+      "exit_status": 0,
+      "failure": null,
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 212349,
+        "peak_rss_kb": 277640,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 212349,
+          "median": 130680.0,
+          "min": 242
+        },
+        "rss_kb": {
+          "max": 277640,
+          "median": 174882.0,
+          "min": 616
+        },
+        "sample_count": 258,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 2,
+      "permission_grants": [],
+      "position": 0,
+      "proc_proof": {
+        "all_exe_paths_match_engine": true,
+        "captured": true,
+        "copilot_related_mapping_basenames": [
+          "runtime.node",
+          "session-store.db-shm"
+        ],
+        "copilot_related_mappings": 6,
+        "engine": "ozma",
+        "entry_script_basenames": [
+          "index.js"
+        ],
+        "exe_basenames": [
+          "ozma-js"
+        ],
+        "external_copilot_binary_seen": false,
+        "libnode_mapped": true,
+        "native_copilot_mappings": 0,
+        "process_count": 1,
+        "sample_while_model_waiting": true
+      },
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": true,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 1,
+      "requests": [
+        {
+          "auth_headers": [],
+          "bytes": 53287,
+          "messages": 1,
+          "method": "POST",
+          "model": "claude-sonnet-4.6",
+          "path": "/v1/messages",
+          "stream": true
+        }
+      ],
+      "sequence": 7,
+      "single_request": true,
+      "stderr_bytes": 64,
+      "stderr_sha256": "eb1b81b4c9577da4701e8e2fdb23145c667d581a3c6848015a1fe013d255b94d",
+      "stdout_bytes": 4,
+      "stdout_sha256": "586cba78dd0cf4b8ef8f078201b85f4a875bc1c419df0a01001810db2f68c841",
+      "timed_out": false,
+      "wall_ms": 1769.23,
+      "workspace": {
+        "home_files_created": 7,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "correct": true,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "node22",
+      "exit_status": 0,
+      "failure": null,
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 240952,
+        "peak_rss_kb": 260612,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 240952,
+          "median": 178228.0,
+          "min": 450
+        },
+        "rss_kb": {
+          "max": 260612,
+          "median": 187270.0,
+          "min": 848
+        },
+        "sample_count": 212,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 2,
+      "permission_grants": [],
+      "position": 1,
+      "proc_proof": {
+        "all_exe_paths_match_engine": true,
+        "captured": true,
+        "copilot_related_mapping_basenames": [
+          "runtime.node",
+          "session-store.db-shm"
+        ],
+        "copilot_related_mappings": 6,
+        "engine": "node22",
+        "entry_script_basenames": [
+          "index.js"
+        ],
+        "exe_basenames": [
+          "node"
+        ],
+        "external_copilot_binary_seen": false,
+        "libnode_mapped": false,
+        "native_copilot_mappings": 0,
+        "process_count": 1,
+        "sample_while_model_waiting": true
+      },
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": true,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 1,
+      "requests": [
+        {
+          "auth_headers": [],
+          "bytes": 53287,
+          "messages": 1,
+          "method": "POST",
+          "model": "claude-sonnet-4.6",
+          "path": "/v1/messages",
+          "stream": true
+        }
+      ],
+      "sequence": 8,
+      "single_request": true,
+      "stderr_bytes": 64,
+      "stderr_sha256": "eb1b81b4c9577da4701e8e2fdb23145c667d581a3c6848015a1fe013d255b94d",
+      "stdout_bytes": 4,
+      "stdout_sha256": "586cba78dd0cf4b8ef8f078201b85f4a875bc1c419df0a01001810db2f68c841",
+      "timed_out": false,
+      "wall_ms": 1423.77,
+      "workspace": {
+        "home_files_created": 7,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    },
+    {
+      "correct": false,
+      "credentials": {
+        "github_token_env_present": false,
+        "provider_api_key_env_present": false,
+        "provider_bearer_token_env_present": false,
+        "request_auth_headers": []
+      },
+      "disposable_cleaned": true,
+      "engine": "bun",
+      "exit_status": 1,
+      "failure": {
+        "class": "module_resolution_error",
+        "missing_builtin": "node:sea",
+        "reason": "runtime could not resolve a Node built-in required by the unchanged official entry"
+      },
+      "flags": {
+        "common": [
+          "--disable-builtin-mcps",
+          "--no-auto-update",
+          "--model",
+          "claude-sonnet-4.6"
+        ],
+        "mode": "-p",
+        "permission_grant_flags": []
+      },
+      "login_prompt_seen": false,
+      "memory": {
+        "max_process_count": 1,
+        "peak_pss_kb": 15416,
+        "peak_rss_kb": 17592,
+        "poll_interval_ms": 3.0,
+        "pss_kb": {
+          "max": 15416,
+          "median": 9455,
+          "min": 344
+        },
+        "rss_kb": {
+          "max": 17592,
+          "median": 11456,
+          "min": 740
+        },
+        "sample_count": 9,
+        "sampler": "/proc/<pid>/smaps_rollup Pss/Rss summed over /proc process tree"
+      },
+      "order_index": 2,
+      "permission_grants": [],
+      "position": 2,
+      "proc_proof": null,
+      "prompt_bytes": 8,
+      "prompt_sha256": "a5fc87357518928480bb113b36924f83d609a44fd28b5fe41fd1a9d975bb3c70",
+      "reply_bytes": 2,
+      "reply_correct": false,
+      "reply_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "request_count": 0,
+      "requests": [],
+      "sequence": 9,
+      "single_request": false,
+      "stderr_bytes": 346,
+      "stderr_sha256": "f6561b87ca88c1f5296bf2458db5224ea75af4b41b73a469955042c9a52d712d",
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "timed_out": false,
+      "wall_ms": 40.9,
+      "workspace": {
+        "home_files_created": 0,
+        "trusted_folder_persisted": false,
+        "workdir_unchanged": true
+      }
+    }
+  ]
+}

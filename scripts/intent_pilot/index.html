@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ozma W6 synthetic channel fixture</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  body {
+    margin: 0 auto;
+    padding: 1rem;
+    max-width: 42rem;
+    line-height: 1.4;
+  }
+  h1 {
+    font-size: 1.25rem;
+    margin: 0 0 0.25rem;
+  }
+  #status {
+    margin: 0 0 0.75rem;
+    min-height: 1.4em;
+  }
+  button:focus-visible,
+  #rows:focus-visible {
+    outline: 2px solid #2f6feb;
+    outline-offset: 2px;
+  }
+  main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+</style>
+<link rel="stylesheet" href="/components/channel-controls.css">
+<link rel="stylesheet" href="/components/message-list.css">
+</head>
+<body>
+<header>
+  <h1>Demo channels</h1>
+  <p id="status" role="status" aria-live="polite">Loading channel a…</p>
+</header>
+<nav aria-label="Channels and actions">
+  <button id="a" type="button" aria-pressed="true">Channel a</button>
+  <button id="b" type="button" aria-pressed="false">Channel b</button>
+  <button id="events" type="button">Apply events</button>
+</nav>
+<main aria-label="Channel history">
+  <ul id="rows" aria-label="Messages" tabindex="0"></ul>
+  <button id="older" type="button" disabled>Load older</button>
+</main>
+<script src="/components/message-list.js"></script>
+<script>
+(() => {
+  "use strict";
+
+  const rowsEl = document.getElementById("rows");
+  const messageList = window.OzmaMessageList.create(rowsEl);
+  const olderBtn = document.getElementById("older");
+  const eventsBtn = document.getElementById("events");
+  const statusEl = document.getElementById("status");
+  const channelButtons = {
+    a: document.getElementById("a"),
+    b: document.getElementById("b"),
+  };
+
+  const states = {};
+  let current = new URLSearchParams(location.search).get('initial') === 'b' ? 'b' : 'a';
+  let busy = false;
+
+  function stateFor(channel) {
+    if (!states[channel]) {
+      states[channel] = { rows: [], next: null, seq: 0, loaded: false };
+    }
+    return states[channel];
+  }
+
+  function setStatus(message) {
+    statusEl.textContent = message;
+  }
+
+  async function getJSON(url) {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      redirect: "error",
+    });
+    if (!response.ok) {
+      throw new Error("HTTP " + response.status);
+    }
+    return response.json();
+  }
+
+  function updateControls(st) {
+    channelButtons.a.disabled = busy;
+    channelButtons.b.disabled = busy;
+    eventsBtn.disabled = busy || !st.loaded;
+    olderBtn.disabled = busy || !st.loaded || !st.next;
+  }
+
+  function render(st, preserveScroll) {
+    messageList.render(st.rows, preserveScroll);
+
+    for (const channel of Object.keys(channelButtons)) {
+      channelButtons[channel].setAttribute("aria-pressed", channel === current ? "true" : "false");
+    }
+    updateControls(st);
+  }
+
+  function normalizeRow(row) {
+    return {
+      id: row.id,
+      revision: row.revision,
+      author: row.author,
+      text: row.text,
+    };
+  }
+
+  async function switchChannel(channel) {
+    if (busy || !channelButtons[channel]) return;
+    stateFor(current).anchor = messageList.captureAnchor();
+    current = channel;
+    const st = stateFor(channel);
+
+    if (st.loaded) {
+      render(st, false);
+      rowsEl.scrollTop = 0;
+      messageList.restoreAnchor(st.anchor);
+      setStatus("Channel " + channel + " — " + st.rows.length + " messages, sequence " + st.seq + ".");
+      return;
+    }
+
+    busy = true;
+    render(st, false);
+    updateControls(st);
+    try {
+      const data = await getJSON("/history?channel=" + encodeURIComponent(channel));
+      if (data.tenant !== 'demo' || data.channel !== channel || !Array.isArray(data.rows)) {
+        throw new Error("malformed history");
+      }
+      st.rows = data.rows.map(normalizeRow);
+      st.next = data.next == null ? null : data.next;
+      st.seq = typeof data.seq === "number" ? data.seq : 0;
+      st.loaded = true;
+      render(st, false);
+      rowsEl.scrollTop = 0;
+      setStatus("Channel " + channel + " — loaded " + st.rows.length + " messages.");
+    } catch (err) {
+      setStatus("Channel " + channel + " — load failed: " + err.message);
+    } finally {
+      busy = false;
+      updateControls(stateFor(current));
+    }
+  }
+
+  async function loadOlder() {
+    if (busy) return;
+    const channel = current;
+    const st = stateFor(channel);
+    if (!st.loaded || !st.next) return;
+
+    busy = true;
+    updateControls(st);
+    try {
+      const data = await getJSON(
+        "/history?channel=" + encodeURIComponent(channel) + "&cursor=" + encodeURIComponent(st.next)
+      );
+      if (data.tenant !== 'demo' || data.channel !== channel || data.seq !== st.seq ||
+          !Array.isArray(data.rows) || data.next === st.next) {
+        throw new Error("malformed history");
+      }
+
+      const known = new Set(st.rows.map((row) => row.id));
+      const added = [];
+      for (const raw of data.rows) {
+        if (known.has(raw.id)) continue;
+        known.add(raw.id);
+        added.push(normalizeRow(raw));
+      }
+      st.next = data.next == null ? null : data.next;
+
+      st.rows.unshift(...added);
+      render(st, true);
+
+      setStatus("Channel " + channel + " — " + st.rows.length + " messages loaded.");
+    } catch (err) {
+      setStatus("Channel " + channel + " — older load failed: " + err.message);
+    } finally {
+      busy = false;
+      updateControls(st);
+    }
+  }
+
+  async function applyEvents() {
+    if (busy) return;
+    const channel = current;
+    const st = stateFor(channel);
+    if (!st.loaded) return;
+
+    busy = true;
+    updateControls(st);
+    try {
+      const data = await getJSON(
+        "/events?channel=" + encodeURIComponent(channel) + "&after=" + st.seq
+      );
+      if (data.tenant !== 'demo' || data.channel !== channel || !Array.isArray(data.events) ||
+          data.events.some((event, index) => event.seq !== st.seq + index + 1)) {
+        throw new Error("malformed events");
+      }
+      // Publish a batch only after all its events have validated.
+      const staged = new Map(st.rows.map(row => [row.id, row]));
+      for (const event of data.events) {
+        const row = event.row;
+        if (event.kind === 'delete') {
+          if (!staged.delete(event.id)) throw new Error('unexpected transition');
+          continue;
+        }
+        if (!row || !Number.isSafeInteger(row.id) || typeof row.author !== 'string' ||
+            typeof row.text !== 'string') throw new Error('malformed row');
+        if ((event.kind === 'edit' && staged.get(row.id)?.revision + 1 === row.revision) ||
+            (event.kind === 'add' && !staged.has(row.id) && row.revision === 1)) {
+          staged.set(row.id, normalizeRow(row));
+        } else throw new Error('unexpected transition');
+      }
+      const applied = data.events.length;
+      st.rows = [...staged.values()];
+      st.seq += applied;
+      render(st, true);
+
+      setStatus(
+        "Channel " + channel + " — applied " + applied + " event" + (applied === 1 ? "" : "s") +
+        ", sequence " + st.seq + "."
+      );
+    } catch (err) {
+      setStatus("Channel " + channel + " — events failed: " + err.message);
+    } finally {
+      busy = false;
+      updateControls(st);
+    }
+  }
+
+  for (const channel of Object.keys(channelButtons)) {
+    channelButtons[channel].addEventListener("click", () => switchChannel(channel));
+  }
+  olderBtn.addEventListener("click", loadOlder);
+  eventsBtn.addEventListener("click", applyEvents);
+
+  updateControls(stateFor(current));
+  switchChannel(current);
+})();
+</script>
+</body>
+</html>

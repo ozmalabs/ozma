@@ -1,0 +1,12 @@
+{
+  "suite": "workers",
+  "ok": true,
+  "workers": 2,
+  "workers_ready": 2,
+  "worker_replies": 40,
+  "main_replies": 5,
+  "cross_checks": 1,
+  "live_box_bytes_end": 0,
+  "copy_calls_observed": 45,
+  "error": null
+}

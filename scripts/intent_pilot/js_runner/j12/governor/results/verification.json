@@ -1,0 +1,59 @@
+{
+  "addon_link_flags": [
+    "-Wl,-z,now",
+    "-Wl,-z,relro"
+  ],
+  "addon_sha256": "1acf7195d58e431e554c9fe095b9aad9848688c244fb8c9a7fe91052c511d6c9",
+  "child_coverage": {
+    "all_values_numeric": 1,
+    "child_addon_loaded": 1,
+    "child_coverage": 1,
+    "child_duty_restores": 0,
+    "child_enabled_at_exit": 0,
+    "child_exit_restores": 0,
+    "child_high_triggers": 3,
+    "child_low_restores": 3,
+    "child_mode_at_exit": 0,
+    "child_ppid_matches_parent": 1,
+    "child_samples": 399,
+    "parent_child_pairs": 1,
+    "parent_high_triggers": 0,
+    "parent_samples": 433,
+    "processes_with_stats": 2
+  },
+  "clippy_warnings_under_d_warnings": 0,
+  "commands": [
+    "bash build.sh",
+    "CARGO_TARGET_DIR=build/cargo-target cargo test --offline",
+    "CARGO_TARGET_DIR=build/cargo-target cargo clippy --offline --all-targets -- -D warnings",
+    "python3 -m unittest -v tests/test_governor.py"
+  ],
+  "comparison": {
+    "elapsed_percent_change": 5.693,
+    "elapsed_s_delta": 5.857,
+    "last_turn_pss_kib_delta": -228641,
+    "peak_pss_kib_delta": -234790,
+    "peak_pss_percent_change": -26.839,
+    "peak_rss_kib_delta": -232620
+  },
+  "integration_tests_passed": 6,
+  "pair_all_gates_passed": 1,
+  "pair_gates": {
+    "adaptive_child_coverage": 1,
+    "all_stats_numeric": 1,
+    "both_clean_exit": 1,
+    "both_completed": 1,
+    "child_high_triggers_positive": 1,
+    "compaction_observed_equal": 1,
+    "elapsed_increase_at_most_15pct": 1,
+    "peak_pss_reduction_at_least_25pct": 1,
+    "request_response_rows_equal": 1,
+    "visible_marker_rows_equal": 1
+  },
+  "pair_summary_sha256": "e57aea4d61ace87bb4239f1e8d7ff2cb367d7f375ca3d8841a3e4cfd22961132",
+  "preload_sha256": "82207726b9c4b04da2c00054dd215a298682a82ff0fc3baf8d90c325398f9258",
+  "research": "J12 governor verification: native Rust hysteresis + C++20 bridge",
+  "rust_unit_tests_passed": 9,
+  "target_header_line": 844,
+  "target_v8_symbol_set_memory_saver_mode_present": 1
+}

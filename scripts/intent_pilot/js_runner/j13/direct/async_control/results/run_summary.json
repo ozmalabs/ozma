@@ -1,0 +1,41 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "name": "node_check",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": ""
+    },
+    {
+      "name": "node_check_scenario",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": ""
+    },
+    {
+      "name": "self_test",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "self_test ok: 8 small cases, 142 checks"
+    },
+    {
+      "name": "capacity",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "capacity ok: 41899192/41943040 B, RangeError, no fallback, final live 0"
+    },
+    {
+      "name": "diagnostic",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "{\"impl\": \"native\", \"yield_mode\": \"sync\", \"measurement\": \"timing\", \"ok\": true, \"turns_ms\": 44.098, \"peak_pss_kib\": null, \"native_live_peak\": null, \"native_live_post_loop\": 33726400, \"released_during_turns\": 0}\n{\"impl\": \"js_buffer\", \"yield_mode\": \"sync\", \"measurement\": \"timing\", \"ok\": true, \"turns_ms\": 199.761, \"peak_pss_kib\": null, \"native_live_peak\": null, \"native_live_post_loop\": null, \"released_during_turns\": null}\n{\"impl\": \"native\", \"yield_mode\": \"immediate\", \"measurement\": \"timing\", \"ok\": true, \"turns_ms\": 58.731, \"peak_pss_kib\": null, \"native_live_peak\": null, \"native_live_post_loop\": 33726400, \"released_during_turns\": 0}\n{\"impl\": \"js_buffer\", \"yield_mode\": \"immediate\", \"measurement\": \"timing\", \"ok\": true, \"turns_ms\": 233.468, \"peak_pss_kib\": null, \"native_live_peak\": null, \"native_live_post_loop\": null, \"released_during_turns\": null}\n{\"impl\": \"native\", \"yield_mode\": \"sync\", \"measurement\": \"memory\", \"ok\": true, \"turns_ms\": 574.817, \"peak_pss_kib\": 65762, \"native_live_peak\": 33726400, \"native_live_post_loop\": null, \"released_during_turns\": 0}\n{\"impl\": \"js_buffer\", \"yield_mode\": \"sync\", \"measurement\": \"memory\", \"ok\": true, \"turns_ms\": 680.465, \"peak_pss_kib\": 38244, \"native_live_peak\": null, \"native_live_post_loop\": null, \"released_during_turns\": null}\n{\"impl\": \"native\", \"yield_mode\": \"immediate\", \"measurement\": \"memory\", \"ok\": true, \"turns_ms\": 581.184, \"peak_pss_kib\": 63564, \"native_live_peak\": 33726400, \"native_live_post_loop\": null, \"released_during_turns\": 0}\n{\"impl\": \"js_buffer\", \"yield_mode\": \"immediate\", \"measurement\": \"memory\", \"ok\": true, \"turns_ms\": 695.985, \"peak_pss_kib\": 40544, \"native_live_peak\": null, \"native_live_post_loop\": null, \"released_during_turns\": null}"
+    }
+  ],
+  "sanitized_result_files": [
+    "self_test.json",
+    "capacity.json",
+    "diagnostic.json"
+  ],
+  "problems": []
+}

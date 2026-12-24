@@ -1,0 +1,1547 @@
+{
+  "cpu_count": 24,
+  "load_samples": [
+    {
+      "elapsed_s": 0.0,
+      "load1": 12.139,
+      "load15": 8.914,
+      "load5": 10.194,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 1.017,
+      "load1": 12.139,
+      "load15": 8.914,
+      "load5": 10.194,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 2.033,
+      "load1": 12.139,
+      "load15": 8.914,
+      "load5": 10.194,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 3.048,
+      "load1": 12.139,
+      "load15": 8.914,
+      "load5": 10.194,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 4.067,
+      "load1": 11.807,
+      "load15": 8.909,
+      "load5": 10.157,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 5.084,
+      "load1": 11.807,
+      "load15": 8.909,
+      "load5": 10.157,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 6.11,
+      "load1": 11.807,
+      "load15": 8.909,
+      "load5": 10.157,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 7.133,
+      "load1": 11.807,
+      "load15": 8.909,
+      "load5": 10.157,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 8.151,
+      "load1": 11.807,
+      "load15": 8.909,
+      "load5": 10.157,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 9.173,
+      "load1": 11.742,
+      "load15": 8.92,
+      "load5": 10.171,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 10.191,
+      "load1": 11.742,
+      "load15": 8.92,
+      "load5": 10.171,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 11.207,
+      "load1": 11.742,
+      "load15": 8.92,
+      "load5": 10.171,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 12.224,
+      "load1": 11.742,
+      "load15": 8.92,
+      "load5": 10.171,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 13.243,
+      "load1": 11.742,
+      "load15": 8.92,
+      "load5": 10.171,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 14.26,
+      "load1": 11.522,
+      "load15": 8.921,
+      "load5": 10.152,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 15.278,
+      "load1": 11.522,
+      "load15": 8.921,
+      "load5": 10.152,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 16.297,
+      "load1": 11.522,
+      "load15": 8.921,
+      "load5": 10.152,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 17.314,
+      "load1": 11.522,
+      "load15": 8.921,
+      "load5": 10.152,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 18.33,
+      "load1": 12.122,
+      "load15": 8.975,
+      "load5": 10.299,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 19.347,
+      "load1": 12.122,
+      "load15": 8.975,
+      "load5": 10.299,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 20.363,
+      "load1": 12.122,
+      "load15": 8.975,
+      "load5": 10.299,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 21.379,
+      "load1": 12.122,
+      "load15": 8.975,
+      "load5": 10.299,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 22.398,
+      "load1": 12.122,
+      "load15": 8.975,
+      "load5": 10.299,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 23.415,
+      "load1": 11.872,
+      "load15": 8.976,
+      "load5": 10.277,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 24.437,
+      "load1": 11.872,
+      "load15": 8.976,
+      "load5": 10.277,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 25.461,
+      "load1": 11.872,
+      "load15": 8.976,
+      "load5": 10.277,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 26.487,
+      "load1": 11.872,
+      "load15": 8.976,
+      "load5": 10.277,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 27.504,
+      "load1": 11.872,
+      "load15": 8.976,
+      "load5": 10.277,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 28.524,
+      "load1": 12.123,
+      "load15": 9.008,
+      "load5": 10.355,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 29.543,
+      "load1": 12.123,
+      "load15": 9.008,
+      "load5": 10.355,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 30.558,
+      "load1": 12.123,
+      "load15": 9.008,
+      "load5": 10.355,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 31.573,
+      "load1": 12.123,
+      "load15": 9.008,
+      "load5": 10.355,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 32.592,
+      "load1": 12.123,
+      "load15": 9.008,
+      "load5": 10.355,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 33.61,
+      "load1": 12.032,
+      "load15": 9.019,
+      "load5": 10.366,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 34.627,
+      "load1": 12.032,
+      "load15": 9.019,
+      "load5": 10.366,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 35.649,
+      "load1": 12.032,
+      "load15": 9.019,
+      "load5": 10.366,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 36.678,
+      "load1": 12.032,
+      "load15": 9.019,
+      "load5": 10.366,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 37.695,
+      "load1": 12.032,
+      "load15": 9.019,
+      "load5": 10.366,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 38.71,
+      "load1": 11.709,
+      "load15": 9.013,
+      "load5": 10.327,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 39.727,
+      "load1": 11.709,
+      "load15": 9.013,
+      "load5": 10.327,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 40.745,
+      "load1": 11.709,
+      "load15": 9.013,
+      "load5": 10.327,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 41.76,
+      "load1": 11.709,
+      "load15": 9.013,
+      "load5": 10.327,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 42.777,
+      "load1": 11.709,
+      "load15": 9.013,
+      "load5": 10.327,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 43.794,
+      "load1": 11.973,
+      "load15": 9.045,
+      "load5": 10.404,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 44.81,
+      "load1": 11.973,
+      "load15": 9.045,
+      "load5": 10.404,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 45.83,
+      "load1": 11.973,
+      "load15": 9.045,
+      "load5": 10.404,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 46.847,
+      "load1": 11.973,
+      "load15": 9.045,
+      "load5": 10.404,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 47.864,
+      "load1": 11.973,
+      "load15": 9.045,
+      "load5": 10.404,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 48.882,
+      "load1": 14.858,
+      "load15": 9.255,
+      "load5": 11.029,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 49.899,
+      "load1": 14.858,
+      "load15": 9.255,
+      "load5": 11.029,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 50.916,
+      "load1": 14.858,
+      "load15": 9.255,
+      "load5": 11.029,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 51.932,
+      "load1": 14.858,
+      "load15": 9.255,
+      "load5": 11.029,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 52.957,
+      "load1": 14.858,
+      "load15": 9.255,
+      "load5": 11.029,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 53.974,
+      "load1": 14.549,
+      "load15": 9.265,
+      "load5": 11.028,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 54.99,
+      "load1": 14.549,
+      "load15": 9.265,
+      "load5": 11.028,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 56.005,
+      "load1": 14.549,
+      "load15": 9.265,
+      "load5": 11.028,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 57.021,
+      "load1": 14.549,
+      "load15": 9.265,
+      "load5": 11.028,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 58.04,
+      "load1": 14.549,
+      "load15": 9.265,
+      "load5": 11.028,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 59.06,
+      "load1": 14.104,
+      "load15": 9.263,
+      "load5": 10.995,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 60.077,
+      "load1": 14.104,
+      "load15": 9.263,
+      "load5": 10.995,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 61.101,
+      "load1": 14.104,
+      "load15": 9.263,
+      "load5": 10.995,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 62.117,
+      "load1": 14.104,
+      "load15": 9.263,
+      "load5": 10.995,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 63.133,
+      "load1": 14.104,
+      "load15": 9.263,
+      "load5": 10.995,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 64.149,
+      "load1": 13.935,
+      "load15": 9.278,
+      "load5": 11.012,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 65.164,
+      "load1": 13.935,
+      "load15": 9.278,
+      "load5": 11.012,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 66.184,
+      "load1": 13.935,
+      "load15": 9.278,
+      "load5": 11.012,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 67.201,
+      "load1": 13.935,
+      "load15": 9.278,
+      "load5": 11.012,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 68.217,
+      "load1": 13.935,
+      "load15": 9.278,
+      "load5": 11.012,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 69.237,
+      "load1": 13.62,
+      "load15": 9.282,
+      "load5": 10.995,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 70.264,
+      "load1": 13.62,
+      "load15": 9.282,
+      "load5": 10.995,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 71.282,
+      "load1": 13.62,
+      "load15": 9.282,
+      "load5": 10.995,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 72.298,
+      "load1": 13.62,
+      "load15": 9.282,
+      "load5": 10.995,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 73.313,
+      "load1": 14.131,
+      "load15": 9.34,
+      "load5": 11.145,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 74.334,
+      "load1": 14.131,
+      "load15": 9.34,
+      "load5": 11.145,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 75.353,
+      "load1": 14.131,
+      "load15": 9.34,
+      "load5": 11.145,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 76.371,
+      "load1": 14.131,
+      "load15": 9.34,
+      "load5": 11.145,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 77.386,
+      "load1": 14.131,
+      "load15": 9.34,
+      "load5": 11.145,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 78.401,
+      "load1": 16.042,
+      "load15": 9.494,
+      "load5": 11.591,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 79.426,
+      "load1": 16.042,
+      "load15": 9.494,
+      "load5": 11.591,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 80.449,
+      "load1": 16.042,
+      "load15": 9.494,
+      "load5": 11.591,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 81.467,
+      "load1": 16.042,
+      "load15": 9.494,
+      "load5": 11.591,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 82.486,
+      "load1": 16.042,
+      "load15": 9.494,
+      "load5": 11.591,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 83.506,
+      "load1": 15.559,
+      "load15": 9.497,
+      "load5": 11.564,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 84.532,
+      "load1": 15.559,
+      "load15": 9.497,
+      "load5": 11.564,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 85.549,
+      "load1": 15.559,
+      "load15": 9.497,
+      "load5": 11.564,
+      "ozma_js_processes": 15
+    },
+    {
+      "elapsed_s": 86.565,
+      "load1": 15.559,
+      "load15": 9.497,
+      "load5": 11.564,
+      "ozma_js_processes": 15
+    },
+    {
+      "elapsed_s": 87.583,
+      "load1": 15.559,
+      "load15": 9.497,
+      "load5": 11.564,
+      "ozma_js_processes": 15
+    },
+    {
+      "elapsed_s": 88.599,
+      "load1": 15.193,
+      "load15": 9.505,
+      "load5": 11.554,
+      "ozma_js_processes": 15
+    },
+    {
+      "elapsed_s": 89.615,
+      "load1": 15.193,
+      "load15": 9.505,
+      "load5": 11.554,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 90.634,
+      "load1": 15.193,
+      "load15": 9.505,
+      "load5": 11.554,
+      "ozma_js_processes": 15
+    },
+    {
+      "elapsed_s": 91.656,
+      "load1": 15.193,
+      "load15": 9.505,
+      "load5": 11.554,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 92.671,
+      "load1": 15.193,
+      "load15": 9.505,
+      "load5": 11.554,
+      "ozma_js_processes": 13
+    },
+    {
+      "elapsed_s": 93.687,
+      "load1": 14.777,
+      "load15": 9.508,
+      "load5": 11.528,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 94.705,
+      "load1": 14.777,
+      "load15": 9.508,
+      "load5": 11.528,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 95.721,
+      "load1": 14.777,
+      "load15": 9.508,
+      "load5": 11.528,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 96.737,
+      "load1": 14.777,
+      "load15": 9.508,
+      "load5": 11.528,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 97.756,
+      "load1": 14.777,
+      "load15": 9.508,
+      "load5": 11.528,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 98.771,
+      "load1": 14.395,
+      "load15": 9.511,
+      "load5": 11.503,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 99.787,
+      "load1": 14.395,
+      "load15": 9.511,
+      "load5": 11.503,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 100.806,
+      "load1": 14.395,
+      "load15": 9.511,
+      "load5": 11.503,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 101.832,
+      "load1": 14.395,
+      "load15": 9.511,
+      "load5": 11.503,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 102.849,
+      "load1": 14.395,
+      "load15": 9.511,
+      "load5": 11.503,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 103.869,
+      "load1": 14.684,
+      "load15": 9.557,
+      "load5": 11.611,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 104.889,
+      "load1": 14.684,
+      "load15": 9.557,
+      "load5": 11.611,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 105.914,
+      "load1": 14.684,
+      "load15": 9.557,
+      "load5": 11.611,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 106.929,
+      "load1": 14.684,
+      "load15": 9.557,
+      "load5": 11.611,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 107.945,
+      "load1": 14.684,
+      "load15": 9.557,
+      "load5": 11.611,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 108.968,
+      "load1": 16.551,
+      "load15": 9.71,
+      "load5": 12.049,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 109.985,
+      "load1": 16.551,
+      "load15": 9.71,
+      "load5": 12.049,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 111.002,
+      "load1": 16.551,
+      "load15": 9.71,
+      "load5": 12.049,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 112.028,
+      "load1": 16.551,
+      "load15": 9.71,
+      "load5": 12.049,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 113.044,
+      "load1": 16.551,
+      "load15": 9.71,
+      "load5": 12.049,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 114.066,
+      "load1": 15.786,
+      "load15": 9.695,
+      "load5": 11.965,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 115.083,
+      "load1": 15.786,
+      "load15": 9.695,
+      "load5": 11.965,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 116.101,
+      "load1": 15.786,
+      "load15": 9.695,
+      "load5": 11.965,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 117.124,
+      "load1": 15.786,
+      "load15": 9.695,
+      "load5": 11.965,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 118.14,
+      "load1": 15.786,
+      "load15": 9.695,
+      "load5": 11.965,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 119.155,
+      "load1": 15.082,
+      "load15": 9.681,
+      "load5": 11.883,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 120.172,
+      "load1": 15.082,
+      "load15": 9.681,
+      "load5": 11.883,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 121.197,
+      "load1": 15.082,
+      "load15": 9.681,
+      "load5": 11.883,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 122.217,
+      "load1": 15.082,
+      "load15": 9.681,
+      "load5": 11.883,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 123.234,
+      "load1": 15.082,
+      "load15": 9.681,
+      "load5": 11.883,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 124.259,
+      "load1": 14.515,
+      "load15": 9.671,
+      "load5": 11.818,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 125.275,
+      "load1": 14.515,
+      "load15": 9.671,
+      "load5": 11.818,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 126.293,
+      "load1": 14.515,
+      "load15": 9.671,
+      "load5": 11.818,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 127.309,
+      "load1": 14.515,
+      "load15": 9.671,
+      "load5": 11.818,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 128.336,
+      "load1": 14.073,
+      "load15": 9.667,
+      "load5": 11.771,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 129.359,
+      "load1": 14.073,
+      "load15": 9.667,
+      "load5": 11.771,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 130.374,
+      "load1": 14.073,
+      "load15": 9.667,
+      "load5": 11.771,
+      "ozma_js_processes": 14
+    },
+    {
+      "elapsed_s": 131.392,
+      "load1": 14.073,
+      "load15": 9.667,
+      "load5": 11.771,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 132.409,
+      "load1": 14.073,
+      "load15": 9.667,
+      "load5": 11.771,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 133.429,
+      "load1": 13.827,
+      "load15": 9.675,
+      "load5": 11.758,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 134.446,
+      "load1": 13.827,
+      "load15": 9.675,
+      "load5": 11.758,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 135.466,
+      "load1": 13.827,
+      "load15": 9.675,
+      "load5": 11.758,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 136.485,
+      "load1": 13.827,
+      "load15": 9.675,
+      "load5": 11.758,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 137.502,
+      "load1": 13.827,
+      "load15": 9.675,
+      "load5": 11.758,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 138.518,
+      "load1": 13.52,
+      "load15": 9.677,
+      "load5": 11.729,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 139.537,
+      "load1": 13.52,
+      "load15": 9.677,
+      "load5": 11.729,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 140.555,
+      "load1": 13.52,
+      "load15": 9.677,
+      "load5": 11.729,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 141.574,
+      "load1": 13.52,
+      "load15": 9.677,
+      "load5": 11.729,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 142.59,
+      "load1": 13.52,
+      "load15": 9.677,
+      "load5": 11.729,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 143.608,
+      "load1": 13.158,
+      "load15": 9.673,
+      "load5": 11.683,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 144.623,
+      "load1": 13.158,
+      "load15": 9.673,
+      "load5": 11.683,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 145.64,
+      "load1": 13.158,
+      "load15": 9.673,
+      "load5": 11.683,
+      "ozma_js_processes": 12
+    },
+    {
+      "elapsed_s": 146.658,
+      "load1": 13.158,
+      "load15": 9.673,
+      "load5": 11.683,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 147.675,
+      "load1": 13.158,
+      "load15": 9.673,
+      "load5": 11.683,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 148.691,
+      "load1": 13.065,
+      "load15": 9.686,
+      "load5": 11.688,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 149.707,
+      "load1": 13.065,
+      "load15": 9.686,
+      "load5": 11.688,
+      "ozma_js_processes": 11
+    },
+    {
+      "elapsed_s": 150.724,
+      "load1": 13.065,
+      "load15": 9.686,
+      "load5": 11.688,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 151.739,
+      "load1": 13.065,
+      "load15": 9.686,
+      "load5": 11.688,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 152.753,
+      "load1": 13.065,
+      "load15": 9.686,
+      "load5": 11.688,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 153.77,
+      "load1": 12.739,
+      "load15": 9.682,
+      "load5": 11.644,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 154.786,
+      "load1": 12.739,
+      "load15": 9.682,
+      "load5": 11.644,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 155.801,
+      "load1": 12.739,
+      "load15": 9.682,
+      "load5": 11.644,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 156.817,
+      "load1": 12.739,
+      "load15": 9.682,
+      "load5": 11.644,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 157.834,
+      "load1": 12.739,
+      "load15": 9.682,
+      "load5": 11.644,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 158.853,
+      "load1": 12.68,
+      "load15": 9.694,
+      "load5": 11.65,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 159.872,
+      "load1": 12.68,
+      "load15": 9.694,
+      "load5": 11.65,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 160.888,
+      "load1": 12.68,
+      "load15": 9.694,
+      "load5": 11.65,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 161.907,
+      "load1": 12.68,
+      "load15": 9.694,
+      "load5": 11.65,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 162.924,
+      "load1": 12.68,
+      "load15": 9.694,
+      "load5": 11.65,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 163.94,
+      "load1": 12.385,
+      "load15": 9.69,
+      "load5": 11.605,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 164.956,
+      "load1": 12.385,
+      "load15": 9.69,
+      "load5": 11.605,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 165.973,
+      "load1": 12.385,
+      "load15": 9.69,
+      "load5": 11.605,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 166.99,
+      "load1": 12.385,
+      "load15": 9.69,
+      "load5": 11.605,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 168.006,
+      "load1": 12.385,
+      "load15": 9.69,
+      "load5": 11.605,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 169.021,
+      "load1": 12.354,
+      "load15": 9.703,
+      "load5": 11.612,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 170.036,
+      "load1": 12.354,
+      "load15": 9.703,
+      "load5": 11.612,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 171.05,
+      "load1": 12.354,
+      "load15": 9.703,
+      "load5": 11.612,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 172.067,
+      "load1": 12.354,
+      "load15": 9.703,
+      "load5": 11.612,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 173.083,
+      "load1": 12.354,
+      "load15": 9.703,
+      "load5": 11.612,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 174.098,
+      "load1": 12.165,
+      "load15": 9.705,
+      "load5": 11.585,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 175.115,
+      "load1": 12.165,
+      "load15": 9.705,
+      "load5": 11.585,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 176.132,
+      "load1": 12.165,
+      "load15": 9.705,
+      "load5": 11.585,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 177.147,
+      "load1": 12.165,
+      "load15": 9.705,
+      "load5": 11.585,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 178.163,
+      "load1": 12.165,
+      "load15": 9.705,
+      "load5": 11.585,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 179.178,
+      "load1": 11.591,
+      "load15": 9.68,
+      "load5": 11.476,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 180.197,
+      "load1": 11.591,
+      "load15": 9.68,
+      "load5": 11.476,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 181.212,
+      "load1": 11.591,
+      "load15": 9.68,
+      "load5": 11.476,
+      "ozma_js_processes": 6
+    },
+    {
+      "elapsed_s": 182.228,
+      "load1": 11.591,
+      "load15": 9.68,
+      "load5": 11.476,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 183.242,
+      "load1": 11.591,
+      "load15": 9.68,
+      "load5": 11.476,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 184.258,
+      "load1": 11.383,
+      "load15": 9.676,
+      "load5": 11.435,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 185.276,
+      "load1": 11.383,
+      "load15": 9.676,
+      "load5": 11.435,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 186.291,
+      "load1": 11.383,
+      "load15": 9.676,
+      "load5": 11.435,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 187.31,
+      "load1": 11.383,
+      "load15": 9.676,
+      "load5": 11.435,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 188.327,
+      "load1": 11.383,
+      "load15": 9.676,
+      "load5": 11.435,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 189.342,
+      "load1": 10.872,
+      "load15": 9.65,
+      "load5": 11.328,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 190.36,
+      "load1": 10.872,
+      "load15": 9.65,
+      "load5": 11.328,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 191.377,
+      "load1": 10.872,
+      "load15": 9.65,
+      "load5": 11.328,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 192.392,
+      "load1": 10.872,
+      "load15": 9.65,
+      "load5": 11.328,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 193.407,
+      "load1": 10.481,
+      "load15": 9.63,
+      "load5": 11.239,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 194.425,
+      "load1": 10.481,
+      "load15": 9.63,
+      "load5": 11.239,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 195.44,
+      "load1": 10.481,
+      "load15": 9.63,
+      "load5": 11.239,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 196.455,
+      "load1": 10.481,
+      "load15": 9.63,
+      "load5": 11.239,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 197.47,
+      "load1": 10.481,
+      "load15": 9.63,
+      "load5": 11.239,
+      "ozma_js_processes": 9
+    },
+    {
+      "elapsed_s": 198.486,
+      "load1": 10.203,
+      "load15": 9.616,
+      "load5": 11.168,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 199.502,
+      "load1": 10.203,
+      "load15": 9.616,
+      "load5": 11.168,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 200.519,
+      "load1": 10.203,
+      "load15": 9.616,
+      "load5": 11.168,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 201.54,
+      "load1": 10.203,
+      "load15": 9.616,
+      "load5": 11.168,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 202.556,
+      "load1": 10.203,
+      "load15": 9.616,
+      "load5": 11.168,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 203.571,
+      "load1": 10.587,
+      "load15": 9.646,
+      "load5": 11.232,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 204.586,
+      "load1": 10.587,
+      "load15": 9.646,
+      "load5": 11.232,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 205.604,
+      "load1": 10.587,
+      "load15": 9.646,
+      "load5": 11.232,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 206.62,
+      "load1": 10.587,
+      "load15": 9.646,
+      "load5": 11.232,
+      "ozma_js_processes": 8
+    },
+    {
+      "elapsed_s": 207.634,
+      "load1": 10.587,
+      "load15": 9.646,
+      "load5": 11.232,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 208.65,
+      "load1": 10.299,
+      "load15": 9.631,
+      "load5": 11.162,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 209.665,
+      "load1": 10.299,
+      "load15": 9.631,
+      "load5": 11.162,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 210.685,
+      "load1": 10.299,
+      "load15": 9.631,
+      "load5": 11.162,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 211.701,
+      "load1": 10.299,
+      "load15": 9.631,
+      "load5": 11.162,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 212.716,
+      "load1": 10.299,
+      "load15": 9.631,
+      "load5": 11.162,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 213.732,
+      "load1": 10.035,
+      "load15": 9.617,
+      "load5": 11.092,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 214.747,
+      "load1": 10.035,
+      "load15": 9.617,
+      "load5": 11.092,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 215.763,
+      "load1": 10.035,
+      "load15": 9.617,
+      "load5": 11.092,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 216.779,
+      "load1": 10.035,
+      "load15": 9.617,
+      "load5": 11.092,
+      "ozma_js_processes": 10
+    },
+    {
+      "elapsed_s": 217.797,
+      "load1": 10.035,
+      "load15": 9.617,
+      "load5": 11.092,
+      "ozma_js_processes": 9
+    },
+    {
+      "elapsed_s": 218.31,
+      "load1": 10.035,
+      "load15": 9.617,
+      "load5": 11.092,
+      "ozma_js_processes": 8
+    }
+  ],
+  "load_summary": {
+    "load15_last": 9.617,
+    "load15_max": 9.71,
+    "load15_mean": 9.441,
+    "load15_min": 8.909,
+    "load1_last": 10.035,
+    "load1_max": 16.551,
+    "load1_mean": 13.003,
+    "load1_min": 10.035,
+    "load5_last": 11.092,
+    "load5_max": 12.049,
+    "load5_mean": 11.207,
+    "load5_min": 10.152,
+    "ozma_js_processes_last": 8.0,
+    "ozma_js_processes_max": 15.0,
+    "ozma_js_processes_mean": 10.301,
+    "ozma_js_processes_min": 6.0,
+    "samples": 216
+  },
+  "order": "AB",
+  "research": "Shared-host load monitor during validation pair",
+  "run_pair_exit_code": 1,
+  "runner_environment_clean_fixed": 1,
+  "runner_environment_keys": [
+    "HOME",
+    "LANG",
+    "PATH",
+    "TMPDIR"
+  ],
+  "wall_seconds": 218.327
+}

@@ -1,0 +1,115 @@
+{
+  "cases": [
+    {
+      "fields": 1,
+      "output": "25f90f86fa966d4ac1fd86803835d5dd22f09105ae0e4fb1be8c95a6ba2bd76f",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "110f6c7e1433927148605506baa141616fc6f3a349d4de846aadbc41984cf165"
+      },
+      "source": "var cell0=18;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 + (product(x,y));\nreturn cell0;}"
+    },
+    {
+      "fields": 2,
+      "output": "7900a57500401845253973825bb88362a866ce4ac2822d78b4007f01ccdaff4d",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "2a3837e6b9602af6dd10f06db55a3670ad49ffe181d7dfc4ac563fe3b01157bb"
+      },
+      "source": "var cell0=245;\nvar cell1=153;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 + (product(x,y));\ncell1=cell1 + (cell0 - product(x,y));\nreturn cell0+cell1;}"
+    },
+    {
+      "fields": 3,
+      "output": "7877d3d93f32b19093ef3cc1754a3bfdb97801ef27479a648afb208943969258",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "5cd64abab440e2fadab0b65491edc9f27dd3d36a6b650aa30a42de43c6f2230a"
+      },
+      "source": "var cell0=343;\nvar cell1=391;\nvar cell2=35;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 - (product(x,y));\ncell1=cell1 + (cell0 - product(y,x));\ncell2=cell2 - (cell0 - product(x,y));\nreturn cell0+cell1+cell2;}"
+    },
+    {
+      "fields": 4,
+      "output": "b18b2d3c79c46e1c6b96929fd1a16c5b7d6c4084368a04a25781ba30fb555fec",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "8a9064decc1bec52cb69d77945738de2fca858617d7c11bced26b919f55865ac"
+      },
+      "source": "var cell0=222;\nvar cell1=65;\nvar cell2=247;\nvar cell3=39;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 - (product(x,y));\ncell1=cell1 + (cell0 - product(x,y));\ncell2=cell2 + (cell1 + product(y,x));\ncell3=cell3 + (cell1 + product(x,y));\nreturn cell0+cell1+cell2+cell3;}"
+    },
+    {
+      "fields": 5,
+      "output": "6948e73b53188f1188186b0fd2591ac1d15a03f66d5c10b40ef36a3564ead57c",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "0e17e5cb7aec463efce011dedcabdf026c16c6d4002f5b3ab4c44d6ab5e52a88"
+      },
+      "source": "var cell0=260;\nvar cell1=300;\nvar cell2=119;\nvar cell3=6;\nvar cell4=132;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 + (product(y,x));\ncell1=cell1 - (cell0 - product(y,x));\ncell2=cell2 + (cell1 + product(x,y));\ncell3=cell3 - (cell1 - product(x,y));\ncell4=cell4 + (cell2 + product(x,y));\nreturn cell0+cell1+cell2+cell3+cell4;}"
+    },
+    {
+      "fields": 1,
+      "output": "62fe5592f1dee9f72e853f6b8028af559a8ff34e8f1fef33e8ce78976a0e477b",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "76977c7dc346b5b6948fb800682746de282ad4eb68b5fefaacca440a0113f03e"
+      },
+      "source": "var cell0=261;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 + (product(y,x));\nreturn cell0;}"
+    },
+    {
+      "fields": 2,
+      "output": "a328b3f23eea2c7d79a9465a81ab51593b8ed0c8358f9271b6e7f511cbff6225",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "d0fc8c1899b75713d7507dd96d643ea2cb2a28d5cd18cc6939a75927ff4a724e"
+      },
+      "source": "var cell0=14;\nvar cell1=163;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 + (product(x,y));\ncell1=cell1 - (cell0 + product(x,y));\nreturn cell0+cell1;}"
+    },
+    {
+      "fields": 3,
+      "output": "b5b146226dac3dd943fbd1b711a011a08445bc5185473fde6b0eae46e9286b7a",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "0e64466bd3a50e5605836d862a00000ccefd4046f37f6aad461c287d994573e1"
+      },
+      "source": "var cell0=323;\nvar cell1=75;\nvar cell2=172;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 - (product(y,x));\ncell1=cell1 + (cell0 - product(x,y));\ncell2=cell2 - (cell0 - product(x,y));\nreturn cell0+cell1+cell2;}"
+    },
+    {
+      "fields": 4,
+      "output": "15233e5fb082a936207ef48f291a0a6b4419bead450009448f7c93dec3c1c53f",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "bc008cb2843883b509083abc90b50f834471cc49a7b0a97e1d605da6531c7386"
+      },
+      "source": "var cell0=45;\nvar cell1=2;\nvar cell2=394;\nvar cell3=102;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 + (product(x,y));\ncell1=cell1 - (cell0 + product(x,y));\ncell2=cell2 - (cell1 - product(x,y));\ncell3=cell3 - (cell0 - product(x,y));\nreturn cell0+cell1+cell2+cell3;}"
+    },
+    {
+      "fields": 5,
+      "output": "94bbf80784730540ff5ee98ffd5d997b639aab7156cd8b3c73b023b3bcd1d2ce",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "40a9ace6e8749b9fe97ade1543351a31dbbb34015d976bc1df8f173f543ecdd2"
+      },
+      "source": "var cell0=211;\nvar cell1=301;\nvar cell2=210;\nvar cell3=105;\nvar cell4=388;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 - (product(y,x));\ncell1=cell1 - (cell0 - product(x,y));\ncell2=cell2 + (cell1 - product(y,x));\ncell3=cell3 - (cell2 - product(y,x));\ncell4=cell4 + (cell0 - product(x,y));\nreturn cell0+cell1+cell2+cell3+cell4;}"
+    },
+    {
+      "fields": 1,
+      "output": "1f05b299751cfee3b846325f52278bc6ac712c85a59d25694c38c1ba3dc190aa",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "c0582cad03b08a4684f3431c1bf7889f3fed90d03774572d45da8dc60605ffc7"
+      },
+      "source": "var cell0=69;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 + (product(x,y));\nreturn cell0;}"
+    },
+    {
+      "fields": 2,
+      "output": "92830f16233ca907844bf007af6db29d31f89037790ed1348439dc5fe82abb5b",
+      "pins": {
+        "kernel_ac4196de4828d0c85e599ceb04cfbfda4c274f05849bfd18d67b9118d1b0c0ca": "b51c3a380d091df17fa2d5059c087f4a8bb4e98ab88c01ce1bf17cbb9eb463ce",
+        "main": "a14de963c0ed1aa1329e259481439f707b2565c16b070645eb28acd0b4d794da"
+      },
+      "source": "var cell0=33;\nvar cell1=135;\nfunction product(a,b){return a*b;}\nfunction step(x,y){\ncell0=cell0 - (product(y,x));\ncell1=cell1 + (cell0 + product(x,y));\nreturn cell0+cell1;}"
+    }
+  ],
+  "inputs_per_case": 128,
+  "missing_binding": "Error: \"binding\"",
+  "seed": 917349
+}

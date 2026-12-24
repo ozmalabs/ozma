@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "description": "Sanitized browser-local L1 trace schema for the W6 synthetic read contract.",
+  "top_keys": ["schema_version", "binding", "entries"],
+  "binding_keys": ["tenant", "profile"],
+  "common_entry_keys": ["kind", "tenant", "profile"],
+  "kinds": {
+    "gesture": ["action"],
+    "request": ["method", "route", "query_keys", "query", "status", "body_sanitized"],
+    "view": ["action", "channel", "aria_pressed", "rows", "status_kind", "status_text", "controls", "focus"]
+  },
+  "row_keys": ["id", "revision", "author_sha256", "text_sha256", "text_length"],
+  "view_row_keys": ["id", "revision", "author_sha256", "text_sha256", "accessible_name_sha256", "text_length"],
+  "control_keys": ["a", "b", "events", "older"],
+  "allowed_methods": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+  "allowed_routes": ["/history", "/events"],
+  "allowed_query_keys": ["channel", "cursor", "after"],
+  "forbidden_keys": [
+    "headers", "cookies", "cookie", "storage", "localStorage", "sessionStorage",
+    "author", "text", "url", "token", "secret", "content", "raw", "body"
+  ],
+  "max_entries": 100,
+  "max_string": 256,
+  "sha256_pattern": "^[0-9a-f]{64}$"
+}

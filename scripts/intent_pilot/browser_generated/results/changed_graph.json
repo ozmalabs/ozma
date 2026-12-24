@@ -1,0 +1,664 @@
+{
+  "nodes": [
+    {
+      "id": 0,
+      "type": "program",
+      "attrs": {
+        "position": "root",
+        "field": "",
+        "ordered": 0,
+        "named": true,
+        "start": 0,
+        "end": 283,
+        "symbol": null,
+        "schema": "ozagia.js-component/2",
+        "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf"
+      }
+    },
+    {
+      "id": 1,
+      "type": "function_declaration",
+      "attrs": {
+        "position": "root/0",
+        "field": "",
+        "ordered": 0,
+        "named": true,
+        "start": 197,
+        "end": 282,
+        "symbol": null
+      }
+    },
+    {
+      "id": 2,
+      "type": "function",
+      "attrs": {
+        "position": "root/0/0",
+        "field": "",
+        "ordered": 0,
+        "named": false,
+        "start": 197,
+        "end": 205,
+        "symbol": null,
+        "token": "function"
+      }
+    },
+    {
+      "id": 3,
+      "type": "identifier",
+      "attrs": {
+        "position": "root/0/1",
+        "field": "name",
+        "ordered": 1,
+        "named": true,
+        "start": 206,
+        "end": 221,
+        "symbol": null,
+        "token": "windowRemaining"
+      }
+    },
+    {
+      "id": 4,
+      "type": "formal_parameters",
+      "attrs": {
+        "position": "root/0/2",
+        "field": "parameters",
+        "ordered": 2,
+        "named": true,
+        "start": 221,
+        "end": 243,
+        "symbol": null
+      }
+    },
+    {
+      "id": 5,
+      "type": "(",
+      "attrs": {
+        "position": "root/0/2/0",
+        "field": "",
+        "ordered": 0,
+        "named": false,
+        "start": 221,
+        "end": 222,
+        "symbol": null,
+        "token": "("
+      }
+    },
+    {
+      "id": 6,
+      "type": "required_parameter",
+      "attrs": {
+        "position": "root/0/2/1",
+        "field": "",
+        "ordered": 1,
+        "named": true,
+        "start": 222,
+        "end": 228,
+        "symbol": null
+      }
+    },
+    {
+      "id": 7,
+      "type": "identifier",
+      "attrs": {
+        "position": "root/0/2/1/0",
+        "field": "pattern",
+        "ordered": 0,
+        "named": true,
+        "start": 222,
+        "end": 228,
+        "symbol": 7,
+        "private": true
+      }
+    },
+    {
+      "id": 8,
+      "type": ",",
+      "attrs": {
+        "position": "root/0/2/2",
+        "field": "",
+        "ordered": 2,
+        "named": false,
+        "start": 228,
+        "end": 229,
+        "symbol": null,
+        "token": ","
+      }
+    },
+    {
+      "id": 9,
+      "type": "required_parameter",
+      "attrs": {
+        "position": "root/0/2/3",
+        "field": "",
+        "ordered": 3,
+        "named": true,
+        "start": 230,
+        "end": 235,
+        "symbol": null
+      }
+    },
+    {
+      "id": 10,
+      "type": "identifier",
+      "attrs": {
+        "position": "root/0/2/3/0",
+        "field": "pattern",
+        "ordered": 0,
+        "named": true,
+        "start": 230,
+        "end": 235,
+        "symbol": 10,
+        "private": true
+      }
+    },
+    {
+      "id": 11,
+      "type": ",",
+      "attrs": {
+        "position": "root/0/2/4",
+        "field": "",
+        "ordered": 4,
+        "named": false,
+        "start": 235,
+        "end": 236,
+        "symbol": null,
+        "token": ","
+      }
+    },
+    {
+      "id": 12,
+      "type": "required_parameter",
+      "attrs": {
+        "position": "root/0/2/5",
+        "field": "",
+        "ordered": 5,
+        "named": true,
+        "start": 237,
+        "end": 242,
+        "symbol": null
+      }
+    },
+    {
+      "id": 13,
+      "type": "identifier",
+      "attrs": {
+        "position": "root/0/2/5/0",
+        "field": "pattern",
+        "ordered": 0,
+        "named": true,
+        "start": 237,
+        "end": 242,
+        "symbol": 13,
+        "private": true
+      }
+    },
+    {
+      "id": 14,
+      "type": ")",
+      "attrs": {
+        "position": "root/0/2/6",
+        "field": "",
+        "ordered": 6,
+        "named": false,
+        "start": 242,
+        "end": 243,
+        "symbol": null,
+        "token": ")"
+      }
+    },
+    {
+      "id": 15,
+      "type": "statement_block",
+      "attrs": {
+        "position": "root/0/3",
+        "field": "body",
+        "ordered": 3,
+        "named": true,
+        "start": 244,
+        "end": 282,
+        "symbol": null
+      }
+    },
+    {
+      "id": 16,
+      "type": "{",
+      "attrs": {
+        "position": "root/0/3/0",
+        "field": "",
+        "ordered": 0,
+        "named": false,
+        "start": 244,
+        "end": 245,
+        "symbol": null,
+        "token": "{"
+      }
+    },
+    {
+      "id": 17,
+      "type": "return_statement",
+      "attrs": {
+        "position": "root/0/3/1",
+        "field": "",
+        "ordered": 1,
+        "named": true,
+        "start": 248,
+        "end": 280,
+        "symbol": null
+      }
+    },
+    {
+      "id": 18,
+      "type": "return",
+      "attrs": {
+        "position": "root/0/3/1/0",
+        "field": "",
+        "ordered": 0,
+        "named": false,
+        "start": 248,
+        "end": 254,
+        "symbol": null,
+        "token": "return"
+      }
+    },
+    {
+      "id": 19,
+      "type": "binary_expression",
+      "attrs": {
+        "position": "root/0/3/1/1",
+        "field": "",
+        "ordered": 1,
+        "named": true,
+        "start": 255,
+        "end": 279,
+        "symbol": null
+      }
+    },
+    {
+      "id": 20,
+      "type": "identifier",
+      "attrs": {
+        "position": "root/0/3/1/1/0",
+        "field": "left",
+        "ordered": 0,
+        "named": true,
+        "start": 255,
+        "end": 260,
+        "symbol": 13
+      }
+    },
+    {
+      "id": 21,
+      "type": "-",
+      "attrs": {
+        "position": "root/0/3/1/1/1",
+        "field": "operator",
+        "ordered": 1,
+        "named": false,
+        "start": 261,
+        "end": 262,
+        "symbol": null,
+        "token": "-"
+      }
+    },
+    {
+      "id": 22,
+      "type": "parenthesized_expression",
+      "attrs": {
+        "position": "root/0/3/1/1/2",
+        "field": "right",
+        "ordered": 2,
+        "named": true,
+        "start": 263,
+        "end": 279,
+        "symbol": null
+      }
+    },
+    {
+      "id": 23,
+      "type": "(",
+      "attrs": {
+        "position": "root/0/3/1/1/2/0",
+        "field": "",
+        "ordered": 0,
+        "named": false,
+        "start": 263,
+        "end": 264,
+        "symbol": null,
+        "token": "("
+      }
+    },
+    {
+      "id": 24,
+      "type": "binary_expression",
+      "attrs": {
+        "position": "root/0/3/1/1/2/1",
+        "field": "",
+        "ordered": 1,
+        "named": true,
+        "start": 264,
+        "end": 278,
+        "symbol": null
+      }
+    },
+    {
+      "id": 25,
+      "type": "identifier",
+      "attrs": {
+        "position": "root/0/3/1/1/2/1/0",
+        "field": "left",
+        "ordered": 0,
+        "named": true,
+        "start": 264,
+        "end": 270,
+        "symbol": 7
+      }
+    },
+    {
+      "id": 26,
+      "type": "-",
+      "attrs": {
+        "position": "root/0/3/1/1/2/1/1",
+        "field": "operator",
+        "ordered": 1,
+        "named": false,
+        "start": 271,
+        "end": 272,
+        "symbol": null,
+        "token": "-"
+      }
+    },
+    {
+      "id": 27,
+      "type": "identifier",
+      "attrs": {
+        "position": "root/0/3/1/1/2/1/2",
+        "field": "right",
+        "ordered": 2,
+        "named": true,
+        "start": 273,
+        "end": 278,
+        "symbol": 10
+      }
+    },
+    {
+      "id": 28,
+      "type": ")",
+      "attrs": {
+        "position": "root/0/3/1/1/2/2",
+        "field": "",
+        "ordered": 2,
+        "named": false,
+        "start": 278,
+        "end": 279,
+        "symbol": null,
+        "token": ")"
+      }
+    },
+    {
+      "id": 29,
+      "type": "}",
+      "attrs": {
+        "position": "root/0/3/2",
+        "field": "",
+        "ordered": 2,
+        "named": false,
+        "start": 281,
+        "end": 282,
+        "symbol": null,
+        "token": "}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "src": 1,
+      "type": "child",
+      "tgt": 2,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 1,
+      "type": "name",
+      "tgt": 3,
+      "attrs": {
+        "ordinal": 1
+      }
+    },
+    {
+      "src": 4,
+      "type": "child",
+      "tgt": 5,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 6,
+      "type": "pattern",
+      "tgt": 7,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 4,
+      "type": "child",
+      "tgt": 6,
+      "attrs": {
+        "ordinal": 1
+      }
+    },
+    {
+      "src": 4,
+      "type": "child",
+      "tgt": 8,
+      "attrs": {
+        "ordinal": 2
+      }
+    },
+    {
+      "src": 9,
+      "type": "pattern",
+      "tgt": 10,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 4,
+      "type": "child",
+      "tgt": 9,
+      "attrs": {
+        "ordinal": 3
+      }
+    },
+    {
+      "src": 4,
+      "type": "child",
+      "tgt": 11,
+      "attrs": {
+        "ordinal": 4
+      }
+    },
+    {
+      "src": 12,
+      "type": "pattern",
+      "tgt": 13,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 4,
+      "type": "child",
+      "tgt": 12,
+      "attrs": {
+        "ordinal": 5
+      }
+    },
+    {
+      "src": 4,
+      "type": "child",
+      "tgt": 14,
+      "attrs": {
+        "ordinal": 6
+      }
+    },
+    {
+      "src": 1,
+      "type": "parameters",
+      "tgt": 4,
+      "attrs": {
+        "ordinal": 2
+      }
+    },
+    {
+      "src": 15,
+      "type": "child",
+      "tgt": 16,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 17,
+      "type": "child",
+      "tgt": 18,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 19,
+      "type": "left",
+      "tgt": 20,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 19,
+      "type": "operator",
+      "tgt": 21,
+      "attrs": {
+        "ordinal": 1
+      }
+    },
+    {
+      "src": 22,
+      "type": "child",
+      "tgt": 23,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 24,
+      "type": "left",
+      "tgt": 25,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 24,
+      "type": "operator",
+      "tgt": 26,
+      "attrs": {
+        "ordinal": 1
+      }
+    },
+    {
+      "src": 24,
+      "type": "right",
+      "tgt": 27,
+      "attrs": {
+        "ordinal": 2
+      }
+    },
+    {
+      "src": 22,
+      "type": "child",
+      "tgt": 24,
+      "attrs": {
+        "ordinal": 1
+      }
+    },
+    {
+      "src": 22,
+      "type": "child",
+      "tgt": 28,
+      "attrs": {
+        "ordinal": 2
+      }
+    },
+    {
+      "src": 19,
+      "type": "right",
+      "tgt": 22,
+      "attrs": {
+        "ordinal": 2
+      }
+    },
+    {
+      "src": 17,
+      "type": "child",
+      "tgt": 19,
+      "attrs": {
+        "ordinal": 1
+      }
+    },
+    {
+      "src": 15,
+      "type": "child",
+      "tgt": 17,
+      "attrs": {
+        "ordinal": 1
+      }
+    },
+    {
+      "src": 15,
+      "type": "child",
+      "tgt": 29,
+      "attrs": {
+        "ordinal": 2
+      }
+    },
+    {
+      "src": 1,
+      "type": "body",
+      "tgt": 15,
+      "attrs": {
+        "ordinal": 3
+      }
+    },
+    {
+      "src": 0,
+      "type": "child",
+      "tgt": 1,
+      "attrs": {
+        "ordinal": 0
+      }
+    },
+    {
+      "src": 20,
+      "type": "binds_to",
+      "tgt": 13,
+      "attrs": {}
+    },
+    {
+      "src": 25,
+      "type": "binds_to",
+      "tgt": 7,
+      "attrs": {}
+    },
+    {
+      "src": 27,
+      "type": "binds_to",
+      "tgt": 10,
+      "attrs": {}
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "all_arms_exact_byte_marker_parity": 1,
+  "clippy_clean_under_d_warnings": 1,
+  "correctness_counts": {
+    "both_clean_exit": 4,
+    "both_completed": 4,
+    "both_markers_100": 4,
+    "child_coverage": 4,
+    "frozen_policy_config": 4,
+    "pair_byte_marker_parity": 4,
+    "pair_compaction_and_accounting_parity": 4,
+    "wrapper_no_threshold_overrides": 4
+  },
+  "external_env_differences": 0,
+  "failures_and_issues": [
+    {
+      "issue": "target_not_met_both_targets_met_total_pss_and_time",
+      "label": "pair2_BA"
+    },
+    {
+      "issue": "target_not_met_both_targets_met_anon_pss_and_time",
+      "label": "pair2_BA"
+    },
+    {
+      "issue": "target_not_met_both_targets_met_total_pss_and_time",
+      "label": "pair3_AB"
+    },
+    {
+      "issue": "target_not_met_both_targets_met_anon_pss_and_time",
+      "label": "pair3_AB"
+    }
+  ],
+  "frozen_policy": {
+    "cooldown_ms": 15000,
+    "high_bytes": 587202560,
+    "interval_ms": 250,
+    "low_bytes": 482344960,
+    "max_duty_ms": 4000
+  },
+  "hashes": {
+    "addon_cc_sha256": "6d37f627787605ae45d0163513ed33f9005614da3e75871e4b98d6a286762ecb",
+    "addon_sha256": "1acf7195d58e431e554c9fe095b9aad9848688c244fb8c9a7fe91052c511d6c9",
+    "aggregate_sha256": "78621ac70b1537bedc55b498d224ae38514e53b6ec2b732d98a3b7e5241c946f",
+    "lib_rs_sha256": "2bddb0084f56ea64a895667b56d40574c30ed611aac05dcedc20153feb873c90",
+    "original_adaptive_sha256": "3b2285717cab999648e4cc28a5e3bd81e6086ffa13a8828fc4e9b0ae54724b8b",
+    "original_default_sha256": "5cf96b99c3780fb57eda53ceac0d1440e0ccee2c4a777b186eefad6fe7a26bb6",
+    "original_summary_sha256": "e57aea4d61ace87bb4239f1e8d7ff2cb367d7f375ca3d8841a3e4cfd22961132",
+    "preload_sha256": "82207726b9c4b04da2c00054dd215a298682a82ff0fc3baf8d90c325398f9258"
+  },
+  "integration_tests_passed": 6,
+  "policy_source_unchanged_from_original_verification": 1,
+  "research": "J12 governor independent validation verification (frozen policy, 3 new pairs + original)",
+  "rust_unit_tests_passed": 9,
+  "target_counts": {
+    "both_targets_met_anon_pss_and_time": 2,
+    "both_targets_met_total_pss_and_time": 2,
+    "elapsed_increase_at_most_15pct": 4,
+    "peak_pss_anon_reduction_at_least_25pct": 2,
+    "peak_pss_reduction_at_least_25pct": 2
+  },
+  "validation_pairs_excluded": 0,
+  "validation_pairs_total": 4
+}

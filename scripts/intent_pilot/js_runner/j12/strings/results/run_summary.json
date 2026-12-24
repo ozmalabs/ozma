@@ -1,0 +1,74 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "name": "cargo_fmt",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": ""
+    },
+    {
+      "name": "cargo_clippy",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Checking strings_residency v0.1.0 (<strings-dir>)\n    Checking strings_napi v0.1.0 (<strings-dir>/addon)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.55s"
+    },
+    {
+      "name": "cargo_test",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "test tests::mapping_survives_unlink_and_last_arc_drop_unmaps ... ok\ntest tests::rejects_invalid_files_and_ranges ... ok\ntest tests::shared_backing_is_readable_from_multiple_threads ... ok\ntest tests::source_mutation_after_open_does_not_change_sealed_backing ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n   Doc-tests strings_residency\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    },
+    {
+      "name": "build_addon",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Finished `release` profile [optimized] target(s) in 0.00s"
+    },
+    {
+      "name": "qualify",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "qualify ok: 9819 checks across 14 cases"
+    },
+    {
+      "name": "from_string",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "from_string ok: 4732 checks, handle cap 64, byte cap 67108864 B, final live_backings 0"
+    },
+    {
+      "name": "workers",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "workers ok: 4 ready, 52 worker strings, 2 graceful, 2 terminated"
+    },
+    {
+      "name": "worker_only",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "worker_only ok: exit 0, addon only in worker"
+    },
+    {
+      "name": "copy_probe",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "copy_probe ok: open copy 4194304 B / resident charge 4194304 B (PSS shmem +0 KiB); native heap delta -1408 B vs stock 4199504 B"
+    },
+    {
+      "name": "benchmark",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "{\"scenario\": \"stock\", \"content\": \"repeated\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 131670, \"peak_anon_kib\": 127472, \"peak_file_kib\": 4198, \"peak_shmem_kib\": 0, \"sealed_resident_bytes_charged\": null, \"peak_heap_used_bytes\": 118696488, \"turns_ms\": 1250.639}\n{\"scenario\": \"stock-reuse\", \"content\": \"repeated\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 21878, \"peak_anon_kib\": 17680, \"peak_file_kib\": 4198, \"peak_shmem_kib\": 0, \"sealed_resident_bytes_charged\": null, \"peak_heap_used_bytes\": 6075736, \"turns_ms\": 496.591}\n{\"scenario\": \"native\", \"content\": \"repeated\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 22760, \"peak_anon_kib\": 18288, \"peak_file_kib\": 4346, \"peak_shmem_kib\": 128, \"sealed_resident_bytes_charged\": 128000, \"peak_heap_used_bytes\": 5973712, \"turns_ms\": 502.316}\n{\"scenario\": \"stock\", \"content\": \"unique\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 131037, \"peak_anon_kib\": 127332, \"peak_file_kib\": 4206, \"peak_shmem_kib\": 0, \"sealed_resident_bytes_charged\": null, \"peak_heap_used_bytes\": 118683168, \"turns_ms\": 1315.929}\n{\"scenario\": \"native\", \"content\": \"unique\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 63659, \"peak_anon_kib\": 19996, \"peak_file_kib\": 3798, \"peak_shmem_kib\": 39936, \"sealed_resident_bytes_charged\": 83200000, \"peak_heap_used_bytes\": 6107376, \"turns_ms\": 645.309}\n{\"scenario\": \"stock\", \"content\": \"repeated\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 38358, \"peak_anon_kib\": 34764, \"peak_file_kib\": 3595, \"peak_shmem_kib\": 0, \"sealed_resident_bytes_charged\": null, \"peak_heap_used_bytes\": 23228720, \"turns_ms\": 682.416}\n{\"scenario\": \"stock-reuse\", \"content\": \"repeated\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 21305, \"peak_anon_kib\": 17704, \"peak_file_kib\": 3601, \"peak_shmem_kib\": 0, \"sealed_resident_bytes_charged\": null, \"peak_heap_used_bytes\": 6067968, \"turns_ms\": 499.358}\n{\"scenario\": \"native\", \"content\": \"repeated\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 22127, \"peak_anon_kib\": 18268, \"peak_file_kib\": 3731, \"peak_shmem_kib\": 128, \"sealed_resident_bytes_charged\": 128000, \"peak_heap_used_bytes\": 5971352, \"turns_ms\": 511.895}\n{\"scenario\": \"stock\", \"content\": \"unique\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 39019, \"peak_anon_kib\": 35420, \"peak_file_kib\": 3599, \"peak_shmem_kib\": 0, \"sealed_resident_bytes_charged\": null, \"peak_heap_used_bytes\": 23335952, \"turns_ms\": 719.902}\n{\"scenario\": \"native\", \"content\": \"unique\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 61211, \"peak_anon_kib\": 19660, \"peak_file_kib\": 3731, \"peak_shmem_kib\": 39936, \"sealed_resident_bytes_charged\": 83200000, \"peak_heap_used_bytes\": 6104808, \"turns_ms\": 642.752}"
+    }
+  ],
+  "sanitized_result_files": [
+    "qualify.json",
+    "from_string.json",
+    "workers.json",
+    "worker_only.json",
+    "copy_probe.json",
+    "benchmark.json"
+  ],
+  "problems": []
+}

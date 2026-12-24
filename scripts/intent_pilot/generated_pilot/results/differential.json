@@ -1,0 +1,92 @@
+{
+  "all_equal": true,
+  "engines": {
+    "firefox": "firefox 146.0.1",
+    "node": "node v20.5.1",
+    "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "firefox_values_sha256": "b0e0871b4491fffbcb42605d8ece0b81553bac89e989f06f5dd6e99173930aea",
+  "grid_inputs": 2197,
+  "grid_values": [
+    -1000000,
+    -999983,
+    -137,
+    -8,
+    -1,
+    0,
+    1,
+    2,
+    7,
+    13,
+    257,
+    999983,
+    1000000
+  ],
+  "inputs": 3221,
+  "invoice": {
+    "graph_sha256": "20bbed08aa09835f65031395471ab039435f4e89191a1162885075c6ff2ec8cf",
+    "mismatches": 0,
+    "orders": 1200,
+    "rust_sha256": "1c64f81a24728020889f28e56831e56087e830fcbcd6eb97808cd1c408fbb386",
+    "source_sha256": "5af876719d1dd1857199c78ef6a04aa5d08b79f5d669ce2b64cf1fcfc2a7cf40"
+  },
+  "node_firefox_mismatches": 0,
+  "node_values_sha256": "b0e0871b4491fffbcb42605d8ece0b81553bac89e989f06f5dd6e99173930aea",
+  "ok": true,
+  "prng": "xorshift64 seeded 0x9e3779b97f4a7c15, values in [-1000000,1000000]",
+  "random_inputs": 1024,
+  "rust_node_mismatches": 0,
+  "rust_values_sha256": "b0e0871b4491fffbcb42605d8ece0b81553bac89e989f06f5dd6e99173930aea",
+  "sample": [
+    {
+      "firefox": 1000003000000,
+      "input": [
+        -1000000,
+        -1000000,
+        -1000000
+      ],
+      "node": 1000003000000,
+      "rust": 1000003000000
+    },
+    {
+      "firefox": 999986000034,
+      "input": [
+        -1000000,
+        -1000000,
+        -999983
+      ],
+      "node": 999986000034,
+      "rust": 999986000034
+    },
+    {
+      "firefox": -2,
+      "input": [
+        1,
+        1,
+        1
+      ],
+      "node": -2,
+      "rust": -2
+    },
+    {
+      "firefox": 999997000000,
+      "input": [
+        1000000,
+        1000000,
+        1000000
+      ],
+      "node": 999997000000,
+      "rust": 999997000000
+    },
+    {
+      "firefox": -82152845257,
+      "input": [
+        775540,
+        -89611,
+        916807
+      ],
+      "node": -82152845257,
+      "rust": -82152845257
+    }
+  ]
+}

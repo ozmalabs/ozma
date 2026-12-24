@@ -1,0 +1,353 @@
+{
+  "generated_at": "2026-12-23T23:12:56.349626+00:00",
+  "browser_only": true,
+  "binary": "w6-view",
+  "paths": [
+    "/history?channel=a",
+    "/history?channel=a&cursor=older",
+    "/events?channel=a&after=0",
+    "/history?channel=b"
+  ],
+  "browser": {
+    "engine": "159.0.8154.6"
+  },
+  "native_modes": [],
+  "missing_observables": [],
+  "browser_limits": [
+    "sequence number and next cursor are not rendered in the W6 DOM or CDP AX tree; they are compared through verify.EXPECTED and server responses",
+    "tenant is not rendered in the W6 UI; it is compared through verify.EXPECTED and server responses",
+    "the browser listitem AX nodes have empty accessible names; their text is reconstructed from child StaticText nodes"
+  ],
+  "checks": [
+    {
+      "name": "browser.workflow_completed",
+      "ok": true
+    },
+    {
+      "name": "browser.engine",
+      "ok": true
+    },
+    {
+      "name": "browser.requests",
+      "ok": true
+    },
+    {
+      "name": "browser.states_complete",
+      "ok": true
+    },
+    {
+      "name": "browser.open.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.open.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.open.status",
+      "ok": true
+    },
+    {
+      "name": "browser.open.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.open.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.open.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.open.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.older.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.older.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.older.status",
+      "ok": true
+    },
+    {
+      "name": "browser.older.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.older.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.older.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.older.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.events.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.events.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.events.status",
+      "ok": true
+    },
+    {
+      "name": "browser.events.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.events.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.events.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.events.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.b.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.b.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.b.status",
+      "ok": true
+    },
+    {
+      "name": "browser.b.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.b.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.b.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.b.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.return.rows",
+      "ok": true
+    },
+    {
+      "name": "browser.return.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.return.status",
+      "ok": true
+    },
+    {
+      "name": "browser.return.focus",
+      "ok": true
+    },
+    {
+      "name": "browser.return.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.return.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.buttons",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.headings",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.landmarks",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.lists",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.listitems",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.status",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.status_live",
+      "ok": true
+    },
+    {
+      "name": "browser.return.ax.focused",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.requests_unchanged_before_interaction",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.single_fresh_request",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.rows_unchanged",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.selection",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.status",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.anchor.id",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.anchor.offset",
+      "ok": true
+    },
+    {
+      "name": "browser.handoff.ax.listitems",
+      "ok": true
+    }
+  ],
+  "passed": true,
+  "complete": true
+}

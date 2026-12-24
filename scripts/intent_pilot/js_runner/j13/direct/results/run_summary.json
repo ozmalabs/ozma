@@ -1,0 +1,88 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "name": "cargo_fmt",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": ""
+    },
+    {
+      "name": "cargo_clippy",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s"
+    },
+    {
+      "name": "cargo_test",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "test tests::exact_fixture_format_and_lengths ... ok\ntest tests::live_byte_cap_is_atomic_and_releases ... ok\ntest tests::live_counters_release_and_threads_are_safe ... ok\ntest tests::rejects_out_of_range_inputs ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s\n\n   Doc-tests j13_direct\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    },
+    {
+      "name": "build_addon",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "Finished `release` profile [optimized] target(s) in 0.00s"
+    },
+    {
+      "name": "equivalence",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "equivalence ok: 680591 checks across 78 cases, released 78/78"
+    },
+    {
+      "name": "invalid",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "invalid ok: 98 checks, 27 rejected inputs"
+    },
+    {
+      "name": "lifetime",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "lifetime ok: 34 checks, capacity 41899192/41943040 B, final live 0"
+    },
+    {
+      "name": "workers",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "workers ok: 4 ready, 96 worker replies, 2 cross-isolate checks, 2 graceful, 2 terminated; final live 0"
+    },
+    {
+      "name": "worker_only",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "worker_only ok: exit 0, addon only in worker"
+    },
+    {
+      "name": "validation",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "validation ok: 650 turns x1000 lines, 650 distinct sha256, join/buffer/viewport equal, final live 0"
+    },
+    {
+      "name": "python_fixture",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "python_fixture ok: 40 cases exact bytes match"
+    },
+    {
+      "name": "benchmark",
+      "ok": true,
+      "returncode": 0,
+      "output_tail": "{\"impl\": \"native\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 63608, \"peak_anon_kib\": 47292, \"peak_heap_used_bytes\": 6094208, \"native_live_bytes_peak\": 33726400, \"turns_ms\": 618.483}\n{\"impl\": \"js_join\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 123753, \"peak_anon_kib\": 107572, \"peak_heap_used_bytes\": 61129944, \"native_live_bytes_peak\": null, \"turns_ms\": 855.486}\n{\"impl\": \"js_flat\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 120599, \"peak_anon_kib\": 104412, \"peak_heap_used_bytes\": 61829024, \"native_live_bytes_peak\": null, \"turns_ms\": 832.051}\n{\"impl\": \"js_buffer\", \"retention\": \"retained\", \"ok\": true, \"peak_pss_kib\": 90750, \"peak_anon_kib\": 74560, \"peak_heap_used_bytes\": 39517696, \"native_live_bytes_peak\": null, \"turns_ms\": 868.102}\n{\"impl\": \"native\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 67054, \"peak_anon_kib\": 50756, \"peak_heap_used_bytes\": 6261560, \"native_live_bytes_peak\": 33726400, \"turns_ms\": 588.461}\n{\"impl\": \"js_join\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 63246, \"peak_anon_kib\": 47084, \"peak_heap_used_bytes\": 22490632, \"native_live_bytes_peak\": null, \"turns_ms\": 610.377}\n{\"impl\": \"js_flat\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 63484, \"peak_anon_kib\": 47352, \"peak_heap_used_bytes\": 22500808, \"native_live_bytes_peak\": null, \"turns_ms\": 614.295}\n{\"impl\": \"js_buffer\", \"retention\": \"bounded\", \"ok\": true, \"peak_pss_kib\": 37556, \"peak_anon_kib\": 21364, \"peak_heap_used_bytes\": 9217000, \"native_live_bytes_peak\": null, \"turns_ms\": 675.094}"
+    }
+  ],
+  "sanitized_result_files": [
+    "equivalence.json",
+    "invalid.json",
+    "lifetime.json",
+    "workers.json",
+    "worker_only.json",
+    "validation.json",
+    "python_fixture.json",
+    "benchmark.json"
+  ],
+  "problems": []
+}

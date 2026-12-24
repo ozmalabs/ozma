@@ -1,0 +1,192 @@
+{
+  "candidate": {
+    "name": "hgp50_mss8",
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "other_candidates": false,
+    "source": "frozen hgp50_mss8 flags from primary/alternate policy work",
+    "tuning": false
+  },
+  "child_inheritance": {
+    "app_child_has_options": true,
+    "child_inherited_options": true,
+    "close_after_trust_screen": {
+      "exit_status": 0,
+      "forced": false,
+      "method": "ctrl_c_twice",
+      "signal": null
+    },
+    "entries": [
+      {
+        "all_expected_options_present": true,
+        "exe_basename": "ozma-js",
+        "node_options_present": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "script_basename": "npm-loader.js"
+      },
+      {
+        "all_expected_options_present": true,
+        "exe_basename": "ozma-js",
+        "node_options_present": [
+          "--heap-growing-percent=50",
+          "--max-semi-space-size=8"
+        ],
+        "script_basename": "index.js"
+      }
+    ],
+    "loader_has_options": true,
+    "options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "process_count": 2
+  },
+  "constraints": {
+    "no_default_rerun": true,
+    "no_forced_full_gc": true,
+    "no_live_release_claim": true,
+    "no_native_ownership_claim": true,
+    "no_other_candidates": true,
+    "one_long_run_only": true
+  },
+  "engine": {
+    "entry": "original npm-loader.js (falls back to official index.js)",
+    "runtime_version": "v24.22.1",
+    "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f"
+  },
+  "flags_support": {
+    "command": "ozma-js --v8-options",
+    "exit_status": 0,
+    "matched_option_lines": {
+      "--heap-growing-percent": "--heap-growing-percent (specifies heap growing factor as (1 + heap_growing_percent/100))",
+      "--max-old-space-size": "--max-old-space-size (max size of the old space (in Mbytes))",
+      "--max-semi-space-size": "--max-semi-space-size (max size of a semi-space (in MBytes), the new space consists of two semi-spaces)",
+      "--min-semi-space-size": "--min-semi-space-size (min size of a semi-space (in MBytes), the new space consists of two semi-spaces)",
+      "--optimize-for-size": "--optimize-for-size (Enables optimizations which favor memory size over execution speed)",
+      "--semi-space-growth-factor": "--semi-space-growth-factor (factor by which to grow the new space)"
+    },
+    "supported": {
+      "--heap-growing-percent": true,
+      "--max-old-space-size": true,
+      "--max-semi-space-size": true,
+      "--min-semi-space-size": true,
+      "--optimize-for-size": true,
+      "--semi-space-growth-factor": true
+    }
+  },
+  "frozen": {
+    "copy": "results/plan.json",
+    "frozen_before_any_long_arm": true,
+    "frozen_utc": "2026-12-24T02:21:31Z",
+    "label": "independent_long_validation_hgp50_mss8",
+    "plan_bytes": 2895,
+    "plan_sha256": "0014325793cc317c4e237fd7ab6716b8a950c78059e8fc8b3e8f6d1f8fc052c4",
+    "reference_default_sha256": "842210dddb3c9d5398ffd2e84e0482a1d71347a1fa711d1d966527ff5cf8689f",
+    "schema": "ozma-j12-long-static-plan-v1",
+    "sibling_manifest": "results/sibling_files_before.json",
+    "sibling_manifest_sha256": "09e921dddf9bf21bcc4b1e9b62a248dabd3e97d968f60f91da6ba12410c404b3",
+    "sustained_py_sha256": "e2a538e3ab789c03bb6634099c425e847522becffa4acea9e61484ceb370a8ca"
+  },
+  "integrity_after": {
+    "engine_sha256_after": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+    "package_file_count_after": 316,
+    "package_tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "package_unchanged": true,
+    "pty_engine24_sha256_after": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "pty_engine24_unchanged": true
+  },
+  "invalid_flag_rejected": {
+    "bad_option_message": true,
+    "exit_status": 9,
+    "option": "--not-a-real-flag",
+    "rejected": true
+  },
+  "label": "independent_long_validation_hgp50_mss8",
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "no_forced_full_gc": true,
+  "node_options_allowlist": {
+    "--heap-growing-percent=50": {
+      "allowed": false,
+      "disallowed_message": true,
+      "exit_status": 9
+    },
+    "--max-semi-space-size=8": {
+      "allowed": true,
+      "disallowed_message": false,
+      "exit_status": 0
+    }
+  },
+  "package": {
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "file_count_before": 316,
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "name": "@github/copilot",
+    "tree_sha256_before": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "version": "1.0.63"
+  },
+  "phase": "preflight",
+  "plan_sha256": "0014325793cc317c4e237fd7ab6716b8a950c78059e8fc8b3e8f6d1f8fc052c4",
+  "pty_engine24": {
+    "expected_sha256": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "relative_path": "../../session/newer/pty_engine24.py",
+    "sha256_before": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8"
+  },
+  "runtime_acceptance": {
+    "exec_argv_matches": true,
+    "exit_status": 0,
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "runtime_version": "v24.22.1",
+    "stderr_empty": true
+  },
+  "schema": "ozma-j12-long-static-preflight-v1",
+  "sibling_files_unchanged_after": {
+    "files_checked": 3,
+    "mismatched": [],
+    "missing": [],
+    "ok": true,
+    "scope": "reused sustained.py, existing sustained_default.json reference and read-only pty_engine24.py hashes only; concurrently active sibling files are not claimed."
+  },
+  "sibling_files_unchanged_before": {
+    "files_checked": 3,
+    "mismatched": [],
+    "missing": [],
+    "ok": true,
+    "scope": "reused sustained.py, existing sustained_default.json reference and read-only pty_engine24.py hashes only; concurrently active sibling files are not claimed."
+  },
+  "sustained_py_sha256": "e2a538e3ab789c03bb6634099c425e847522becffa4acea9e61484ceb370a8ca",
+  "workload": {
+    "arm_limit_s": 4500,
+    "checkpoint_every": 10,
+    "credentials": false,
+    "engine": "unchanged embedded Node24 ozma-js host",
+    "isolation": "unshare -Urn disposable loopback-only namespace per arm",
+    "lines_per_response": 1000,
+    "loader": "unchanged official Copilot 1.0.63 npm-loader.js via ../../session/newer/pty_engine24.py loopback-only environment",
+    "max_output_tokens_env": 32000,
+    "max_prompt_tokens_env": 1000000,
+    "method": "reuse ../sustained/sustained.py run_arm read-only in-process (constants configured in memory only; sibling file unchanged)",
+    "settle_s": 0.02,
+    "tool_grants": false,
+    "turns": 650
+  }
+}

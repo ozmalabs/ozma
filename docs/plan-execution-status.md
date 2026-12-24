@@ -1,5 +1,134 @@
 # Plan execution status
 
+## Cross-host JavaScript aperture
+
+[J13](../scripts/intent_pilot/js_runner/j13/README.md) — in progress. Compare
+outbound synthetic history markers across two runs per policy and qualify
+direct native construction separately. No release change.
+
+[J12](../scripts/intent_pilot/js_runner/j12/README.md) — qualification complete. Tested
+terminal retained memory, V8 policy costs and separate native representation
+controls with the pinned 1.0.63 loader. The adaptive governor met both
+100-turn targets in two of four pairs. The alternate static setting met the
+median targets in two exploratory pairs. In one 650-turn comparison, size
+mode reduced sampled peak PSS 53.61% at 53.36% extra time. Both 650-turn
+adaptive and alternate static trials matched the workload but failed strict
+startup memory accounting. Both corrected fixed-policy confirmation arms
+passed individually; the pair failed because request length differed on
+reply 602. No J12 policy promoted. RC2 is unchanged.
+
+[Ozma JS preview](../scripts/intent_pilot/js_runner/README.md) — partial.
+The pinned 0.0.369 graph selects two Rust POSIX path operations in embedded
+libnode. Direct calls verified. Release rebuild passed nine checks. Dispatch
+alone raised sampled peak PSS. In 16 packaged terminal launches, combined
+mode saved 32.7 MiB paired median at the trust screen, mostly attributable
+to the V8 size policy. Live account workflows remain unqualified.
+
+[J11](../scripts/intent_pilot/js_runner/conversation/README.md) — partial.
+The 1.0.63 direct JS entry answered a synthetic local prompt in the Rust
+host. RC1 rejected its entry hash for native selection as required. The new
+profile passed 30 tests. Embedded Node 24.22.1 ran the original npm loader
+with optional executables omitted. The RC2 source archive passed eight
+extracted-build checks. The 650-turn direct-entry stress test timed out.
+The 16-trial Node 24 single-prompt comparison passed all response checks;
+the V8 size policy accounted for approximately 30 MiB lower median peak PSS.
+Separate 100-turn Node 24 PTY trials completed with compaction and clean exits.
+Size policy reduced sampled peak PSS from 957 to 462 MiB but increased elapsed
+time from 93 to 183 seconds. One run per arm; native path dispatch excluded.
+Live account compatibility remains unverified.
+
+[W6 I0–I3](../scripts/intent_pilot/w6/README.md) — partial. The two Rust CLI
+paths passed the local browser workflow. Offline replay passed seccomp denial
+controls. GTK focus and handoff checks passed; live-region verification and
+E2 browser failures block promotion. No live service enabled.
+
+[F1–F12](../scripts/intent_pilot/claude_bench/acquire/F_SERIES.md): owned 650-turn
+attribution, virtualized host, Rust mmap store, shared mappings, restore
+semantics and 1/4/8-session budgets. Optimized host passed 0-mismatch sweeps
+and 8-session 1 GiB budget; no installed CLI or production policy changed.
+
+[E1–E10](../scripts/intent_pilot/claude_bench/acquire/README.md): verified
+closure packs, invalidation and advisory placement. [Long-session trials](../scripts/intent_pilot/claude_bench/acquire/CONTEXT.md)
+observed ~1 GiB RSS in Copilot and lower idle RSS after controlled resume.
+No production promotion or automatic process recycling.
+
+[D1–D10](../scripts/intent_pilot/claude_bench/RESIDENCY.md): direct-export
+diff bundle reduced paired full-suite wall time 20.5%; Wasm added 8.1% over
+that bundle. Local experiments only. No production substitution enabled.
+
+[Claude Code benchmark](../scripts/intent_pilot/claude_bench/README.md):
+three reduced-copy TypeScript changes passed the public suite. Paired
+full-suite runs split evenly. Generated Rust suffix scan verified separately.
+
+[N1–N10](../scripts/intent_pilot/state_codegen/COLLECTIONS.md) exercised
+bounded map/record/array projection, in-memory catalog invalidation, a local
+three-domain qualification gate and mixed host costs. Production integration
+and general collection coverage remain open.
+
+The [three-runtime trial](../scripts/intent_pilot/state_codegen/SHARED.md#three-runtime-comparison)
+adds Bun to fresh, warm interactive and buffered worker comparisons.
+
+[M-series local experiments](../scripts/intent_pilot/state_codegen/SHARED.md)
+share checksum-addressed functions across typed integer modules. The supported
+grammar, measurements and host boundaries are documented separately.
+
+[L1–L5](../scripts/intent_pilot/state_codegen/DIRECT.md) completed the local
+direct-worker pilot, including separate checksum and key libraries and bounded
+process reuse. Deployment and more general graph coverage remain open.
+
+[K1–K10](../scripts/intent_pilot/state_codegen/SPECIALIZATION.md) adds
+typed worker generation, range checks for the standalone arithmetic JIT,
+separate runtime and application builds, and a resident opt-in gate.
+The default worker and production rule-where guard are unchanged.
+
+[J1–J10](../scripts/intent_pilot/state_codegen/README.md): generated the
+fixture reducer, verified nine streams, exercised browser fallback, and tested
+bounded arithmetic through the existing Ocelot JIT. The candidate is unapproved;
+the production rule-where gate still declines variable arithmetic.
+
+[H1–H8](../scripts/intent_pilot/RESIDENT.md): persisted projections, scoped
+invalidation, resident Rust routing, cost-aware partitioning, new stream inputs
+and two graph-generated arithmetic programs verified locally. The first cold
+request costs more than direct Node. General deployment remains open.
+
+[G1–G7 selection](../scripts/intent_pilot/SELECTION.md) exercises receiver
+provenance, learned effect correspondences, module pins, dependency closure
+and automatic selection on the saved Node.js stream. New inputs keep the JS
+engine. Stateful sessions abort on failure after launch without replay.
+
+[Local paired runs](../scripts/intent_pilot/HOSTS.md) distinguish replacing
+Node.js or Chromium from leaving it resident. The X11 pager drove an owned
+list in Firefox, then handed back to JS. This experiment requires no specific
+RAM class. Production deployment and platform accessibility remain open.
+
+## December 23 browser intent pilot — partial
+
+The [local experiment](../scripts/intent_pilot/README.md) exercises the
+[tiered intent plan](ozma-web-client-intent-tiering.md) on synthetic channel
+data. Headless measurements cannot qualify the 8 GB machine. Browser provider
+selection, node parity and release gates are unchanged.
+
+The [discovery and execution follow-up](../scripts/intent_pilot/README.md#discovery-and-execution-follow-up)
+adds field provenance checks, Unbrowse and Rever reviews, native/JS/Wasm
+comparison, Wasmtime limit tests and a separate Javy run. No dependency was
+added to the production browser.
+
+The [component graph experiment](../scripts/intent_pilot/README.md#optional-workspace-graph-check)
+now compares Ozagia lexical graphs using Ocelot, including native substrate
+round trips. Private renames and one real esbuild variant passed browser
+controls and qualify for offline review only.
+
+[Bundled component tests](../scripts/intent_pilot/BUNDLES.md) extend the pilot
+to a pager and list, 15 owned script variants in two browsers and a Rust
+index in Ocelot. Full esbuild optimization remains a documented miss.
+
+The [second graph aperture](../scripts/intent_pilot/APERTURE.md) examines
+the same misses using ordered control and binding evidence. The independent
+disclosure control exposed a real dependency difference under an instrumented
+global. The terminal pager passed state and callback comparisons, including
+disable and a fixture-level return to JS. No production substitution or
+physical performance gate has been passed.
+
 ## December 12 cross-plan checks
 
 At Ozma `01ed825` with SDK gitlink `549db9b` and Python 3.14, a local

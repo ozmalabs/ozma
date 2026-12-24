@@ -1,0 +1,36 @@
+{
+  "entry_sha256": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+  "unchanged": true,
+  "hosts": {
+    "node": {
+      "confirmation": true,
+      "same_executable": true,
+      "libnode_mapped": false,
+      "startup_pss_kib": 231784,
+      "resize_redrew_prompt": true,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null
+    },
+    "bun": {
+      "confirmation": true,
+      "same_executable": true,
+      "libnode_mapped": false,
+      "startup_pss_kib": 260754,
+      "resize_redrew_prompt": true,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null
+    },
+    "ozma": {
+      "confirmation": true,
+      "same_executable": true,
+      "libnode_mapped": true,
+      "startup_pss_kib": 243103,
+      "resize_redrew_prompt": true,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null
+    }
+  }
+}

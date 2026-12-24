@@ -1,0 +1,512 @@
+{
+  "reports": [
+    {
+      "args": {
+        "base": 4,
+        "rate": 5
+      },
+      "jit": {
+        "arity": 2,
+        "code_bytes": 123,
+        "compiled": true,
+        "interpreter_result": -12,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": -12
+      },
+      "range_verification": {
+        "checked": true,
+        "root_interval": [
+          -1000000999994,
+          1000005000006
+        ],
+        "safe": true,
+        "variables": {
+          "base": [
+            -1000000,
+            1000000
+          ],
+          "rate": [
+            -1000000,
+            1000000
+          ]
+        }
+      },
+      "root": 6,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "items": [
+          {
+            "items": [
+              {
+                "name": "base",
+                "type": "Var"
+              },
+              {
+                "type": "Lit",
+                "value": 2
+              }
+            ],
+            "type": "Plus"
+          },
+          {
+            "a": {
+              "type": "Lit",
+              "value": 3
+            },
+            "b": {
+              "name": "rate",
+              "type": "Var"
+            },
+            "type": "Minus"
+          }
+        ],
+        "type": "Times"
+      },
+      "term_nodes": 7,
+      "variables": [
+        "base",
+        "rate"
+      ]
+    },
+    {
+      "args": {},
+      "jit": {
+        "arity": 0,
+        "code_bytes": 78,
+        "compiled": true,
+        "interpreter_result": -6,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": -6
+      },
+      "range_verification": {
+        "checked": true,
+        "root_interval": [
+          -6,
+          -6
+        ],
+        "safe": true,
+        "variables": {}
+      },
+      "root": 6,
+      "rule_where_jit_accepted": true,
+      "schema_version": 1,
+      "term": {
+        "arg": {
+          "items": [
+            {
+              "type": "Lit",
+              "value": 2
+            },
+            {
+              "type": "Lit",
+              "value": 3
+            }
+          ],
+          "type": "Times"
+        },
+        "type": "Neg"
+      },
+      "term_nodes": 4,
+      "variables": []
+    },
+    {
+      "args": {},
+      "jit": {
+        "arity": 0,
+        "code_bytes": 99,
+        "compiled": true,
+        "interpreter_result": 20,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 20
+      },
+      "range_verification": {
+        "checked": true,
+        "root_interval": [
+          20,
+          20
+        ],
+        "safe": true,
+        "variables": {}
+      },
+      "root": 6,
+      "rule_where_jit_accepted": true,
+      "schema_version": 1,
+      "term": {
+        "items": [
+          {
+            "items": [
+              {
+                "type": "Lit",
+                "value": 2
+              },
+              {
+                "type": "Lit",
+                "value": 3
+              }
+            ],
+            "type": "Plus"
+          },
+          {
+            "type": "Lit",
+            "value": 4
+          }
+        ],
+        "type": "Times"
+      },
+      "term_nodes": 5,
+      "variables": []
+    },
+    {
+      "args": {
+        "slot:10": 3,
+        "slot:13": 7,
+        "slot:7": 99
+      },
+      "jit": {
+        "arity": 3,
+        "code_bytes": 96,
+        "compiled": true,
+        "interpreter_result": 290,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 290
+      },
+      "range_verification": {
+        "checked": true,
+        "root_interval": [
+          -1000001000000,
+          1000001000000
+        ],
+        "safe": true,
+        "variables": {
+          "slot:10": [
+            -1000000,
+            1000000
+          ],
+          "slot:13": [
+            -1000000,
+            1000000
+          ],
+          "slot:7": [
+            -1000000,
+            1000000
+          ]
+        }
+      },
+      "root": 19,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "a": {
+          "items": [
+            {
+              "name": "slot:7",
+              "type": "Var"
+            },
+            {
+              "name": "slot:10",
+              "type": "Var"
+            }
+          ],
+          "type": "Times"
+        },
+        "b": {
+          "name": "slot:13",
+          "type": "Var"
+        },
+        "type": "Minus"
+      },
+      "term_nodes": 5,
+      "variables": [
+        "slot:7",
+        "slot:10",
+        "slot:13"
+      ]
+    },
+    {
+      "args": {
+        "slot:10": 100,
+        "slot:13": 250,
+        "slot:7": 1500
+      },
+      "jit": {
+        "arity": 3,
+        "code_bytes": 96,
+        "compiled": true,
+        "interpreter_result": 149750,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 149750
+      },
+      "range_verification": {
+        "checked": true,
+        "root_interval": [
+          -1000001000000,
+          1000001000000
+        ],
+        "safe": true,
+        "variables": {
+          "slot:10": [
+            -1000000,
+            1000000
+          ],
+          "slot:13": [
+            -1000000,
+            1000000
+          ],
+          "slot:7": [
+            -1000000,
+            1000000
+          ]
+        }
+      },
+      "root": 19,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "a": {
+          "items": [
+            {
+              "name": "slot:7",
+              "type": "Var"
+            },
+            {
+              "name": "slot:10",
+              "type": "Var"
+            }
+          ],
+          "type": "Times"
+        },
+        "b": {
+          "name": "slot:13",
+          "type": "Var"
+        },
+        "type": "Minus"
+      },
+      "term_nodes": 5,
+      "variables": [
+        "slot:7",
+        "slot:10",
+        "slot:13"
+      ]
+    },
+    {
+      "args": {
+        "slot:10": 7,
+        "slot:13": 21,
+        "slot:7": 3
+      },
+      "jit": {
+        "arity": 3,
+        "code_bytes": 96,
+        "compiled": true,
+        "interpreter_result": 0,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 0
+      },
+      "range_verification": {
+        "checked": true,
+        "root_interval": [
+          -1000001000000,
+          1000001000000
+        ],
+        "safe": true,
+        "variables": {
+          "slot:10": [
+            -1000000,
+            1000000
+          ],
+          "slot:13": [
+            -1000000,
+            1000000
+          ],
+          "slot:7": [
+            -1000000,
+            1000000
+          ]
+        }
+      },
+      "root": 19,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "a": {
+          "items": [
+            {
+              "name": "slot:7",
+              "type": "Var"
+            },
+            {
+              "name": "slot:10",
+              "type": "Var"
+            }
+          ],
+          "type": "Times"
+        },
+        "b": {
+          "name": "slot:13",
+          "type": "Var"
+        },
+        "type": "Minus"
+      },
+      "term_nodes": 5,
+      "variables": [
+        "slot:7",
+        "slot:10",
+        "slot:13"
+      ]
+    },
+    {
+      "args": {
+        "x": 9007199254740991
+      },
+      "jit": {
+        "arity": 1,
+        "code_bytes": 72,
+        "compiled": true,
+        "interpreter_result": 9007199254740991,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 9007199254740991
+      },
+      "range_verification": {
+        "checked": true,
+        "root_interval": [
+          -9007199254740991,
+          9007199254740991
+        ],
+        "safe": true,
+        "variables": {
+          "x": [
+            -9007199254740991,
+            9007199254740991
+          ]
+        }
+      },
+      "root": 6,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "items": [
+          {
+            "name": "x",
+            "type": "Var"
+          },
+          {
+            "type": "Lit",
+            "value": 1
+          }
+        ],
+        "type": "Times"
+      },
+      "term_nodes": 3,
+      "variables": [
+        "x"
+      ]
+    },
+    {
+      "args": {
+        "x": 9007199254740990
+      },
+      "jit": {
+        "arity": 1,
+        "code_bytes": 71,
+        "compiled": true,
+        "interpreter_result": 9007199254740991,
+        "matches_interpreter": true,
+        "needs_ctx": false,
+        "result": 9007199254740991
+      },
+      "range_verification": {
+        "checked": true,
+        "root_interval": [
+          -9007199254740990,
+          9007199254740991
+        ],
+        "safe": true,
+        "variables": {
+          "x": [
+            -9007199254740991,
+            9007199254740990
+          ]
+        }
+      },
+      "root": 6,
+      "rule_where_jit_accepted": false,
+      "schema_version": 1,
+      "term": {
+        "items": [
+          {
+            "name": "x",
+            "type": "Var"
+          },
+          {
+            "type": "Lit",
+            "value": 1
+          }
+        ],
+        "type": "Plus"
+      },
+      "term_nodes": 3,
+      "variables": [
+        "x"
+      ]
+    }
+  ],
+  "rejected": [
+    "component_jit_probe: no arithmetic expression root found; pass root",
+    "component_jit_probe: unsupported non-i64 number literal \"2.5\"",
+    "component_jit_probe: expression exceeds JIT variable budget (5)",
+    "component_jit_probe: addition: interval [-9007199254740990, 9007199254740992] outside JS safe integer range [-9007199254740991, 9007199254740991]",
+    "component_jit_probe: argument \"x\"=10 outside declared range [0, 9]",
+    "component_jit_probe: addition: interval [1, 9007199254740992] outside JS safe integer range [-9007199254740991, 9007199254740991]",
+    "component_jit_probe: multiplication: interval [0, 18014398509481982] outside JS safe integer range [-9007199254740991, 9007199254740991]",
+    "component_jit_probe: range for \"x\": lower bound 2 exceeds upper bound -2"
+  ],
+  "enumerated": {
+    "cases": 64,
+    "interval": [
+      -20,
+      15
+    ]
+  },
+  "browser": {
+    "graph.json": [
+      92,
+      84,
+      76,
+      0,
+      0,
+      -4,
+      -5,
+      55,
+      1,
+      0,
+      157,
+      -3,
+      33,
+      991
+    ],
+    "changed_graph.json": [
+      108,
+      100,
+      92,
+      10,
+      0,
+      2,
+      25,
+      69,
+      3,
+      0,
+      177,
+      37,
+      57,
+      2991
+    ]
+  }
+}

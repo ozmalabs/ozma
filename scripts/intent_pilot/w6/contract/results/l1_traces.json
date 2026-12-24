@@ -1,0 +1,1556 @@
+{
+  "v1": {
+    "north": {
+      "schema_version": 1,
+      "binding": {
+        "tenant": "north",
+        "profile": "ozma-w6-contract-north"
+      },
+      "entries": [
+        {
+          "kind": "request",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel"
+          ],
+          "query": {
+            "channel": "a"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "seq": 0,
+            "next": "older",
+            "rows": [
+              {
+                "id": 3,
+                "revision": 1,
+                "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                "text_sha256": "aa9f23cd6efb0ed4d55b8f698137d397882550f65498fe1b59b7505d88447f20",
+                "text_length": 9
+              },
+              {
+                "id": 4,
+                "revision": 1,
+                "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                "text_sha256": "34d64ed3ca162d4b0781991f8cd7f29f7b78e17cb9652a6a396262afaf6731df",
+                "text_length": 40
+              }
+            ]
+          }
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "open"
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "open",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 3,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "aa9f23cd6efb0ed4d55b8f698137d397882550f65498fe1b59b7505d88447f20",
+              "accessible_name_sha256": "f12fe04709c9d215ae0a66eec5041e6e4807dc3045d99c977f711dcd771dfe56",
+              "text_length": 9
+            },
+            {
+              "id": 4,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "34d64ed3ca162d4b0781991f8cd7f29f7b78e17cb9652a6a396262afaf6731df",
+              "accessible_name_sha256": "c29251bb489c147f67747a42d6cb6ae85e67fdc357e42c62e041acf24e5c9965",
+              "text_length": 40
+            }
+          ],
+          "status_kind": "loaded",
+          "status_text": "Channel a — loaded 2 messages.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "enabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "older"
+        },
+        {
+          "kind": "request",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel",
+            "cursor"
+          ],
+          "query": {
+            "channel": "a",
+            "cursor": "older"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "seq": 0,
+            "next": null,
+            "rows": [
+              {
+                "id": 1,
+                "revision": 1,
+                "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                "text_sha256": "335debf5636c6dbebcbeb6a1c4ac877fe3b1cba6124018ca77d0b1d5237c28fb",
+                "text_length": 12
+              },
+              {
+                "id": 2,
+                "revision": 1,
+                "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                "text_sha256": "5e2e76c18853a4b87de09519f5efe6d9b71794fdea0f378e75a0232a84625f05",
+                "text_length": 9
+              }
+            ]
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "older",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 1,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "335debf5636c6dbebcbeb6a1c4ac877fe3b1cba6124018ca77d0b1d5237c28fb",
+              "accessible_name_sha256": "f854fa6b86485cff581c5f1e9a57690254ee35be866f02ff3fa60bc9e990a5cf",
+              "text_length": 12
+            },
+            {
+              "id": 2,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "5e2e76c18853a4b87de09519f5efe6d9b71794fdea0f378e75a0232a84625f05",
+              "accessible_name_sha256": "c736d9900dafb15a12fa9262733a418ee0843bde0a5184e2d2a8d388674a4a0b",
+              "text_length": 9
+            },
+            {
+              "id": 3,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "aa9f23cd6efb0ed4d55b8f698137d397882550f65498fe1b59b7505d88447f20",
+              "accessible_name_sha256": "f12fe04709c9d215ae0a66eec5041e6e4807dc3045d99c977f711dcd771dfe56",
+              "text_length": 9
+            },
+            {
+              "id": 4,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "34d64ed3ca162d4b0781991f8cd7f29f7b78e17cb9652a6a396262afaf6731df",
+              "accessible_name_sha256": "c29251bb489c147f67747a42d6cb6ae85e67fdc357e42c62e041acf24e5c9965",
+              "text_length": 40
+            }
+          ],
+          "status_kind": "older_loaded",
+          "status_text": "Channel a — 4 messages loaded.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "events"
+        },
+        {
+          "kind": "request",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "method": "GET",
+          "route": "/events",
+          "query_keys": [
+            "after",
+            "channel"
+          ],
+          "query": {
+            "channel": "a",
+            "after": "0"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "events": [
+              {
+                "kind": "edit",
+                "seq": 1,
+                "row": {
+                  "id": 3,
+                  "revision": 2,
+                  "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                  "text_sha256": "6ee3d737c2a971430dbf98afda44a977fdec061cde0f1ccd7f59779ec9615b67",
+                  "text_length": 16
+                }
+              },
+              {
+                "kind": "delete",
+                "seq": 2,
+                "id": 4
+              },
+              {
+                "kind": "add",
+                "seq": 3,
+                "row": {
+                  "id": 5,
+                  "revision": 1,
+                  "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                  "text_sha256": "b68bf5cd5c39cdb42e1b6a933809d4c6b59ecd7faa0fbb7d4230922d772f6de9",
+                  "text_length": 9
+                }
+              }
+            ]
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "events",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 1,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "335debf5636c6dbebcbeb6a1c4ac877fe3b1cba6124018ca77d0b1d5237c28fb",
+              "accessible_name_sha256": "f854fa6b86485cff581c5f1e9a57690254ee35be866f02ff3fa60bc9e990a5cf",
+              "text_length": 12
+            },
+            {
+              "id": 2,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "5e2e76c18853a4b87de09519f5efe6d9b71794fdea0f378e75a0232a84625f05",
+              "accessible_name_sha256": "c736d9900dafb15a12fa9262733a418ee0843bde0a5184e2d2a8d388674a4a0b",
+              "text_length": 9
+            },
+            {
+              "id": 3,
+              "revision": 2,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "6ee3d737c2a971430dbf98afda44a977fdec061cde0f1ccd7f59779ec9615b67",
+              "accessible_name_sha256": "87468fe71791a663c8636e3b64ea36a8c49604929aa9c21c97e142c2d6030107",
+              "text_length": 16
+            },
+            {
+              "id": 5,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "b68bf5cd5c39cdb42e1b6a933809d4c6b59ecd7faa0fbb7d4230922d772f6de9",
+              "accessible_name_sha256": "9db3ab4b7d7dde53b48373df1216f63c400a068dc24e76c750af1ef8162470ff",
+              "text_length": 9
+            }
+          ],
+          "status_kind": "events_applied",
+          "status_text": "Channel a — applied 3 events, sequence 3.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "switch_b"
+        },
+        {
+          "kind": "request",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel"
+          ],
+          "query": {
+            "channel": "b"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "b",
+            "seq": 0,
+            "next": null,
+            "rows": []
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "switch_b",
+          "channel": "b",
+          "aria_pressed": "b",
+          "rows": [],
+          "status_kind": "empty",
+          "status_text": "Channel b — loaded 0 messages.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "return_a"
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "return_a",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 1,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "335debf5636c6dbebcbeb6a1c4ac877fe3b1cba6124018ca77d0b1d5237c28fb",
+              "accessible_name_sha256": "f854fa6b86485cff581c5f1e9a57690254ee35be866f02ff3fa60bc9e990a5cf",
+              "text_length": 12
+            },
+            {
+              "id": 2,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "5e2e76c18853a4b87de09519f5efe6d9b71794fdea0f378e75a0232a84625f05",
+              "accessible_name_sha256": "c736d9900dafb15a12fa9262733a418ee0843bde0a5184e2d2a8d388674a4a0b",
+              "text_length": 9
+            },
+            {
+              "id": 3,
+              "revision": 2,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "6ee3d737c2a971430dbf98afda44a977fdec061cde0f1ccd7f59779ec9615b67",
+              "accessible_name_sha256": "87468fe71791a663c8636e3b64ea36a8c49604929aa9c21c97e142c2d6030107",
+              "text_length": 16
+            },
+            {
+              "id": 5,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "b68bf5cd5c39cdb42e1b6a933809d4c6b59ecd7faa0fbb7d4230922d772f6de9",
+              "accessible_name_sha256": "9db3ab4b7d7dde53b48373df1216f63c400a068dc24e76c750af1ef8162470ff",
+              "text_length": 9
+            }
+          ],
+          "status_kind": "cached_return",
+          "status_text": "Channel a — 4 messages, sequence 3.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "a"
+        }
+      ]
+    },
+    "south": {
+      "schema_version": 1,
+      "binding": {
+        "tenant": "south",
+        "profile": "ozma-w6-contract-south"
+      },
+      "entries": [
+        {
+          "kind": "request",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel"
+          ],
+          "query": {
+            "channel": "a"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "seq": 0,
+            "next": "older",
+            "rows": [
+              {
+                "id": 3,
+                "revision": 1,
+                "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                "text_sha256": "63b77a42f429b971e934501502def9bd2a2e22ee3e86826d819088d90ce98533",
+                "text_length": 39
+              },
+              {
+                "id": 4,
+                "revision": 1,
+                "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                "text_sha256": "283712ae670d8831e3afdcbefb391e33d08c661a6fe851141375e416a1793572",
+                "text_length": 9
+              }
+            ]
+          }
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "open"
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "open",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 3,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "63b77a42f429b971e934501502def9bd2a2e22ee3e86826d819088d90ce98533",
+              "accessible_name_sha256": "372284d59ab5e1426f1d470bbbb2f604f4deb0e60aa7f06719125fc0219ee686",
+              "text_length": 39
+            },
+            {
+              "id": 4,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "283712ae670d8831e3afdcbefb391e33d08c661a6fe851141375e416a1793572",
+              "accessible_name_sha256": "1effdd1c65e850f0d4859b9e63aa3ee587bac8a680c6fd73e1f6f37cc490887c",
+              "text_length": 9
+            }
+          ],
+          "status_kind": "loaded",
+          "status_text": "Channel a — loaded 2 messages.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "enabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "older"
+        },
+        {
+          "kind": "request",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel",
+            "cursor"
+          ],
+          "query": {
+            "channel": "a",
+            "cursor": "older"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "seq": 0,
+            "next": null,
+            "rows": [
+              {
+                "id": 1,
+                "revision": 1,
+                "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                "text_sha256": "335debf5636c6dbebcbeb6a1c4ac877fe3b1cba6124018ca77d0b1d5237c28fb",
+                "text_length": 12
+              },
+              {
+                "id": 2,
+                "revision": 1,
+                "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                "text_sha256": "29254b37cd54ec538e2c30f178c36060ce2847047313987133b72264a6905ea1",
+                "text_length": 9
+              }
+            ]
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "older",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 1,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "335debf5636c6dbebcbeb6a1c4ac877fe3b1cba6124018ca77d0b1d5237c28fb",
+              "accessible_name_sha256": "f854fa6b86485cff581c5f1e9a57690254ee35be866f02ff3fa60bc9e990a5cf",
+              "text_length": 12
+            },
+            {
+              "id": 2,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "29254b37cd54ec538e2c30f178c36060ce2847047313987133b72264a6905ea1",
+              "accessible_name_sha256": "723d5e09354b755525052813d245048ce2f694dd79b1a5d90653b19da772540b",
+              "text_length": 9
+            },
+            {
+              "id": 3,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "63b77a42f429b971e934501502def9bd2a2e22ee3e86826d819088d90ce98533",
+              "accessible_name_sha256": "372284d59ab5e1426f1d470bbbb2f604f4deb0e60aa7f06719125fc0219ee686",
+              "text_length": 39
+            },
+            {
+              "id": 4,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "283712ae670d8831e3afdcbefb391e33d08c661a6fe851141375e416a1793572",
+              "accessible_name_sha256": "1effdd1c65e850f0d4859b9e63aa3ee587bac8a680c6fd73e1f6f37cc490887c",
+              "text_length": 9
+            }
+          ],
+          "status_kind": "older_loaded",
+          "status_text": "Channel a — 4 messages loaded.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "events"
+        },
+        {
+          "kind": "request",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "method": "GET",
+          "route": "/events",
+          "query_keys": [
+            "after",
+            "channel"
+          ],
+          "query": {
+            "channel": "a",
+            "after": "0"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "events": [
+              {
+                "kind": "edit",
+                "seq": 1,
+                "row": {
+                  "id": 3,
+                  "revision": 2,
+                  "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                  "text_sha256": "5fcd282723a3e43953e5ccf869ff08b5a17f65baf3c48e20deaa831996d437aa",
+                  "text_length": 16
+                }
+              },
+              {
+                "kind": "delete",
+                "seq": 2,
+                "id": 4
+              },
+              {
+                "kind": "add",
+                "seq": 3,
+                "row": {
+                  "id": 5,
+                  "revision": 1,
+                  "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+                  "text_sha256": "ecc90fa2ceeab99e002be06f3d2f37c833edf6b1a5858f6ba19f580d85cfa000",
+                  "text_length": 9
+                }
+              }
+            ]
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "events",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 1,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "335debf5636c6dbebcbeb6a1c4ac877fe3b1cba6124018ca77d0b1d5237c28fb",
+              "accessible_name_sha256": "f854fa6b86485cff581c5f1e9a57690254ee35be866f02ff3fa60bc9e990a5cf",
+              "text_length": 12
+            },
+            {
+              "id": 2,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "29254b37cd54ec538e2c30f178c36060ce2847047313987133b72264a6905ea1",
+              "accessible_name_sha256": "723d5e09354b755525052813d245048ce2f694dd79b1a5d90653b19da772540b",
+              "text_length": 9
+            },
+            {
+              "id": 3,
+              "revision": 2,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "5fcd282723a3e43953e5ccf869ff08b5a17f65baf3c48e20deaa831996d437aa",
+              "accessible_name_sha256": "95eb00015df151bd47bb3f6ab6582e949d68f817eab82d570bfa6a313d002515",
+              "text_length": 16
+            },
+            {
+              "id": 5,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "ecc90fa2ceeab99e002be06f3d2f37c833edf6b1a5858f6ba19f580d85cfa000",
+              "accessible_name_sha256": "3a23ce662dafb7d52d9b9e9bd0539165b0bf9d0bc69c94ef897f49a36910e3e7",
+              "text_length": 9
+            }
+          ],
+          "status_kind": "events_applied",
+          "status_text": "Channel a — applied 3 events, sequence 3.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "switch_b"
+        },
+        {
+          "kind": "request",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel"
+          ],
+          "query": {
+            "channel": "b"
+          },
+          "status": 403,
+          "body_sanitized": {
+            "status": 403,
+            "error_code": "not_a_member"
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "switch_b",
+          "channel": "b",
+          "aria_pressed": "b",
+          "rows": [],
+          "status_kind": "load_failed",
+          "status_text": "Channel b — load failed: HTTP 403",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "disabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "return_a"
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "return_a",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 1,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "335debf5636c6dbebcbeb6a1c4ac877fe3b1cba6124018ca77d0b1d5237c28fb",
+              "accessible_name_sha256": "f854fa6b86485cff581c5f1e9a57690254ee35be866f02ff3fa60bc9e990a5cf",
+              "text_length": 12
+            },
+            {
+              "id": 2,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "29254b37cd54ec538e2c30f178c36060ce2847047313987133b72264a6905ea1",
+              "accessible_name_sha256": "723d5e09354b755525052813d245048ce2f694dd79b1a5d90653b19da772540b",
+              "text_length": 9
+            },
+            {
+              "id": 3,
+              "revision": 2,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "5fcd282723a3e43953e5ccf869ff08b5a17f65baf3c48e20deaa831996d437aa",
+              "accessible_name_sha256": "95eb00015df151bd47bb3f6ab6582e949d68f817eab82d570bfa6a313d002515",
+              "text_length": 16
+            },
+            {
+              "id": 5,
+              "revision": 1,
+              "author_sha256": "99a563ab2f6e21e96998f9fddd2a2bab82b70ac019579502b8d7fc0032ff62bb",
+              "text_sha256": "ecc90fa2ceeab99e002be06f3d2f37c833edf6b1a5858f6ba19f580d85cfa000",
+              "accessible_name_sha256": "3a23ce662dafb7d52d9b9e9bd0539165b0bf9d0bc69c94ef897f49a36910e3e7",
+              "text_length": 9
+            }
+          ],
+          "status_kind": "cached_return",
+          "status_text": "Channel a — 4 messages, sequence 3.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "a"
+        }
+      ]
+    }
+  },
+  "v2": {
+    "north": {
+      "schema_version": 1,
+      "binding": {
+        "tenant": "north",
+        "profile": "ozma-w6-contract-north"
+      },
+      "entries": [
+        {
+          "kind": "request",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel"
+          ],
+          "query": {
+            "channel": "a"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "seq": 7,
+            "next": "older",
+            "rows": [
+              {
+                "id": 13,
+                "revision": 1,
+                "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                "text_sha256": "d0bc2c49f740860ab4979b76299c5a475930a10dcab1b774326a2b2c20a3f78f",
+                "text_length": 13
+              },
+              {
+                "id": 14,
+                "revision": 1,
+                "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                "text_sha256": "b161aa84af4928e39e6f0ce0fc53fd1cbaad65e3760f25dba03f67e913dd647b",
+                "text_length": 47
+              }
+            ]
+          }
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "open"
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "open",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 13,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "d0bc2c49f740860ab4979b76299c5a475930a10dcab1b774326a2b2c20a3f78f",
+              "accessible_name_sha256": "44c148eec99dbaa2c31ed8e28906cc0898e5bda4b3c7a085b7054627c2491941",
+              "text_length": 13
+            },
+            {
+              "id": 14,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "b161aa84af4928e39e6f0ce0fc53fd1cbaad65e3760f25dba03f67e913dd647b",
+              "accessible_name_sha256": "a44788fa08428ef9a7ac51c2f037dda375d3228dd00997e2bed10d8907b09747",
+              "text_length": 47
+            }
+          ],
+          "status_kind": "loaded",
+          "status_text": "Channel a — loaded 2 messages.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "enabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "older"
+        },
+        {
+          "kind": "request",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel",
+            "cursor"
+          ],
+          "query": {
+            "channel": "a",
+            "cursor": "older"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "seq": 7,
+            "next": null,
+            "rows": [
+              {
+                "id": 11,
+                "revision": 1,
+                "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                "text_sha256": "db19726e286223b8328dfe1f8700654f6098d1a017ea11b903c253212b974f54",
+                "text_length": 15
+              },
+              {
+                "id": 12,
+                "revision": 1,
+                "author_sha256": "021f5e21867593e466e2689789c1b2a09aa6bf71db7035bff89ae2a11e51d344",
+                "text_sha256": "a16cc0b4a5424fec9f482b5a04647e84f2593b8fcc3fd9adf37c16da153a9d93",
+                "text_length": 13
+              }
+            ]
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "older",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 11,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "db19726e286223b8328dfe1f8700654f6098d1a017ea11b903c253212b974f54",
+              "accessible_name_sha256": "dd2b4fccbba52b070a59d7d0271bd78ad9ce2066ffa2d638d810d83667bcb2f0",
+              "text_length": 15
+            },
+            {
+              "id": 12,
+              "revision": 1,
+              "author_sha256": "021f5e21867593e466e2689789c1b2a09aa6bf71db7035bff89ae2a11e51d344",
+              "text_sha256": "a16cc0b4a5424fec9f482b5a04647e84f2593b8fcc3fd9adf37c16da153a9d93",
+              "accessible_name_sha256": "70a8ec0ff9a9cb58e5deb8a170c4f34b11a4749df769bcfaa64c2bc8c6cfdc14",
+              "text_length": 13
+            },
+            {
+              "id": 13,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "d0bc2c49f740860ab4979b76299c5a475930a10dcab1b774326a2b2c20a3f78f",
+              "accessible_name_sha256": "44c148eec99dbaa2c31ed8e28906cc0898e5bda4b3c7a085b7054627c2491941",
+              "text_length": 13
+            },
+            {
+              "id": 14,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "b161aa84af4928e39e6f0ce0fc53fd1cbaad65e3760f25dba03f67e913dd647b",
+              "accessible_name_sha256": "a44788fa08428ef9a7ac51c2f037dda375d3228dd00997e2bed10d8907b09747",
+              "text_length": 47
+            }
+          ],
+          "status_kind": "older_loaded",
+          "status_text": "Channel a — 4 messages loaded.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "events"
+        },
+        {
+          "kind": "request",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "method": "GET",
+          "route": "/events",
+          "query_keys": [
+            "after",
+            "channel"
+          ],
+          "query": {
+            "channel": "a",
+            "after": "7"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "events": [
+              {
+                "kind": "edit",
+                "seq": 8,
+                "row": {
+                  "id": 13,
+                  "revision": 2,
+                  "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                  "text_sha256": "6ab5f69d24fdd5dbc262748fb109ca1ff6386d776b42ba2defd0c4c1a1c386cc",
+                  "text_length": 20
+                }
+              },
+              {
+                "kind": "delete",
+                "seq": 9,
+                "id": 14
+              },
+              {
+                "kind": "add",
+                "seq": 10,
+                "row": {
+                  "id": 15,
+                  "revision": 1,
+                  "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                  "text_sha256": "aaac2fb85769c6022c8594bbd7c2ebbda02b4abd45d68e1273619d6659a3b65f",
+                  "text_length": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "events",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 11,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "db19726e286223b8328dfe1f8700654f6098d1a017ea11b903c253212b974f54",
+              "accessible_name_sha256": "dd2b4fccbba52b070a59d7d0271bd78ad9ce2066ffa2d638d810d83667bcb2f0",
+              "text_length": 15
+            },
+            {
+              "id": 12,
+              "revision": 1,
+              "author_sha256": "021f5e21867593e466e2689789c1b2a09aa6bf71db7035bff89ae2a11e51d344",
+              "text_sha256": "a16cc0b4a5424fec9f482b5a04647e84f2593b8fcc3fd9adf37c16da153a9d93",
+              "accessible_name_sha256": "70a8ec0ff9a9cb58e5deb8a170c4f34b11a4749df769bcfaa64c2bc8c6cfdc14",
+              "text_length": 13
+            },
+            {
+              "id": 13,
+              "revision": 2,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "6ab5f69d24fdd5dbc262748fb109ca1ff6386d776b42ba2defd0c4c1a1c386cc",
+              "accessible_name_sha256": "07859d436fd04412205cbbe8e14a062a09e79508bca22749974e00e4146c1ae5",
+              "text_length": 20
+            },
+            {
+              "id": 15,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "aaac2fb85769c6022c8594bbd7c2ebbda02b4abd45d68e1273619d6659a3b65f",
+              "accessible_name_sha256": "21e3445a5f8ca25cc02b20faa85f3038b52d5651cc997adb0b7f1cd0299cc25d",
+              "text_length": 13
+            }
+          ],
+          "status_kind": "events_applied",
+          "status_text": "Channel a — applied 3 events, sequence 10.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "switch_b"
+        },
+        {
+          "kind": "request",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel"
+          ],
+          "query": {
+            "channel": "b"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "b",
+            "seq": 0,
+            "next": null,
+            "rows": []
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "switch_b",
+          "channel": "b",
+          "aria_pressed": "b",
+          "rows": [],
+          "status_kind": "empty",
+          "status_text": "Channel b — loaded 0 messages.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "return_a"
+        },
+        {
+          "kind": "view",
+          "tenant": "north",
+          "profile": "ozma-w6-contract-north",
+          "action": "return_a",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 11,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "db19726e286223b8328dfe1f8700654f6098d1a017ea11b903c253212b974f54",
+              "accessible_name_sha256": "dd2b4fccbba52b070a59d7d0271bd78ad9ce2066ffa2d638d810d83667bcb2f0",
+              "text_length": 15
+            },
+            {
+              "id": 12,
+              "revision": 1,
+              "author_sha256": "021f5e21867593e466e2689789c1b2a09aa6bf71db7035bff89ae2a11e51d344",
+              "text_sha256": "a16cc0b4a5424fec9f482b5a04647e84f2593b8fcc3fd9adf37c16da153a9d93",
+              "accessible_name_sha256": "70a8ec0ff9a9cb58e5deb8a170c4f34b11a4749df769bcfaa64c2bc8c6cfdc14",
+              "text_length": 13
+            },
+            {
+              "id": 13,
+              "revision": 2,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "6ab5f69d24fdd5dbc262748fb109ca1ff6386d776b42ba2defd0c4c1a1c386cc",
+              "accessible_name_sha256": "07859d436fd04412205cbbe8e14a062a09e79508bca22749974e00e4146c1ae5",
+              "text_length": 20
+            },
+            {
+              "id": 15,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "aaac2fb85769c6022c8594bbd7c2ebbda02b4abd45d68e1273619d6659a3b65f",
+              "accessible_name_sha256": "21e3445a5f8ca25cc02b20faa85f3038b52d5651cc997adb0b7f1cd0299cc25d",
+              "text_length": 13
+            }
+          ],
+          "status_kind": "cached_return",
+          "status_text": "Channel a — 4 messages, sequence 10.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "a"
+        }
+      ]
+    },
+    "south": {
+      "schema_version": 1,
+      "binding": {
+        "tenant": "south",
+        "profile": "ozma-w6-contract-south"
+      },
+      "entries": [
+        {
+          "kind": "request",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel"
+          ],
+          "query": {
+            "channel": "a"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "seq": 7,
+            "next": "older",
+            "rows": [
+              {
+                "id": 13,
+                "revision": 1,
+                "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                "text_sha256": "31ff080d320ae47d5571640ec027cdbff7f8ba44436651e70b86db3b8551ef60",
+                "text_length": 13
+              },
+              {
+                "id": 14,
+                "revision": 1,
+                "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                "text_sha256": "f830a8e204047beec32c199af6a0221973e1ce8338b21b79841238273d51130f",
+                "text_length": 46
+              }
+            ]
+          }
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "open"
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "open",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 13,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "31ff080d320ae47d5571640ec027cdbff7f8ba44436651e70b86db3b8551ef60",
+              "accessible_name_sha256": "6df4c049e8bcfdb533ed9754187f799dddc2cdfee90b621129025f71612c4134",
+              "text_length": 13
+            },
+            {
+              "id": 14,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "f830a8e204047beec32c199af6a0221973e1ce8338b21b79841238273d51130f",
+              "accessible_name_sha256": "38d69eb48481fd0fb1b0b9c83d22ea5286dd6db047bb346cdd6a96251a548104",
+              "text_length": 46
+            }
+          ],
+          "status_kind": "loaded",
+          "status_text": "Channel a — loaded 2 messages.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "enabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "older"
+        },
+        {
+          "kind": "request",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel",
+            "cursor"
+          ],
+          "query": {
+            "channel": "a",
+            "cursor": "older"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "seq": 7,
+            "next": null,
+            "rows": [
+              {
+                "id": 11,
+                "revision": 1,
+                "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                "text_sha256": "db19726e286223b8328dfe1f8700654f6098d1a017ea11b903c253212b974f54",
+                "text_length": 15
+              },
+              {
+                "id": 12,
+                "revision": 1,
+                "author_sha256": "021f5e21867593e466e2689789c1b2a09aa6bf71db7035bff89ae2a11e51d344",
+                "text_sha256": "962c5602f6bd5c9e28f2c41ce9cc67547ae09f6f5e5dfdf342e744e69e7d16a1",
+                "text_length": 13
+              }
+            ]
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "older",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 11,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "db19726e286223b8328dfe1f8700654f6098d1a017ea11b903c253212b974f54",
+              "accessible_name_sha256": "dd2b4fccbba52b070a59d7d0271bd78ad9ce2066ffa2d638d810d83667bcb2f0",
+              "text_length": 15
+            },
+            {
+              "id": 12,
+              "revision": 1,
+              "author_sha256": "021f5e21867593e466e2689789c1b2a09aa6bf71db7035bff89ae2a11e51d344",
+              "text_sha256": "962c5602f6bd5c9e28f2c41ce9cc67547ae09f6f5e5dfdf342e744e69e7d16a1",
+              "accessible_name_sha256": "8297a040a1efd14abb0af4639c432118afacad43b366ca03deac1ba59090b017",
+              "text_length": 13
+            },
+            {
+              "id": 13,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "31ff080d320ae47d5571640ec027cdbff7f8ba44436651e70b86db3b8551ef60",
+              "accessible_name_sha256": "6df4c049e8bcfdb533ed9754187f799dddc2cdfee90b621129025f71612c4134",
+              "text_length": 13
+            },
+            {
+              "id": 14,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "f830a8e204047beec32c199af6a0221973e1ce8338b21b79841238273d51130f",
+              "accessible_name_sha256": "38d69eb48481fd0fb1b0b9c83d22ea5286dd6db047bb346cdd6a96251a548104",
+              "text_length": 46
+            }
+          ],
+          "status_kind": "older_loaded",
+          "status_text": "Channel a — 4 messages loaded.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "events"
+        },
+        {
+          "kind": "request",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "method": "GET",
+          "route": "/events",
+          "query_keys": [
+            "after",
+            "channel"
+          ],
+          "query": {
+            "channel": "a",
+            "after": "7"
+          },
+          "status": 200,
+          "body_sanitized": {
+            "tenant": "demo",
+            "channel": "a",
+            "events": [
+              {
+                "kind": "edit",
+                "seq": 8,
+                "row": {
+                  "id": 13,
+                  "revision": 2,
+                  "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                  "text_sha256": "269ec8065bae630a93c27cbf9b9321f2e5253aa7f0399f5b7c954ee4d507ab9e",
+                  "text_length": 20
+                }
+              },
+              {
+                "kind": "delete",
+                "seq": 9,
+                "id": 14
+              },
+              {
+                "kind": "add",
+                "seq": 10,
+                "row": {
+                  "id": 15,
+                  "revision": 1,
+                  "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+                  "text_sha256": "d8a6cd89a449ae9c056322b94dfcf6b977b1f5db58084a9084f055cfe81b76fd",
+                  "text_length": 13
+                }
+              }
+            ]
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "events",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 11,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "db19726e286223b8328dfe1f8700654f6098d1a017ea11b903c253212b974f54",
+              "accessible_name_sha256": "dd2b4fccbba52b070a59d7d0271bd78ad9ce2066ffa2d638d810d83667bcb2f0",
+              "text_length": 15
+            },
+            {
+              "id": 12,
+              "revision": 1,
+              "author_sha256": "021f5e21867593e466e2689789c1b2a09aa6bf71db7035bff89ae2a11e51d344",
+              "text_sha256": "962c5602f6bd5c9e28f2c41ce9cc67547ae09f6f5e5dfdf342e744e69e7d16a1",
+              "accessible_name_sha256": "8297a040a1efd14abb0af4639c432118afacad43b366ca03deac1ba59090b017",
+              "text_length": 13
+            },
+            {
+              "id": 13,
+              "revision": 2,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "269ec8065bae630a93c27cbf9b9321f2e5253aa7f0399f5b7c954ee4d507ab9e",
+              "accessible_name_sha256": "39c6c71bcaacb6c4da7ef5a4b6d6d75dd977883ce166e61e665b91b24bd5ae24",
+              "text_length": 20
+            },
+            {
+              "id": 15,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "d8a6cd89a449ae9c056322b94dfcf6b977b1f5db58084a9084f055cfe81b76fd",
+              "accessible_name_sha256": "820bea371008bae747ea09016fa696aa0d5bf5dec0350ad38dcc4c9f2e6835e1",
+              "text_length": 13
+            }
+          ],
+          "status_kind": "events_applied",
+          "status_text": "Channel a — applied 3 events, sequence 10.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "switch_b"
+        },
+        {
+          "kind": "request",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "method": "GET",
+          "route": "/history",
+          "query_keys": [
+            "channel"
+          ],
+          "query": {
+            "channel": "b"
+          },
+          "status": 403,
+          "body_sanitized": {
+            "status": 403,
+            "error_code": "not_a_member"
+          }
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "switch_b",
+          "channel": "b",
+          "aria_pressed": "b",
+          "rows": [],
+          "status_kind": "load_failed",
+          "status_text": "Channel b — load failed: HTTP 403",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "disabled",
+            "older": "disabled"
+          },
+          "focus": "BODY"
+        },
+        {
+          "kind": "gesture",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "return_a"
+        },
+        {
+          "kind": "view",
+          "tenant": "south",
+          "profile": "ozma-w6-contract-south",
+          "action": "return_a",
+          "channel": "a",
+          "aria_pressed": "a",
+          "rows": [
+            {
+              "id": 11,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "db19726e286223b8328dfe1f8700654f6098d1a017ea11b903c253212b974f54",
+              "accessible_name_sha256": "dd2b4fccbba52b070a59d7d0271bd78ad9ce2066ffa2d638d810d83667bcb2f0",
+              "text_length": 15
+            },
+            {
+              "id": 12,
+              "revision": 1,
+              "author_sha256": "021f5e21867593e466e2689789c1b2a09aa6bf71db7035bff89ae2a11e51d344",
+              "text_sha256": "962c5602f6bd5c9e28f2c41ce9cc67547ae09f6f5e5dfdf342e744e69e7d16a1",
+              "accessible_name_sha256": "8297a040a1efd14abb0af4639c432118afacad43b366ca03deac1ba59090b017",
+              "text_length": 13
+            },
+            {
+              "id": 13,
+              "revision": 2,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "269ec8065bae630a93c27cbf9b9321f2e5253aa7f0399f5b7c954ee4d507ab9e",
+              "accessible_name_sha256": "39c6c71bcaacb6c4da7ef5a4b6d6d75dd977883ce166e61e665b91b24bd5ae24",
+              "text_length": 20
+            },
+            {
+              "id": 15,
+              "revision": 1,
+              "author_sha256": "f2465f78e06e9352f9f851e5268a84a24fcb51ffef792fca1196e5d9c2c9559b",
+              "text_sha256": "d8a6cd89a449ae9c056322b94dfcf6b977b1f5db58084a9084f055cfe81b76fd",
+              "accessible_name_sha256": "820bea371008bae747ea09016fa696aa0d5bf5dec0350ad38dcc4c9f2e6835e1",
+              "text_length": 13
+            }
+          ],
+          "status_kind": "cached_return",
+          "status_text": "Channel a — 4 messages, sequence 10.",
+          "controls": {
+            "a": "enabled",
+            "b": "enabled",
+            "events": "enabled",
+            "older": "disabled"
+          },
+          "focus": "a"
+        }
+      ]
+    }
+  }
+}

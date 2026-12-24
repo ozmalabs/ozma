@@ -1,0 +1,487 @@
+{
+  "candidates": [
+    {
+      "added_elapsed_fraction": 0.048328,
+      "baseline_elapsed_s": 21.975,
+      "baseline_peak_pss_kib": 570394.0,
+      "candidate_elapsed_s": 23.037,
+      "candidate_peak_pss_kib": 452928.0,
+      "candidate_peak_rss_kib": 559668.0,
+      "elapsed_ratio": 1.048328,
+      "eligible_tier1": false,
+      "eligible_tier2": true,
+      "errors": [],
+      "host_load": {
+        "baseline": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 10.24,
+            "load15": 6.29,
+            "load5": 6.94,
+            "runnable_over_total": "7/4483"
+          },
+          "load1_delta": -1.19,
+          "start": {
+            "cpu_count": 24,
+            "load1": 11.43,
+            "load15": 6.27,
+            "load5": 6.92,
+            "runnable_over_total": "13/4497"
+          }
+        },
+        "candidate": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 8.85,
+            "load15": 6.29,
+            "load5": 6.88,
+            "runnable_over_total": "4/4361"
+          },
+          "load1_delta": -1.05,
+          "start": {
+            "cpu_count": 24,
+            "load1": 9.9,
+            "load15": 6.29,
+            "load5": 6.93,
+            "runnable_over_total": "6/4485"
+          }
+        }
+      },
+      "meets_latency_cap": true,
+      "meets_memory_target": false,
+      "memory_reduction_fraction": 0.205938,
+      "name": "hgp20",
+      "node_options": [
+        "--heap-growing-percent=20"
+      ],
+      "pair_order": [
+        "baseline",
+        "candidate"
+      ],
+      "peak_pss_ratio": 0.794062,
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 0.029023,
+      "baseline_elapsed_s": 21.707,
+      "baseline_peak_pss_kib": 625458.0,
+      "candidate_elapsed_s": 22.337,
+      "candidate_peak_pss_kib": 475616.0,
+      "candidate_peak_rss_kib": 593248.0,
+      "elapsed_ratio": 1.029023,
+      "eligible_tier1": false,
+      "eligible_tier2": true,
+      "errors": [],
+      "host_load": {
+        "baseline": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 8.27,
+            "load15": 6.37,
+            "load5": 7.02,
+            "runnable_over_total": "6/4523"
+          },
+          "load1_delta": -0.33,
+          "start": {
+            "cpu_count": 24,
+            "load1": 8.6,
+            "load15": 6.34,
+            "load5": 6.99,
+            "runnable_over_total": "6/4461"
+          }
+        },
+        "candidate": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 8.6,
+            "load15": 6.34,
+            "load5": 6.99,
+            "runnable_over_total": "6/4467"
+          },
+          "load1_delta": -0.25,
+          "start": {
+            "cpu_count": 24,
+            "load1": 8.85,
+            "load15": 6.29,
+            "load5": 6.88,
+            "runnable_over_total": "5/4360"
+          }
+        }
+      },
+      "meets_latency_cap": true,
+      "meets_memory_target": false,
+      "memory_reduction_fraction": 0.239572,
+      "name": "hgp50",
+      "node_options": [
+        "--heap-growing-percent=50"
+      ],
+      "pair_order": [
+        "candidate",
+        "baseline"
+      ],
+      "peak_pss_ratio": 0.760428,
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 0.314834,
+      "baseline_elapsed_s": 23.568,
+      "baseline_peak_pss_kib": 525998.0,
+      "candidate_elapsed_s": 30.988,
+      "candidate_peak_pss_kib": 626294.0,
+      "candidate_peak_rss_kib": 742892.0,
+      "elapsed_ratio": 1.314834,
+      "eligible_tier1": false,
+      "eligible_tier2": false,
+      "errors": [],
+      "host_load": {
+        "baseline": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 9.97,
+            "load15": 6.55,
+            "load5": 7.52,
+            "runnable_over_total": "12/4562"
+          },
+          "load1_delta": 1.7,
+          "start": {
+            "cpu_count": 24,
+            "load1": 8.27,
+            "load15": 6.37,
+            "load5": 7.02,
+            "runnable_over_total": "7/4522"
+          }
+        },
+        "candidate": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 13.86,
+            "load15": 7.0,
+            "load5": 8.76,
+            "runnable_over_total": "5/4495"
+          },
+          "load1_delta": 3.89,
+          "start": {
+            "cpu_count": 24,
+            "load1": 9.97,
+            "load15": 6.55,
+            "load5": 7.52,
+            "runnable_over_total": "17/4561"
+          }
+        }
+      },
+      "meets_latency_cap": false,
+      "meets_memory_target": false,
+      "memory_reduction_fraction": -0.190678,
+      "name": "mss8",
+      "node_options": [
+        "--max-semi-space-size=8"
+      ],
+      "pair_order": [
+        "baseline",
+        "candidate"
+      ],
+      "peak_pss_ratio": 1.190678,
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 0.228733,
+      "baseline_elapsed_s": 21.418,
+      "baseline_peak_pss_kib": 509528.0,
+      "candidate_elapsed_s": 26.317,
+      "candidate_peak_pss_kib": 616988.0,
+      "candidate_peak_rss_kib": 730128.0,
+      "elapsed_ratio": 1.228733,
+      "eligible_tier1": false,
+      "eligible_tier2": false,
+      "errors": [],
+      "host_load": {
+        "baseline": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 11.01,
+            "load15": 7.1,
+            "load5": 8.79,
+            "runnable_over_total": "5/4416"
+          },
+          "load1_delta": -1.0,
+          "start": {
+            "cpu_count": 24,
+            "load1": 12.01,
+            "load15": 7.07,
+            "load5": 8.81,
+            "runnable_over_total": "6/4465"
+          }
+        },
+        "candidate": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 12.53,
+            "load15": 7.08,
+            "load5": 8.86,
+            "runnable_over_total": "10/4468"
+          },
+          "load1_delta": -1.33,
+          "start": {
+            "cpu_count": 24,
+            "load1": 13.86,
+            "load15": 7.0,
+            "load5": 8.76,
+            "runnable_over_total": "10/4494"
+          }
+        }
+      },
+      "meets_latency_cap": false,
+      "meets_memory_target": false,
+      "memory_reduction_fraction": -0.210901,
+      "name": "mss4",
+      "node_options": [
+        "--max-semi-space-size=4"
+      ],
+      "pair_order": [
+        "candidate",
+        "baseline"
+      ],
+      "peak_pss_ratio": 1.210901,
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 0.14349,
+      "baseline_elapsed_s": 23.026,
+      "baseline_peak_pss_kib": 633648.0,
+      "candidate_elapsed_s": 26.33,
+      "candidate_peak_pss_kib": 378027.0,
+      "candidate_peak_rss_kib": 484064.0,
+      "elapsed_ratio": 1.14349,
+      "eligible_tier1": true,
+      "eligible_tier2": true,
+      "errors": [],
+      "host_load": {
+        "baseline": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 11.28,
+            "load15": 7.2,
+            "load5": 8.99,
+            "runnable_over_total": "7/4487"
+          },
+          "load1_delta": 0.27,
+          "start": {
+            "cpu_count": 24,
+            "load1": 11.01,
+            "load15": 7.1,
+            "load5": 8.79,
+            "runnable_over_total": "7/4442"
+          }
+        },
+        "candidate": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 10.81,
+            "load15": 7.29,
+            "load5": 9.09,
+            "runnable_over_total": "8/4437"
+          },
+          "load1_delta": -0.2,
+          "start": {
+            "cpu_count": 24,
+            "load1": 11.01,
+            "load15": 7.21,
+            "load5": 8.97,
+            "runnable_over_total": "7/4496"
+          }
+        }
+      },
+      "meets_latency_cap": true,
+      "meets_memory_target": true,
+      "memory_reduction_fraction": 0.403412,
+      "name": "hgp20_mss8",
+      "node_options": [
+        "--heap-growing-percent=20",
+        "--max-semi-space-size=8"
+      ],
+      "pair_order": [
+        "baseline",
+        "candidate"
+      ],
+      "peak_pss_ratio": 0.596588,
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 0.09062,
+      "baseline_elapsed_s": 22.004,
+      "baseline_peak_pss_kib": 572357.0,
+      "candidate_elapsed_s": 23.998,
+      "candidate_peak_pss_kib": 387394.0,
+      "candidate_peak_rss_kib": 505256.0,
+      "elapsed_ratio": 1.09062,
+      "eligible_tier1": true,
+      "eligible_tier2": true,
+      "errors": [],
+      "host_load": {
+        "baseline": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 9.71,
+            "load15": 7.36,
+            "load5": 9.03,
+            "runnable_over_total": "8/4551"
+          },
+          "load1_delta": -0.26,
+          "start": {
+            "cpu_count": 24,
+            "load1": 9.97,
+            "load15": 7.32,
+            "load5": 9.03,
+            "runnable_over_total": "6/4454"
+          }
+        },
+        "candidate": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 9.97,
+            "load15": 7.32,
+            "load5": 9.03,
+            "runnable_over_total": "5/4450"
+          },
+          "load1_delta": -0.84,
+          "start": {
+            "cpu_count": 24,
+            "load1": 10.81,
+            "load15": 7.29,
+            "load5": 9.09,
+            "runnable_over_total": "9/4443"
+          }
+        }
+      },
+      "meets_latency_cap": true,
+      "meets_memory_target": true,
+      "memory_reduction_fraction": 0.32316,
+      "name": "hgp50_mss8",
+      "node_options": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ],
+      "pair_order": [
+        "candidate",
+        "baseline"
+      ],
+      "peak_pss_ratio": 0.67684,
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 1.000047,
+      "baseline_elapsed_s": 21.205,
+      "baseline_peak_pss_kib": 625915.0,
+      "candidate_elapsed_s": 42.411,
+      "candidate_peak_pss_kib": 300400.0,
+      "candidate_peak_rss_kib": 418844.0,
+      "elapsed_ratio": 2.000047,
+      "eligible_tier1": false,
+      "eligible_tier2": false,
+      "errors": [],
+      "host_load": {
+        "baseline": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 9.48,
+            "load15": 7.39,
+            "load5": 9.01,
+            "runnable_over_total": "5/4433"
+          },
+          "load1_delta": -0.23,
+          "start": {
+            "cpu_count": 24,
+            "load1": 9.71,
+            "load15": 7.36,
+            "load5": 9.03,
+            "runnable_over_total": "8/4548"
+          }
+        },
+        "candidate": {
+          "end": {
+            "cpu_count": 24,
+            "load1": 9.28,
+            "load15": 7.47,
+            "load5": 9.03,
+            "runnable_over_total": "6/4525"
+          },
+          "load1_delta": 0.16,
+          "start": {
+            "cpu_count": 24,
+            "load1": 9.12,
+            "load15": 7.38,
+            "load5": 8.95,
+            "runnable_over_total": "7/4434"
+          }
+        }
+      },
+      "meets_latency_cap": false,
+      "meets_memory_target": true,
+      "memory_reduction_fraction": 0.520063,
+      "name": "optimize",
+      "node_options": [
+        "--optimize-for-size"
+      ],
+      "pair_order": [
+        "baseline",
+        "candidate"
+      ],
+      "peak_pss_ratio": 0.479937,
+      "valid": true
+    }
+  ],
+  "constraints": {
+    "live_release_claim": false,
+    "native_ownership_claim": false,
+    "no_forced_full_gc": true,
+    "require_request_response_accounting": true
+  },
+  "criteria_schema": "ozma-j12-policy-criteria-v1",
+  "criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+  "excluded": [],
+  "input_sha256": "7ea034eb995a9b326770cdc0d362801fda5bf8249abff0e10d4deb7a56ca4f33",
+  "package_unchanged": true,
+  "phase": "selection",
+  "schema": "ozma-j12-policy-selection-v1",
+  "screening": {
+    "baseline": {
+      "name": "default",
+      "node_options": []
+    },
+    "latency_cap_added_fraction": 0.15,
+    "lines_per_response": 1000,
+    "max_prompt_tokens_env": 1000000,
+    "memory_target_reduction_fraction": 0.25,
+    "rules": [
+      "invalid runs are excluded from selection",
+      "tier1_meets_both_targets: valid candidates with added_elapsed_fraction <= latency_cap_added_fraction and memory_reduction_fraction >= memory_target_reduction_fraction; choose by tie_break",
+      "tier2_meets_latency_cap: if tier1 is empty, valid candidates with added_elapsed_fraction <= latency_cap_added_fraction and memory_reduction_fraction > 0; choose by tie_break",
+      "tier3_default: if no candidate meets the latency cap with positive memory reduction, select default baseline with no extra node options"
+    ],
+    "tie_break": [
+      "lower_peak_pss_ratio",
+      "lower_elapsed_ratio",
+      "lower_peak_rss_kib",
+      "lexicographic_name"
+    ],
+    "turns": 20
+  },
+  "selected": {
+    "added_elapsed_fraction": 0.14349,
+    "baseline_elapsed_s": 23.026,
+    "baseline_peak_pss_kib": 633648.0,
+    "elapsed_ratio": 1.14349,
+    "memory_reduction_fraction": 0.403412,
+    "name": "hgp20_mss8",
+    "node_options": [
+      "--heap-growing-percent=20",
+      "--max-semi-space-size=8"
+    ],
+    "paired_elapsed_s": 26.33,
+    "paired_peak_pss_kib": 378027.0,
+    "peak_pss_ratio": 0.596588,
+    "reason": "lowest paired peak PSS ratio among valid candidates meeting both 25% memory reduction and 15% added-elapsed cap; tie-break lower elapsed ratio, lower peak RSS, lexicographic name"
+  },
+  "tier": "tier1_meets_both_targets",
+  "unexpected_pair_ids": []
+}

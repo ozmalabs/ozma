@@ -1,0 +1,8 @@
+{
+  "copy": "results/criteria.json",
+  "criteria_bytes": 3309,
+  "criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+  "frozen_before_any_arm": true,
+  "frozen_utc": "2026-12-24T12:52:00Z",
+  "schema": "ozma-j12-policy-criteria-v1"
+}

@@ -1,0 +1,2738 @@
+{
+  "arm_limit_s": 600,
+  "boundaries_observed": [
+    3,
+    30
+  ],
+  "boundaries_requested": [
+    3,
+    30
+  ],
+  "close": {
+    "clean": true,
+    "exit_status": 0,
+    "method": "exit_command",
+    "signal": null
+  },
+  "compaction": {
+    "detected_events": false,
+    "events": 0,
+    "session_event_lines_scanned": 152
+  },
+  "completed": true,
+  "controls": {
+    "clean_exit_and_exact_markers": true,
+    "controlled_turn_boundaries_only": true,
+    "exec_path_child_selection_verified": true,
+    "network_loopback_only": true,
+    "no_forbidden_flags_or_debug_port": true,
+    "opt_in_hook_preflight": {
+      "all_opt_in_controls_ok": true,
+      "ambient_hook_absent_without_require": {
+        "control_files_created": 0,
+        "exited_zero": true,
+        "hook_inert": true
+      },
+      "hook_ignores_wrong_process_role": {
+        "control_files_created": 0,
+        "exited_zero": true,
+        "hook_inert": true
+      },
+      "hook_inert_without_profile_env": {
+        "control_files_created": 0,
+        "exited_zero": true,
+        "hook_inert": true
+      }
+    },
+    "parent_tree_pss_guard_enforced": true,
+    "pinned_engine_unchanged": true,
+    "pinned_package_unchanged": true,
+    "profile_run_not_for_timing": true,
+    "raw_snapshots_deleted_and_root_removed": true,
+    "report_sanitized_aggregates_only": true,
+    "sibling_pty_engine24_sha256_after": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "sibling_pty_engine24_sha256_before": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "sibling_pty_engine24_unchanged": true,
+    "sibling_pycache_after": true,
+    "sibling_pycache_before": true,
+    "target_pid_matches_all_snapshot_stats": true,
+    "terminal_child_not_launcher": true
+  },
+  "counts_distinct": {
+    "expected_output_marker_count": 30,
+    "extra_provider_request_count": 0,
+    "matched_completion_response_count": 30,
+    "observed_output_marker_count": 30,
+    "provider_request_count": 30,
+    "server_response_count": 30,
+    "turns_completed": 30,
+    "turns_requested": 30
+  },
+  "counts_ok": true,
+  "credentials": {
+    "github_token_env": false,
+    "provider_api_key_env": false,
+    "provider_bearer_token_env": false
+  },
+  "engine": {
+    "host": "embedded ozma-js Node24",
+    "runtime_version": "v24.22.1",
+    "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f"
+  },
+  "entry": "original pinned loader (1.0.63) with original index",
+  "failure_code": null,
+  "limits": [
+    "Synthetic deterministic loopback workload only; no real inference, account, credentials or tools.",
+    "Profiling run snapshots perturb heap and are separate from timing or savings claims.",
+    "V8 heap shallow self_size only; launcher process, native or external allocations and shared file pages are separate.",
+    "V8 snapshot string entries are truncated or capped and can conflate long strings sharing a prefix.",
+    "Live V8 references cannot be evicted; native backing ownership is not established; analysis is not a memory saving.",
+    "Sliced or concatenated string fragments retain parent strings; a shadow copy is not a memory saving.",
+    "No raw snapshot contents or filesystem paths are included in this report.",
+    "No live-release or general compatibility claim follows from this single profiling run."
+  ],
+  "lines_per_response": 1000,
+  "memory_guard": {
+    "enabled": true,
+    "guard_aborts_snapshot_before_write": true,
+    "hook_max_heap_bytes": 2147483648,
+    "hook_max_rss_bytes": 4294967296,
+    "hook_max_snapshot_bytes": 2147483648,
+    "max_total_snapshot_bytes": 3221225472,
+    "parent_tree_pss_checked_each_turn": true,
+    "tree_pss_guard_kib": 4194304,
+    "triggered": false
+  },
+  "model": "claude-sonnet-4.6",
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "no_live_release_claim": true,
+  "package": {
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "file_count": 316,
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "optional_native_package_present": false,
+    "tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "preflight_controls": {
+    "all_opt_in_controls_ok": true,
+    "ambient_hook_absent_without_require": {
+      "control_files_created": 0,
+      "exited_zero": true,
+      "hook_inert": true
+    },
+    "hook_ignores_wrong_process_role": {
+      "control_files_created": 0,
+      "exited_zero": true,
+      "hook_inert": true
+    },
+    "hook_inert_without_profile_env": {
+      "control_files_created": 0,
+      "exited_zero": true,
+      "hook_inert": true
+    }
+  },
+  "process_selection": {
+    "exec_path_child_verified": true,
+    "inspector_flags_present": false,
+    "launcher_armed": false,
+    "launcher_exec_matches_pinned_engine": true,
+    "launcher_identity_observed": true,
+    "launcher_listening_tcp_sockets": {
+      "listening_count": 0,
+      "supported": true
+    },
+    "launcher_node_version_expected": true,
+    "launcher_not_armed": true,
+    "launcher_script_is_original_loader": true,
+    "loader_pid_matches_launcher": true,
+    "no_external_debug_port": true,
+    "observed_identity_file_names": [
+      "loader_identity.json",
+      "target_identity.json"
+    ],
+    "only_one_armed_target": true,
+    "process_tree_child_count": 1,
+    "require_flag_count_launcher": 1,
+    "require_flag_count_terminal_child": 1,
+    "terminal_child_armed": true,
+    "terminal_child_exec_matches_pinned_engine": true,
+    "terminal_child_identity_observed": true,
+    "terminal_child_is_exec_path_child": true,
+    "terminal_child_listening_tcp_sockets": {
+      "listening_count": 0,
+      "supported": true
+    },
+    "terminal_child_node_version_expected": true,
+    "terminal_child_ppid_is_launcher": true
+  },
+  "profile_hook": {
+    "ambient_node_options_used": false,
+    "env_opt_in_required": true,
+    "explicit_require_option": true,
+    "inspector_debug_port_opened": false,
+    "owned_hook_label": "j12_heap_profiler",
+    "raw_snapshot_private_mode": "0700 dir and 0600 file",
+    "sha256_after": "11215a3f4a930e8c1d76d25748503e3c4a3eaed7f76e9511be242ba3102e0cc0",
+    "sha256_before": "11215a3f4a930e8c1d76d25748503e3c4a3eaed7f76e9511be242ba3102e0cc0",
+    "trigger": "parent SIGUSR2 at controlled turn boundary with private trigger file",
+    "unchanged": true,
+    "uses_node_v8_getHeapStatistics": true,
+    "uses_node_v8_writeHeapSnapshot": true
+  },
+  "profiling_memory": {
+    "baseline": {
+      "roles": {
+        "launcher": {
+          "process_count": 1,
+          "pss_anon_kib": 12832,
+          "pss_file_kib": 3648,
+          "pss_kib": 16480,
+          "pss_shmem_kib": 0,
+          "rss_kib": 57336
+        },
+        "other_process": {
+          "process_count": 0,
+          "pss_anon_kib": 0,
+          "pss_file_kib": 0,
+          "pss_kib": 0,
+          "pss_shmem_kib": 0,
+          "rss_kib": 0
+        },
+        "terminal_child": {
+          "process_count": 1,
+          "pss_anon_kib": 225196,
+          "pss_file_kib": 10467,
+          "pss_kib": 235663,
+          "pss_shmem_kib": 0,
+          "rss_kib": 310664
+        }
+      },
+      "tree": {
+        "process_count": 2,
+        "pss_anon_kib": 238028,
+        "pss_file_kib": 14115,
+        "pss_kib": 252143,
+        "pss_shmem_kib": 0,
+        "rss_kib": 368000
+      }
+    },
+    "last_turn_tree_pss_kib": 904290,
+    "note": "snapshot writes pause the terminal child and perturb heap; not a timing or savings comparison",
+    "peak_tree_pss_kib": 904948,
+    "peak_tree_rss_kib": 1010824
+  },
+  "profiling_run_not_for_timing": true,
+  "provider": "documented synthetic loopback provider",
+  "request_response_evidence": {
+    "all_requests_streamed": true,
+    "auth_headers_observed": [],
+    "extra_provider_request_count": 0,
+    "matched_completion_responses": 30,
+    "provider_requests": 30,
+    "server_responses_generated": 30,
+    "turn_completion_requests": 30
+  },
+  "schema": 1,
+  "settle_s": 0.15,
+  "snapshots": [
+    {
+      "boundary_turn": 3,
+      "heap_analysis": {
+        "attribution_categories_disjoint": {
+          "arrays": {
+            "by_node_type": {
+              "array": {
+                "node_count": 546,
+                "shallow_bytes": 157760
+              }
+            },
+            "node_count": 546,
+            "shallow_bytes": 157760
+          },
+          "other": {
+            "by_node_type": {
+              "closure": {
+                "node_count": 788,
+                "shallow_bytes": 44064
+              },
+              "hidden": {
+                "node_count": 39,
+                "shallow_bytes": 3240
+              },
+              "object": {
+                "node_count": 1516,
+                "shallow_bytes": 285488
+              }
+            },
+            "node_count": 2343,
+            "shallow_bytes": 332792
+          },
+          "strings": {
+            "by_node_type": {
+              "string": {
+                "node_count": 87,
+                "shallow_bytes": 337984
+              }
+            },
+            "node_count": 87,
+            "shallow_bytes": 337984
+          },
+          "syntax_rows": {
+            "by_node_type": {
+              "concatenated string": {
+                "node_count": 19,
+                "shallow_bytes": 608
+              },
+              "sliced string": {
+                "node_count": 3927,
+                "shallow_bytes": 125664
+              },
+              "string": {
+                "node_count": 58,
+                "shallow_bytes": 2076328
+              }
+            },
+            "node_count": 4004,
+            "shallow_bytes": 2202600
+          }
+        },
+        "boundary_turn": 3,
+        "dedup_potential": {
+          "classes": {
+            "exact_duplicate_untruncated": {
+              "extra_copies_upper_bound": 1,
+              "extra_copy_shallow_bytes_upper_bound": 48,
+              "group_count": 1,
+              "node_count": 2,
+              "shallow_bytes": 96
+            },
+            "possible_duplicate_truncated_unverified": {
+              "extra_copies_upper_bound": 27,
+              "extra_copy_shallow_bytes_upper_bound": 1891176,
+              "group_count": 8,
+              "node_count": 35,
+              "shallow_bytes": 1922416
+            },
+            "unique_singleton_truncated_unverified": {
+              "extra_copies_upper_bound": 0,
+              "extra_copy_shallow_bytes_upper_bound": 0,
+              "group_count": 91,
+              "node_count": 91,
+              "shallow_bytes": 485288
+            },
+            "unique_singleton_untruncated": {
+              "extra_copies_upper_bound": 0,
+              "extra_copy_shallow_bytes_upper_bound": 0,
+              "group_count": 17,
+              "node_count": 17,
+              "shallow_bytes": 6512
+            }
+          },
+          "limitations": [
+            "raw snapshot string entries are capped or truncated; long strings sharing a prefix can be conflated by the snapshot serializer",
+            "truncated duplicate identity cannot be verified from the snapshot; counts are observed upper bounds only",
+            "V8 owns string storage and live references cannot be evicted by the runner",
+            "deduplicating strings would require engine-level representation changes and is not a shadow-copy memory saving",
+            "sliced or concatenated fragments retain parent strings; their shallow bytes are not reclaimable without parent lifetime changes"
+          ],
+          "observed_extra_copy_shallow_bytes_upper_bound": 1891224,
+          "snapshot_string_cap_chars": 1024,
+          "snapshot_string_table_entries_with_leaf_nodes": 117,
+          "truncated_group_count": 99,
+          "truncated_nodes": {
+            "node_count": 126,
+            "shallow_bytes": 2407704
+          },
+          "untruncated_group_count": 18,
+          "untruncated_nodes": {
+            "node_count": 19,
+            "shallow_bytes": 6608
+          },
+          "validated_memory_savings": false
+        },
+        "heap_overview": {
+          "edges_to_synthetic_weak_count": 0,
+          "node_type_counts_and_shallow_bytes": {
+            "array": {
+              "node_count": 21608,
+              "shallow_bytes": 7899112
+            },
+            "bigint": {
+              "node_count": 56,
+              "shallow_bytes": 1288
+            },
+            "closure": {
+              "node_count": 286179,
+              "shallow_bytes": 14823200
+            },
+            "code": {
+              "node_count": 227219,
+              "shallow_bytes": 23902720
+            },
+            "concatenated string": {
+              "node_count": 21556,
+              "shallow_bytes": 689792
+            },
+            "hidden": {
+              "node_count": 52121,
+              "shallow_bytes": 2455440
+            },
+            "native": {
+              "node_count": 344,
+              "shallow_bytes": 17461753
+            },
+            "number": {
+              "node_count": 3121,
+              "shallow_bytes": 49792
+            },
+            "object": {
+              "node_count": 132273,
+              "shallow_bytes": 7904392
+            },
+            "object shape": {
+              "node_count": 46464,
+              "shallow_bytes": 4659680
+            },
+            "regexp": {
+              "node_count": 4035,
+              "shallow_bytes": 225960
+            },
+            "sliced string": {
+              "node_count": 5454,
+              "shallow_bytes": 174528
+            },
+            "string": {
+              "node_count": 103594,
+              "shallow_bytes": 31721511
+            },
+            "symbol": {
+              "node_count": 1105,
+              "shallow_bytes": 26136
+            },
+            "synthetic": {
+              "node_count": 33,
+              "shallow_bytes": 2872
+            }
+          },
+          "weak_edges_excluded_from_retention": true
+        },
+        "ownership_limitations": {
+          "external_allocations_separate": true,
+          "launcher_process_separate": true,
+          "live_js_objects_cannot_be_evicted": true,
+          "native_backing_ownership_established": false,
+          "profiling_perturbs_heap_and_is_not_timing": true,
+          "shadow_copy_is_not_memory_saving": true,
+          "shared_file_backed_pages_excluded": true,
+          "snapshot_scope": "V8 JS heap shallow self_size of one terminal child process snapshot",
+          "stop_reason_code": "native_backing_ownership_not_established",
+          "stop_scope": "native JS-heap eviction not attempted; attribution and dedup-potential analysis only",
+          "synthetic_workload_only": true
+        },
+        "parser": "j12-heap-parser-v1",
+        "retention_chains": {
+          "by_content_form": {
+            "plain_prompt_marker": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 0,
+                  "21_to_50": 1,
+                  "6_to_10": 7,
+                  "gt_50": 0,
+                  "le_5": 0
+                },
+                "count": 8,
+                "max": 24,
+                "median": 7,
+                "min": 6
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 7,
+                  "depth_min": 7,
+                  "leaf_node_count": 3,
+                  "leaf_shallow_bytes": 144,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 6,
+                  "depth_min": 6,
+                  "leaf_node_count": 3,
+                  "leaf_shallow_bytes": 144,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > string<element>"
+                },
+                {
+                  "depth_max": 8,
+                  "depth_min": 8,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 48,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > closure<context> > object<property>x3 > string<property>"
+                },
+                {
+                  "depth_max": 24,
+                  "depth_min": 24,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 32,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > concatenated string<property> > concatenated string<internal>x17 > string<internal>"
+                }
+              ]
+            },
+            "raw_reply_content": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 78,
+                  "21_to_50": 0,
+                  "6_to_10": 1,
+                  "gt_50": 0,
+                  "le_5": 0
+                },
+                "count": 79,
+                "max": 20,
+                "median": 11,
+                "min": 10
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 11,
+                  "depth_min": 11,
+                  "leaf_node_count": 75,
+                  "leaf_shallow_bytes": 151368,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > object<internal> > object<property> > object<element> > object<property>x2 > string<property>"
+                },
+                {
+                  "depth_max": 12,
+                  "depth_min": 12,
+                  "leaf_node_count": 2,
+                  "leaf_shallow_bytes": 100144,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > object<internal> > closure<property> > object<internal> > object<context> > object<property> > object<element> > string<property>"
+                },
+                {
+                  "depth_max": 10,
+                  "depth_min": 10,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 50072,
+                  "shape": "root > synthetic<element>x2 > object<internal> > object<property> > closure<element> > object<internal> > object<context> > closure<property> > object<internal> > string<context>"
+                },
+                {
+                  "depth_max": 20,
+                  "depth_min": 20,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 36032,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property>x2 > ... > object<internal> > object<context> > object<element> > string<property>"
+                }
+              ]
+            },
+            "rendered_bullet_row": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 10,
+                  "21_to_50": 0,
+                  "6_to_10": 0,
+                  "gt_50": 0,
+                  "le_5": 0
+                },
+                "count": 10,
+                "max": 19,
+                "median": 16,
+                "min": 14
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 16,
+                  "depth_min": 16,
+                  "leaf_node_count": 5,
+                  "leaf_shallow_bytes": 245048,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<property>x2 > array<internal> > sliced string<internal> > string<internal>"
+                },
+                {
+                  "depth_max": 14,
+                  "depth_min": 14,
+                  "leaf_node_count": 3,
+                  "leaf_shallow_bytes": 618408,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<context> > object<property> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 16,
+                  "depth_min": 16,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 148800,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<shortcut> > object<property>x2 > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 19,
+                  "depth_min": 19,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 11368,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<internal>x2 > object<context> > sliced string<element> > string<internal>"
+                }
+              ]
+            },
+            "rendered_prompt_row": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 6,
+                  "21_to_50": 0,
+                  "6_to_10": 3,
+                  "gt_50": 0,
+                  "le_5": 0
+                },
+                "count": 9,
+                "max": 14,
+                "median": 13,
+                "min": 6
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 6,
+                  "depth_min": 6,
+                  "leaf_node_count": 3,
+                  "leaf_shallow_bytes": 7760,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > string<element>"
+                },
+                {
+                  "depth_max": 14,
+                  "depth_min": 14,
+                  "leaf_node_count": 3,
+                  "leaf_shallow_bytes": 768,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<context> > object<property> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 13,
+                  "depth_min": 13,
+                  "leaf_node_count": 3,
+                  "leaf_shallow_bytes": 680,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > ... > object<property> > object<element> > sliced string<property> > string<internal>"
+                }
+              ]
+            },
+            "syntax_highlighted_row": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 0,
+                  "21_to_50": 0,
+                  "6_to_10": 39,
+                  "gt_50": 0,
+                  "le_5": 0
+                },
+                "count": 39,
+                "max": 7,
+                "median": 6,
+                "min": 6
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 6,
+                  "depth_min": 6,
+                  "leaf_node_count": 38,
+                  "leaf_shallow_bytes": 1036992,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > string<element>"
+                },
+                {
+                  "depth_max": 7,
+                  "depth_min": 7,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 6504,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > concatenated string<element> > string<internal>"
+                }
+              ]
+            }
+          },
+          "depth": {
+            "buckets": {
+              "11_to_20": 94,
+              "21_to_50": 1,
+              "6_to_10": 50,
+              "gt_50": 0,
+              "le_5": 0
+            },
+            "count": 145,
+            "max": 24,
+            "median": 11,
+            "min": 6
+          },
+          "method": "shortest strong-edge path from snapshot root node 0; weak edges excluded",
+          "reachable_leaf_string_count": 145,
+          "shape_format": "sanitized node types and edge kinds only; property names, paths and values omitted; repeated steps run-length compressed; long shapes truncated",
+          "top_chain_shapes": [
+            {
+              "depth_max": 11,
+              "depth_min": 11,
+              "leaf_node_count": 75,
+              "leaf_shallow_bytes": 151368,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > object<internal> > object<property> > object<element> > object<property>x2 > string<property>"
+            },
+            {
+              "depth_max": 6,
+              "depth_min": 6,
+              "leaf_node_count": 44,
+              "leaf_shallow_bytes": 1044896,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > string<element>"
+            },
+            {
+              "depth_max": 14,
+              "depth_min": 14,
+              "leaf_node_count": 6,
+              "leaf_shallow_bytes": 619176,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<context> > object<property> > sliced string<element> > string<internal>"
+            },
+            {
+              "depth_max": 16,
+              "depth_min": 16,
+              "leaf_node_count": 5,
+              "leaf_shallow_bytes": 245048,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<property>x2 > array<internal> > sliced string<internal> > string<internal>"
+            },
+            {
+              "depth_max": 13,
+              "depth_min": 13,
+              "leaf_node_count": 3,
+              "leaf_shallow_bytes": 680,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > ... > object<property> > object<element> > sliced string<property> > string<internal>"
+            },
+            {
+              "depth_max": 7,
+              "depth_min": 7,
+              "leaf_node_count": 3,
+              "leaf_shallow_bytes": 144,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > sliced string<element> > string<internal>"
+            },
+            {
+              "depth_max": 12,
+              "depth_min": 12,
+              "leaf_node_count": 2,
+              "leaf_shallow_bytes": 100144,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > object<internal> > closure<property> > object<internal> > object<context> > object<property> > object<element> > string<property>"
+            },
+            {
+              "depth_max": 16,
+              "depth_min": 16,
+              "leaf_node_count": 1,
+              "leaf_shallow_bytes": 148800,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<shortcut> > object<property>x2 > sliced string<element> > string<internal>"
+            },
+            {
+              "depth_max": 10,
+              "depth_min": 10,
+              "leaf_node_count": 1,
+              "leaf_shallow_bytes": 50072,
+              "shape": "root > synthetic<element>x2 > object<internal> > object<property> > closure<element> > object<internal> > object<context> > closure<property> > object<internal> > string<context>"
+            },
+            {
+              "depth_max": 20,
+              "depth_min": 20,
+              "leaf_node_count": 1,
+              "leaf_shallow_bytes": 36032,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property>x2 > ... > object<internal> > object<context> > object<element> > string<property>"
+            }
+          ],
+          "unreachable_leaf_string_count": 0
+        },
+        "snapshot_meta": {
+          "edge_count": 4562799,
+          "edge_fields": 3,
+          "extra_native_bytes": 0,
+          "heap_self_size_total_bytes": 111998176,
+          "node_count": 905162,
+          "node_fields": 6,
+          "snapshot_string_cap_chars": 1024,
+          "strings_table_entries": 193529
+        },
+        "synthetic_attribution": {
+          "bounded_retention_neighborhood": {
+            "arrays_by_distance": {
+              "depth_1": {
+                "node_count": 9,
+                "shallow_bytes": 23864
+              },
+              "depth_2": {
+                "node_count": 215,
+                "shallow_bytes": 103648
+              },
+              "depth_3": {
+                "node_count": 322,
+                "shallow_bytes": 30248
+              }
+            },
+            "by_distance": {
+              "depth_0": {
+                "node_count": 145,
+                "shallow_bytes": 2414312
+              },
+              "depth_1": {
+                "node_count": 4065,
+                "shallow_bytes": 176032
+              },
+              "depth_2": {
+                "node_count": 1291,
+                "shallow_bytes": 165152
+              },
+              "depth_3": {
+                "node_count": 1464,
+                "shallow_bytes": 275160
+              }
+            },
+            "by_distance_node_type": {
+              "depth_0": {
+                "string": {
+                  "node_count": 145,
+                  "shallow_bytes": 2414312
+                }
+              },
+              "depth_1": {
+                "array": {
+                  "node_count": 9,
+                  "shallow_bytes": 23864
+                },
+                "concatenated string": {
+                  "node_count": 2,
+                  "shallow_bytes": 64
+                },
+                "hidden": {
+                  "node_count": 4,
+                  "shallow_bytes": 256
+                },
+                "object": {
+                  "node_count": 123,
+                  "shallow_bytes": 26184
+                },
+                "sliced string": {
+                  "node_count": 3927,
+                  "shallow_bytes": 125664
+                }
+              },
+              "depth_2": {
+                "array": {
+                  "node_count": 215,
+                  "shallow_bytes": 103648
+                },
+                "closure": {
+                  "node_count": 750,
+                  "shallow_bytes": 42120
+                },
+                "concatenated string": {
+                  "node_count": 1,
+                  "shallow_bytes": 32
+                },
+                "hidden": {
+                  "node_count": 1,
+                  "shallow_bytes": 232
+                },
+                "object": {
+                  "node_count": 324,
+                  "shallow_bytes": 19120
+                }
+              },
+              "depth_3": {
+                "array": {
+                  "node_count": 322,
+                  "shallow_bytes": 30248
+                },
+                "closure": {
+                  "node_count": 38,
+                  "shallow_bytes": 1944
+                },
+                "concatenated string": {
+                  "node_count": 1,
+                  "shallow_bytes": 32
+                },
+                "hidden": {
+                  "node_count": 34,
+                  "shallow_bytes": 2752
+                },
+                "object": {
+                  "node_count": 1069,
+                  "shallow_bytes": 240184
+                }
+              }
+            },
+            "max_depth": 3,
+            "node_count": 6965,
+            "shallow_bytes": 3030656
+          },
+          "category_scope_note": "strings=synthetic leaf string nodes with raw or marker form; syntax_rows=ANSI syntax, rendered or marker row strings plus derived slice or concatenation fragments; arrays=array nodes in bounded <=3-edge strong retention neighborhood; other=other non-string nodes in that neighborhood",
+          "derived_string_fragments": {
+            "by_node_type": {
+              "concatenated string": {
+                "node_count": 19,
+                "shallow_bytes": 608
+              },
+              "sliced string": {
+                "node_count": 3927,
+                "shallow_bytes": 125664
+              }
+            },
+            "dedup_potential": "unknown_snapshot_omits_slice_offsets",
+            "node_count": 3946,
+            "retains_synthetic_parent": true,
+            "retention_meaning": "sliced and concatenated V8 string fragments retain their parent string",
+            "shallow_bytes": 126272
+          },
+          "direct_parent_node_types": {
+            "array": {
+              "edge_count": 93,
+              "unique_parent_count": 9,
+              "unique_parent_shallow_bytes": 23864
+            },
+            "concatenated string": {
+              "edge_count": 2,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 64
+            },
+            "hidden": {
+              "edge_count": 4,
+              "unique_parent_count": 4,
+              "unique_parent_shallow_bytes": 256
+            },
+            "object": {
+              "edge_count": 171,
+              "unique_parent_count": 123,
+              "unique_parent_shallow_bytes": 26184
+            },
+            "sliced string": {
+              "edge_count": 3927,
+              "unique_parent_count": 3927,
+              "unique_parent_shallow_bytes": 125664
+            }
+          },
+          "direct_parent_object_roles": {
+            "message_content_holder": {
+              "edge_count": 19,
+              "unique_parent_count": 19,
+              "unique_parent_shallow_bytes": 1480
+            },
+            "other_object_holder": {
+              "edge_count": 18,
+              "unique_parent_count": 18,
+              "unique_parent_shallow_bytes": 20648
+            },
+            "render_children_holder": {
+              "edge_count": 2,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 112
+            },
+            "session_or_message_holder": {
+              "edge_count": 5,
+              "unique_parent_count": 5,
+              "unique_parent_shallow_bytes": 464
+            },
+            "sse_delta_holder": {
+              "edge_count": 75,
+              "unique_parent_count": 75,
+              "unique_parent_shallow_bytes": 3000
+            },
+            "ui_state_holder": {
+              "edge_count": 4,
+              "unique_parent_count": 4,
+              "unique_parent_shallow_bytes": 480
+            }
+          },
+          "direct_retainers_of_derived_fragments": {
+            "array|internal|internal_named": {
+              "edge_count": 9203,
+              "unique_parent_count": 210,
+              "unique_parent_shallow_bytes": 125856
+            },
+            "concatenated string|internal|concat_component_edge": {
+              "edge_count": 17,
+              "unique_parent_count": 17,
+              "unique_parent_shallow_bytes": 544
+            },
+            "hidden|hidden|indexed": {
+              "edge_count": 1,
+              "unique_parent_count": 1,
+              "unique_parent_shallow_bytes": 88
+            },
+            "object|element|indexed": {
+              "edge_count": 9001,
+              "unique_parent_count": 208,
+              "unique_parent_shallow_bytes": 6656
+            },
+            "object|property|message_content": {
+              "edge_count": 3,
+              "unique_parent_count": 3,
+              "unique_parent_shallow_bytes": 120
+            },
+            "object|property|other_named_property": {
+              "edge_count": 7,
+              "unique_parent_count": 6,
+              "unique_parent_shallow_bytes": 696
+            },
+            "object|property|render_children": {
+              "edge_count": 2,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 112
+            },
+            "object|property|session_or_message_meta": {
+              "edge_count": 1,
+              "unique_parent_count": 1,
+              "unique_parent_shallow_bytes": 56
+            }
+          },
+          "direct_retainers_of_leaf_strings": {
+            "array|internal|internal_named": {
+              "edge_count": 93,
+              "unique_parent_count": 9,
+              "unique_parent_shallow_bytes": 23864
+            },
+            "concatenated string|internal|concat_component_edge": {
+              "edge_count": 2,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 64
+            },
+            "hidden|hidden|indexed": {
+              "edge_count": 4,
+              "unique_parent_count": 4,
+              "unique_parent_shallow_bytes": 256
+            },
+            "object|context|context_slot": {
+              "edge_count": 10,
+              "unique_parent_count": 9,
+              "unique_parent_shallow_bytes": 20360
+            },
+            "object|element|indexed": {
+              "edge_count": 52,
+              "unique_parent_count": 8,
+              "unique_parent_shallow_bytes": 256
+            },
+            "object|property|message_content": {
+              "edge_count": 19,
+              "unique_parent_count": 19,
+              "unique_parent_shallow_bytes": 1480
+            },
+            "object|property|other_named_property": {
+              "edge_count": 3,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 320
+            },
+            "object|property|render_children": {
+              "edge_count": 2,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 112
+            },
+            "object|property|session_or_message_meta": {
+              "edge_count": 5,
+              "unique_parent_count": 5,
+              "unique_parent_shallow_bytes": 464
+            },
+            "object|property|sse_delta_content": {
+              "edge_count": 75,
+              "unique_parent_count": 75,
+              "unique_parent_shallow_bytes": 3000
+            },
+            "object|property|ui_state": {
+              "edge_count": 5,
+              "unique_parent_count": 3,
+              "unique_parent_shallow_bytes": 192
+            },
+            "sliced string|internal|slice_parent_edge": {
+              "edge_count": 3927,
+              "unique_parent_count": 3927,
+              "unique_parent_shallow_bytes": 125664
+            }
+          },
+          "leaf_direct_edges_by_category": {
+            "context|context_slot": {
+              "edge_count": 10
+            },
+            "element|indexed": {
+              "edge_count": 9053
+            },
+            "hidden|indexed": {
+              "edge_count": 5
+            },
+            "internal|concat_component_edge": {
+              "edge_count": 19
+            },
+            "internal|internal_named": {
+              "edge_count": 9296
+            },
+            "internal|slice_parent_edge": {
+              "edge_count": 3927
+            },
+            "property|message_content": {
+              "edge_count": 22
+            },
+            "property|other_named_property": {
+              "edge_count": 10
+            },
+            "property|render_children": {
+              "edge_count": 4
+            },
+            "property|session_or_message_meta": {
+              "edge_count": 6
+            },
+            "property|sse_delta_content": {
+              "edge_count": 75
+            },
+            "property|ui_state": {
+              "edge_count": 5
+            }
+          },
+          "leaf_strings": {
+            "by_content_form": {
+              "plain_prompt_marker": {
+                "node_count": 8,
+                "observed_serialized_chars_sum": 225,
+                "shallow_bytes": 368,
+                "snapshot_truncated_nodes": 0
+              },
+              "raw_reply_content": {
+                "node_count": 79,
+                "observed_serialized_chars_sum": 80536,
+                "shallow_bytes": 337616,
+                "snapshot_truncated_nodes": 76
+              },
+              "rendered_bullet_row": {
+                "node_count": 10,
+                "observed_serialized_chars_sum": 10240,
+                "shallow_bytes": 1023624,
+                "snapshot_truncated_nodes": 10
+              },
+              "rendered_prompt_row": {
+                "node_count": 9,
+                "observed_serialized_chars_sum": 2998,
+                "shallow_bytes": 9208,
+                "snapshot_truncated_nodes": 1
+              },
+              "syntax_highlighted_row": {
+                "node_count": 39,
+                "observed_serialized_chars_sum": 39936,
+                "shallow_bytes": 1043496,
+                "snapshot_truncated_nodes": 39
+              }
+            },
+            "by_node_type": {
+              "string": {
+                "node_count": 145,
+                "shallow_bytes": 2414312
+              }
+            },
+            "node_count": 145,
+            "shallow_bytes": 2414312
+          }
+        },
+        "synthetic_detection": {
+          "content_forms": {
+            "plain_prompt_marker": {
+              "node_count": 8,
+              "observed_serialized_chars_sum": 225,
+              "shallow_bytes": 368,
+              "snapshot_truncated_nodes": 0
+            },
+            "raw_reply_content": {
+              "node_count": 79,
+              "observed_serialized_chars_sum": 80536,
+              "shallow_bytes": 337616,
+              "snapshot_truncated_nodes": 76
+            },
+            "rendered_bullet_row": {
+              "node_count": 10,
+              "observed_serialized_chars_sum": 10240,
+              "shallow_bytes": 1023624,
+              "snapshot_truncated_nodes": 10
+            },
+            "rendered_prompt_row": {
+              "node_count": 9,
+              "observed_serialized_chars_sum": 2998,
+              "shallow_bytes": 9208,
+              "snapshot_truncated_nodes": 1
+            },
+            "syntax_highlighted_row": {
+              "node_count": 39,
+              "observed_serialized_chars_sum": 39936,
+              "shallow_bytes": 1043496,
+              "snapshot_truncated_nodes": 39
+            }
+          },
+          "leaf_string_node_count": 145,
+          "leaf_string_repr_by_node_type": {
+            "string": {
+              "node_count": 145,
+              "shallow_bytes": 2414312
+            }
+          },
+          "leaf_string_shallow_bytes": 2414312,
+          "leaf_truncated_node_count": 126,
+          "leaf_truncated_shallow_bytes": 2407704,
+          "marker_family_node_counts": {
+            "prompt_marker_pattern": 17,
+            "reply_marker_pattern": 0,
+            "row_identifier_pattern": 128
+          },
+          "signature_basis": "unique synthetic workload tokens only; no raw content retained in output"
+        }
+      },
+      "hook_stats": {
+        "after": {
+          "array_buffers": 587895,
+          "external": 41473196,
+          "external_memory": 41473196,
+          "heap_size_limit": 4496293888,
+          "heap_used": 70494328,
+          "malloced_memory": 2130000,
+          "number_of_detached_contexts": 0,
+          "number_of_native_contexts": 1,
+          "rss": 650878976,
+          "total_heap_size": 74551296,
+          "total_physical_size": 73650176,
+          "used_heap_size": 70493320
+        },
+        "before": {
+          "array_buffers": 587909,
+          "external": 41479849,
+          "external_memory": 41479849,
+          "heap_size_limit": 4496293888,
+          "heap_used": 156078960,
+          "malloced_memory": 2130000,
+          "number_of_detached_contexts": 0,
+          "number_of_native_contexts": 1,
+          "peak_malloced_memory": 64609696,
+          "rss": 451739648,
+          "total_available_size": 4339607368,
+          "total_global_handles_size": 237568,
+          "total_heap_size": 250105856,
+          "total_heap_size_executable": 7352320,
+          "total_physical_size": 250318848,
+          "used_global_handles_size": 196384,
+          "used_heap_size": 156078568
+        },
+        "error_code": null,
+        "get_heap_statistics_called": true,
+        "guard": {
+          "max_heap_bytes": 2147483648,
+          "max_rss_bytes": 4294967296
+        },
+        "guard_triggered": false,
+        "ok": true,
+        "pid_matches_terminal_child": true,
+        "profile_host": "embedded ozma-js terminal child",
+        "snapshot_bytes": 89650985,
+        "turn": 3,
+        "write_elapsed_ms": 1982,
+        "write_heap_snapshot_called": true
+      },
+      "parent_snapshot_wait_s": 2.009,
+      "process_memory_after_snapshot": {
+        "roles": {
+          "launcher": {
+            "process_count": 1,
+            "pss_anon_kib": 12832,
+            "pss_file_kib": 3648,
+            "pss_kib": 16480,
+            "pss_shmem_kib": 0,
+            "rss_kib": 57336
+          },
+          "other_process": {
+            "process_count": 0,
+            "pss_anon_kib": 0,
+            "pss_file_kib": 0,
+            "pss_kib": 0,
+            "pss_shmem_kib": 0,
+            "rss_kib": 0
+          },
+          "terminal_child": {
+            "process_count": 1,
+            "pss_anon_kib": 546676,
+            "pss_file_kib": 13353,
+            "pss_kib": 560029,
+            "pss_shmem_kib": 0,
+            "rss_kib": 638820
+          }
+        },
+        "tree": {
+          "process_count": 2,
+          "pss_anon_kib": 559508,
+          "pss_file_kib": 17001,
+          "pss_kib": 576509,
+          "pss_shmem_kib": 0,
+          "rss_kib": 696156
+        }
+      },
+      "process_memory_before_snapshot": {
+        "roles": {
+          "launcher": {
+            "process_count": 1,
+            "pss_anon_kib": 12832,
+            "pss_file_kib": 3649,
+            "pss_kib": 16481,
+            "pss_shmem_kib": 0,
+            "rss_kib": 57336
+          },
+          "other_process": {
+            "process_count": 0,
+            "pss_anon_kib": 0,
+            "pss_file_kib": 0,
+            "pss_kib": 0,
+            "pss_shmem_kib": 0,
+            "rss_kib": 0
+          },
+          "terminal_child": {
+            "process_count": 1,
+            "pss_anon_kib": 354244,
+            "pss_file_kib": 11586,
+            "pss_kib": 365830,
+            "pss_shmem_kib": 0,
+            "rss_kib": 445304
+          }
+        },
+        "tree": {
+          "process_count": 2,
+          "pss_anon_kib": 367076,
+          "pss_file_kib": 15235,
+          "pss_kib": 382311,
+          "pss_shmem_kib": 0,
+          "rss_kib": 502640
+        }
+      },
+      "raw_snapshot_deleted_after_parse": true,
+      "snapshot_bytes": 89650985,
+      "snapshot_file_mode_private": true
+    },
+    {
+      "boundary_turn": 30,
+      "heap_analysis": {
+        "attribution_categories_disjoint": {
+          "arrays": {
+            "by_node_type": {
+              "array": {
+                "node_count": 601,
+                "shallow_bytes": 538104
+              }
+            },
+            "node_count": 601,
+            "shallow_bytes": 538104
+          },
+          "other": {
+            "by_node_type": {
+              "closure": {
+                "node_count": 788,
+                "shallow_bytes": 44064
+              },
+              "hidden": {
+                "node_count": 93,
+                "shallow_bytes": 6048
+              },
+              "object": {
+                "node_count": 3867,
+                "shallow_bytes": 414832
+              }
+            },
+            "node_count": 4748,
+            "shallow_bytes": 464944
+          },
+          "strings": {
+            "by_node_type": {
+              "string": {
+                "node_count": 842,
+                "shallow_bytes": 3100920
+              }
+            },
+            "node_count": 842,
+            "shallow_bytes": 3100920
+          },
+          "syntax_rows": {
+            "by_node_type": {
+              "concatenated string": {
+                "node_count": 27,
+                "shallow_bytes": 864
+              },
+              "sliced string": {
+                "node_count": 31139,
+                "shallow_bytes": 996448
+              },
+              "string": {
+                "node_count": 526,
+                "shallow_bytes": 17900104
+              }
+            },
+            "node_count": 31692,
+            "shallow_bytes": 18897416
+          }
+        },
+        "boundary_turn": 30,
+        "dedup_potential": {
+          "classes": {
+            "exact_duplicate_untruncated": {
+              "extra_copies_upper_bound": 1,
+              "extra_copy_shallow_bytes_upper_bound": 48,
+              "group_count": 1,
+              "node_count": 2,
+              "shallow_bytes": 96
+            },
+            "possible_duplicate_truncated_unverified": {
+              "extra_copies_upper_bound": 207,
+              "extra_copy_shallow_bytes_upper_bound": 12061816,
+              "group_count": 62,
+              "node_count": 269,
+              "shallow_bytes": 12210800
+            },
+            "unique_singleton_truncated_unverified": {
+              "extra_copies_upper_bound": 0,
+              "extra_copy_shallow_bytes_upper_bound": 0,
+              "group_count": 966,
+              "node_count": 966,
+              "shallow_bytes": 8761456
+            },
+            "unique_singleton_untruncated": {
+              "extra_copies_upper_bound": 0,
+              "extra_copy_shallow_bytes_upper_bound": 0,
+              "group_count": 131,
+              "node_count": 131,
+              "shallow_bytes": 28672
+            }
+          },
+          "limitations": [
+            "raw snapshot string entries are capped or truncated; long strings sharing a prefix can be conflated by the snapshot serializer",
+            "truncated duplicate identity cannot be verified from the snapshot; counts are observed upper bounds only",
+            "V8 owns string storage and live references cannot be evicted by the runner",
+            "deduplicating strings would require engine-level representation changes and is not a shadow-copy memory saving",
+            "sliced or concatenated fragments retain parent strings; their shallow bytes are not reclaimable without parent lifetime changes"
+          ],
+          "observed_extra_copy_shallow_bytes_upper_bound": 12061864,
+          "snapshot_string_cap_chars": 1024,
+          "snapshot_string_table_entries_with_leaf_nodes": 1160,
+          "truncated_group_count": 1028,
+          "truncated_nodes": {
+            "node_count": 1235,
+            "shallow_bytes": 20972256
+          },
+          "untruncated_group_count": 132,
+          "untruncated_nodes": {
+            "node_count": 133,
+            "shallow_bytes": 28768
+          },
+          "validated_memory_savings": false
+        },
+        "heap_overview": {
+          "edges_to_synthetic_weak_count": 0,
+          "node_type_counts_and_shallow_bytes": {
+            "array": {
+              "node_count": 24738,
+              "shallow_bytes": 9031504
+            },
+            "bigint": {
+              "node_count": 28,
+              "shallow_bytes": 648
+            },
+            "closure": {
+              "node_count": 286181,
+              "shallow_bytes": 14823312
+            },
+            "code": {
+              "node_count": 181373,
+              "shallow_bytes": 22445480
+            },
+            "concatenated string": {
+              "node_count": 41049,
+              "shallow_bytes": 1313568
+            },
+            "hidden": {
+              "node_count": 53153,
+              "shallow_bytes": 2574784
+            },
+            "native": {
+              "node_count": 344,
+              "shallow_bytes": 17461753
+            },
+            "number": {
+              "node_count": 3073,
+              "shallow_bytes": 49024
+            },
+            "object": {
+              "node_count": 138421,
+              "shallow_bytes": 8230824
+            },
+            "object shape": {
+              "node_count": 45607,
+              "shallow_bytes": 4433832
+            },
+            "regexp": {
+              "node_count": 4035,
+              "shallow_bytes": 225960
+            },
+            "sliced string": {
+              "node_count": 32685,
+              "shallow_bytes": 1045920
+            },
+            "string": {
+              "node_count": 106633,
+              "shallow_bytes": 51776975
+            },
+            "symbol": {
+              "node_count": 1105,
+              "shallow_bytes": 26136
+            },
+            "synthetic": {
+              "node_count": 33,
+              "shallow_bytes": 2872
+            }
+          },
+          "weak_edges_excluded_from_retention": true
+        },
+        "ownership_limitations": {
+          "external_allocations_separate": true,
+          "launcher_process_separate": true,
+          "live_js_objects_cannot_be_evicted": true,
+          "native_backing_ownership_established": false,
+          "profiling_perturbs_heap_and_is_not_timing": true,
+          "shadow_copy_is_not_memory_saving": true,
+          "shared_file_backed_pages_excluded": true,
+          "snapshot_scope": "V8 JS heap shallow self_size of one terminal child process snapshot",
+          "stop_reason_code": "native_backing_ownership_not_established",
+          "stop_scope": "native JS-heap eviction not attempted; attribution and dedup-potential analysis only",
+          "synthetic_workload_only": true
+        },
+        "parser": "j12-heap-parser-v1",
+        "retention_chains": {
+          "by_content_form": {
+            "plain_prompt_marker": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 0,
+                  "21_to_50": 1,
+                  "6_to_10": 60,
+                  "gt_50": 0,
+                  "le_5": 0
+                },
+                "count": 61,
+                "max": 24,
+                "median": 7,
+                "min": 6
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 7,
+                  "depth_min": 7,
+                  "leaf_node_count": 29,
+                  "leaf_shallow_bytes": 1392,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 6,
+                  "depth_min": 6,
+                  "leaf_node_count": 29,
+                  "leaf_shallow_bytes": 1392,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > string<element>"
+                },
+                {
+                  "depth_max": 8,
+                  "depth_min": 8,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 48,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > closure<context> > object<property>x3 > string<property>"
+                },
+                {
+                  "depth_max": 7,
+                  "depth_min": 7,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 48,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > concatenated string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 24,
+                  "depth_min": 24,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 32,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > concatenated string<property> > concatenated string<internal>x17 > string<internal>"
+                }
+              ]
+            },
+            "raw_reply_content": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 781,
+                  "21_to_50": 0,
+                  "6_to_10": 0,
+                  "gt_50": 0,
+                  "le_5": 0
+                },
+                "count": 781,
+                "max": 20,
+                "median": 11,
+                "min": 11
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 11,
+                  "depth_min": 11,
+                  "leaf_node_count": 750,
+                  "leaf_shallow_bytes": 1533680,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > object<internal> > object<property> > object<element> > object<property>x2 > string<property>"
+                },
+                {
+                  "depth_max": 12,
+                  "depth_min": 12,
+                  "leaf_node_count": 29,
+                  "leaf_shallow_bytes": 1471088,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > object<internal> > closure<property> > object<internal> > object<context> > object<property> > object<element> > string<property>"
+                },
+                {
+                  "depth_max": 11,
+                  "depth_min": 11,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 51072,
+                  "shape": "root > synthetic<element>x2 > object<internal> > object<property>x2 > closure<element> > object<internal> > object<context> > closure<property> > object<internal> > string<context>"
+                },
+                {
+                  "depth_max": 20,
+                  "depth_min": 20,
+                  "leaf_node_count": 1,
+                  "leaf_shallow_bytes": 42168,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property>x2 > ... > object<internal> > object<context> > object<element> > string<property>"
+                }
+              ]
+            },
+            "rendered_bullet_row": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 18,
+                  "21_to_50": 0,
+                  "6_to_10": 0,
+                  "gt_50": 19,
+                  "le_5": 0
+                },
+                "count": 37,
+                "max": 264,
+                "median": 264,
+                "min": 14
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 264,
+                  "depth_min": 264,
+                  "leaf_node_count": 19,
+                  "leaf_shallow_bytes": 3944584,
+                  "shape": "root > synthetic<element>x2 > object<internal> > object<property>x2 > closure<property> > object<internal>x2 > ... > object<internal> > object<property> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 19,
+                  "depth_min": 19,
+                  "leaf_node_count": 6,
+                  "leaf_shallow_bytes": 1042048,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<internal>x2 > object<context> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 14,
+                  "depth_min": 14,
+                  "leaf_node_count": 5,
+                  "leaf_shallow_bytes": 1040680,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<context> > object<property> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 16,
+                  "depth_min": 16,
+                  "leaf_node_count": 5,
+                  "leaf_shallow_bytes": 275008,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<property>x2 > array<internal> > sliced string<internal> > string<internal>"
+                },
+                {
+                  "depth_max": 16,
+                  "depth_min": 16,
+                  "leaf_node_count": 2,
+                  "leaf_shallow_bytes": 380344,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<shortcut> > object<property>x2 > sliced string<element> > string<internal>"
+                }
+              ]
+            },
+            "rendered_prompt_row": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 40,
+                  "21_to_50": 0,
+                  "6_to_10": 25,
+                  "gt_50": 20,
+                  "le_5": 0
+                },
+                "count": 85,
+                "max": 264,
+                "median": 13,
+                "min": 6
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 13,
+                  "depth_min": 13,
+                  "leaf_node_count": 30,
+                  "leaf_shallow_bytes": 6944,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > ... > object<property> > object<element> > sliced string<property> > string<internal>"
+                },
+                {
+                  "depth_max": 6,
+                  "depth_min": 6,
+                  "leaf_node_count": 25,
+                  "leaf_shallow_bytes": 133296,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > string<element>"
+                },
+                {
+                  "depth_max": 264,
+                  "depth_min": 264,
+                  "leaf_node_count": 20,
+                  "leaf_shallow_bytes": 5120,
+                  "shape": "root > synthetic<element>x2 > object<internal> > object<property>x2 > closure<property> > object<internal>x2 > ... > object<internal> > object<property> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 19,
+                  "depth_min": 19,
+                  "leaf_node_count": 5,
+                  "leaf_shallow_bytes": 1280,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<internal>x2 > object<context> > sliced string<element> > string<internal>"
+                },
+                {
+                  "depth_max": 14,
+                  "depth_min": 14,
+                  "leaf_node_count": 4,
+                  "leaf_shallow_bytes": 1024,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<context> > object<property> > sliced string<element> > string<internal>"
+                }
+              ]
+            },
+            "syntax_highlighted_row": {
+              "depth": {
+                "buckets": {
+                  "11_to_20": 0,
+                  "21_to_50": 0,
+                  "6_to_10": 404,
+                  "gt_50": 0,
+                  "le_5": 0
+                },
+                "count": 404,
+                "max": 7,
+                "median": 6,
+                "min": 6
+              },
+              "top_shapes": [
+                {
+                  "depth_max": 6,
+                  "depth_min": 6,
+                  "leaf_node_count": 396,
+                  "leaf_shallow_bytes": 11016016,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > string<element>"
+                },
+                {
+                  "depth_max": 7,
+                  "depth_min": 7,
+                  "leaf_node_count": 8,
+                  "leaf_shallow_bytes": 53504,
+                  "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > concatenated string<element> > string<internal>"
+                }
+              ]
+            }
+          },
+          "depth": {
+            "buckets": {
+              "11_to_20": 839,
+              "21_to_50": 1,
+              "6_to_10": 489,
+              "gt_50": 39,
+              "le_5": 0
+            },
+            "count": 1368,
+            "max": 264,
+            "median": 11,
+            "min": 6
+          },
+          "method": "shortest strong-edge path from snapshot root node 0; weak edges excluded",
+          "reachable_leaf_string_count": 1368,
+          "shape_format": "sanitized node types and edge kinds only; property names, paths and values omitted; repeated steps run-length compressed; long shapes truncated",
+          "top_chain_shapes": [
+            {
+              "depth_max": 11,
+              "depth_min": 11,
+              "leaf_node_count": 750,
+              "leaf_shallow_bytes": 1533680,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > object<internal> > object<property> > object<element> > object<property>x2 > string<property>"
+            },
+            {
+              "depth_max": 6,
+              "depth_min": 6,
+              "leaf_node_count": 450,
+              "leaf_shallow_bytes": 11150704,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > string<element>"
+            },
+            {
+              "depth_max": 264,
+              "depth_min": 264,
+              "leaf_node_count": 39,
+              "leaf_shallow_bytes": 3949704,
+              "shape": "root > synthetic<element>x2 > object<internal> > object<property>x2 > closure<property> > object<internal>x2 > ... > object<internal> > object<property> > sliced string<element> > string<internal>"
+            },
+            {
+              "depth_max": 13,
+              "depth_min": 13,
+              "leaf_node_count": 30,
+              "leaf_shallow_bytes": 6944,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > ... > object<property> > object<element> > sliced string<property> > string<internal>"
+            },
+            {
+              "depth_max": 12,
+              "depth_min": 12,
+              "leaf_node_count": 29,
+              "leaf_shallow_bytes": 1471088,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > array<internal> > object<internal> > closure<property> > object<internal> > object<context> > object<property> > object<element> > string<property>"
+            },
+            {
+              "depth_max": 7,
+              "depth_min": 7,
+              "leaf_node_count": 29,
+              "leaf_shallow_bytes": 1392,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > sliced string<element> > string<internal>"
+            },
+            {
+              "depth_max": 19,
+              "depth_min": 19,
+              "leaf_node_count": 11,
+              "leaf_shallow_bytes": 1043328,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<internal>x2 > object<context> > sliced string<element> > string<internal>"
+            },
+            {
+              "depth_max": 14,
+              "depth_min": 14,
+              "leaf_node_count": 9,
+              "leaf_shallow_bytes": 1041704,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<context> > object<property> > sliced string<element> > string<internal>"
+            },
+            {
+              "depth_max": 7,
+              "depth_min": 7,
+              "leaf_node_count": 9,
+              "leaf_shallow_bytes": 53552,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > concatenated string<element> > string<internal>"
+            },
+            {
+              "depth_max": 16,
+              "depth_min": 16,
+              "leaf_node_count": 5,
+              "leaf_shallow_bytes": 275008,
+              "shape": "root > object<shortcut> > closure<property> > object<internal> > object<context> > object<property> > ... > object<property>x2 > array<internal> > sliced string<internal> > string<internal>"
+            }
+          ],
+          "unreachable_leaf_string_count": 0
+        },
+        "snapshot_meta": {
+          "edge_count": 4614798,
+          "edge_fields": 3,
+          "extra_native_bytes": 0,
+          "heap_self_size_total_bytes": 133442592,
+          "node_count": 918458,
+          "node_fields": 6,
+          "snapshot_string_cap_chars": 1024,
+          "strings_table_entries": 194931
+        },
+        "synthetic_attribution": {
+          "bounded_retention_neighborhood": {
+            "arrays_by_distance": {
+              "depth_1": {
+                "node_count": 9,
+                "shallow_bytes": 45792
+              },
+              "depth_2": {
+                "node_count": 270,
+                "shallow_bytes": 460384
+              },
+              "depth_3": {
+                "node_count": 322,
+                "shallow_bytes": 31928
+              }
+            },
+            "by_distance": {
+              "depth_0": {
+                "node_count": 1368,
+                "shallow_bytes": 21001024
+              },
+              "depth_1": {
+                "node_count": 32147,
+                "shallow_bytes": 1110304
+              },
+              "depth_2": {
+                "node_count": 2158,
+                "shallow_bytes": 583136
+              },
+              "depth_3": {
+                "node_count": 2195,
+                "shallow_bytes": 306440
+              }
+            },
+            "by_distance_node_type": {
+              "depth_0": {
+                "string": {
+                  "node_count": 1368,
+                  "shallow_bytes": 21001024
+                }
+              },
+              "depth_1": {
+                "array": {
+                  "node_count": 9,
+                  "shallow_bytes": 45792
+                },
+                "concatenated string": {
+                  "node_count": 10,
+                  "shallow_bytes": 320
+                },
+                "hidden": {
+                  "node_count": 31,
+                  "shallow_bytes": 1984
+                },
+                "object": {
+                  "node_count": 958,
+                  "shallow_bytes": 65760
+                },
+                "sliced string": {
+                  "node_count": 31139,
+                  "shallow_bytes": 996448
+                }
+              },
+              "depth_2": {
+                "array": {
+                  "node_count": 270,
+                  "shallow_bytes": 460384
+                },
+                "closure": {
+                  "node_count": 750,
+                  "shallow_bytes": 42120
+                },
+                "concatenated string": {
+                  "node_count": 1,
+                  "shallow_bytes": 32
+                },
+                "hidden": {
+                  "node_count": 1,
+                  "shallow_bytes": 232
+                },
+                "object": {
+                  "node_count": 1136,
+                  "shallow_bytes": 80368
+                }
+              },
+              "depth_3": {
+                "array": {
+                  "node_count": 322,
+                  "shallow_bytes": 31928
+                },
+                "closure": {
+                  "node_count": 38,
+                  "shallow_bytes": 1944
+                },
+                "concatenated string": {
+                  "node_count": 1,
+                  "shallow_bytes": 32
+                },
+                "hidden": {
+                  "node_count": 61,
+                  "shallow_bytes": 3832
+                },
+                "object": {
+                  "node_count": 1773,
+                  "shallow_bytes": 268704
+                }
+              }
+            },
+            "max_depth": 3,
+            "node_count": 37868,
+            "shallow_bytes": 23000904
+          },
+          "category_scope_note": "strings=synthetic leaf string nodes with raw or marker form; syntax_rows=ANSI syntax, rendered or marker row strings plus derived slice or concatenation fragments; arrays=array nodes in bounded <=3-edge strong retention neighborhood; other=other non-string nodes in that neighborhood",
+          "derived_string_fragments": {
+            "by_node_type": {
+              "concatenated string": {
+                "node_count": 27,
+                "shallow_bytes": 864
+              },
+              "sliced string": {
+                "node_count": 31139,
+                "shallow_bytes": 996448
+              }
+            },
+            "dedup_potential": "unknown_snapshot_omits_slice_offsets",
+            "node_count": 31166,
+            "retains_synthetic_parent": true,
+            "retention_meaning": "sliced and concatenated V8 string fragments retain their parent string",
+            "shallow_bytes": 997312
+          },
+          "direct_parent_node_types": {
+            "array": {
+              "edge_count": 907,
+              "unique_parent_count": 9,
+              "unique_parent_shallow_bytes": 45792
+            },
+            "concatenated string": {
+              "edge_count": 10,
+              "unique_parent_count": 10,
+              "unique_parent_shallow_bytes": 320
+            },
+            "hidden": {
+              "edge_count": 31,
+              "unique_parent_count": 31,
+              "unique_parent_shallow_bytes": 1984
+            },
+            "object": {
+              "edge_count": 1439,
+              "unique_parent_count": 958,
+              "unique_parent_shallow_bytes": 65760
+            },
+            "sliced string": {
+              "edge_count": 31139,
+              "unique_parent_count": 31139,
+              "unique_parent_shallow_bytes": 996448
+            }
+          },
+          "direct_parent_object_roles": {
+            "message_content_holder": {
+              "edge_count": 179,
+              "unique_parent_count": 179,
+              "unique_parent_shallow_bytes": 14056
+            },
+            "other_object_holder": {
+              "edge_count": 18,
+              "unique_parent_count": 18,
+              "unique_parent_shallow_bytes": 20648
+            },
+            "render_children_holder": {
+              "edge_count": 2,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 112
+            },
+            "session_or_message_holder": {
+              "edge_count": 5,
+              "unique_parent_count": 5,
+              "unique_parent_shallow_bytes": 464
+            },
+            "sse_delta_holder": {
+              "edge_count": 750,
+              "unique_parent_count": 750,
+              "unique_parent_shallow_bytes": 30000
+            },
+            "ui_state_holder": {
+              "edge_count": 4,
+              "unique_parent_count": 4,
+              "unique_parent_shallow_bytes": 480
+            }
+          },
+          "direct_retainers_of_derived_fragments": {
+            "array|internal|internal_named": {
+              "edge_count": 45545,
+              "unique_parent_count": 267,
+              "unique_parent_shallow_bytes": 499672
+            },
+            "concatenated string|internal|concat_component_edge": {
+              "edge_count": 17,
+              "unique_parent_count": 17,
+              "unique_parent_shallow_bytes": 544
+            },
+            "hidden|hidden|indexed": {
+              "edge_count": 1,
+              "unique_parent_count": 1,
+              "unique_parent_shallow_bytes": 88
+            },
+            "object|element|indexed": {
+              "edge_count": 45310,
+              "unique_parent_count": 265,
+              "unique_parent_shallow_bytes": 8480
+            },
+            "object|property|message_content": {
+              "edge_count": 32,
+              "unique_parent_count": 32,
+              "unique_parent_shallow_bytes": 1368
+            },
+            "object|property|other_named_property": {
+              "edge_count": 34,
+              "unique_parent_count": 33,
+              "unique_parent_shallow_bytes": 3504
+            },
+            "object|property|render_children": {
+              "edge_count": 2,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 112
+            },
+            "object|property|session_or_message_meta": {
+              "edge_count": 1,
+              "unique_parent_count": 1,
+              "unique_parent_shallow_bytes": 56
+            }
+          },
+          "direct_retainers_of_leaf_strings": {
+            "array|internal|internal_named": {
+              "edge_count": 907,
+              "unique_parent_count": 9,
+              "unique_parent_shallow_bytes": 45792
+            },
+            "concatenated string|internal|concat_component_edge": {
+              "edge_count": 10,
+              "unique_parent_count": 10,
+              "unique_parent_shallow_bytes": 320
+            },
+            "hidden|hidden|indexed": {
+              "edge_count": 31,
+              "unique_parent_count": 31,
+              "unique_parent_shallow_bytes": 1984
+            },
+            "object|context|context_slot": {
+              "edge_count": 10,
+              "unique_parent_count": 9,
+              "unique_parent_shallow_bytes": 20360
+            },
+            "object|element|indexed": {
+              "edge_count": 485,
+              "unique_parent_count": 8,
+              "unique_parent_shallow_bytes": 256
+            },
+            "object|property|message_content": {
+              "edge_count": 179,
+              "unique_parent_count": 179,
+              "unique_parent_shallow_bytes": 14056
+            },
+            "object|property|other_named_property": {
+              "edge_count": 3,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 320
+            },
+            "object|property|render_children": {
+              "edge_count": 2,
+              "unique_parent_count": 2,
+              "unique_parent_shallow_bytes": 112
+            },
+            "object|property|session_or_message_meta": {
+              "edge_count": 5,
+              "unique_parent_count": 5,
+              "unique_parent_shallow_bytes": 464
+            },
+            "object|property|sse_delta_content": {
+              "edge_count": 750,
+              "unique_parent_count": 750,
+              "unique_parent_shallow_bytes": 30000
+            },
+            "object|property|ui_state": {
+              "edge_count": 5,
+              "unique_parent_count": 3,
+              "unique_parent_shallow_bytes": 192
+            },
+            "sliced string|internal|slice_parent_edge": {
+              "edge_count": 31139,
+              "unique_parent_count": 31139,
+              "unique_parent_shallow_bytes": 996448
+            }
+          },
+          "leaf_direct_edges_by_category": {
+            "context|context_slot": {
+              "edge_count": 10
+            },
+            "element|indexed": {
+              "edge_count": 45795
+            },
+            "hidden|indexed": {
+              "edge_count": 32
+            },
+            "internal|concat_component_edge": {
+              "edge_count": 27
+            },
+            "internal|internal_named": {
+              "edge_count": 46452
+            },
+            "internal|slice_parent_edge": {
+              "edge_count": 31139
+            },
+            "property|message_content": {
+              "edge_count": 211
+            },
+            "property|other_named_property": {
+              "edge_count": 37
+            },
+            "property|render_children": {
+              "edge_count": 4
+            },
+            "property|session_or_message_meta": {
+              "edge_count": 6
+            },
+            "property|sse_delta_content": {
+              "edge_count": 750
+            },
+            "property|ui_state": {
+              "edge_count": 5
+            }
+          },
+          "leaf_strings": {
+            "by_content_form": {
+              "plain_prompt_marker": {
+                "node_count": 61,
+                "observed_serialized_chars_sum": 1841,
+                "shallow_bytes": 2912,
+                "snapshot_truncated_nodes": 0
+              },
+              "raw_reply_content": {
+                "node_count": 781,
+                "observed_serialized_chars_sum": 798544,
+                "shallow_bytes": 3098008,
+                "snapshot_truncated_nodes": 771
+              },
+              "rendered_bullet_row": {
+                "node_count": 37,
+                "observed_serialized_chars_sum": 37888,
+                "shallow_bytes": 6682664,
+                "snapshot_truncated_nodes": 37
+              },
+              "rendered_prompt_row": {
+                "node_count": 85,
+                "observed_serialized_chars_sum": 34463,
+                "shallow_bytes": 147920,
+                "snapshot_truncated_nodes": 23
+              },
+              "syntax_highlighted_row": {
+                "node_count": 404,
+                "observed_serialized_chars_sum": 413696,
+                "shallow_bytes": 11069520,
+                "snapshot_truncated_nodes": 404
+              }
+            },
+            "by_node_type": {
+              "string": {
+                "node_count": 1368,
+                "shallow_bytes": 21001024
+              }
+            },
+            "node_count": 1368,
+            "shallow_bytes": 21001024
+          }
+        },
+        "synthetic_detection": {
+          "content_forms": {
+            "plain_prompt_marker": {
+              "node_count": 61,
+              "observed_serialized_chars_sum": 1841,
+              "shallow_bytes": 2912,
+              "snapshot_truncated_nodes": 0
+            },
+            "raw_reply_content": {
+              "node_count": 781,
+              "observed_serialized_chars_sum": 798544,
+              "shallow_bytes": 3098008,
+              "snapshot_truncated_nodes": 771
+            },
+            "rendered_bullet_row": {
+              "node_count": 37,
+              "observed_serialized_chars_sum": 37888,
+              "shallow_bytes": 6682664,
+              "snapshot_truncated_nodes": 37
+            },
+            "rendered_prompt_row": {
+              "node_count": 85,
+              "observed_serialized_chars_sum": 34463,
+              "shallow_bytes": 147920,
+              "snapshot_truncated_nodes": 23
+            },
+            "syntax_highlighted_row": {
+              "node_count": 404,
+              "observed_serialized_chars_sum": 413696,
+              "shallow_bytes": 11069520,
+              "snapshot_truncated_nodes": 404
+            }
+          },
+          "leaf_string_node_count": 1368,
+          "leaf_string_repr_by_node_type": {
+            "string": {
+              "node_count": 1368,
+              "shallow_bytes": 21001024
+            }
+          },
+          "leaf_string_shallow_bytes": 21001024,
+          "leaf_truncated_node_count": 1235,
+          "leaf_truncated_shallow_bytes": 20972256,
+          "marker_family_node_counts": {
+            "prompt_marker_pattern": 146,
+            "reply_marker_pattern": 0,
+            "row_identifier_pattern": 1222
+          },
+          "signature_basis": "unique synthetic workload tokens only; no raw content retained in output"
+        }
+      },
+      "hook_stats": {
+        "after": {
+          "array_buffers": 587895,
+          "external": 41473196,
+          "external_memory": 41473196,
+          "heap_size_limit": 4496293888,
+          "heap_used": 91938336,
+          "malloced_memory": 2130000,
+          "number_of_detached_contexts": 0,
+          "number_of_native_contexts": 1,
+          "rss": 738828288,
+          "total_heap_size": 97882112,
+          "total_physical_size": 96681984,
+          "used_heap_size": 91937736
+        },
+        "before": {
+          "array_buffers": 587895,
+          "external": 41473196,
+          "external_memory": 41473196,
+          "heap_size_limit": 4496293888,
+          "heap_used": 187788208,
+          "malloced_memory": 2130000,
+          "number_of_detached_contexts": 0,
+          "number_of_native_contexts": 1,
+          "peak_malloced_memory": 64609696,
+          "rss": 971341824,
+          "total_available_size": 4306809896,
+          "total_global_handles_size": 368640,
+          "total_heap_size": 319074304,
+          "total_heap_size_executable": 8925184,
+          "total_physical_size": 319074304,
+          "used_global_handles_size": 180864,
+          "used_heap_size": 187787608
+        },
+        "error_code": null,
+        "get_heap_statistics_called": true,
+        "guard": {
+          "max_heap_bytes": 2147483648,
+          "max_rss_bytes": 4294967296
+        },
+        "guard_triggered": false,
+        "ok": true,
+        "pid_matches_terminal_child": true,
+        "profile_host": "embedded ozma-js terminal child",
+        "snapshot_bytes": 92450458,
+        "turn": 30,
+        "write_elapsed_ms": 1603,
+        "write_heap_snapshot_called": true
+      },
+      "parent_snapshot_wait_s": 1.654,
+      "process_memory_after_snapshot": {
+        "roles": {
+          "launcher": {
+            "process_count": 1,
+            "pss_anon_kib": 12832,
+            "pss_file_kib": 5414,
+            "pss_kib": 18246,
+            "pss_shmem_kib": 0,
+            "rss_kib": 57336
+          },
+          "other_process": {
+            "process_count": 0,
+            "pss_anon_kib": 0,
+            "pss_file_kib": 0,
+            "pss_kib": 0,
+            "pss_shmem_kib": 0,
+            "rss_kib": 0
+          },
+          "terminal_child": {
+            "process_count": 1,
+            "pss_anon_kib": 632980,
+            "pss_file_kib": 21013,
+            "pss_kib": 653993,
+            "pss_shmem_kib": 0,
+            "rss_kib": 725124
+          }
+        },
+        "tree": {
+          "process_count": 2,
+          "pss_anon_kib": 645812,
+          "pss_file_kib": 26427,
+          "pss_kib": 672239,
+          "pss_shmem_kib": 0,
+          "rss_kib": 782460
+        }
+      },
+      "process_memory_before_snapshot": {
+        "roles": {
+          "launcher": {
+            "process_count": 1,
+            "pss_anon_kib": 12832,
+            "pss_file_kib": 7181,
+            "pss_kib": 20013,
+            "pss_shmem_kib": 0,
+            "rss_kib": 57336
+          },
+          "other_process": {
+            "process_count": 0,
+            "pss_anon_kib": 0,
+            "pss_file_kib": 0,
+            "pss_kib": 0,
+            "pss_shmem_kib": 0,
+            "rss_kib": 0
+          },
+          "terminal_child": {
+            "process_count": 1,
+            "pss_anon_kib": 860676,
+            "pss_file_kib": 23601,
+            "pss_kib": 884277,
+            "pss_shmem_kib": 0,
+            "rss_kib": 952820
+          }
+        },
+        "tree": {
+          "process_count": 2,
+          "pss_anon_kib": 873508,
+          "pss_file_kib": 30782,
+          "pss_kib": 904290,
+          "pss_shmem_kib": 0,
+          "rss_kib": 1010156
+        }
+      },
+      "raw_snapshot_deleted_after_parse": true,
+      "snapshot_bytes": 92450458,
+      "snapshot_file_mode_private": true
+    }
+  ],
+  "status": "completed",
+  "study": "J12 live terminal V8 heap attribution via opt-in --require hook",
+  "timing_claim": false,
+  "tool_grants": [],
+  "turns": [
+    {
+      "processes": 2,
+      "request_bytes": 56498,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 340985,
+      "tree_rss_kib": 460740,
+      "turn": 1,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 109886,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 368362,
+      "tree_rss_kib": 489344,
+      "turn": 2,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 163274,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 382311,
+      "tree_rss_kib": 502640,
+      "turn": 3,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 216662,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 724677,
+      "tree_rss_kib": 845472,
+      "turn": 4,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 270050,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 740305,
+      "tree_rss_kib": 861104,
+      "turn": 5,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 323438,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 752189,
+      "tree_rss_kib": 871452,
+      "turn": 6,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 376826,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 754037,
+      "tree_rss_kib": 874832,
+      "turn": 7,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 430214,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 761994,
+      "tree_rss_kib": 878396,
+      "turn": 8,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 483602,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 779794,
+      "tree_rss_kib": 894672,
+      "turn": 9,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 536990,
+      "request_marker_ok": true,
+      "response_bytes": 50056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 793078,
+      "tree_rss_kib": 910868,
+      "turn": 10,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 590378,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 812609,
+      "tree_rss_kib": 929484,
+      "turn": 11,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 644766,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 804187,
+      "tree_rss_kib": 921516,
+      "turn": 12,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 699154,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 808416,
+      "tree_rss_kib": 926068,
+      "turn": 13,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 753542,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 846214,
+      "tree_rss_kib": 961372,
+      "turn": 14,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 807930,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 849046,
+      "tree_rss_kib": 966536,
+      "turn": 15,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 862318,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 846288,
+      "tree_rss_kib": 963780,
+      "turn": 16,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 916706,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 851687,
+      "tree_rss_kib": 969460,
+      "turn": 17,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 971094,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 847428,
+      "tree_rss_kib": 965200,
+      "turn": 18,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1025482,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 853782,
+      "tree_rss_kib": 971556,
+      "turn": 19,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1079870,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 864663,
+      "tree_rss_kib": 978020,
+      "turn": 20,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1134258,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 865663,
+      "tree_rss_kib": 983608,
+      "turn": 21,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1188646,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 846795,
+      "tree_rss_kib": 965732,
+      "turn": 22,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1243034,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 854225,
+      "tree_rss_kib": 972520,
+      "turn": 23,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1297422,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 861150,
+      "tree_rss_kib": 979448,
+      "turn": 24,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1351810,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 868070,
+      "tree_rss_kib": 986368,
+      "turn": 25,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1406198,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 879730,
+      "tree_rss_kib": 993084,
+      "turn": 26,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1460586,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 904948,
+      "tree_rss_kib": 1010824,
+      "turn": 27,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1514974,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 888563,
+      "tree_rss_kib": 994444,
+      "turn": 28,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1569362,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 896862,
+      "tree_rss_kib": 1002732,
+      "turn": 29,
+      "visible_marker_ok": true
+    },
+    {
+      "processes": 2,
+      "request_bytes": 1623750,
+      "request_marker_ok": true,
+      "response_bytes": 51056,
+      "response_marker_ok": true,
+      "tree_pss_kib": 904290,
+      "tree_rss_kib": 1010156,
+      "turn": 30,
+      "visible_marker_ok": true
+    }
+  ],
+  "turns_completed": 30,
+  "turns_requested": 30,
+  "workspace": {
+    "disposable_root_removed": true,
+    "empty_at_start": true,
+    "home_files_created": 8,
+    "raw_snapshot_bytes_deleted": 182101443,
+    "raw_snapshot_files_deleted": 2,
+    "raw_snapshot_files_remaining": 0,
+    "raw_snapshots_deleted_before_root_removal": true,
+    "session_only_folder_confirmation": true,
+    "trusted_folder_persisted": false,
+    "workdir_unchanged": true
+  }
+}

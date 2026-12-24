@@ -1,0 +1,16 @@
+{
+  "browser": "146.0.1",
+  "pages": [
+    1,
+    2,
+    3,
+    2,
+    3
+  ],
+  "final_rows": [
+    5,
+    6
+  ],
+  "pager_js_deferred": true,
+  "restore_callbacks": 0
+}

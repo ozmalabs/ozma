@@ -1,0 +1,267 @@
+{
+  "candidate": {
+    "further_candidates": false,
+    "name": "hgp50_mss8",
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "source": "only other tier1 candidate in the frozen primary screening",
+    "tuning_after_results": false
+  },
+  "constraints": {
+    "live_release_claim": false,
+    "native_ownership_claim": false,
+    "no_commits": true,
+    "no_forced_full_gc": true,
+    "no_further_candidates": true,
+    "no_sibling_changes": true,
+    "no_tuning": true
+  },
+  "correctness": {
+    "accounting_identical": true,
+    "accounting_mismatch_fields": [],
+    "all_clean_exit": true,
+    "all_no_tool_grants": true,
+    "all_runs_valid": true,
+    "compaction_observed_all": true,
+    "max_added_elapsed_fraction": 0.15,
+    "pass_targets": true,
+    "target_latency_cap_met": true,
+    "target_memory_reduction_fraction": 0.25,
+    "target_memory_reduction_met": true
+  },
+  "criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+  "evaluation_input_sha256": "9f9c590113591ed5116bd3bf50d58e3d4ceda9f78275bfb0c7d5610a3729cf65",
+  "evaluation_schema": "ozma-j12-policy-final-evaluation-v1",
+  "exploratory_post_screen": true,
+  "followup_independent": true,
+  "frozen": {
+    "copy": "results/plan.json",
+    "frozen_before_any_alternate_arm": true,
+    "frozen_utc": "2026-12-24T13:10:00Z",
+    "label": "exploratory_post_screen_independent_of_primary_failed_selection",
+    "parent_criteria": "../criteria.json",
+    "parent_criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+    "parent_manifest": "results/parent_files_before.json",
+    "parent_manifest_sha256": "508fb193aae1feb49aabe1723143a3a47fc25f18a3d88381bb4ee9975f2c1ef2",
+    "plan_bytes": 3268,
+    "plan_sha256": "53f32ba954fcf96b7e68556e76814cde154516f5c835c399a3eb46fa235ca2f0",
+    "schema": "ozma-j12-policy-alternate-plan-v1"
+  },
+  "invalid_runs": [],
+  "label": "exploratory_post_screen_independent_of_primary_failed_selection",
+  "limits": [
+    "Exploratory post-screen follow-up independent of the primary failed hgp20_mss8 selection; the primary result and all initial files are retained untouched.",
+    "Only the other tier1 candidate hgp50_mss8 was run; no tuning and no further candidates.",
+    "Synthetic loopback Anthropic-format replies only; no real inference, tools, credentials or GitHub login.",
+    "Two reversed pairs on a shared busy host; host load is recorded per arm and this is not a production or live-release claim.",
+    "V8 tuning only; no native backing or ownership change is claimed."
+  ],
+  "medians": {
+    "comparison": {
+      "median_added_elapsed_fraction": 0.128048,
+      "median_elapsed_ratio": 1.128048,
+      "median_peak_pss_ratio": 0.599549,
+      "median_peak_pss_reduction_fraction": 0.400451,
+      "paired_added_elapsed_fraction_median": 0.128224,
+      "paired_elapsed_ratio_median": 1.128224,
+      "paired_memory_reduction_fraction_median": 0.40027,
+      "paired_peak_pss_ratio_median": 0.599731
+    },
+    "default": {
+      "elapsed_s_median": 102.9065,
+      "elapsed_s_values": [
+        102.348,
+        103.465
+      ],
+      "last_turn_pss_kib_median": 888266.5,
+      "last_turn_pss_kib_values": [
+        898285.0,
+        878248.0
+      ],
+      "peak_pss_kib_median": 888266.5,
+      "peak_pss_kib_values": [
+        878248.0,
+        898285.0
+      ],
+      "peak_rss_kib_median": 1003622.0,
+      "peak_rss_kib_values": [
+        1011444.0,
+        995800.0
+      ],
+      "run_count": 2
+    },
+    "selected": {
+      "elapsed_s_median": 116.0835,
+      "elapsed_s_values": [
+        113.381,
+        118.786
+      ],
+      "last_turn_pss_kib_median": 532559.0,
+      "last_turn_pss_kib_values": [
+        524249.0,
+        540869.0
+      ],
+      "peak_pss_kib_median": 532559.0,
+      "peak_pss_kib_values": [
+        524249.0,
+        540869.0
+      ],
+      "peak_rss_kib_median": 652926.0,
+      "peak_rss_kib_values": [
+        647356.0,
+        658496.0
+      ],
+      "run_count": 2
+    }
+  },
+  "methodology": {
+    "arm_limit_s": 720,
+    "checkpoint_every": 10,
+    "correctness_requirements": [
+      "exact 100/100 visible and provider prompt/response markers",
+      "separate request/response accounting with one compaction summary request",
+      "identical compaction events and request-byte drop across all arms",
+      "clean /exit exit 0 with no signal",
+      "no tool grants, no credentials, loopback-only network",
+      "workspace unchanged, no persisted trusted folder, disposable root cleaned",
+      "child flag inheritance verified",
+      "host load recorded",
+      "no forced full GC",
+      "package and engine hashes unchanged"
+    ],
+    "engine": "unchanged embedded Node24 ozma-js host (configured executable path omitted from runtime summary)",
+    "lines_per_response": 1000,
+    "loader": "unchanged official Copilot 1.0.63 npm-loader.js in ../../session/newer/pty_engine24.py loopback-only environment",
+    "max_prompt_tokens_env": 1000000,
+    "pairs": [
+      {
+        "order": [
+          "default",
+          "selected"
+        ],
+        "pair_id": "pair1"
+      },
+      {
+        "order": [
+          "selected",
+          "default"
+        ],
+        "pair_id": "pair2"
+      }
+    ],
+    "runner": "reuses ../policy_runner.py read-only via import with bytecode writes disabled",
+    "same_as_primary": true,
+    "sequence": [
+      "default",
+      "selected",
+      "selected",
+      "default"
+    ],
+    "settle_s": 0.02,
+    "thresholds": {
+      "max_added_elapsed_fraction": 0.15,
+      "target_peak_pss_reduction_fraction": 0.25
+    },
+    "turns": 100
+  },
+  "package": {
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "engine": {
+      "entry": "original npm-loader.js",
+      "runtime_version": "v24.22.1",
+      "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+      "unchanged": true
+    },
+    "file_count": 316,
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "paired_differences": [
+    {
+      "added_elapsed_fraction": 0.160609,
+      "default_elapsed_s": 102.348,
+      "default_peak_pss_kib": 898285.0,
+      "default_run_id": "alternate_pair1_default",
+      "elapsed_ratio": 1.160609,
+      "expected_order": [
+        "default",
+        "selected"
+      ],
+      "memory_reduction_fraction": 0.416389,
+      "observed_order": [
+        "default",
+        "selected"
+      ],
+      "order_matches": true,
+      "pair_id": "pair1",
+      "peak_pss_ratio": 0.583611,
+      "selected_elapsed_s": 118.786,
+      "selected_peak_pss_kib": 524249.0,
+      "selected_run_id": "alternate_pair1_selected",
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 0.095839,
+      "default_elapsed_s": 103.465,
+      "default_peak_pss_kib": 878248.0,
+      "default_run_id": "alternate_pair2_default",
+      "elapsed_ratio": 1.095839,
+      "expected_order": [
+        "selected",
+        "default"
+      ],
+      "memory_reduction_fraction": 0.38415,
+      "observed_order": [
+        "selected",
+        "default"
+      ],
+      "order_matches": true,
+      "pair_id": "pair2",
+      "peak_pss_ratio": 0.61585,
+      "selected_elapsed_s": 113.381,
+      "selected_peak_pss_kib": 540869.0,
+      "selected_run_id": "alternate_pair2_selected",
+      "valid": true
+    }
+  ],
+  "parent_files_unchanged_after": {
+    "external_files_checked": 1,
+    "external_mismatched_files": [],
+    "extra_files": [],
+    "mismatched_files": [],
+    "missing_files": [],
+    "ok": true,
+    "policy_files_checked": 695
+  },
+  "parent_files_unchanged_before": {
+    "external_files_checked": 1,
+    "external_mismatched_files": [],
+    "extra_files": [],
+    "mismatched_files": [],
+    "missing_files": [],
+    "ok": true,
+    "policy_files_checked": 695
+  },
+  "plan_sha256": "53f32ba954fcf96b7e68556e76814cde154516f5c835c399a3eb46fa235ca2f0",
+  "primary_failed_selection": {
+    "note": "This adjacent follow-up does not alter the primary hgp20_mss8 failed latency result; it is separately labelled.",
+    "parent_criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+    "preserved": true,
+    "primary_final_evaluation_sha256": "69f002f70c32f502ce923434a071b024bedebea04d1825f427cebf17d810d6c6",
+    "primary_selection_sha256": "559bb79e6fb81f18243c937c99c0b9f8141e70e9afee8c37c8e26b1cd6f84ab6"
+  },
+  "rust_evaluation_command": "existing ../selector/target/release/j12-policy-select evaluate",
+  "rust_evaluation_stdout": "pass_targets=true memory_reduction=0.400451 added_elapsed=0.128048 accounting_identical=true",
+  "schema": "ozma-j12-policy-alternate-summary-v1",
+  "thresholds": {
+    "max_added_elapsed_fraction": 0.15,
+    "target_peak_pss_reduction_fraction": 0.25
+  },
+  "title": "Independent predeclared follow-up: only other tier1 screening candidate hgp50_mss8"
+}

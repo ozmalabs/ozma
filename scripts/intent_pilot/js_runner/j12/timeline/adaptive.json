@@ -1,0 +1,1217 @@
+{
+  "claims_note": "Descriptive independent validation and paired deltas only; no policy win or preference is claimed.",
+  "comparisons": [
+    {
+      "baseline": "sustained_default.json",
+      "comparison": "long_governor_adaptive.json",
+      "comparison_arm": "long_governor_adaptive",
+      "comparison_node_options": [],
+      "matched": {
+        "details": {
+          "baseline_compaction_counts": {
+            "session.compaction_complete": 1,
+            "session.compaction_start": 1,
+            "session.truncation": 513
+          },
+          "compaction_and_truncation_equal": true,
+          "comparison_compaction_counts": {
+            "session.compaction_complete": 1,
+            "session.compaction_start": 1,
+            "session.truncation": 513
+          },
+          "marker_mismatch_turns": [],
+          "request_bytes_mismatch_turns": [],
+          "response_bytes_mismatch_turns": [],
+          "same_turn_markers_and_bytes_equal": true,
+          "same_turn_matches_650": true,
+          "same_turn_turns_compared": 650,
+          "timeline_entries_equal": true,
+          "timeline_mismatch_entry_indices": [],
+          "workload_config_equal": true
+        },
+        "mismatches": [],
+        "missing": [],
+        "ok": true,
+        "status": "valid"
+      },
+      "paired_deltas": {
+        "details": {
+          "metrics": {
+            "elapsed_s": {
+              "baseline": 1079.143,
+              "comparison": 1185.169,
+              "delta": 106.026,
+              "percent_delta": 9.825
+            },
+            "last_turn_pss_kib": {
+              "baseline": 2778654.0,
+              "comparison": 1525128.0,
+              "delta": -1253526.0,
+              "percent_delta": -45.113
+            },
+            "memory_growth_after_turn_200_anchor_pss_kib": {
+              "baseline": 1203248.0,
+              "comparison": 1014217.0,
+              "delta": -189031.0,
+              "percent_delta": -15.71
+            },
+            "memory_growth_after_turn_200_elapsed_after_s": {
+              "baseline": 856.788,
+              "comparison": 946.308,
+              "delta": 89.52,
+              "percent_delta": 10.448
+            },
+            "memory_growth_after_turn_200_peak_pss_growth_kib": {
+              "baseline": 1578400.0,
+              "comparison": 1535033.0,
+              "delta": -43367.0,
+              "percent_delta": -2.748
+            },
+            "memory_growth_after_turn_200_pss_growth_kib": {
+              "baseline": 1575406.0,
+              "comparison": 510911.0,
+              "delta": -1064495.0,
+              "percent_delta": -67.57
+            },
+            "peak_pss_anon_kib": {
+              "baseline": 2752412.0,
+              "comparison": 2503964.0,
+              "delta": -248448.0,
+              "percent_delta": -9.027
+            },
+            "peak_pss_file_kib": {
+              "baseline": 88874.0,
+              "comparison": 45328.0,
+              "delta": -43546.0,
+              "percent_delta": -48.997
+            },
+            "peak_pss_kib": {
+              "baseline": 2781648.0,
+              "comparison": 2549250.0,
+              "delta": -232398.0,
+              "percent_delta": -8.355
+            },
+            "peak_rss_kib": {
+              "baseline": 2888056.0,
+              "comparison": 2642396.0,
+              "delta": -245660.0,
+              "percent_delta": -8.506
+            },
+            "pss_sampled_integral_kib_s": {
+              "baseline": 1993755583.043,
+              "comparison": 1498607506.279,
+              "delta": -495148076.764,
+              "percent_delta": -24.835
+            },
+            "pss_sampled_integral_mean_pss_kib": {
+              "baseline": 1856175.83,
+              "comparison": 1269954.702,
+              "delta": -586221.128,
+              "percent_delta": -31.582
+            },
+            "segments": [
+              {
+                "from_turn": 0,
+                "p50_turn_latency_s": {
+                  "baseline": 0.855063,
+                  "comparison": 0.964423,
+                  "delta": 0.109,
+                  "percent_delta": 12.79
+                },
+                "p95_turn_latency_s": {
+                  "baseline": 1.052719,
+                  "comparison": 1.092669,
+                  "delta": 0.04,
+                  "percent_delta": 3.795
+                },
+                "peak_pss_kib": {
+                  "baseline": 888474.0,
+                  "comparison": 619614.0,
+                  "delta": -268860.0,
+                  "percent_delta": -30.261
+                },
+                "sum_turn_elapsed_s": {
+                  "baseline": 86.668887,
+                  "comparison": 96.425916,
+                  "delta": 9.757,
+                  "percent_delta": 11.258
+                },
+                "to_turn": 99,
+                "turns": 100,
+                "wall_s": {
+                  "baseline": 94.304,
+                  "comparison": 103.766,
+                  "delta": 9.462,
+                  "percent_delta": 10.034
+                }
+              },
+              {
+                "from_turn": 100,
+                "p50_turn_latency_s": {
+                  "baseline": 1.16412,
+                  "comparison": 1.290656,
+                  "delta": 0.127,
+                  "percent_delta": 10.87
+                },
+                "p95_turn_latency_s": {
+                  "baseline": 1.47749,
+                  "comparison": 1.449393,
+                  "delta": -0.028,
+                  "percent_delta": -1.902
+                },
+                "peak_pss_kib": {
+                  "baseline": 1200623.0,
+                  "comparison": 1276302.0,
+                  "delta": 75679.0,
+                  "percent_delta": 6.303
+                },
+                "sum_turn_elapsed_s": {
+                  "baseline": 119.117589,
+                  "comparison": 127.684963,
+                  "delta": 8.567,
+                  "percent_delta": 7.192
+                },
+                "to_turn": 199,
+                "turns": 100,
+                "wall_s": {
+                  "baseline": 125.368,
+                  "comparison": 132.667,
+                  "delta": 7.299,
+                  "percent_delta": 5.822
+                }
+              },
+              {
+                "from_turn": 200,
+                "p50_turn_latency_s": {
+                  "baseline": 1.402753,
+                  "comparison": 1.543662,
+                  "delta": 0.141,
+                  "percent_delta": 10.045
+                },
+                "p95_turn_latency_s": {
+                  "baseline": 1.806355,
+                  "comparison": 1.920356,
+                  "delta": 0.114,
+                  "percent_delta": 6.311
+                },
+                "peak_pss_kib": {
+                  "baseline": 1958532.0,
+                  "comparison": 1866599.0,
+                  "delta": -91933.0,
+                  "percent_delta": -4.694
+                },
+                "sum_turn_elapsed_s": {
+                  "baseline": 144.670876,
+                  "comparison": 157.423183,
+                  "delta": 12.752,
+                  "percent_delta": 8.815
+                },
+                "to_turn": 299,
+                "turns": 100,
+                "wall_s": {
+                  "baseline": 153.269,
+                  "comparison": 163.684,
+                  "delta": 10.415,
+                  "percent_delta": 6.795
+                }
+              },
+              {
+                "from_turn": 300,
+                "p50_turn_latency_s": {
+                  "baseline": 1.576305,
+                  "comparison": 1.81964,
+                  "delta": 0.243,
+                  "percent_delta": 15.437
+                },
+                "p95_turn_latency_s": {
+                  "baseline": 1.706882,
+                  "comparison": 2.577568,
+                  "delta": 0.871,
+                  "percent_delta": 51.01
+                },
+                "peak_pss_kib": {
+                  "baseline": 2169510.0,
+                  "comparison": 1372225.0,
+                  "delta": -797285.0,
+                  "percent_delta": -36.75
+                },
+                "sum_turn_elapsed_s": {
+                  "baseline": 156.594841,
+                  "comparison": 191.906236,
+                  "delta": 35.311,
+                  "percent_delta": 22.55
+                },
+                "to_turn": 399,
+                "turns": 100,
+                "wall_s": {
+                  "baseline": 164.13,
+                  "comparison": 198.891,
+                  "delta": 34.761,
+                  "percent_delta": 21.179
+                }
+              },
+              {
+                "from_turn": 400,
+                "p50_turn_latency_s": {
+                  "baseline": 1.956903,
+                  "comparison": 2.11752,
+                  "delta": 0.161,
+                  "percent_delta": 8.208
+                },
+                "p95_turn_latency_s": {
+                  "baseline": 2.367235,
+                  "comparison": 2.885385,
+                  "delta": 0.518,
+                  "percent_delta": 21.888
+                },
+                "peak_pss_kib": {
+                  "baseline": 2495442.0,
+                  "comparison": 1476085.0,
+                  "delta": -1019357.0,
+                  "percent_delta": -40.849
+                },
+                "sum_turn_elapsed_s": {
+                  "baseline": 196.952466,
+                  "comparison": 218.103875,
+                  "delta": 21.151,
+                  "percent_delta": 10.739
+                },
+                "to_turn": 499,
+                "turns": 100,
+                "wall_s": {
+                  "baseline": 206.407,
+                  "comparison": 224.646,
+                  "delta": 18.239,
+                  "percent_delta": 8.836
+                }
+              },
+              {
+                "from_turn": 500,
+                "p50_turn_latency_s": {
+                  "baseline": 2.060833,
+                  "comparison": 2.197265,
+                  "delta": 0.136,
+                  "percent_delta": 6.62
+                },
+                "p95_turn_latency_s": {
+                  "baseline": 2.279929,
+                  "comparison": 2.890339,
+                  "delta": 0.61,
+                  "percent_delta": 26.773
+                },
+                "peak_pss_kib": {
+                  "baseline": 2724136.0,
+                  "comparison": 1516448.0,
+                  "delta": -1207688.0,
+                  "percent_delta": -44.333
+                },
+                "sum_turn_elapsed_s": {
+                  "baseline": 209.187433,
+                  "comparison": 226.711863,
+                  "delta": 17.524,
+                  "percent_delta": 8.377
+                },
+                "to_turn": 599,
+                "turns": 100,
+                "wall_s": {
+                  "baseline": 217.955,
+                  "comparison": 233.078,
+                  "delta": 15.123,
+                  "percent_delta": 6.939
+                }
+              },
+              {
+                "from_turn": 600,
+                "p50_turn_latency_s": {
+                  "baseline": 2.26115,
+                  "comparison": 2.404892,
+                  "delta": 0.144,
+                  "percent_delta": 6.357
+                },
+                "p95_turn_latency_s": {
+                  "baseline": 2.397014,
+                  "comparison": 3.096544,
+                  "delta": 0.7,
+                  "percent_delta": 29.183
+                },
+                "peak_pss_kib": {
+                  "baseline": 2781648.0,
+                  "comparison": 2549250.0,
+                  "delta": -232398.0,
+                  "percent_delta": -8.355
+                },
+                "sum_turn_elapsed_s": {
+                  "baseline": 112.07614,
+                  "comparison": 123.871907,
+                  "delta": 11.796,
+                  "percent_delta": 10.525
+                },
+                "to_turn": 649,
+                "turns": 50,
+                "wall_s": {
+                  "baseline": 116.544,
+                  "comparison": 127.487,
+                  "delta": 10.943,
+                  "percent_delta": 9.39
+                }
+              }
+            ]
+          }
+        },
+        "mismatches": [],
+        "missing": [],
+        "note": "descriptive paired differences versus baseline only; no win or policy preference is claimed",
+        "ok": true,
+        "status": "valid"
+      },
+      "winner": null,
+      "wins_claimed": false
+    }
+  ],
+  "complete": false,
+  "expected_shape": {
+    "all_session_events": 515,
+    "compaction_complete_events": 1,
+    "compaction_extra_requests": 1,
+    "compaction_session_events": 2,
+    "compaction_start_events": 1,
+    "lines_per_response": 1000,
+    "max_output_tokens": 32000,
+    "max_prompt_tokens": 1000000,
+    "truncation_events": 513,
+    "turns": 650
+  },
+  "mode": "offline_sustained_650_independent_validation_and_comparison",
+  "reports": [
+    {
+      "checks": {
+        "compaction_and_truncations": {
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "recomputed_all_session_events": 515,
+          "recomputed_associated_extra_requests": 1,
+          "recomputed_compaction_session_events": 2,
+          "recomputed_event_counts": {
+            "session.compaction_complete": 1,
+            "session.compaction_start": 1,
+            "session.truncation": 513
+          },
+          "recomputed_extra_provider_requests": 1,
+          "recomputed_extra_request_indices": [
+            63
+          ],
+          "recomputed_request_bytes_drops": [
+            {
+              "drop_bytes": 3257145,
+              "from_bytes": 3423717,
+              "from_turn": 62,
+              "to_bytes": 166572,
+              "turn": 63
+            },
+            {
+              "drop_bytes": 215337,
+              "from_bytes": 4172896,
+              "from_turn": 136,
+              "to_bytes": 3957559,
+              "turn": 137
+            },
+            {
+              "drop_bytes": 52902,
+              "from_bytes": 3981176,
+              "from_turn": 156,
+              "to_bytes": 3928274,
+              "turn": 157
+            },
+            {
+              "drop_bytes": 54902,
+              "from_bytes": 3968948,
+              "from_turn": 275,
+              "to_bytes": 3914046,
+              "turn": 276
+            },
+            {
+              "drop_bytes": 54902,
+              "from_bytes": 3953412,
+              "from_turn": 438,
+              "to_bytes": 3898510,
+              "turn": 439
+            },
+            {
+              "drop_bytes": 54902,
+              "from_bytes": 3937876,
+              "from_turn": 601,
+              "to_bytes": 3882974,
+              "turn": 602
+            }
+          ],
+          "recomputed_truncation_events": 513,
+          "recomputed_unaccounted_extra_requests": 0,
+          "request_byte_drop_count": 6
+        },
+        "counts_and_accounting": {
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "recomputed_extra_requests": 1,
+          "recomputed_provider_requests": 651,
+          "recomputed_total_http_requests": 651
+        },
+        "exit_and_integrity": {
+          "close_clean": true,
+          "exit_method": "/exit",
+          "exit_status": 0,
+          "mismatches": [],
+          "missing": [],
+          "ok": true
+        },
+        "markers": {
+          "all_request_markers_ok": true,
+          "all_response_markers_ok": true,
+          "all_visible_markers_ok": true,
+          "expected_visible_markers": 650,
+          "mismatches": [],
+          "missing": [],
+          "missing_markers_recomputed": [],
+          "observed_visible_markers": 650,
+          "ok": true
+        },
+        "memory_growth_after_turn_200": {
+          "anchor_pss_kib": 1203248,
+          "anchor_row_index": 200,
+          "definition": "last completed sample PSS minus sampled PSS at 0-based turn 200; anchor row is turns_completed 201",
+          "elapsed_after_turn_200_s": 856.788,
+          "from_turn": 200,
+          "from_turns_completed_marker": 201,
+          "last_pss_kib": 2778654,
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "peak_pss_after_turn_200_kib": 2781648,
+          "peak_pss_growth_kib": 1578400,
+          "pss_anon_growth_kib": 1546320,
+          "pss_growth_kib": 1575406,
+          "pss_growth_percent": 130.929,
+          "rss_growth_kib": 1546320,
+          "to_turn": 649
+        },
+        "memory_samples": {
+          "checkpoint_count": 65,
+          "checkpoint_peak_pss_kib": 2778654,
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "recomputed_last_turn_pss_kib": 2778654,
+          "recomputed_peak_pss_anon_kib": 2752412,
+          "recomputed_peak_pss_file_kib": 88874,
+          "recomputed_peak_pss_kib": 2781648,
+          "recomputed_peak_rss_kib": 2888056,
+          "reported_last_turn_pss_kib": 2778654,
+          "reported_peak_pss_kib": 2781648,
+          "reported_peak_rss_kib": 2888056
+        },
+        "per_100_turn_segments": {
+          "latency_field": "rows[][turn_elapsed_s]",
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "percentile_method": "linear_interpolation_r7",
+          "segment_size_turns": 100,
+          "segments": [
+            {
+              "from_turn": 0,
+              "p50_turn_latency_s": 0.855063,
+              "p95_turn_latency_s": 1.052719,
+              "peak_pss_kib": 888474,
+              "sum_turn_elapsed_s": 86.668887,
+              "to_turn": 99,
+              "turns": 100,
+              "wall_s": 94.304
+            },
+            {
+              "from_turn": 100,
+              "p50_turn_latency_s": 1.16412,
+              "p95_turn_latency_s": 1.47749,
+              "peak_pss_kib": 1200623,
+              "sum_turn_elapsed_s": 119.117589,
+              "to_turn": 199,
+              "turns": 100,
+              "wall_s": 125.368
+            },
+            {
+              "from_turn": 200,
+              "p50_turn_latency_s": 1.402753,
+              "p95_turn_latency_s": 1.806355,
+              "peak_pss_kib": 1958532,
+              "sum_turn_elapsed_s": 144.670876,
+              "to_turn": 299,
+              "turns": 100,
+              "wall_s": 153.269
+            },
+            {
+              "from_turn": 300,
+              "p50_turn_latency_s": 1.576305,
+              "p95_turn_latency_s": 1.706882,
+              "peak_pss_kib": 2169510,
+              "sum_turn_elapsed_s": 156.594841,
+              "to_turn": 399,
+              "turns": 100,
+              "wall_s": 164.13
+            },
+            {
+              "from_turn": 400,
+              "p50_turn_latency_s": 1.956903,
+              "p95_turn_latency_s": 2.367235,
+              "peak_pss_kib": 2495442,
+              "sum_turn_elapsed_s": 196.952466,
+              "to_turn": 499,
+              "turns": 100,
+              "wall_s": 206.407
+            },
+            {
+              "from_turn": 500,
+              "p50_turn_latency_s": 2.060833,
+              "p95_turn_latency_s": 2.279929,
+              "peak_pss_kib": 2724136,
+              "sum_turn_elapsed_s": 209.187433,
+              "to_turn": 599,
+              "turns": 100,
+              "wall_s": 217.955
+            },
+            {
+              "from_turn": 600,
+              "p50_turn_latency_s": 2.26115,
+              "p95_turn_latency_s": 2.397014,
+              "peak_pss_kib": 2781648,
+              "sum_turn_elapsed_s": 112.07614,
+              "to_turn": 649,
+              "turns": 50,
+              "wall_s": 116.544
+            }
+          ],
+          "wall_time_basis": "rows[][elapsed_s] boundary difference; first segment starts from 0"
+        },
+        "pss_sampled_integral": {
+          "duration_s": 1074.12,
+          "end": "last completed sample",
+          "end_turn": 649,
+          "first_pss_kib": 361361,
+          "first_sample_elapsed_s": 3.857,
+          "interval_count": 649,
+          "last_pss_kib": 2778654,
+          "last_sample_elapsed_s": 1077.977,
+          "mean_pss_kib": 1856175.83,
+          "method": "trapezoid over rows[][pss_kib] using rows[][elapsed_s]",
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "pss_sampled_integral_kib_s": 1993755583.043,
+          "start": "first completed sample",
+          "start_turn": 0
+        },
+        "rows_and_turns": {
+          "first_sample_elapsed_s": 3.857,
+          "last_sample_elapsed_s": 1077.977,
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "row_count": 650
+        },
+        "source_identity": {
+          "expected_identity": {
+            "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+            "copilot_version": "1.0.63",
+            "engine_runtime_version": "v24.22.1",
+            "engine_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "entry": "original npm-loader.js (falls back to official index.js)",
+            "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+            "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+            "package_file_count": 316,
+            "package_tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+            "pty_engine24_sha256": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8"
+          },
+          "mismatches": [],
+          "missing": [],
+          "ok": true
+        },
+        "timeline_delivery": {
+          "all_entries_delivered": true,
+          "completion_requests": 650,
+          "count_tokens_count": 0,
+          "delivered_count": 651,
+          "entry_count": 651,
+          "extra_requests": 1,
+          "generated_count": 651,
+          "matched_completion_rows": 650,
+          "messages_count": 651,
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "other_count": 0,
+          "undelivered_request_indices": []
+        },
+        "workload": {
+          "arm_present": "default",
+          "elapsed_s_present": 1079.143,
+          "first_row_elapsed_s": 3.857,
+          "last_row_elapsed_s": 1077.977,
+          "mismatches": [],
+          "missing": [],
+          "node_options_present": [],
+          "ok": true
+        }
+      },
+      "checks_ok": true,
+      "complete": true,
+      "label": "sustained_default.json",
+      "metrics": {
+        "arm": "default",
+        "arm_limit_seconds": 4500.0,
+        "baseline_pss_kib": 266165,
+        "baseline_rss_kib": 368228,
+        "elapsed_s": 1079.143,
+        "extra_provider_request_indices": [
+          [
+            62,
+            63
+          ]
+        ],
+        "extra_provider_request_turns": [
+          62
+        ],
+        "host": "embedded ozma-js Node24",
+        "last_turn_pss_kib": 2778654,
+        "lines_per_response": 1000,
+        "max_output_tokens_env": 32000,
+        "max_prompt_tokens_env": 1000000,
+        "memory_growth_after_turn_200": {
+          "anchor_pss_kib": 1203248,
+          "elapsed_after_turn_200_s": 856.788,
+          "from_turn": 200,
+          "from_turns_completed_marker": 201,
+          "last_pss_kib": 2778654,
+          "peak_pss_after_turn_200_kib": 2781648,
+          "peak_pss_growth_kib": 1578400,
+          "pss_anon_growth_kib": 1546320,
+          "pss_growth_kib": 1575406,
+          "pss_growth_percent": 130.929,
+          "rss_growth_kib": 1546320,
+          "to_turn": 649
+        },
+        "model": "claude-sonnet-4.6",
+        "node_options": [],
+        "peak_pss_anon_kib": 2752412,
+        "peak_pss_file_kib": 88874,
+        "peak_pss_kib": 2781648,
+        "peak_rss_kib": 2888056,
+        "provider": "documented BYOK anthropic loopback",
+        "pss_sampled_integral_duration_s": 1074.12,
+        "pss_sampled_integral_kib_s": 1993755583.043,
+        "pss_sampled_integral_mean_pss_kib": 1856175.83,
+        "segments": [
+          {
+            "from_turn": 0,
+            "p50_turn_latency_s": 0.855063,
+            "p95_turn_latency_s": 1.052719,
+            "peak_pss_kib": 888474,
+            "sum_turn_elapsed_s": 86.668887,
+            "to_turn": 99,
+            "turns": 100,
+            "wall_s": 94.304
+          },
+          {
+            "from_turn": 100,
+            "p50_turn_latency_s": 1.16412,
+            "p95_turn_latency_s": 1.47749,
+            "peak_pss_kib": 1200623,
+            "sum_turn_elapsed_s": 119.117589,
+            "to_turn": 199,
+            "turns": 100,
+            "wall_s": 125.368
+          },
+          {
+            "from_turn": 200,
+            "p50_turn_latency_s": 1.402753,
+            "p95_turn_latency_s": 1.806355,
+            "peak_pss_kib": 1958532,
+            "sum_turn_elapsed_s": 144.670876,
+            "to_turn": 299,
+            "turns": 100,
+            "wall_s": 153.269
+          },
+          {
+            "from_turn": 300,
+            "p50_turn_latency_s": 1.576305,
+            "p95_turn_latency_s": 1.706882,
+            "peak_pss_kib": 2169510,
+            "sum_turn_elapsed_s": 156.594841,
+            "to_turn": 399,
+            "turns": 100,
+            "wall_s": 164.13
+          },
+          {
+            "from_turn": 400,
+            "p50_turn_latency_s": 1.956903,
+            "p95_turn_latency_s": 2.367235,
+            "peak_pss_kib": 2495442,
+            "sum_turn_elapsed_s": 196.952466,
+            "to_turn": 499,
+            "turns": 100,
+            "wall_s": 206.407
+          },
+          {
+            "from_turn": 500,
+            "p50_turn_latency_s": 2.060833,
+            "p95_turn_latency_s": 2.279929,
+            "peak_pss_kib": 2724136,
+            "sum_turn_elapsed_s": 209.187433,
+            "to_turn": 599,
+            "turns": 100,
+            "wall_s": 217.955
+          },
+          {
+            "from_turn": 600,
+            "p50_turn_latency_s": 2.26115,
+            "p95_turn_latency_s": 2.397014,
+            "peak_pss_kib": 2781648,
+            "sum_turn_elapsed_s": 112.07614,
+            "to_turn": 649,
+            "turns": 50,
+            "wall_s": 116.544
+          }
+        ],
+        "settle_s": 0.02,
+        "timeline_entry_count": 651,
+        "turns_requested": 650,
+        "visible_markers_observed": 650
+      },
+      "mismatches": [],
+      "missing_checks": [],
+      "status": "valid",
+      "valid": true
+    },
+    {
+      "checks": {
+        "compaction_and_truncations": {
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "recomputed_all_session_events": 515,
+          "recomputed_associated_extra_requests": 1,
+          "recomputed_compaction_session_events": 2,
+          "recomputed_event_counts": {
+            "session.compaction_complete": 1,
+            "session.compaction_start": 1,
+            "session.truncation": 513
+          },
+          "recomputed_extra_provider_requests": 1,
+          "recomputed_extra_request_indices": [
+            63
+          ],
+          "recomputed_request_bytes_drops": [
+            {
+              "drop_bytes": 3257145,
+              "from_bytes": 3423717,
+              "from_turn": 62,
+              "to_bytes": 166572,
+              "turn": 63
+            },
+            {
+              "drop_bytes": 215337,
+              "from_bytes": 4172896,
+              "from_turn": 136,
+              "to_bytes": 3957559,
+              "turn": 137
+            },
+            {
+              "drop_bytes": 52902,
+              "from_bytes": 3981176,
+              "from_turn": 156,
+              "to_bytes": 3928274,
+              "turn": 157
+            },
+            {
+              "drop_bytes": 54902,
+              "from_bytes": 3968948,
+              "from_turn": 275,
+              "to_bytes": 3914046,
+              "turn": 276
+            },
+            {
+              "drop_bytes": 54902,
+              "from_bytes": 3953412,
+              "from_turn": 438,
+              "to_bytes": 3898510,
+              "turn": 439
+            },
+            {
+              "drop_bytes": 54902,
+              "from_bytes": 3937876,
+              "from_turn": 601,
+              "to_bytes": 3882974,
+              "turn": 602
+            }
+          ],
+          "recomputed_truncation_events": 513,
+          "recomputed_unaccounted_extra_requests": 0,
+          "request_byte_drop_count": 6
+        },
+        "counts_and_accounting": {
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "recomputed_extra_requests": 1,
+          "recomputed_provider_requests": 651,
+          "recomputed_total_http_requests": 651
+        },
+        "exit_and_integrity": {
+          "close_clean": true,
+          "exit_method": "/exit",
+          "exit_status": 0,
+          "mismatches": [],
+          "missing": [
+            "report.completion_checks: missing"
+          ],
+          "ok": false
+        },
+        "markers": {
+          "all_request_markers_ok": true,
+          "all_response_markers_ok": true,
+          "all_visible_markers_ok": true,
+          "expected_visible_markers": 650,
+          "mismatches": [],
+          "missing": [],
+          "missing_markers_recomputed": [],
+          "observed_visible_markers": 650,
+          "ok": true
+        },
+        "memory_growth_after_turn_200": {
+          "anchor_pss_kib": 1014217,
+          "anchor_row_index": 200,
+          "definition": "last completed sample PSS minus sampled PSS at 0-based turn 200; anchor row is turns_completed 201",
+          "elapsed_after_turn_200_s": 946.308,
+          "from_turn": 200,
+          "from_turns_completed_marker": 201,
+          "last_pss_kib": 1525128,
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "peak_pss_after_turn_200_kib": 2549250,
+          "peak_pss_growth_kib": 1535033,
+          "pss_anon_growth_kib": 496108,
+          "pss_growth_kib": 510911,
+          "pss_growth_percent": 50.375,
+          "rss_growth_kib": 496108,
+          "to_turn": 649
+        },
+        "memory_samples": {
+          "checkpoint_count": 65,
+          "checkpoint_peak_pss_kib": 2286926,
+          "mismatches": [
+            "report.baseline_process_breakdown: summed pss_file_kib 21690 != reported 21691",
+            "report.baseline_process_breakdown: summed pss_kib 259118 != reported 259119"
+          ],
+          "missing": [],
+          "ok": false,
+          "recomputed_last_turn_pss_kib": 1525128,
+          "recomputed_peak_pss_anon_kib": 2503964,
+          "recomputed_peak_pss_file_kib": 45328,
+          "recomputed_peak_pss_kib": 2549250,
+          "recomputed_peak_rss_kib": 2642396,
+          "reported_last_turn_pss_kib": 1525128,
+          "reported_peak_pss_kib": 2549250,
+          "reported_peak_rss_kib": 2642396
+        },
+        "per_100_turn_segments": {
+          "latency_field": "rows[][turn_elapsed_s]",
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "percentile_method": "linear_interpolation_r7",
+          "segment_size_turns": 100,
+          "segments": [
+            {
+              "from_turn": 0,
+              "p50_turn_latency_s": 0.964423,
+              "p95_turn_latency_s": 1.092669,
+              "peak_pss_kib": 619614,
+              "sum_turn_elapsed_s": 96.425916,
+              "to_turn": 99,
+              "turns": 100,
+              "wall_s": 103.766
+            },
+            {
+              "from_turn": 100,
+              "p50_turn_latency_s": 1.290656,
+              "p95_turn_latency_s": 1.449393,
+              "peak_pss_kib": 1276302,
+              "sum_turn_elapsed_s": 127.684963,
+              "to_turn": 199,
+              "turns": 100,
+              "wall_s": 132.667
+            },
+            {
+              "from_turn": 200,
+              "p50_turn_latency_s": 1.543662,
+              "p95_turn_latency_s": 1.920356,
+              "peak_pss_kib": 1866599,
+              "sum_turn_elapsed_s": 157.423183,
+              "to_turn": 299,
+              "turns": 100,
+              "wall_s": 163.684
+            },
+            {
+              "from_turn": 300,
+              "p50_turn_latency_s": 1.81964,
+              "p95_turn_latency_s": 2.577568,
+              "peak_pss_kib": 1372225,
+              "sum_turn_elapsed_s": 191.906236,
+              "to_turn": 399,
+              "turns": 100,
+              "wall_s": 198.891
+            },
+            {
+              "from_turn": 400,
+              "p50_turn_latency_s": 2.11752,
+              "p95_turn_latency_s": 2.885385,
+              "peak_pss_kib": 1476085,
+              "sum_turn_elapsed_s": 218.103875,
+              "to_turn": 499,
+              "turns": 100,
+              "wall_s": 224.646
+            },
+            {
+              "from_turn": 500,
+              "p50_turn_latency_s": 2.197265,
+              "p95_turn_latency_s": 2.890339,
+              "peak_pss_kib": 1516448,
+              "sum_turn_elapsed_s": 226.711863,
+              "to_turn": 599,
+              "turns": 100,
+              "wall_s": 233.078
+            },
+            {
+              "from_turn": 600,
+              "p50_turn_latency_s": 2.404892,
+              "p95_turn_latency_s": 3.096544,
+              "peak_pss_kib": 2549250,
+              "sum_turn_elapsed_s": 123.871907,
+              "to_turn": 649,
+              "turns": 50,
+              "wall_s": 127.487
+            }
+          ],
+          "wall_time_basis": "rows[][elapsed_s] boundary difference; first segment starts from 0"
+        },
+        "pss_sampled_integral": {
+          "duration_s": 1180.048,
+          "end": "last completed sample",
+          "end_turn": 649,
+          "first_pss_kib": 357016,
+          "first_sample_elapsed_s": 4.171,
+          "interval_count": 649,
+          "last_pss_kib": 1525128,
+          "last_sample_elapsed_s": 1184.219,
+          "mean_pss_kib": 1269954.702,
+          "method": "trapezoid over rows[][pss_kib] using rows[][elapsed_s]",
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "pss_sampled_integral_kib_s": 1498607506.279,
+          "start": "first completed sample",
+          "start_turn": 0
+        },
+        "rows_and_turns": {
+          "first_sample_elapsed_s": 4.171,
+          "last_sample_elapsed_s": 1184.219,
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "row_count": 650
+        },
+        "source_identity": {
+          "expected_identity": {
+            "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+            "copilot_version": "1.0.63",
+            "engine_runtime_version": "v24.22.1",
+            "engine_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "entry": "original npm-loader.js (falls back to official index.js)",
+            "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+            "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+            "package_file_count": 316,
+            "package_tree_sha256": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+            "pty_engine24_sha256": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8"
+          },
+          "mismatches": [],
+          "missing": [],
+          "ok": true
+        },
+        "timeline_delivery": {
+          "all_entries_delivered": true,
+          "completion_requests": 650,
+          "count_tokens_count": 0,
+          "delivered_count": 651,
+          "entry_count": 651,
+          "extra_requests": 1,
+          "generated_count": 651,
+          "matched_completion_rows": 650,
+          "messages_count": 651,
+          "mismatches": [],
+          "missing": [],
+          "ok": true,
+          "other_count": 0,
+          "undelivered_request_indices": []
+        },
+        "workload": {
+          "arm_present": "long_governor_adaptive",
+          "elapsed_s_present": 1185.169,
+          "first_row_elapsed_s": 4.171,
+          "last_row_elapsed_s": 1184.219,
+          "mismatches": [],
+          "missing": [],
+          "node_options_present": [],
+          "ok": true
+        }
+      },
+      "checks_ok": false,
+      "complete": false,
+      "label": "long_governor_adaptive.json",
+      "metrics": {
+        "arm": "long_governor_adaptive",
+        "arm_limit_seconds": 4500.0,
+        "baseline_pss_kib": 259119,
+        "baseline_rss_kib": 370204,
+        "elapsed_s": 1185.169,
+        "extra_provider_request_indices": [
+          [
+            62,
+            63
+          ]
+        ],
+        "extra_provider_request_turns": [
+          62
+        ],
+        "host": "embedded ozma-js Node24",
+        "last_turn_pss_kib": 1525128,
+        "lines_per_response": 1000,
+        "max_output_tokens_env": 32000,
+        "max_prompt_tokens_env": 1000000,
+        "memory_growth_after_turn_200": {
+          "anchor_pss_kib": 1014217,
+          "elapsed_after_turn_200_s": 946.308,
+          "from_turn": 200,
+          "from_turns_completed_marker": 201,
+          "last_pss_kib": 1525128,
+          "peak_pss_after_turn_200_kib": 2549250,
+          "peak_pss_growth_kib": 1535033,
+          "pss_anon_growth_kib": 496108,
+          "pss_growth_kib": 510911,
+          "pss_growth_percent": 50.375,
+          "rss_growth_kib": 496108,
+          "to_turn": 649
+        },
+        "model": "claude-sonnet-4.6",
+        "node_options": [],
+        "peak_pss_anon_kib": 2503964,
+        "peak_pss_file_kib": 45328,
+        "peak_pss_kib": 2549250,
+        "peak_rss_kib": 2642396,
+        "provider": "documented BYOK anthropic loopback",
+        "pss_sampled_integral_duration_s": 1180.048,
+        "pss_sampled_integral_kib_s": 1498607506.279,
+        "pss_sampled_integral_mean_pss_kib": 1269954.702,
+        "segments": [
+          {
+            "from_turn": 0,
+            "p50_turn_latency_s": 0.964423,
+            "p95_turn_latency_s": 1.092669,
+            "peak_pss_kib": 619614,
+            "sum_turn_elapsed_s": 96.425916,
+            "to_turn": 99,
+            "turns": 100,
+            "wall_s": 103.766
+          },
+          {
+            "from_turn": 100,
+            "p50_turn_latency_s": 1.290656,
+            "p95_turn_latency_s": 1.449393,
+            "peak_pss_kib": 1276302,
+            "sum_turn_elapsed_s": 127.684963,
+            "to_turn": 199,
+            "turns": 100,
+            "wall_s": 132.667
+          },
+          {
+            "from_turn": 200,
+            "p50_turn_latency_s": 1.543662,
+            "p95_turn_latency_s": 1.920356,
+            "peak_pss_kib": 1866599,
+            "sum_turn_elapsed_s": 157.423183,
+            "to_turn": 299,
+            "turns": 100,
+            "wall_s": 163.684
+          },
+          {
+            "from_turn": 300,
+            "p50_turn_latency_s": 1.81964,
+            "p95_turn_latency_s": 2.577568,
+            "peak_pss_kib": 1372225,
+            "sum_turn_elapsed_s": 191.906236,
+            "to_turn": 399,
+            "turns": 100,
+            "wall_s": 198.891
+          },
+          {
+            "from_turn": 400,
+            "p50_turn_latency_s": 2.11752,
+            "p95_turn_latency_s": 2.885385,
+            "peak_pss_kib": 1476085,
+            "sum_turn_elapsed_s": 218.103875,
+            "to_turn": 499,
+            "turns": 100,
+            "wall_s": 224.646
+          },
+          {
+            "from_turn": 500,
+            "p50_turn_latency_s": 2.197265,
+            "p95_turn_latency_s": 2.890339,
+            "peak_pss_kib": 1516448,
+            "sum_turn_elapsed_s": 226.711863,
+            "to_turn": 599,
+            "turns": 100,
+            "wall_s": 233.078
+          },
+          {
+            "from_turn": 600,
+            "p50_turn_latency_s": 2.404892,
+            "p95_turn_latency_s": 3.096544,
+            "peak_pss_kib": 2549250,
+            "sum_turn_elapsed_s": 123.871907,
+            "to_turn": 649,
+            "turns": 50,
+            "wall_s": 127.487
+          }
+        ],
+        "settle_s": 0.02,
+        "timeline_entry_count": 651,
+        "turns_requested": 650,
+        "visible_markers_observed": 650
+      },
+      "mismatches": [
+        "report.baseline_process_breakdown: summed pss_file_kib 21690 != reported 21691",
+        "report.baseline_process_breakdown: summed pss_kib 259118 != reported 259119"
+      ],
+      "missing_checks": [
+        "report.completion_checks: missing"
+      ],
+      "status": "invalid",
+      "valid": false
+    }
+  ],
+  "schema": "ozma.j12.timeline.v1",
+  "status": "invalid",
+  "tool": "ozma-j12-timeline",
+  "valid": false,
+  "winner": null,
+  "wins_claimed": false
+}

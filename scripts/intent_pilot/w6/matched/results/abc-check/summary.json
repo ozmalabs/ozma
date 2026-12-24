@@ -1,0 +1,2331 @@
+{
+  "arm_seconds": 5.0,
+  "arms": [
+    {
+      "checkpoint": "results/abc-check/arms/native-mixed-cold/abc-01-slot1-A.json",
+      "failures": [],
+      "ok": true,
+      "summary": {
+        "arm": "A",
+        "arm_seconds": 5.0,
+        "b2": {
+          "eligible_clean_only": true,
+          "pressure_applied": 1,
+          "pressure_events": [
+            {
+              "actual_end_elapsed": 3.0,
+              "actual_start_elapsed": 2.5,
+              "b2": {
+                "action": "protected",
+                "eligible_check": {
+                  "eligible_clean": true,
+                  "evidence": {
+                    "active_media": 0,
+                    "dirty_inputs": 0,
+                    "downloads": 0,
+                    "failed_status": false,
+                    "has_message_list": true,
+                    "origin": "http://127.0.0.1:42949",
+                    "origin_ok": true,
+                    "password_fields": "[REDACTED]",
+                    "path": "/",
+                    "query": "",
+                    "readyState": "complete",
+                    "rows": 4,
+                    "status": "Channel a — 4 messages, sequence 3.",
+                    "title": "Ozma W6 synthetic channel fixture",
+                    "url": "http://127.0.0.1:42949/"
+                  },
+                  "reasons": [],
+                  "resolved": true
+                },
+                "reason": "active foreground fixture page is protected/in-use"
+              },
+              "duration_seconds": 0.5,
+              "planned": {
+                "end_seconds": 3.0,
+                "hold_seconds": 0.5,
+                "index": 1,
+                "kind": "midpoint",
+                "start_seconds": 2.5
+              },
+              "restore": {
+                "action": "none",
+                "reason": "no frozen fixture page in this arm"
+              },
+              "verified": true
+            }
+          ],
+          "pressure_planned": 1,
+          "pressure_verified": true,
+          "releases": [],
+          "setup_release_ok": true,
+          "setup_release_required": false,
+          "verified": true,
+          "violations": []
+        },
+        "coverage": {
+          "attempts": 4,
+          "completed_attempts": 4,
+          "completed_l0_tasks": 4,
+          "completed_l3_tasks": 0,
+          "failed_attempts": 0,
+          "failure_reasons": [],
+          "handoff_time_seconds": 0.133,
+          "handoffs": 4,
+          "time_at_l0_seconds": 0.0,
+          "unsupported_handoff_tasks": 4
+        },
+        "diagnostic": true,
+        "failures": [],
+        "instrumentation": {
+          "paint": {
+            "reason": null,
+            "status": "known"
+          },
+          "phases": [
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:42949/components/channel-controls.css",
+                    "http://127.0.0.1:42949/components/message-list.css",
+                    "http://127.0.0.1:42949/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:42949/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "setup",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:21.426+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:42949/components/channel-controls.css",
+                    "http://127.0.0.1:42949/components/message-list.css",
+                    "http://127.0.0.1:42949/components/message-list.js"
+                  ],
+                  "rows": 4,
+                  "status": "Channel a — 4 messages, sequence 3.",
+                  "url": "http://127.0.0.1:42949/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:22.056+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:42949/components/channel-controls.css",
+                    "http://127.0.0.1:42949/components/message-list.css",
+                    "http://127.0.0.1:42949/components/message-list.js"
+                  ],
+                  "rows": 4,
+                  "status": "Channel a — 4 messages, sequence 3.",
+                  "url": "http://127.0.0.1:42949/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:23.539+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:42949/components/channel-controls.css",
+                    "http://127.0.0.1:42949/components/message-list.css",
+                    "http://127.0.0.1:42949/components/message-list.js"
+                  ],
+                  "rows": 4,
+                  "status": "Channel a — 4 messages, sequence 3.",
+                  "url": "http://127.0.0.1:42949/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "pressure-applied",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:24.114+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:42949/components/channel-controls.css",
+                    "http://127.0.0.1:42949/components/message-list.css",
+                    "http://127.0.0.1:42949/components/message-list.js"
+                  ],
+                  "rows": 4,
+                  "status": "Channel a — 4 messages, sequence 3.",
+                  "url": "http://127.0.0.1:42949/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "pressure-released",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:24.613+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:42949/components/channel-controls.css",
+                    "http://127.0.0.1:42949/components/message-list.css",
+                    "http://127.0.0.1:42949/components/message-list.js"
+                  ],
+                  "rows": 4,
+                  "status": "Channel a — 4 messages, sequence 3.",
+                  "url": "http://127.0.0.1:42949/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:25.123+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:42949/components/channel-controls.css",
+                    "http://127.0.0.1:42949/components/message-list.css",
+                    "http://127.0.0.1:42949/components/message-list.js"
+                  ],
+                  "rows": 4,
+                  "status": "Channel a — 4 messages, sequence 3.",
+                  "url": "http://127.0.0.1:42949/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:26.539+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:42949/components/channel-controls.css",
+                    "http://127.0.0.1:42949/components/message-list.css",
+                    "http://127.0.0.1:42949/components/message-list.js"
+                  ],
+                  "rows": 4,
+                  "status": "Channel a — 4 messages, sequence 3.",
+                  "url": "http://127.0.0.1:42949/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "final-before-cleanup",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:26.665+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            }
+          ],
+          "renderer_residency": {
+            "ever_present": true,
+            "source": "Playwright page targets + Chromium renderer process tree",
+            "status": "present"
+          },
+          "site_script_execution": {
+            "source": "Playwright DOM/provider instrumentation",
+            "status": "executed"
+          }
+        },
+        "latency": {
+          "channel_switch": {
+            "count": 24,
+            "input_to_paint": {
+              "count": 24,
+              "max_ms": 57.1,
+              "median_ms": 26.7,
+              "min_ms": 23.5,
+              "p50_ms": 26.5,
+              "p95_ms": 56.9,
+              "reason": null,
+              "status": "known"
+            },
+            "max_ms": 29.1,
+            "median_ms": 6.15,
+            "min_ms": 5.3,
+            "p50_ms": 6.1,
+            "p95_ms": 28.4
+          },
+          "completion": {
+            "cold_ms": 503.947,
+            "count": 4,
+            "max_ms": 503.947,
+            "median_ms": 487.329,
+            "min_ms": 484.217,
+            "p50_ms": 487.028,
+            "p95_ms": 503.947,
+            "warm_median_ms": 487.028,
+            "warm_p95_ms": 487.63
+          },
+          "input": {
+            "count": 32,
+            "input_to_paint": {
+              "count": 32,
+              "max_ms": 64.9,
+              "median_ms": 27.25,
+              "min_ms": 23.5,
+              "p50_ms": 27.2,
+              "p95_ms": 57.4,
+              "reason": null,
+              "status": "known"
+            },
+            "max_ms": 36.4,
+            "median_ms": 6.65,
+            "min_ms": 5.3,
+            "p50_ms": 6.6,
+            "p95_ms": 29.1
+          },
+          "restore": {
+            "count": 0,
+            "max_ms": null,
+            "median_ms": null,
+            "min_ms": null,
+            "p50_ms": null,
+            "p95_ms": null
+          }
+        },
+        "metrics": {
+          "action_sample_count": 2,
+          "complete_samples": 7,
+          "cpu_core_fraction": 0.149649,
+          "cpu_seconds": 0.76,
+          "duration_seconds": 5.079,
+          "energy": {
+            "joules": null,
+            "reason": "/sys/class/powercap/intel-rapl:0/energy_uj: PermissionError: [Errno 13] Permission denied: '/sys/class/powercap/intel-rapl:0/energy_uj'",
+            "status": "unknown"
+          },
+          "expected_samples": 6,
+          "gaps": [],
+          "gpu": {
+            "delta_mib": 0.0,
+            "end_used_mib": 22261.0,
+            "reason": null,
+            "scope": "system",
+            "source": "nvidia-smi",
+            "start_used_mib": 22261.0,
+            "status": "known"
+          },
+          "incomplete_samples": 0,
+          "integrated_pss_mib_seconds": 2712.682,
+          "integrated_swap_mib_seconds": 0.0,
+          "median_pss_mib": 534.523,
+          "median_swap_pss_mib": 0.0,
+          "memory_available": {
+            "median_mib": 24883.859,
+            "min_mib": 24843.727,
+            "swap_used_median_mib": 15358.348
+          },
+          "min_pss_mib": 521.809,
+          "missing_samples": 0,
+          "peak_pss_mib": 541.495,
+          "peak_swap_pss_mib": 0.0,
+          "pressure": {
+            "cpu_full_avg300": 0.0,
+            "cpu_full_stall_us": 0,
+            "cpu_some_avg300": 0.23,
+            "cpu_some_stall_us": 23137,
+            "io_full_avg300": 49.65,
+            "io_full_stall_us": 2925271,
+            "io_some_avg300": 55.24,
+            "io_some_stall_us": 3130277,
+            "memory_full_avg300": 1.04,
+            "memory_full_stall_us": 0,
+            "memory_some_avg300": 1.04,
+            "memory_some_stall_us": 0
+          },
+          "process_count": {
+            "max": 16,
+            "median": 16,
+            "min": 16,
+            "peak": 16
+          },
+          "renderer_process_count": {
+            "max": 10,
+            "median": 10,
+            "min": 10
+          },
+          "sample_count": 7,
+          "sample_overhead_ms": {
+            "max": 71.5396,
+            "mean": 63.9469,
+            "total": 575.5217
+          },
+          "swap_io": {
+            "pgmajfault_delta": 325,
+            "pswpin_delta": 5,
+            "pswpout_delta": 0
+          }
+        },
+        "ok": true,
+        "parity": {
+          "failures": [],
+          "oracle": "unmodified verify.EXPECTED / verify.PATHS",
+          "passed": true,
+          "rows_checked": 40
+        },
+        "pressure": {
+          "events": [
+            {
+              "actual_end_elapsed": 3.0,
+              "actual_start_elapsed": 2.5,
+              "b2": {
+                "action": "protected",
+                "eligible_check": {
+                  "eligible_clean": true,
+                  "evidence": {
+                    "active_media": 0,
+                    "dirty_inputs": 0,
+                    "downloads": 0,
+                    "failed_status": false,
+                    "has_message_list": true,
+                    "origin": "http://127.0.0.1:42949",
+                    "origin_ok": true,
+                    "password_fields": "[REDACTED]",
+                    "path": "/",
+                    "query": "",
+                    "readyState": "complete",
+                    "rows": 4,
+                    "status": "Channel a — 4 messages, sequence 3.",
+                    "title": "Ozma W6 synthetic channel fixture",
+                    "url": "http://127.0.0.1:42949/"
+                  },
+                  "reasons": [],
+                  "resolved": true
+                },
+                "reason": "active foreground fixture page is protected/in-use"
+              },
+              "duration_seconds": 0.5,
+              "planned": {
+                "end_seconds": 3.0,
+                "hold_seconds": 0.5,
+                "index": 1,
+                "kind": "midpoint",
+                "start_seconds": 2.5
+              },
+              "restore": {
+                "action": "none",
+                "reason": "no frozen fixture page in this arm"
+              },
+              "verified": true
+            }
+          ],
+          "planned": [
+            {
+              "end_seconds": 3.0,
+              "hold_seconds": 0.5,
+              "index": 1,
+              "kind": "midpoint",
+              "start_seconds": 2.5
+            }
+          ]
+        },
+        "scenario": "native:mixed:cold",
+        "snapshot_bytes": {
+          "count": 36,
+          "max_bytes": 509,
+          "median_bytes": 491.0,
+          "total_bytes": 16332
+        },
+        "successful_attempts": 4
+      },
+      "task": {
+        "arm": "A",
+        "block_index": 1,
+        "block_kind": "abc",
+        "block_name": "abc-01",
+        "implementation": "native",
+        "label": "abc-01-slot1-A",
+        "lifecycle": "cold",
+        "order": [
+          "A",
+          "B",
+          "C"
+        ],
+        "scenario": "native:mixed:cold",
+        "sequence": "mixed",
+        "slot": 0
+      }
+    },
+    {
+      "checkpoint": "results/abc-check/arms/native-mixed-cold/abc-01-slot2-B.json",
+      "failures": [],
+      "ok": true,
+      "summary": {
+        "arm": "B",
+        "arm_seconds": 5.0,
+        "b2": {
+          "eligible_clean_only": true,
+          "pressure_applied": 1,
+          "pressure_events": [
+            {
+              "actual_end_elapsed": 3.0,
+              "actual_start_elapsed": 2.5,
+              "b2": {
+                "action": "freeze",
+                "eligible_check": {
+                  "eligible_clean": true,
+                  "evidence": {
+                    "active_media": 0,
+                    "dirty_inputs": 0,
+                    "downloads": 0,
+                    "failed_status": false,
+                    "has_message_list": true,
+                    "origin": "http://127.0.0.1:40775",
+                    "origin_ok": true,
+                    "password_fields": "[REDACTED]",
+                    "path": "/",
+                    "query": "",
+                    "readyState": "complete",
+                    "rows": 2,
+                    "status": "Channel a — loaded 2 messages.",
+                    "title": "Ozma W6 synthetic channel fixture",
+                    "url": "http://127.0.0.1:40775/"
+                  },
+                  "reasons": [],
+                  "resolved": true
+                },
+                "eligible_clean_only": true,
+                "label": "pressure-freeze",
+                "method": "cdp.Page.setWebLifecycleState:frozen",
+                "performed": true,
+                "timestamp": "2026-12-23T23:25:30.564+00:00"
+              },
+              "duration_seconds": 0.5,
+              "planned": {
+                "end_seconds": 3.0,
+                "hold_seconds": 0.5,
+                "index": 1,
+                "kind": "midpoint",
+                "start_seconds": 2.5
+              },
+              "restore": {
+                "action": "restore",
+                "duration_ms": 11.067,
+                "label": "pressure-restore",
+                "method": "cdp.Page.setWebLifecycleState:active",
+                "performed": true,
+                "site_script_after_restore": {
+                  "eligible_clean": true,
+                  "evidence": {
+                    "active_media": 0,
+                    "dirty_inputs": 0,
+                    "downloads": 0,
+                    "failed_status": false,
+                    "has_message_list": true,
+                    "origin": "http://127.0.0.1:40775",
+                    "origin_ok": true,
+                    "password_fields": "[REDACTED]",
+                    "path": "/",
+                    "query": "",
+                    "readyState": "complete",
+                    "rows": 2,
+                    "status": "Channel a — loaded 2 messages.",
+                    "title": "Ozma W6 synthetic channel fixture",
+                    "url": "http://127.0.0.1:40775/"
+                  },
+                  "reasons": [],
+                  "resolved": true
+                },
+                "timestamp": "2026-12-23T23:25:31.062+00:00"
+              },
+              "verified": true
+            }
+          ],
+          "pressure_planned": 1,
+          "pressure_verified": true,
+          "releases": [],
+          "setup_release_ok": true,
+          "setup_release_required": false,
+          "verified": true,
+          "violations": []
+        },
+        "coverage": {
+          "attempts": 4,
+          "completed_attempts": 4,
+          "completed_l0_tasks": 0,
+          "completed_l3_tasks": 4,
+          "failed_attempts": 0,
+          "failure_reasons": [],
+          "handoff_time_seconds": 0.393,
+          "handoffs": 4,
+          "time_at_l0_seconds": 0.0,
+          "unsupported_handoff_tasks": 4
+        },
+        "diagnostic": true,
+        "failures": [],
+        "instrumentation": {
+          "paint": {
+            "reason": "w6-view JSONL contract exposes no pixel/paint provider; typed view reports verified state only",
+            "status": "unknown"
+          },
+          "phases": [
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:40775/components/channel-controls.css",
+                    "http://127.0.0.1:40775/components/message-list.css",
+                    "http://127.0.0.1:40775/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:40775/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "setup",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:27.926+00:00",
+              "total_page_count": 8,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:40775/components/channel-controls.css",
+                    "http://127.0.0.1:40775/components/message-list.css",
+                    "http://127.0.0.1:40775/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:40775/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:28.341+00:00",
+              "total_page_count": 8,
+              "view_pid": 191818,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:40775/components/channel-controls.css",
+                    "http://127.0.0.1:40775/components/message-list.css",
+                    "http://127.0.0.1:40775/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:40775/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:29.759+00:00",
+              "total_page_count": 8,
+              "view_pid": 191914,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:40775/components/channel-controls.css",
+                    "http://127.0.0.1:40775/components/message-list.css",
+                    "http://127.0.0.1:40775/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:40775/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "pressure-applied",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:30.657+00:00",
+              "total_page_count": 8,
+              "view_pid": 191914,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:40775/components/channel-controls.css",
+                    "http://127.0.0.1:40775/components/message-list.css",
+                    "http://127.0.0.1:40775/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:40775/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "pressure-released",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:31.186+00:00",
+              "total_page_count": 8,
+              "view_pid": 191914,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:40775/components/channel-controls.css",
+                    "http://127.0.0.1:40775/components/message-list.css",
+                    "http://127.0.0.1:40775/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:40775/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:31.390+00:00",
+              "total_page_count": 8,
+              "view_pid": 192322,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:40775/components/channel-controls.css",
+                    "http://127.0.0.1:40775/components/message-list.css",
+                    "http://127.0.0.1:40775/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:40775/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:32.758+00:00",
+              "total_page_count": 8,
+              "view_pid": 192561,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:40775/components/channel-controls.css",
+                    "http://127.0.0.1:40775/components/message-list.css",
+                    "http://127.0.0.1:40775/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:40775/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "final-before-cleanup",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "timestamp": "2026-12-23T23:25:33.195+00:00",
+              "total_page_count": 8,
+              "view_pid": 192561,
+              "view_resident": true
+            }
+          ],
+          "renderer_residency": {
+            "ever_present": true,
+            "source": "Playwright page targets + Chromium renderer process tree",
+            "status": "present"
+          },
+          "site_script_execution": {
+            "source": "Playwright DOM/provider instrumentation",
+            "status": "executed"
+          }
+        },
+        "latency": {
+          "channel_switch": {
+            "count": 24,
+            "input_to_paint": {
+              "count": 0,
+              "max_ms": null,
+              "median_ms": null,
+              "min_ms": null,
+              "p50_ms": null,
+              "p95_ms": null,
+              "reason": "w6-view contract exposes no pixel/paint provider",
+              "status": "unknown"
+            },
+            "max_ms": 5.513,
+            "median_ms": 2.408,
+            "min_ms": 0.965,
+            "p50_ms": 2.399,
+            "p95_ms": 4.899
+          },
+          "completion": {
+            "cold_ms": 279.592,
+            "count": 4,
+            "max_ms": 279.592,
+            "median_ms": 196.364,
+            "min_ms": 177.659,
+            "p50_ms": 196.106,
+            "p95_ms": 279.592,
+            "warm_median_ms": 196.106,
+            "warm_p95_ms": 196.623
+          },
+          "input": {
+            "count": 32,
+            "input_to_paint": {
+              "count": 0,
+              "max_ms": null,
+              "median_ms": null,
+              "min_ms": null,
+              "p50_ms": null,
+              "p95_ms": null,
+              "reason": "w6-view contract exposes no pixel/paint provider",
+              "status": "unknown"
+            },
+            "max_ms": 5.513,
+            "median_ms": 3.039,
+            "min_ms": 0.965,
+            "p50_ms": 2.892,
+            "p95_ms": 4.899
+          },
+          "restore": {
+            "count": 1,
+            "max_ms": 11.067,
+            "median_ms": 11.067,
+            "min_ms": 11.067,
+            "p50_ms": 11.067,
+            "p95_ms": 11.067
+          }
+        },
+        "metrics": {
+          "action_sample_count": 2,
+          "complete_samples": 7,
+          "cpu_core_fraction": 0.082563,
+          "cpu_seconds": 0.42,
+          "duration_seconds": 5.087,
+          "energy": {
+            "joules": null,
+            "reason": "/sys/class/powercap/intel-rapl:0/energy_uj: PermissionError: [Errno 13] Permission denied: '/sys/class/powercap/intel-rapl:0/energy_uj'",
+            "status": "unknown"
+          },
+          "expected_samples": 6,
+          "gaps": [],
+          "gpu": {
+            "delta_mib": 0.0,
+            "end_used_mib": 22261.0,
+            "reason": null,
+            "scope": "system",
+            "source": "nvidia-smi",
+            "start_used_mib": 22261.0,
+            "status": "known"
+          },
+          "incomplete_samples": 0,
+          "integrated_pss_mib_seconds": 2748.809,
+          "integrated_swap_mib_seconds": 0.0,
+          "median_pss_mib": 541.194,
+          "median_swap_pss_mib": 0.0,
+          "memory_available": {
+            "median_mib": 26443.164,
+            "min_mib": 24929.035,
+            "swap_used_median_mib": 15358.098
+          },
+          "min_pss_mib": 522.489,
+          "missing_samples": 0,
+          "peak_pss_mib": 552.771,
+          "peak_swap_pss_mib": 0.0,
+          "pressure": {
+            "cpu_full_avg300": 0.0,
+            "cpu_full_stall_us": 0,
+            "cpu_some_avg300": 0.22,
+            "cpu_some_stall_us": 24051,
+            "io_full_avg300": 49.6,
+            "io_full_stall_us": 2522791,
+            "io_some_avg300": 55.19,
+            "io_some_stall_us": 2725576,
+            "memory_full_avg300": 1.01,
+            "memory_full_stall_us": 0,
+            "memory_some_avg300": 1.01,
+            "memory_some_stall_us": 0
+          },
+          "process_count": {
+            "max": 17,
+            "median": 17,
+            "min": 16,
+            "peak": 17
+          },
+          "renderer_process_count": {
+            "max": 10,
+            "median": 10,
+            "min": 10
+          },
+          "sample_count": 7,
+          "sample_overhead_ms": {
+            "max": 109.7757,
+            "mean": 87.5628,
+            "total": 788.0656
+          },
+          "swap_io": {
+            "pgmajfault_delta": 44053,
+            "pswpin_delta": 21,
+            "pswpout_delta": 0
+          }
+        },
+        "ok": true,
+        "parity": {
+          "failures": [],
+          "oracle": "unmodified verify.EXPECTED / verify.PATHS",
+          "passed": true,
+          "rows_checked": 40
+        },
+        "pressure": {
+          "events": [
+            {
+              "actual_end_elapsed": 3.0,
+              "actual_start_elapsed": 2.5,
+              "b2": {
+                "action": "freeze",
+                "eligible_check": {
+                  "eligible_clean": true,
+                  "evidence": {
+                    "active_media": 0,
+                    "dirty_inputs": 0,
+                    "downloads": 0,
+                    "failed_status": false,
+                    "has_message_list": true,
+                    "origin": "http://127.0.0.1:40775",
+                    "origin_ok": true,
+                    "password_fields": "[REDACTED]",
+                    "path": "/",
+                    "query": "",
+                    "readyState": "complete",
+                    "rows": 2,
+                    "status": "Channel a — loaded 2 messages.",
+                    "title": "Ozma W6 synthetic channel fixture",
+                    "url": "http://127.0.0.1:40775/"
+                  },
+                  "reasons": [],
+                  "resolved": true
+                },
+                "eligible_clean_only": true,
+                "label": "pressure-freeze",
+                "method": "cdp.Page.setWebLifecycleState:frozen",
+                "performed": true,
+                "timestamp": "2026-12-23T23:25:30.564+00:00"
+              },
+              "duration_seconds": 0.5,
+              "planned": {
+                "end_seconds": 3.0,
+                "hold_seconds": 0.5,
+                "index": 1,
+                "kind": "midpoint",
+                "start_seconds": 2.5
+              },
+              "restore": {
+                "action": "restore",
+                "duration_ms": 11.067,
+                "label": "pressure-restore",
+                "method": "cdp.Page.setWebLifecycleState:active",
+                "performed": true,
+                "site_script_after_restore": {
+                  "eligible_clean": true,
+                  "evidence": {
+                    "active_media": 0,
+                    "dirty_inputs": 0,
+                    "downloads": 0,
+                    "failed_status": false,
+                    "has_message_list": true,
+                    "origin": "http://127.0.0.1:40775",
+                    "origin_ok": true,
+                    "password_fields": "[REDACTED]",
+                    "path": "/",
+                    "query": "",
+                    "readyState": "complete",
+                    "rows": 2,
+                    "status": "Channel a — loaded 2 messages.",
+                    "title": "Ozma W6 synthetic channel fixture",
+                    "url": "http://127.0.0.1:40775/"
+                  },
+                  "reasons": [],
+                  "resolved": true
+                },
+                "timestamp": "2026-12-23T23:25:31.062+00:00"
+              },
+              "verified": true
+            }
+          ],
+          "planned": [
+            {
+              "end_seconds": 3.0,
+              "hold_seconds": 0.5,
+              "index": 1,
+              "kind": "midpoint",
+              "start_seconds": 2.5
+            }
+          ]
+        },
+        "scenario": "native:mixed:cold",
+        "snapshot_bytes": {
+          "count": 36,
+          "max_bytes": 267,
+          "median_bytes": 260.0,
+          "total_bytes": 7920
+        },
+        "successful_attempts": 4
+      },
+      "task": {
+        "arm": "B",
+        "block_index": 1,
+        "block_kind": "abc",
+        "block_name": "abc-01",
+        "implementation": "native",
+        "label": "abc-01-slot2-B",
+        "lifecycle": "cold",
+        "order": [
+          "A",
+          "B",
+          "C"
+        ],
+        "scenario": "native:mixed:cold",
+        "sequence": "mixed",
+        "slot": 1
+      }
+    },
+    {
+      "checkpoint": "results/abc-check/arms/native-mixed-cold/abc-01-slot3-C.json",
+      "failures": [],
+      "ok": true,
+      "summary": {
+        "arm": "C",
+        "arm_seconds": 5.0,
+        "b2": {
+          "eligible_clean_only": true,
+          "pressure_applied": 1,
+          "pressure_events": [
+            {
+              "actual_end_elapsed": 3.0,
+              "actual_start_elapsed": 2.5,
+              "b2": {
+                "action": "discard_eligible",
+                "eligible_check": {
+                  "eligible_clean": false,
+                  "evidence": null,
+                  "reasons": [
+                    "no_fixture_page_in_c_arm"
+                  ],
+                  "resolved": true
+                },
+                "performed": false,
+                "reason": "no fixture page resident after cold avoidance/eligible release"
+              },
+              "duration_seconds": 0.5,
+              "planned": {
+                "end_seconds": 3.0,
+                "hold_seconds": 0.5,
+                "index": 1,
+                "kind": "midpoint",
+                "start_seconds": 2.5
+              },
+              "restore": {
+                "action": "none",
+                "reason": "no frozen fixture page in this arm"
+              },
+              "verified": true
+            }
+          ],
+          "pressure_planned": 1,
+          "pressure_verified": true,
+          "releases": [
+            {
+              "action": "release",
+              "duration_ms": 5.37,
+              "eligible_check": {
+                "eligible_clean": true,
+                "evidence": {
+                  "active_media": 0,
+                  "dirty_inputs": 0,
+                  "downloads": 0,
+                  "failed_status": false,
+                  "has_message_list": true,
+                  "origin": "http://127.0.0.1:41693",
+                  "origin_ok": true,
+                  "password_fields": "[REDACTED]",
+                  "path": "/",
+                  "query": "",
+                  "readyState": "complete",
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "title": "Ozma W6 synthetic channel fixture",
+                  "url": "http://127.0.0.1:41693/"
+                },
+                "reasons": [],
+                "resolved": true
+              },
+              "eligible_clean_only": true,
+              "label": "post-handoff-release",
+              "performed": true,
+              "timestamp": "2026-12-23T23:25:34.793+00:00"
+            },
+            {
+              "action": "release",
+              "duration_ms": 5.547,
+              "eligible_check": {
+                "eligible_clean": true,
+                "evidence": {
+                  "active_media": 0,
+                  "dirty_inputs": 0,
+                  "downloads": 0,
+                  "failed_status": false,
+                  "has_message_list": true,
+                  "origin": "http://127.0.0.1:41693",
+                  "origin_ok": true,
+                  "password_fields": "[REDACTED]",
+                  "path": "/",
+                  "query": "",
+                  "readyState": "complete",
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "title": "Ozma W6 synthetic channel fixture",
+                  "url": "http://127.0.0.1:41693/"
+                },
+                "reasons": [],
+                "resolved": true
+              },
+              "eligible_clean_only": true,
+              "label": "post-handoff-release",
+              "performed": true,
+              "timestamp": "2026-12-23T23:25:36.191+00:00"
+            },
+            {
+              "action": "release",
+              "duration_ms": 5.057,
+              "eligible_check": {
+                "eligible_clean": true,
+                "evidence": {
+                  "active_media": 0,
+                  "dirty_inputs": 0,
+                  "downloads": 0,
+                  "failed_status": false,
+                  "has_message_list": true,
+                  "origin": "http://127.0.0.1:41693",
+                  "origin_ok": true,
+                  "password_fields": "[REDACTED]",
+                  "path": "/",
+                  "query": "",
+                  "readyState": "complete",
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "title": "Ozma W6 synthetic channel fixture",
+                  "url": "http://127.0.0.1:41693/"
+                },
+                "reasons": [],
+                "resolved": true
+              },
+              "eligible_clean_only": true,
+              "label": "post-handoff-release",
+              "performed": true,
+              "timestamp": "2026-12-23T23:25:37.854+00:00"
+            },
+            {
+              "action": "release",
+              "duration_ms": 5.228,
+              "eligible_check": {
+                "eligible_clean": true,
+                "evidence": {
+                  "active_media": 0,
+                  "dirty_inputs": 0,
+                  "downloads": 0,
+                  "failed_status": false,
+                  "has_message_list": true,
+                  "origin": "http://127.0.0.1:41693",
+                  "origin_ok": true,
+                  "password_fields": "[REDACTED]",
+                  "path": "/",
+                  "query": "",
+                  "readyState": "complete",
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "title": "Ozma W6 synthetic channel fixture",
+                  "url": "http://127.0.0.1:41693/"
+                },
+                "reasons": [],
+                "resolved": true
+              },
+              "eligible_clean_only": true,
+              "label": "post-handoff-release",
+              "performed": true,
+              "timestamp": "2026-12-23T23:25:39.203+00:00"
+            }
+          ],
+          "setup_release_ok": true,
+          "setup_release_required": false,
+          "verified": true,
+          "violations": []
+        },
+        "coverage": {
+          "attempts": 4,
+          "completed_attempts": 4,
+          "completed_l0_tasks": 0,
+          "completed_l3_tasks": 4,
+          "failed_attempts": 0,
+          "failure_reasons": [],
+          "handoff_time_seconds": 0.467,
+          "handoffs": 4,
+          "time_at_l0_seconds": 0.459,
+          "unsupported_handoff_tasks": 4
+        },
+        "diagnostic": true,
+        "failures": [],
+        "instrumentation": {
+          "paint": {
+            "reason": "w6-view JSONL contract exposes no pixel/paint provider; typed view reports verified state only",
+            "status": "unknown"
+          },
+          "phases": [
+            {
+              "browser_renderer_process_count": 9,
+              "errors": [],
+              "fixture_page_count": 0,
+              "fixture_renderer_residency": "absent",
+              "pages": [],
+              "phase": "setup-cold-no-page",
+              "provider": "playwright+procfs",
+              "site_script_status": "not_executed",
+              "timestamp": "2026-12-23T23:25:34.237+00:00",
+              "total_page_count": 7,
+              "view_resident": false
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:41693/components/channel-controls.css",
+                    "http://127.0.0.1:41693/components/message-list.css",
+                    "http://127.0.0.1:41693/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:41693/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "handoff-open",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "target_page": "http://127.0.0.1:41693/",
+              "timestamp": "2026-12-23T23:25:34.764+00:00",
+              "total_page_count": 8,
+              "view_pid": 193179,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 9,
+              "errors": [],
+              "fixture_page_count": 0,
+              "fixture_renderer_residency": "absent",
+              "pages": [],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "not_executed",
+              "timestamp": "2026-12-23T23:25:34.799+00:00",
+              "total_page_count": 7,
+              "view_pid": 193179,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:41693/components/channel-controls.css",
+                    "http://127.0.0.1:41693/components/message-list.css",
+                    "http://127.0.0.1:41693/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:41693/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "handoff-open",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "target_page": "http://127.0.0.1:41693/",
+              "timestamp": "2026-12-23T23:25:36.159+00:00",
+              "total_page_count": 8,
+              "view_pid": 193390,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 9,
+              "errors": [],
+              "fixture_page_count": 0,
+              "fixture_renderer_residency": "absent",
+              "pages": [],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "not_executed",
+              "timestamp": "2026-12-23T23:25:36.196+00:00",
+              "total_page_count": 7,
+              "view_pid": 193390,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 9,
+              "errors": [],
+              "fixture_page_count": 0,
+              "fixture_renderer_residency": "absent",
+              "pages": [],
+              "phase": "pressure-applied",
+              "provider": "playwright+procfs",
+              "site_script_status": "not_executed",
+              "timestamp": "2026-12-23T23:25:36.955+00:00",
+              "total_page_count": 7,
+              "view_pid": 193390,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 9,
+              "errors": [],
+              "fixture_page_count": 0,
+              "fixture_renderer_residency": "absent",
+              "pages": [],
+              "phase": "pressure-released",
+              "provider": "playwright+procfs",
+              "site_script_status": "not_executed",
+              "timestamp": "2026-12-23T23:25:37.485+00:00",
+              "total_page_count": 7,
+              "view_pid": 193390,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:41693/components/channel-controls.css",
+                    "http://127.0.0.1:41693/components/message-list.css",
+                    "http://127.0.0.1:41693/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:41693/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "handoff-open",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "target_page": "http://127.0.0.1:41693/",
+              "timestamp": "2026-12-23T23:25:37.824+00:00",
+              "total_page_count": 8,
+              "view_pid": 193670,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 9,
+              "errors": [],
+              "fixture_page_count": 0,
+              "fixture_renderer_residency": "absent",
+              "pages": [],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "not_executed",
+              "timestamp": "2026-12-23T23:25:37.859+00:00",
+              "total_page_count": 7,
+              "view_pid": 193670,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 10,
+              "errors": [],
+              "fixture_page_count": 1,
+              "fixture_renderer_residency": "present",
+              "pages": [
+                {
+                  "has_message_list": true,
+                  "resources": [
+                    "http://127.0.0.1:41693/components/channel-controls.css",
+                    "http://127.0.0.1:41693/components/message-list.css",
+                    "http://127.0.0.1:41693/components/message-list.js"
+                  ],
+                  "rows": 2,
+                  "status": "Channel a — loaded 2 messages.",
+                  "url": "http://127.0.0.1:41693/",
+                  "visibility": "visible"
+                }
+              ],
+              "phase": "handoff-open",
+              "provider": "playwright+procfs",
+              "site_script_status": "executed",
+              "target_page": "http://127.0.0.1:41693/",
+              "timestamp": "2026-12-23T23:25:39.175+00:00",
+              "total_page_count": 8,
+              "view_pid": 194026,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 9,
+              "errors": [],
+              "fixture_page_count": 0,
+              "fixture_renderer_residency": "absent",
+              "pages": [],
+              "phase": "attempt-end",
+              "provider": "playwright+procfs",
+              "site_script_status": "not_executed",
+              "timestamp": "2026-12-23T23:25:39.208+00:00",
+              "total_page_count": 7,
+              "view_pid": 194026,
+              "view_resident": true
+            },
+            {
+              "browser_renderer_process_count": 9,
+              "errors": [],
+              "fixture_page_count": 0,
+              "fixture_renderer_residency": "absent",
+              "pages": [],
+              "phase": "final-before-cleanup",
+              "provider": "playwright+procfs",
+              "site_script_status": "not_executed",
+              "timestamp": "2026-12-23T23:25:39.528+00:00",
+              "total_page_count": 7,
+              "view_pid": 194026,
+              "view_resident": true
+            }
+          ],
+          "renderer_residency": {
+            "ever_present": true,
+            "source": "Playwright page targets + Chromium renderer process tree",
+            "status": "absent"
+          },
+          "site_script_execution": {
+            "source": "Playwright DOM/provider instrumentation",
+            "status": "executed"
+          }
+        },
+        "latency": {
+          "channel_switch": {
+            "count": 24,
+            "input_to_paint": {
+              "count": 0,
+              "max_ms": null,
+              "median_ms": null,
+              "min_ms": null,
+              "p50_ms": null,
+              "p95_ms": null,
+              "reason": "w6-view contract exposes no pixel/paint provider",
+              "status": "unknown"
+            },
+            "max_ms": 6.056,
+            "median_ms": 2.323,
+            "min_ms": 0.997,
+            "p50_ms": 2.266,
+            "p95_ms": 5.183
+          },
+          "completion": {
+            "cold_ms": 426.421,
+            "count": 4,
+            "max_ms": 426.421,
+            "median_ms": 339.148,
+            "min_ms": 323.054,
+            "p50_ms": 336.298,
+            "p95_ms": 426.421,
+            "warm_median_ms": 336.298,
+            "warm_p95_ms": 341.997
+          },
+          "input": {
+            "count": 32,
+            "input_to_paint": {
+              "count": 0,
+              "max_ms": null,
+              "median_ms": null,
+              "min_ms": null,
+              "p50_ms": null,
+              "p95_ms": null,
+              "reason": "w6-view contract exposes no pixel/paint provider",
+              "status": "unknown"
+            },
+            "max_ms": 6.245,
+            "median_ms": 3.029,
+            "min_ms": 0.997,
+            "p50_ms": 2.986,
+            "p95_ms": 6.056
+          },
+          "restore": {
+            "count": 4,
+            "max_ms": 121.593,
+            "median_ms": 116.243,
+            "min_ms": 104.545,
+            "p50_ms": 113.769,
+            "p95_ms": 121.593
+          }
+        },
+        "metrics": {
+          "action_sample_count": 6,
+          "complete_samples": 7,
+          "cpu_core_fraction": 0.143286,
+          "cpu_seconds": 0.73,
+          "duration_seconds": 5.095,
+          "energy": {
+            "joules": null,
+            "reason": "/sys/class/powercap/intel-rapl:0/energy_uj: PermissionError: [Errno 13] Permission denied: '/sys/class/powercap/intel-rapl:0/energy_uj'",
+            "status": "unknown"
+          },
+          "expected_samples": 6,
+          "gaps": [],
+          "gpu": {
+            "delta_mib": 0.0,
+            "end_used_mib": 22261.0,
+            "reason": null,
+            "scope": "system",
+            "source": "nvidia-smi",
+            "start_used_mib": 22261.0,
+            "status": "known"
+          },
+          "incomplete_samples": 0,
+          "integrated_pss_mib_seconds": 2662.54,
+          "integrated_swap_mib_seconds": 0.0,
+          "median_pss_mib": 521.919,
+          "median_swap_pss_mib": 0.0,
+          "memory_available": {
+            "median_mib": 26494.512,
+            "min_mib": 26383.297,
+            "swap_used_median_mib": 15357.848
+          },
+          "min_pss_mib": 505.44,
+          "missing_samples": 0,
+          "peak_pss_mib": 535.309,
+          "peak_swap_pss_mib": 0.0,
+          "pressure": {
+            "cpu_full_avg300": 0.0,
+            "cpu_full_stall_us": 0,
+            "cpu_some_avg300": 0.21,
+            "cpu_some_stall_us": 30247,
+            "io_full_avg300": 49.59,
+            "io_full_stall_us": 2658930,
+            "io_some_avg300": 55.18,
+            "io_some_stall_us": 2925917,
+            "memory_full_avg300": 0.98,
+            "memory_full_stall_us": 1,
+            "memory_some_avg300": 0.98,
+            "memory_some_stall_us": 1
+          },
+          "process_count": {
+            "max": 16,
+            "median": 16,
+            "min": 15,
+            "peak": 16
+          },
+          "renderer_process_count": {
+            "max": 9,
+            "median": 9,
+            "min": 9
+          },
+          "sample_count": 7,
+          "sample_overhead_ms": {
+            "max": 101.3334,
+            "mean": 91.1672,
+            "total": 1185.1735
+          },
+          "swap_io": {
+            "pgmajfault_delta": 937,
+            "pswpin_delta": 34,
+            "pswpout_delta": 0
+          }
+        },
+        "ok": true,
+        "parity": {
+          "failures": [],
+          "oracle": "unmodified verify.EXPECTED / verify.PATHS",
+          "passed": true,
+          "rows_checked": 40
+        },
+        "pressure": {
+          "events": [
+            {
+              "actual_end_elapsed": 3.0,
+              "actual_start_elapsed": 2.5,
+              "b2": {
+                "action": "discard_eligible",
+                "eligible_check": {
+                  "eligible_clean": false,
+                  "evidence": null,
+                  "reasons": [
+                    "no_fixture_page_in_c_arm"
+                  ],
+                  "resolved": true
+                },
+                "performed": false,
+                "reason": "no fixture page resident after cold avoidance/eligible release"
+              },
+              "duration_seconds": 0.5,
+              "planned": {
+                "end_seconds": 3.0,
+                "hold_seconds": 0.5,
+                "index": 1,
+                "kind": "midpoint",
+                "start_seconds": 2.5
+              },
+              "restore": {
+                "action": "none",
+                "reason": "no frozen fixture page in this arm"
+              },
+              "verified": true
+            }
+          ],
+          "planned": [
+            {
+              "end_seconds": 3.0,
+              "hold_seconds": 0.5,
+              "index": 1,
+              "kind": "midpoint",
+              "start_seconds": 2.5
+            }
+          ]
+        },
+        "scenario": "native:mixed:cold",
+        "snapshot_bytes": {
+          "count": 36,
+          "max_bytes": 267,
+          "median_bytes": 260.0,
+          "total_bytes": 7920
+        },
+        "successful_attempts": 4
+      },
+      "task": {
+        "arm": "C",
+        "block_index": 1,
+        "block_kind": "abc",
+        "block_name": "abc-01",
+        "implementation": "native",
+        "label": "abc-01-slot3-C",
+        "lifecycle": "cold",
+        "order": [
+          "A",
+          "B",
+          "C"
+        ],
+        "scenario": "native:mixed:cold",
+        "sequence": "mixed",
+        "slot": 2
+      }
+    }
+  ],
+  "config_digest": "sha256:fe8db62e81e39fff21932f75f73f9e42fdd9891261ef962c8c4cc57c5af4e551",
+  "decisions": {
+    "implementations": {
+      "native": {
+        "fail_closed": true,
+        "implementation": "native",
+        "memory": {
+          "B": {
+            "claim_supported": false,
+            "reasons": [
+              "diagnostic_or_short_run",
+              "expected 6 AA pairs, have 0",
+              "expected 6 ABC blocks, have 1",
+              "insufficient_completion_samples",
+              "insufficient_restore_samples",
+              "insufficient_switch_samples",
+              "missing_energy",
+              "missing_or_gapped_samples",
+              "missing_paint",
+              "missing_scenario",
+              "missing_scenarios"
+            ],
+            "scenarios": {
+              "native:mixed:cold": {
+                "claim_supported": false,
+                "reasons": [
+                  "diagnostic_or_short_run",
+                  "expected 6 AA pairs, have 0",
+                  "expected 6 ABC blocks, have 1",
+                  "insufficient_completion_samples",
+                  "insufficient_restore_samples",
+                  "insufficient_switch_samples",
+                  "missing_energy",
+                  "missing_or_gapped_samples",
+                  "missing_paint"
+                ],
+                "status": "inconclusive"
+              },
+              "native:mixed:warm": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              },
+              "native:read-only:cold": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              },
+              "native:read-only:warm": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              }
+            },
+            "status": "inconclusive"
+          },
+          "C": {
+            "claim_supported": false,
+            "reasons": [
+              "diagnostic_or_short_run",
+              "expected 6 AA pairs, have 0",
+              "expected 6 ABC blocks, have 1",
+              "insufficient_completion_samples",
+              "insufficient_restore_samples",
+              "insufficient_switch_samples",
+              "missing_energy",
+              "missing_or_gapped_samples",
+              "missing_paint",
+              "missing_scenario",
+              "missing_scenarios"
+            ],
+            "scenarios": {
+              "native:mixed:cold": {
+                "claim_supported": false,
+                "reasons": [
+                  "diagnostic_or_short_run",
+                  "expected 6 AA pairs, have 0",
+                  "expected 6 ABC blocks, have 1",
+                  "insufficient_completion_samples",
+                  "insufficient_restore_samples",
+                  "insufficient_switch_samples",
+                  "missing_energy",
+                  "missing_or_gapped_samples",
+                  "missing_paint"
+                ],
+                "status": "inconclusive"
+              },
+              "native:mixed:warm": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              },
+              "native:read-only:cold": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              },
+              "native:read-only:warm": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              }
+            },
+            "status": "inconclusive"
+          }
+        },
+        "missing_scenarios": [
+          "native:mixed:warm",
+          "native:read-only:cold",
+          "native:read-only:warm"
+        ],
+        "partial": true,
+        "scenarios": {
+          "native:mixed:cold": {
+            "coverage": {
+              "attempts": 12,
+              "completed_attempts": 12,
+              "completed_l0_tasks": 4,
+              "completed_l3_tasks": 8,
+              "failed_attempts": 0,
+              "failure_reasons": [],
+              "handoffs": 12,
+              "time_at_l0_seconds": 0.459,
+              "unsupported_handoff_tasks": 12
+            },
+            "fail_closed": true,
+            "memory": {
+              "B": {
+                "claim_supported": false,
+                "reasons": [
+                  "diagnostic_or_short_run",
+                  "expected 6 AA pairs, have 0",
+                  "expected 6 ABC blocks, have 1",
+                  "insufficient_completion_samples",
+                  "insufficient_restore_samples",
+                  "insufficient_switch_samples",
+                  "missing_energy",
+                  "missing_or_gapped_samples",
+                  "missing_paint"
+                ],
+                "status": "inconclusive"
+              },
+              "C": {
+                "claim_supported": false,
+                "reasons": [
+                  "diagnostic_or_short_run",
+                  "expected 6 AA pairs, have 0",
+                  "expected 6 ABC blocks, have 1",
+                  "insufficient_completion_samples",
+                  "insufficient_restore_samples",
+                  "insufficient_switch_samples",
+                  "missing_energy",
+                  "missing_or_gapped_samples",
+                  "missing_paint"
+                ],
+                "status": "inconclusive"
+              }
+            },
+            "no_regression": {
+              "B": {
+                "blocks": [
+                  {
+                    "block": 1,
+                    "completion_delta_ms": -290.965,
+                    "completion_noise_bound_ms": null,
+                    "completion_regression": null,
+                    "energy_delta_j": null,
+                    "energy_noise_bound_j": null,
+                    "energy_regression": null,
+                    "input_delta_ms": -24.201,
+                    "input_noise_bound_ms": null,
+                    "input_regression": null
+                  }
+                ],
+                "ok": null,
+                "regressions": []
+              },
+              "C": {
+                "blocks": [
+                  {
+                    "block": 1,
+                    "completion_delta_ms": -148.181,
+                    "completion_noise_bound_ms": null,
+                    "completion_regression": null,
+                    "energy_delta_j": null,
+                    "energy_noise_bound_j": null,
+                    "energy_regression": null,
+                    "input_delta_ms": -23.044,
+                    "input_noise_bound_ms": null,
+                    "input_regression": null
+                  }
+                ],
+                "ok": null,
+                "regressions": []
+              }
+            },
+            "speed": {
+              "B": {
+                "claim_supported": false,
+                "reasons": [
+                  "diagnostic_or_short_run",
+                  "expected 6 AA pairs, have 0",
+                  "expected 6 ABC blocks, have 1",
+                  "insufficient_completion_samples",
+                  "insufficient_restore_samples",
+                  "insufficient_switch_samples",
+                  "missing_energy",
+                  "missing_or_gapped_samples",
+                  "missing_paint"
+                ],
+                "status": "inconclusive"
+              },
+              "C": {
+                "claim_supported": false,
+                "reasons": [
+                  "diagnostic_or_short_run",
+                  "expected 6 AA pairs, have 0",
+                  "expected 6 ABC blocks, have 1",
+                  "insufficient_completion_samples",
+                  "insufficient_restore_samples",
+                  "insufficient_switch_samples",
+                  "missing_energy",
+                  "missing_or_gapped_samples",
+                  "missing_paint"
+                ],
+                "status": "inconclusive"
+              }
+            },
+            "stop_adapter_expansion": false,
+            "targets": {
+              "B": {
+                "failed": [],
+                "met": true,
+                "unknown": []
+              },
+              "C": {
+                "failed": [],
+                "met": true,
+                "unknown": []
+              }
+            }
+          }
+        },
+        "speed": {
+          "B": {
+            "claim_supported": false,
+            "reasons": [
+              "diagnostic_or_short_run",
+              "expected 6 AA pairs, have 0",
+              "expected 6 ABC blocks, have 1",
+              "insufficient_completion_samples",
+              "insufficient_restore_samples",
+              "insufficient_switch_samples",
+              "missing_energy",
+              "missing_or_gapped_samples",
+              "missing_paint",
+              "missing_scenario",
+              "missing_scenarios"
+            ],
+            "scenarios": {
+              "native:mixed:cold": {
+                "claim_supported": false,
+                "reasons": [
+                  "diagnostic_or_short_run",
+                  "expected 6 AA pairs, have 0",
+                  "expected 6 ABC blocks, have 1",
+                  "insufficient_completion_samples",
+                  "insufficient_restore_samples",
+                  "insufficient_switch_samples",
+                  "missing_energy",
+                  "missing_or_gapped_samples",
+                  "missing_paint"
+                ],
+                "status": "inconclusive"
+              },
+              "native:mixed:warm": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              },
+              "native:read-only:cold": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              },
+              "native:read-only:warm": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              }
+            },
+            "status": "inconclusive"
+          },
+          "C": {
+            "claim_supported": false,
+            "reasons": [
+              "diagnostic_or_short_run",
+              "expected 6 AA pairs, have 0",
+              "expected 6 ABC blocks, have 1",
+              "insufficient_completion_samples",
+              "insufficient_restore_samples",
+              "insufficient_switch_samples",
+              "missing_energy",
+              "missing_or_gapped_samples",
+              "missing_paint",
+              "missing_scenario",
+              "missing_scenarios"
+            ],
+            "scenarios": {
+              "native:mixed:cold": {
+                "claim_supported": false,
+                "reasons": [
+                  "diagnostic_or_short_run",
+                  "expected 6 AA pairs, have 0",
+                  "expected 6 ABC blocks, have 1",
+                  "insufficient_completion_samples",
+                  "insufficient_restore_samples",
+                  "insufficient_switch_samples",
+                  "missing_energy",
+                  "missing_or_gapped_samples",
+                  "missing_paint"
+                ],
+                "status": "inconclusive"
+              },
+              "native:mixed:warm": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              },
+              "native:read-only:cold": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              },
+              "native:read-only:warm": {
+                "reasons": [
+                  "missing_scenario"
+                ],
+                "status": "inconclusive"
+              }
+            },
+            "status": "inconclusive"
+          },
+          "report_only_B_helps_latency": false
+        },
+        "stop_adapter_expansion": false
+      }
+    },
+    "scenarios": {
+      "native:mixed:cold": {
+        "aa_noise": {
+          "completion_abs_delta_median_ms": [],
+          "completion_bound_ms": null,
+          "completion_range": {
+            "max": null,
+            "min": null,
+            "range": null,
+            "values": []
+          },
+          "energy_abs_delta_j": [],
+          "energy_bound_j": null,
+          "energy_range": {
+            "max": null,
+            "min": null,
+            "range": null,
+            "values": []
+          },
+          "input_abs_delta_p95_ms": [],
+          "input_bound_ms": null,
+          "input_range": {
+            "max": null,
+            "min": null,
+            "range": null,
+            "values": []
+          },
+          "pairs": 6,
+          "pss_abs_delta_integrated_mib_seconds": [],
+          "pss_bound_mib_seconds": null,
+          "pss_range": {
+            "max": null,
+            "min": null,
+            "range": null,
+            "values": []
+          },
+          "switch_abs_delta_p95_ms": [],
+          "switch_bound_ms": null,
+          "switch_range": {
+            "max": null,
+            "min": null,
+            "range": null,
+            "values": []
+          }
+        },
+        "arm_seconds": 5.0,
+        "blockers": [
+          "diagnostic_or_short_run",
+          "expected 6 AA pairs, have 0",
+          "expected 6 ABC blocks, have 1",
+          "insufficient_completion_samples",
+          "insufficient_restore_samples",
+          "insufficient_switch_samples",
+          "missing_energy",
+          "missing_or_gapped_samples",
+          "missing_paint"
+        ],
+        "blocks": [],
+        "claims": {
+          "memory": {
+            "B": {
+              "claim_supported": false,
+              "reasons": [
+                "diagnostic_or_short_run",
+                "expected 6 AA pairs, have 0",
+                "expected 6 ABC blocks, have 1",
+                "insufficient_completion_samples",
+                "insufficient_restore_samples",
+                "insufficient_switch_samples",
+                "missing_energy",
+                "missing_or_gapped_samples",
+                "missing_paint"
+              ],
+              "status": "inconclusive"
+            },
+            "C": {
+              "claim_supported": false,
+              "reasons": [
+                "diagnostic_or_short_run",
+                "expected 6 AA pairs, have 0",
+                "expected 6 ABC blocks, have 1",
+                "insufficient_completion_samples",
+                "insufficient_restore_samples",
+                "insufficient_switch_samples",
+                "missing_energy",
+                "missing_or_gapped_samples",
+                "missing_paint"
+              ],
+              "status": "inconclusive"
+            }
+          },
+          "speed": {
+            "B": {
+              "claim_supported": false,
+              "reasons": [
+                "diagnostic_or_short_run",
+                "expected 6 AA pairs, have 0",
+                "expected 6 ABC blocks, have 1",
+                "insufficient_completion_samples",
+                "insufficient_restore_samples",
+                "insufficient_switch_samples",
+                "missing_energy",
+                "missing_or_gapped_samples",
+                "missing_paint"
+              ],
+              "status": "inconclusive"
+            },
+            "C": {
+              "claim_supported": false,
+              "reasons": [
+                "diagnostic_or_short_run",
+                "expected 6 AA pairs, have 0",
+                "expected 6 ABC blocks, have 1",
+                "insufficient_completion_samples",
+                "insufficient_restore_samples",
+                "insufficient_switch_samples",
+                "missing_energy",
+                "missing_or_gapped_samples",
+                "missing_paint"
+              ],
+              "status": "inconclusive"
+            }
+          }
+        },
+        "coverage": {
+          "attempts": 12,
+          "completed_attempts": 12,
+          "completed_l0_tasks": 4,
+          "completed_l3_tasks": 8,
+          "failed_attempts": 0,
+          "failure_reasons": [],
+          "handoffs": 12,
+          "time_at_l0_seconds": 0.459,
+          "unsupported_handoff_tasks": 12
+        },
+        "diagnostic": true,
+        "fail_closed": true,
+        "implementation": "native",
+        "lifecycle": "cold",
+        "loses_after_handoff": [],
+        "measurements_known": {
+          "energy": "missing",
+          "instrumentation": "ok",
+          "paint": "missing",
+          "samples": "missing_or_insufficient"
+        },
+        "no_regression": {
+          "B": {
+            "blocks": [
+              {
+                "block": 1,
+                "completion_delta_ms": -290.965,
+                "completion_noise_bound_ms": null,
+                "completion_regression": null,
+                "energy_delta_j": null,
+                "energy_noise_bound_j": null,
+                "energy_regression": null,
+                "input_delta_ms": -24.201,
+                "input_noise_bound_ms": null,
+                "input_regression": null
+              }
+            ],
+            "ok": null,
+            "regressions": []
+          },
+          "C": {
+            "blocks": [
+              {
+                "block": 1,
+                "completion_delta_ms": -148.181,
+                "completion_noise_bound_ms": null,
+                "completion_regression": null,
+                "energy_delta_j": null,
+                "energy_noise_bound_j": null,
+                "energy_regression": null,
+                "input_delta_ms": -23.044,
+                "input_noise_bound_ms": null,
+                "input_regression": null
+              }
+            ],
+            "ok": null,
+            "regressions": []
+          }
+        },
+        "parity": {
+          "failures": [],
+          "passed": true
+        },
+        "reasons": [
+          "diagnostic_or_short_run",
+          "expected 6 AA pairs, have 0",
+          "expected 6 ABC blocks, have 1",
+          "insufficient_completion_samples",
+          "insufficient_restore_samples",
+          "insufficient_switch_samples",
+          "missing_energy",
+          "missing_or_gapped_samples",
+          "missing_paint"
+        ],
+        "scenario": "native:mixed:cold",
+        "sequence": "mixed",
+        "stop_adapter_expansion": false,
+        "targets": {
+          "B": {
+            "failed": [],
+            "met": true,
+            "unknown": []
+          },
+          "C": {
+            "failed": [],
+            "met": true,
+            "unknown": []
+          }
+        }
+      }
+    }
+  },
+  "diagnostic": true,
+  "full_arm_seconds": 1800.0,
+  "generated_at": "2026-12-23T23:25:39.775+00:00",
+  "run_failures": [],
+  "sanitized": true,
+  "schema": "ozma.w6.matched.run.v1",
+  "tasks": 3
+}

@@ -1,0 +1,67 @@
+{
+  "probe": "copilot_search_bridge_feasibility",
+  "scope": "P3 feasibility only; synthetic loopback model and disposable owned fixtures",
+  "feasible": true,
+  "note": "Copilot's grep tool already uses ripgrep natively. This probe only checks whether an external delegation hook works. It makes no speed or memory claim and does not propose replacing the main JS process.",
+  "versions": {
+    "copilot": "1.0.129",
+    "system_rg": "14.1.0",
+    "delegation_switch": "USE_BUILTIN_RIPGREP=false"
+  },
+  "isolation": {
+    "temporary_home": true,
+    "temporary_copilot_home": true,
+    "offline_mode": true,
+    "loopback_model_only": true,
+    "grep_only_tool": true,
+    "owned_private_scratch": true,
+    "bridge_path_only_in_delegated_run": true,
+    "bridge_logging": false,
+    "user_config_or_account_used": false
+  },
+  "bridge": {
+    "direct_cases": 3,
+    "direct_exact_matches": 3,
+    "direct_bridge_invocations": 3,
+    "stdin_forwarded": true,
+    "stdout_exact": true,
+    "stderr_exact": true,
+    "exit_status_exact": true
+  },
+  "copilot": {
+    "synthetic_grep_calls": 4,
+    "default": {
+      "exit_code_zero": true,
+      "stderr_bytes": 0,
+      "copilot_version": "1.0.129",
+      "model_requests": 5,
+      "synthetic_tool_calls": 4,
+      "grep_only_tools": true,
+      "tool_results": 4,
+      "tool_result_total_bytes": 104,
+      "tool_execution_events": 4,
+      "bridge_opens": 0
+    },
+    "delegated": {
+      "exit_code_zero": true,
+      "stderr_bytes": 0,
+      "copilot_version": "1.0.129",
+      "model_requests": 5,
+      "synthetic_tool_calls": 4,
+      "grep_only_tools": true,
+      "tool_results": 4,
+      "tool_result_total_bytes": 104,
+      "tool_execution_events": 4,
+      "bridge_opens": 4
+    },
+    "tool_results_identical": true,
+    "dispatched_to_bridge": true
+  },
+  "not_claimed": [
+    "speed",
+    "memory",
+    "replacement of the main JS process",
+    "production readiness",
+    "non-Linux support"
+  ]
+}

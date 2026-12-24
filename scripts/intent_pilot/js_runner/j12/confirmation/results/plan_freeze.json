@@ -1,0 +1,17 @@
+{
+  "copy": "results/plan.json",
+  "frozen_before_any_confirmation_arm": true,
+  "frozen_utc": "2026-12-24T02:43:32Z",
+  "label": "independent_static_confirmation_same_snapshot_hgp50_mss8_then_default",
+  "no_reroll": true,
+  "order": [
+    "hgp50_mss8",
+    "default"
+  ],
+  "pins_manifest": "results/pins_before.json",
+  "pins_manifest_sha256": "b5e7df18393d3c953a6829ba39965e5599172b7e16395072f5a8c999466109f2",
+  "plan_bytes": 4609,
+  "plan_sha256": "c4c78b5506b8ea889fc3664f6e27eb1868d169cb6148bf59ae86ad6de31c35c9",
+  "predeclared_both_included": true,
+  "schema": "ozma-j12-confirmation-plan-v1"
+}

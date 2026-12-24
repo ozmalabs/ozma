@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "intent-pilot-view"
+default-run = "intent-pilot-view"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "intent-pilot-view"
+path = "src/main.rs"
+
+[features]
+default = []
+# Native X11 window for `pager --graphical`; links system libX11.
+graphical = []
+
+[dependencies]
+serde_json = "1"

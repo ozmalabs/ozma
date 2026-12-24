@@ -1,0 +1,503 @@
+{
+  "schema": "ozma-js-rendered-terminal/v1",
+  "overall_pass": true,
+  "pyte_version": "0.8.2",
+  "artifacts": {
+    "ozma_run_present": true,
+    "ozma_js_present": true,
+    "preload_present": true,
+    "addon_present": true,
+    "entry_present": true,
+    "unshare_present": true
+  },
+  "isolation": {
+    "unshare_command": "unshare -Urn",
+    "private_home_per_mode": true,
+    "work_path_reused_cleaned_per_mode": true,
+    "synthetic_empty_work_path": true,
+    "credentials_absent": true,
+    "diagnostics_stats_flag": false
+  },
+  "terminal_sizes": {
+    "initial": [
+      40,
+      120
+    ],
+    "resize": [
+      32,
+      100
+    ],
+    "settle_quiet_seconds": 0.5
+  },
+  "modes": {
+    "enabled": {
+      "flags": [],
+      "prompt_seen": true,
+      "initial_settle": "settled",
+      "resize_settle": "settled",
+      "resize_output_bytes": 9420,
+      "resize_prompt_redrawn": true,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "stats_flag_absent": true,
+      "unshare_urn": true,
+      "work_empty_before": true,
+      "work_empty_after": true,
+      "isolation": {
+        "private_home_isolated": true,
+        "private_tmpdir_isolated": true,
+        "credentials_absent": true,
+        "ambient_env_replaced": true
+      }
+    },
+    "disabled": {
+      "flags": [
+        "--disable"
+      ],
+      "prompt_seen": true,
+      "initial_settle": "settled",
+      "resize_settle": "settled",
+      "resize_output_bytes": 9420,
+      "resize_prompt_redrawn": true,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "stats_flag_absent": true,
+      "unshare_urn": true,
+      "work_empty_before": true,
+      "work_empty_after": true,
+      "isolation": {
+        "private_home_isolated": true,
+        "private_tmpdir_isolated": true,
+        "credentials_absent": true,
+        "ambient_env_replaced": true
+      }
+    },
+    "low-memory": {
+      "flags": [
+        "--low-memory"
+      ],
+      "prompt_seen": true,
+      "initial_settle": "settled",
+      "resize_settle": "settled",
+      "resize_output_bytes": 9420,
+      "resize_prompt_redrawn": true,
+      "interrupts_to_exit": 2,
+      "exit_status": 0,
+      "signal": null,
+      "stats_flag_absent": true,
+      "unshare_urn": true,
+      "work_empty_before": true,
+      "work_empty_after": true,
+      "isolation": {
+        "private_home_isolated": true,
+        "private_tmpdir_isolated": true,
+        "credentials_absent": true,
+        "ambient_env_replaced": true
+      }
+    }
+  },
+  "rendered": {
+    "definition": "pyte Screen text + cursor x/y/hidden/attrs + per-cell styling + modes/margins after initial settle and after resize",
+    "states": {
+      "enabled": {
+        "initial_settled": {
+          "text_sha256": "16080a48a31101bdebbb93cc8959fa3c354b811f5dc17c0918e903495f252cfd",
+          "styles_sha256": "1759622fac1dfb0b202afa6b68f92e968c27992bf3ce52e2ffd71b83df6f984d",
+          "cursor_sha256": "0189bbcb43f91f853f48792e184c3dd87f30d6375c270e8b4a39becb9e62f68c",
+          "text_lines": 40,
+          "styled_cells": 1606,
+          "cursor": {
+            "x": 0,
+            "y": 35,
+            "hidden": true
+          },
+          "modes": [
+            224,
+            64128
+          ],
+          "margins": null
+        },
+        "after_resize": {
+          "text_sha256": "d5064f807f098c68296cb364693e2cdac59ab0139cb4e17c82af1a0fbc5119fc",
+          "styles_sha256": "9e7019b0038795265ec481ef4fdb5c0e03a27af074bda1bc17ad2267e95710b9",
+          "cursor_sha256": "8a96a43957f8bfeb8f65de2c43c1ff8c1c2325644840a77188bb03412c13520e",
+          "text_lines": 32,
+          "styled_cells": 1152,
+          "cursor": {
+            "x": 0,
+            "y": 31,
+            "hidden": true
+          },
+          "modes": [
+            224,
+            64128
+          ],
+          "margins": null
+        }
+      },
+      "disabled": {
+        "initial_settled": {
+          "text_sha256": "16080a48a31101bdebbb93cc8959fa3c354b811f5dc17c0918e903495f252cfd",
+          "styles_sha256": "1759622fac1dfb0b202afa6b68f92e968c27992bf3ce52e2ffd71b83df6f984d",
+          "cursor_sha256": "0189bbcb43f91f853f48792e184c3dd87f30d6375c270e8b4a39becb9e62f68c",
+          "text_lines": 40,
+          "styled_cells": 1606,
+          "cursor": {
+            "x": 0,
+            "y": 35,
+            "hidden": true
+          },
+          "modes": [
+            224,
+            64128
+          ],
+          "margins": null
+        },
+        "after_resize": {
+          "text_sha256": "d5064f807f098c68296cb364693e2cdac59ab0139cb4e17c82af1a0fbc5119fc",
+          "styles_sha256": "9e7019b0038795265ec481ef4fdb5c0e03a27af074bda1bc17ad2267e95710b9",
+          "cursor_sha256": "8a96a43957f8bfeb8f65de2c43c1ff8c1c2325644840a77188bb03412c13520e",
+          "text_lines": 32,
+          "styled_cells": 1152,
+          "cursor": {
+            "x": 0,
+            "y": 31,
+            "hidden": true
+          },
+          "modes": [
+            224,
+            64128
+          ],
+          "margins": null
+        }
+      },
+      "low-memory": {
+        "initial_settled": {
+          "text_sha256": "16080a48a31101bdebbb93cc8959fa3c354b811f5dc17c0918e903495f252cfd",
+          "styles_sha256": "1759622fac1dfb0b202afa6b68f92e968c27992bf3ce52e2ffd71b83df6f984d",
+          "cursor_sha256": "0189bbcb43f91f853f48792e184c3dd87f30d6375c270e8b4a39becb9e62f68c",
+          "text_lines": 40,
+          "styled_cells": 1606,
+          "cursor": {
+            "x": 0,
+            "y": 35,
+            "hidden": true
+          },
+          "modes": [
+            224,
+            64128
+          ],
+          "margins": null
+        },
+        "after_resize": {
+          "text_sha256": "d5064f807f098c68296cb364693e2cdac59ab0139cb4e17c82af1a0fbc5119fc",
+          "styles_sha256": "9e7019b0038795265ec481ef4fdb5c0e03a27af074bda1bc17ad2267e95710b9",
+          "cursor_sha256": "8a96a43957f8bfeb8f65de2c43c1ff8c1c2325644840a77188bb03412c13520e",
+          "text_lines": 32,
+          "styled_cells": 1152,
+          "cursor": {
+            "x": 0,
+            "y": 31,
+            "hidden": true
+          },
+          "modes": [
+            224,
+            64128
+          ],
+          "margins": null
+        }
+      }
+    },
+    "comparisons_vs_enabled": {
+      "initial_settled": {
+        "disabled": {
+          "text_equal": true,
+          "cursor_equal": true,
+          "styles_equal": true,
+          "modes_equal": true,
+          "margins_equal": true,
+          "differing_text_lines": 0,
+          "differing_text_chars": 0,
+          "differing_styled_cells": 0,
+          "cursor_differing_fields": []
+        },
+        "low-memory": {
+          "text_equal": true,
+          "cursor_equal": true,
+          "styles_equal": true,
+          "modes_equal": true,
+          "margins_equal": true,
+          "differing_text_lines": 0,
+          "differing_text_chars": 0,
+          "differing_styled_cells": 0,
+          "cursor_differing_fields": []
+        }
+      },
+      "after_resize": {
+        "disabled": {
+          "text_equal": true,
+          "cursor_equal": true,
+          "styles_equal": true,
+          "modes_equal": true,
+          "margins_equal": true,
+          "differing_text_lines": 0,
+          "differing_text_chars": 0,
+          "differing_styled_cells": 0,
+          "cursor_differing_fields": []
+        },
+        "low-memory": {
+          "text_equal": true,
+          "cursor_equal": true,
+          "styles_equal": true,
+          "modes_equal": true,
+          "margins_equal": true,
+          "differing_text_lines": 0,
+          "differing_text_chars": 0,
+          "differing_styled_cells": 0,
+          "cursor_differing_fields": []
+        }
+      }
+    },
+    "rendered_equal_across_modes": true
+  },
+  "raw_streams": {
+    "normalization": "private paths replaced with placeholders, UUIDs normalized, ANSI CSI/OSC/ESC tokenized; counts only, no content",
+    "counts": {
+      "enabled": {
+        "initial_settled": {
+          "raw_bytes": 53194,
+          "normalized_bytes": 53120,
+          "raw_sha256": "8ad99cb7e4e49ea625ab965b3c1c0b820289e7981cae4a85e98f370fd7b9f99e",
+          "normalized_sha256": "dd23adfe8dfe5ff5b3e9e5c966c2591fec525125fc82a8f64a4a364b621f4c2b",
+          "tokens_total": 4083,
+          "text_bytes": 33408,
+          "text_chars": 20524,
+          "csi_sequences": 4082,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 363,
+          "line_feeds": 363,
+          "lines_total": 364,
+          "lines_nonempty": 364,
+          "diagnostic_stats_marker_present": false
+        },
+        "after_resize": {
+          "raw_bytes": 62614,
+          "normalized_bytes": 62466,
+          "raw_sha256": "6e286382ded065839e56635787b5908320b9cd2fcf8addb5c0f0b781f1788093",
+          "normalized_sha256": "1554d3a1a7521a2a510b63ec32d7327ff7fd37d2839948cc7fc6c81f7e7087f0",
+          "tokens_total": 4531,
+          "text_bytes": 40600,
+          "text_chars": 25347,
+          "csi_sequences": 4530,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 419,
+          "line_feeds": 419,
+          "lines_total": 420,
+          "lines_nonempty": 419,
+          "diagnostic_stats_marker_present": false
+        },
+        "full_session": {
+          "raw_bytes": 63060,
+          "normalized_bytes": 62912,
+          "raw_sha256": "5fee66db3eb2ea12345371d274be65ab0e196a5626062a464dd55f1ab967307f",
+          "normalized_sha256": "b8ca9422c7bb391af73bbfe9f242c78f44c49cbadfa8cebba7b45acea8474ab9",
+          "tokens_total": 4591,
+          "text_bytes": 40782,
+          "text_chars": 25527,
+          "csi_sequences": 4590,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 426,
+          "line_feeds": 426,
+          "lines_total": 427,
+          "lines_nonempty": 427,
+          "diagnostic_stats_marker_present": false
+        }
+      },
+      "disabled": {
+        "initial_settled": {
+          "raw_bytes": 53194,
+          "normalized_bytes": 53120,
+          "raw_sha256": "8ad99cb7e4e49ea625ab965b3c1c0b820289e7981cae4a85e98f370fd7b9f99e",
+          "normalized_sha256": "dd23adfe8dfe5ff5b3e9e5c966c2591fec525125fc82a8f64a4a364b621f4c2b",
+          "tokens_total": 4083,
+          "text_bytes": 33408,
+          "text_chars": 20524,
+          "csi_sequences": 4082,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 363,
+          "line_feeds": 363,
+          "lines_total": 364,
+          "lines_nonempty": 364,
+          "diagnostic_stats_marker_present": false
+        },
+        "after_resize": {
+          "raw_bytes": 62614,
+          "normalized_bytes": 62466,
+          "raw_sha256": "6e286382ded065839e56635787b5908320b9cd2fcf8addb5c0f0b781f1788093",
+          "normalized_sha256": "1554d3a1a7521a2a510b63ec32d7327ff7fd37d2839948cc7fc6c81f7e7087f0",
+          "tokens_total": 4531,
+          "text_bytes": 40600,
+          "text_chars": 25347,
+          "csi_sequences": 4530,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 419,
+          "line_feeds": 419,
+          "lines_total": 420,
+          "lines_nonempty": 419,
+          "diagnostic_stats_marker_present": false
+        },
+        "full_session": {
+          "raw_bytes": 63060,
+          "normalized_bytes": 62912,
+          "raw_sha256": "5fee66db3eb2ea12345371d274be65ab0e196a5626062a464dd55f1ab967307f",
+          "normalized_sha256": "b8ca9422c7bb391af73bbfe9f242c78f44c49cbadfa8cebba7b45acea8474ab9",
+          "tokens_total": 4591,
+          "text_bytes": 40782,
+          "text_chars": 25527,
+          "csi_sequences": 4590,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 426,
+          "line_feeds": 426,
+          "lines_total": 427,
+          "lines_nonempty": 427,
+          "diagnostic_stats_marker_present": false
+        }
+      },
+      "low-memory": {
+        "initial_settled": {
+          "raw_bytes": 53194,
+          "normalized_bytes": 53120,
+          "raw_sha256": "8ad99cb7e4e49ea625ab965b3c1c0b820289e7981cae4a85e98f370fd7b9f99e",
+          "normalized_sha256": "dd23adfe8dfe5ff5b3e9e5c966c2591fec525125fc82a8f64a4a364b621f4c2b",
+          "tokens_total": 4083,
+          "text_bytes": 33408,
+          "text_chars": 20524,
+          "csi_sequences": 4082,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 363,
+          "line_feeds": 363,
+          "lines_total": 364,
+          "lines_nonempty": 364,
+          "diagnostic_stats_marker_present": false
+        },
+        "after_resize": {
+          "raw_bytes": 62614,
+          "normalized_bytes": 62466,
+          "raw_sha256": "6e286382ded065839e56635787b5908320b9cd2fcf8addb5c0f0b781f1788093",
+          "normalized_sha256": "1554d3a1a7521a2a510b63ec32d7327ff7fd37d2839948cc7fc6c81f7e7087f0",
+          "tokens_total": 4531,
+          "text_bytes": 40600,
+          "text_chars": 25347,
+          "csi_sequences": 4530,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 419,
+          "line_feeds": 419,
+          "lines_total": 420,
+          "lines_nonempty": 419,
+          "diagnostic_stats_marker_present": false
+        },
+        "full_session": {
+          "raw_bytes": 63060,
+          "normalized_bytes": 62912,
+          "raw_sha256": "5fee66db3eb2ea12345371d274be65ab0e196a5626062a464dd55f1ab967307f",
+          "normalized_sha256": "b8ca9422c7bb391af73bbfe9f242c78f44c49cbadfa8cebba7b45acea8474ab9",
+          "tokens_total": 4591,
+          "text_bytes": 40782,
+          "text_chars": 25527,
+          "csi_sequences": 4590,
+          "osc_sequences": 1,
+          "esc_sequences": 0,
+          "control_bytes": 0,
+          "carriage_returns": 426,
+          "line_feeds": 426,
+          "lines_total": 427,
+          "lines_nonempty": 427,
+          "diagnostic_stats_marker_present": false
+        }
+      }
+    },
+    "comparisons_vs_enabled": {
+      "initial_settled": {
+        "disabled": {
+          "raw_equal": true,
+          "normalized_equal": true,
+          "raw_byte_differences": 0,
+          "normalized_byte_differences": 0,
+          "raw_length_delta": 0,
+          "normalized_length_delta": 0,
+          "normalized_count_differences": {}
+        },
+        "low-memory": {
+          "raw_equal": true,
+          "normalized_equal": true,
+          "raw_byte_differences": 0,
+          "normalized_byte_differences": 0,
+          "raw_length_delta": 0,
+          "normalized_length_delta": 0,
+          "normalized_count_differences": {}
+        }
+      },
+      "after_resize": {
+        "disabled": {
+          "raw_equal": true,
+          "normalized_equal": true,
+          "raw_byte_differences": 0,
+          "normalized_byte_differences": 0,
+          "raw_length_delta": 0,
+          "normalized_length_delta": 0,
+          "normalized_count_differences": {}
+        },
+        "low-memory": {
+          "raw_equal": true,
+          "normalized_equal": true,
+          "raw_byte_differences": 0,
+          "normalized_byte_differences": 0,
+          "raw_length_delta": 0,
+          "normalized_length_delta": 0,
+          "normalized_count_differences": {}
+        }
+      },
+      "full_session": {
+        "disabled": {
+          "raw_equal": true,
+          "normalized_equal": true,
+          "raw_byte_differences": 0,
+          "normalized_byte_differences": 0,
+          "raw_length_delta": 0,
+          "normalized_length_delta": 0,
+          "normalized_count_differences": {}
+        },
+        "low-memory": {
+          "raw_equal": true,
+          "normalized_equal": true,
+          "raw_byte_differences": 0,
+          "normalized_byte_differences": 0,
+          "raw_length_delta": 0,
+          "normalized_length_delta": 0,
+          "normalized_count_differences": {}
+        }
+      }
+    },
+    "raw_equal_across_modes": true,
+    "normalized_equal_across_modes": true
+  },
+  "issues": []
+}

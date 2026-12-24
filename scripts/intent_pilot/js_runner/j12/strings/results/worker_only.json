@@ -1,0 +1,21 @@
+{
+  "suite": "worker_only",
+  "ok": true,
+  "addon_loaded_before_worker": false,
+  "worker_exit_code": 0,
+  "worker_stats": {
+    "handle": 1,
+    "bytes": 16384,
+    "units": 8192,
+    "sealed": true,
+    "seals": 15,
+    "sealed_copy_bytes": 16384,
+    "strings": 1,
+    "external": 1,
+    "copied": 0,
+    "copied_units": 0,
+    "finalized": 0,
+    "live": 1
+  },
+  "error": null
+}

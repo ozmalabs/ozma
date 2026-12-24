@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "ozma-js"
+version = "0.1.0"
+edition = "2021"
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "ozma-js"
+path = "src/main.rs"
+
+[dependencies]

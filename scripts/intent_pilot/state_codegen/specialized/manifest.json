@@ -1,0 +1,35 @@
+{
+  "costs": {
+    "node": {
+      "ready_ms_median": 17.617,
+      "steady_pss_kib_median": 45755,
+      "workload_ms_median": 21.5335
+    },
+    "rust": {
+      "ready_ms_median": 0.74,
+      "steady_pss_kib_median": 529,
+      "workload_ms_median": 7.2620000000000005
+    }
+  },
+  "domain": "bounded-stream/1",
+  "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+  "generator": "71b3db8b1b59827ad30c3cfb5ac0edbdfb347ac0b7a2c7d7e922b5ae4ec0e3e9",
+  "packer": "491c797ba1a3cfb0340a7bf3c64f8b0cf191ea4b690dce5ea49db3e0fa25e2fb",
+  "pins": {
+    "build.json": "dfc45ef4f53ebf776e7ffe673f7ab5bbdbc7f6384001573ae99b35cc4a63c8a1",
+    "contract.json": "cabdaca7e085ee834854f84dc0d270e1855c3abe930472fba517a2cb1ef0c5f2",
+    "graph.json": "1ade3afc60c1fc7e51adf5c5dbc41bff522326b0c3aad3ea95244efa3608b810",
+    "inference.json": "3d53168aa87226416eabdbb2ddce9d02f1b040068c4cc669ab3c7204f085d38c",
+    "qualification.json": "a93f76888cfb06f5be6e32e4bca9ff458d840ffab3d937c17176c386a464de6b",
+    "reducer.js": "703ba53f6bac5071c5e7160b7b768549f7a03c7133192ed11dcd217bc24b23ed",
+    "stream.rs": "a3d347ce413f4cf04b7ff82a8ef1addf198ea395ae31ca1384e5c615e4d5bb83",
+    "typed.rs": "17925d0fb0bd1b9e43442590c909e07cf81ef23dabca21df17ce548470ade372",
+    "typed_runtime.rs": "a55472592698767b6540bb74fd7c7075eb9e260a8ec25c18d4da66c56191ffbd",
+    "worker": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+    "worker.js": "042b4c5e38decaeb3eca3c12050c8e812a944785505b664c71eeb6dbe5de5c8a"
+  },
+  "qualified": true,
+  "saved_input": "da8cac455b57c842323480322aa1d5e8e297c39c3d367517bc2a7bf2a1856cb0",
+  "saved_output": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69",
+  "schema": "ozma.specialized/1"
+}

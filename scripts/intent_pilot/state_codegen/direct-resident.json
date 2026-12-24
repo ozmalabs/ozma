@@ -1,0 +1,236 @@
+{
+  "defaults": {
+    "k_candidate": {
+      "implementation": "specialized",
+      "ms": 144.318
+    },
+    "manual": {
+      "implementation": "manual",
+      "ms": 150.393
+    }
+  },
+  "drift": {
+    "kernel_checksum.rs": {
+      "child_invalidated": true,
+      "fallback_reason": "direct candidate drift: kernel_checksum.rs"
+    },
+    "kernel_key.rs": {
+      "child_invalidated": true,
+      "fallback_reason": "direct candidate drift: kernel_key.rs"
+    },
+    "main.rs": {
+      "child_invalidated": true,
+      "fallback_reason": "direct candidate drift: main.rs"
+    },
+    "manifest.json": {
+      "child_invalidated": true,
+      "fallback_reason": "direct manifest changed"
+    },
+    "reducer.js": {
+      "child_invalidated": true,
+      "fallback_reason": "direct candidate drift: reducer.js"
+    },
+    "report.json": {
+      "child_invalidated": true,
+      "fallback_reason": "direct candidate drift: report.json"
+    },
+    "unqualified": {
+      "fallback_reason": "direct candidate scope mismatch"
+    },
+    "worker": {
+      "child_invalidated": true,
+      "fallback_reason": "direct executable drift"
+    },
+    "worker.js": {
+      "child_invalidated": true,
+      "fallback_reason": "direct candidate drift: worker.js"
+    },
+    "wrong_pin": {
+      "fallback_reason": "direct manifest changed"
+    }
+  },
+  "functions": {
+    "pins": {
+      "kernel_checksum": "87c47fe1c1a711fecb4f739717bcf6a745296456119c3663b0ca446a424295f7",
+      "kernel_key": "8f0303ad3cbe65441c4fa99af7f7ebf18d1b20dcb43e926367b4f7829b4aa91f",
+      "main": "c9eec8ea1e4d024b90569e64f74c9208bb4dfd89375bbf7048af884c4c197ada"
+    },
+    "rebuilt": [],
+    "reused": [
+      "kernel_checksum",
+      "kernel_key",
+      "main"
+    ]
+  },
+  "host_sha256": "99e9ac7b2dad423eb052afdfac78be67ea420430a072f1e123d02b1e5eb8cdf3",
+  "limitations": [
+    "The manifest is unsigned and pins local artifacts; the operator supplies the digest out of band.",
+    "Placement uses cold readiness and standalone costs, excluding host transport and verification.",
+    "The candidate is qualified only for the saved stream and the bounded-stream contract.",
+    "A persistent worker process is local to one host process and is not shared across host restarts."
+  ],
+  "manifest_costs": {
+    "node": {
+      "ready_ms_median": 17.459,
+      "steady_pss_kib_median": 43967,
+      "workload_ms_median": 23.042000000000005
+    },
+    "rust": {
+      "ready_ms_median": 0.735,
+      "steady_pss_kib_median": 466,
+      "workload_ms_median": 2.847
+    }
+  },
+  "manifest_schema": "ozma.direct-resident/1",
+  "manifest_sha256": "0dbb19d27934403507398ac81a792501341a09e727b77988e9d30efdbed19ada",
+  "package_pins": {
+    "kernel_checksum.rs": "8bc238558cfd10144487fa60479d5cfcd7224e6641a0684bc7dc41f2995893ef",
+    "kernel_key.rs": "8174d611987815ef58499ee10a51cb6f9d2508ddb3d267946748d7f683ca3200",
+    "main.rs": "1352e5b30af56701c05051ee89e8be2a39f14ff6b775a33fe71ba81943e594bf",
+    "reducer.js": "703ba53f6bac5071c5e7160b7b768549f7a03c7133192ed11dcd217bc24b23ed",
+    "report.json": "63c5114c733969bc6b8be7858781a30b70d6d65e83ad489470e2b7cfae9596ac",
+    "worker": "c9eec8ea1e4d024b90569e64f74c9208bb4dfd89375bbf7048af884c4c197ada",
+    "worker.js": "042b4c5e38decaeb3eca3c12050c8e812a944785505b664c71eeb6dbe5de5c8a"
+  },
+  "post_launch": {
+    "bad_ready": {
+      "error": "direct ready mismatch; no replay",
+      "mode": "abort"
+    },
+    "exited": {
+      "error": "child ended; no replay",
+      "mode": "abort"
+    }
+  },
+  "repeated": {
+    "child_reused": true,
+    "fallback": {
+      "bridge": {
+        "mode": "engine",
+        "ms": 42.458,
+        "reason": "placement"
+      },
+      "disabled": {
+        "mode": "engine",
+        "ms": 43.584,
+        "reason": "disabled or retained"
+      },
+      "outside_contract": {
+        "mode": "engine",
+        "ms": 22.32,
+        "reason": "outside contract"
+      },
+      "retained": {
+        "mode": "engine",
+        "ms": 44.535,
+        "reason": "disabled or retained"
+      },
+      "stream_budget": {
+        "error": "stream budget",
+        "mode": "abort"
+      }
+    },
+    "median_ms": {
+      "saved": 6.695,
+      "unseen": 5.8595
+    },
+    "post_fallback_ms": 7.276,
+    "post_fallback_reused": true,
+    "qualification": {
+      "saved": [
+        "exact"
+      ],
+      "unseen": [
+        "contract"
+      ]
+    },
+    "reset": [
+      {
+        "input_sha256": "45278c7370a350a77b47c38b20e5ae82197ece2213da1fe3c27530a3bebb1bf7",
+        "ms": 1.307,
+        "output_sha256": "a0b6a0c044d69ff7b03e796eab06de04740c4c81aeb0372cc9bbc2b8cec7e889",
+        "qualification": "contract",
+        "round": 1,
+        "stream": "seed"
+      },
+      {
+        "input_sha256": "520be6609d00291e807d7edc6268b7555db9da8f3123d071fb9dfb1b3a511811",
+        "ms": 1.114,
+        "output_sha256": "5c38b43a80c5c8c9c7e35f4be5cb9af2234be9d2e19ac1c2b8e38e67381ef62b",
+        "qualification": "contract",
+        "round": 1,
+        "stream": "reset"
+      },
+      {
+        "input_sha256": "45278c7370a350a77b47c38b20e5ae82197ece2213da1fe3c27530a3bebb1bf7",
+        "ms": 1.03,
+        "output_sha256": "a0b6a0c044d69ff7b03e796eab06de04740c4c81aeb0372cc9bbc2b8cec7e889",
+        "qualification": "contract",
+        "round": 2,
+        "stream": "seed"
+      },
+      {
+        "input_sha256": "520be6609d00291e807d7edc6268b7555db9da8f3123d071fb9dfb1b3a511811",
+        "ms": 1.005,
+        "output_sha256": "5c38b43a80c5c8c9c7e35f4be5cb9af2234be9d2e19ac1c2b8e38e67381ef62b",
+        "qualification": "contract",
+        "round": 2,
+        "stream": "reset"
+      }
+    ],
+    "runs": {
+      "saved": [
+        144.389,
+        6.748,
+        7.136,
+        6.932,
+        6.551,
+        6.508,
+        7.185,
+        6.642,
+        6.445,
+        6.62
+      ],
+      "unseen": [
+        5.998,
+        5.712,
+        5.604,
+        6.914,
+        6.234,
+        5.976,
+        5.786,
+        5.933,
+        5.618,
+        5.498
+      ]
+    },
+    "samples": 10,
+    "worker_pid_count": 1
+  },
+  "schema": "ozma.direct-resident.experiment/1",
+  "session_recycling": {
+    "max_sessions_per_worker": 63,
+    "recycled_before_64": true,
+    "requests": 65,
+    "workers": [
+      {
+        "pid": 162409,
+        "sessions": 63
+      },
+      {
+        "pid": 162475,
+        "sessions": 2
+      }
+    ]
+  },
+  "workloads": {
+    "saved": {
+      "input_sha256": "da8cac455b57c842323480322aa1d5e8e297c39c3d367517bc2a7bf2a1856cb0",
+      "output_sha256": "7c3dcc7b0e1b314dc772b700f3eb297c31151ab2f717c9cec127b3d6e67c9f69"
+    },
+    "unseen": {
+      "input_sha256": "6539ae0fd974351cc0fa0a45e8393906f2154a8f03323efb97617e53637876eb",
+      "output_sha256": "c669b7f5f9ea885608b145e22a32a9353f44c583c1380ceec378aa6b60e496d3"
+    }
+  }
+}

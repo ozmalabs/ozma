@@ -1,0 +1,91 @@
+{
+  "schema": "ozma-j12-policy-alternate-plan-v1",
+  "frozen_utc": "2026-12-24T13:10:00Z",
+  "label": "exploratory_post_screen_independent_of_primary_failed_selection",
+  "title": "Independent predeclared follow-up: only other tier1 screening candidate hgp50_mss8",
+  "relationship_to_primary": {
+    "independent_of_primary_failed_selection": true,
+    "retain_primary_failed_result_and_all_files_untouched": true,
+    "parent_policy_dir": "..",
+    "parent_criteria": "../criteria.json",
+    "parent_criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+    "parent_manifest": "results/parent_files_before.json",
+    "note": "The primary hgp20_mss8 run and its failed latency result are retained unchanged. This follow-up is exploratory and separately labelled; it does not replace or reinterpret the primary selection/evaluation."
+  },
+  "candidate": {
+    "name": "hgp50_mss8",
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ],
+    "source": "only other tier1 candidate in the frozen primary screening",
+    "tuning_after_results": false,
+    "further_candidates": false
+  },
+  "methodology": {
+    "same_as_primary": true,
+    "runner": "reuses ../policy_runner.py read-only via import with bytecode writes disabled",
+    "engine": "unchanged embedded Node24 /tmp/opencode/ozma-engine24/cargo-target/release/ozma-js",
+    "loader": "unchanged official Copilot 1.0.63 npm-loader.js in ../../session/newer/pty_engine24.py loopback-only environment",
+    "turns": 100,
+    "lines_per_response": 1000,
+    "max_prompt_tokens_env": 1000000,
+    "settle_s": 0.02,
+    "checkpoint_every": 10,
+    "arm_limit_s": 720,
+    "sequence": [
+      "default",
+      "selected",
+      "selected",
+      "default"
+    ],
+    "pairs": [
+      {
+        "pair_id": "pair1",
+        "order": [
+          "default",
+          "selected"
+        ]
+      },
+      {
+        "pair_id": "pair2",
+        "order": [
+          "selected",
+          "default"
+        ]
+      }
+    ],
+    "thresholds": {
+      "target_peak_pss_reduction_fraction": 0.25,
+      "max_added_elapsed_fraction": 0.15
+    },
+    "correctness_requirements": [
+      "exact 100/100 visible and provider prompt/response markers",
+      "separate request/response accounting with one compaction summary request",
+      "identical compaction events and request-byte drop across all arms",
+      "clean /exit exit 0 with no signal",
+      "no tool grants, no credentials, loopback-only network",
+      "workspace unchanged, no persisted trusted folder, disposable root cleaned",
+      "child flag inheritance verified",
+      "host load recorded",
+      "no forced full GC",
+      "package and engine hashes unchanged"
+    ]
+  },
+  "evaluation": {
+    "tool": "../selector/target/release/j12-policy-select evaluate",
+    "uses_existing_parent_criteria_thresholds": true,
+    "outputs": {
+      "raw_runs": "results/final_runs.json",
+      "rust_evaluation": "results/final_evaluation.json",
+      "followup_summary": "results/followup_summary.json"
+    }
+  },
+  "constraints": {
+    "no_forced_full_gc": true,
+    "no_sibling_changes": true,
+    "no_commits": true,
+    "native_ownership_claim": false,
+    "live_release_claim": false
+  }
+}

@@ -1,0 +1,12 @@
+[package]
+name = "copy_napi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "copy_napi"
+crate-type = ["cdylib"]
+
+[dependencies]
+j13_direct = { path = "../.." }

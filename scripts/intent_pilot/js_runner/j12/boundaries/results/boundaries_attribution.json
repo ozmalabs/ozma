@@ -1,0 +1,1375 @@
+{
+  "completion_checks": {
+    "errors": [],
+    "ok": true
+  },
+  "engine": {
+    "entry": "original npm-loader.js (Node24 fallback to official index.js)",
+    "runtime_version": "v24.22.1",
+    "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+    "unchanged_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f"
+  },
+  "host": "embedded ozma-js Node24",
+  "inputs_unchanged": true,
+  "limits": [
+    "Separate J12 boundaries research only under j12/boundaries; sibling files, upstream session/newer files, pinned package and engine were not edited.",
+    "No credentials, GitHub login/token, provider API key/bearer token, ambient environment, real prompts or tool grants were used.",
+    "Folder confirmation is session-only in a disposable empty directory; synthetic replies contain generated code text only and no tools were exercised.",
+    "Loopback-only network policy applies only to this probe's private user/network namespace.",
+    "Diagnostic counts describe this pinned Linux x86-64 Copilot 1.0.63 npm-loader.js fallback under embedded Node v24.22.1 and a synthetic 1,000-line response; no semantic equivalence, production performance or update compatibility is claimed.",
+    "Attribution and timing runs are separate; attribution-run elapsed time is not used for timing."
+  ],
+  "mode": "attribution",
+  "model": "claude-sonnet-4.6",
+  "package": {
+    "app_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+    "commit": "c440c72e8c",
+    "file_count": 316,
+    "index_sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+    "loader_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "tree_sha256_before": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "preload": {
+    "caller_attribution_requested": true,
+    "enabled": true,
+    "file_sha256": "d2b67ae4aade5e63ba7b7c4db6f45413c0febc5366fc01fb542dd3298d35dea0",
+    "report": {
+      "app_child_detected": true,
+      "arguments_retained": false,
+      "binary_digest_table": {
+        "entries": 3,
+        "overflow_events": 0
+      },
+      "byte_movement": {
+        "binary_roundtrip_edges": [],
+        "counts": {
+          "binary_digest_matches_as_input": 0,
+          "binary_roundtrip_hits": 0,
+          "string_digest_matches_as_input": 41,
+          "string_input_reobserved": 41
+        },
+        "string_to_byte_edges": [
+          {
+            "consumer": "Buffer.from",
+            "count": 1,
+            "producer": "String.prototype.slice"
+          },
+          {
+            "consumer": "TextEncoder.prototype.encode",
+            "count": 1,
+            "producer": "String.prototype.slice"
+          }
+        ],
+        "string_to_string_edges": [
+          {
+            "consumer": "JSON.parse",
+            "count": 39,
+            "producer": "JSON.stringify"
+          }
+        ]
+      },
+      "caller_attribution_available": true,
+      "caller_attribution_enabled": true,
+      "caller_keys": [
+        "app_js",
+        "runtime",
+        "dependencies",
+        "other",
+        "unknown",
+        "not_collected"
+      ],
+      "content_retained": false,
+      "digest_table": {
+        "entries": 916,
+        "overflow_events": 0
+      },
+      "edge_overflow_events": 0,
+      "env_or_paths_retained": false,
+      "limits": {
+        "max_binary_entries": 1024,
+        "max_digest_entries": 4096,
+        "max_edge_entries": 256,
+        "max_repeat_groups": 12,
+        "max_report_edges": 32,
+        "max_split_elements": 4096
+      },
+      "marker_keys": [
+        "generated_code",
+        "fence",
+        "end_marker",
+        "prompt_marker"
+      ],
+      "operations": {
+        "Array.prototype.join": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 595,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 392217,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 0,
+          "large_input_calls": 0,
+          "large_output_buckets": {
+            "ge16k_lt64k": 371,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 224
+          },
+          "large_output_bytes": 33955467,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 595,
+          "markers": {
+            "end_marker": 80,
+            "fence": 77,
+            "generated_code": 77,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 120,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 120,
+          "retention_potential": "high",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 0,
+          "string_outputs": 392217
+        },
+        "Buffer.byteLength": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 0,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 2,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 0,
+          "large_input_calls": 0,
+          "large_output_buckets": {
+            "ge16k_lt64k": 0,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 0
+          },
+          "large_output_bytes": 0,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 0,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "low",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 0,
+          "string_outputs": 0
+        },
+        "Buffer.from": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 0,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 97,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 120379,
+          "large_binary_outputs": 2,
+          "large_input_bytes": 160508,
+          "large_input_calls": 2,
+          "large_output_buckets": {
+            "ge16k_lt64k": 0,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 0
+          },
+          "large_output_bytes": 0,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 0,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "low",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 1,
+          "string_outputs": 0
+        },
+        "Buffer.prototype.toString": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 0,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 18,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 0,
+          "large_input_calls": 0,
+          "large_output_buckets": {
+            "ge16k_lt64k": 0,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 0
+          },
+          "large_output_bytes": 0,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 0,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "low",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 0,
+          "string_outputs": 18
+        },
+        "JSON.parse": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 0,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 3085,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 17159851,
+          "large_input_calls": 140,
+          "large_output_buckets": {
+            "ge16k_lt64k": 0,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 0
+          },
+          "large_output_bytes": 0,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 0,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 99,
+            "fence": 99,
+            "generated_code": 99,
+            "prompt_marker": 20
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "low",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 39,
+          "string_outputs": 2
+        },
+        "JSON.stringify": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 735,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 3459,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 0,
+          "large_input_calls": 0,
+          "large_output_buckets": {
+            "ge16k_lt64k": 580,
+            "ge1m": 9,
+            "ge256k_lt1m": 99,
+            "ge64k_lt256k": 47
+          },
+          "large_output_bytes": 107148189,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 735,
+          "markers": {
+            "end_marker": 545,
+            "fence": 545,
+            "generated_code": 545,
+            "prompt_marker": 182
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 448,
+          "output_reused_as_input": 39,
+          "repeat_digest_outputs": 448,
+          "retention_potential": "high",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 0,
+          "string_outputs": 3459
+        },
+        "String.prototype.slice": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 16,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 2,
+            "unknown": 0
+          },
+          "calls": 4414763,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 4262649,
+          "large_input_calls": 189,
+          "large_output_buckets": {
+            "ge16k_lt64k": 16,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 2
+          },
+          "large_output_bytes": 482458,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 18,
+          "large_outputs_primitive_string_this": 18,
+          "large_string_outputs": 18,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 16,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 2,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "high",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 0,
+          "string_outputs": 4414763
+        },
+        "String.prototype.split": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 0,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 838340,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 51963986,
+          "large_input_calls": 871,
+          "large_output_buckets": {
+            "ge16k_lt64k": 0,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 0
+          },
+          "large_output_bytes": 0,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 0,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "low",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 0,
+          "string_outputs": 0
+        },
+        "String.prototype.substring": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 135,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 1380374,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 43903115641,
+          "large_input_calls": 1104183,
+          "large_output_buckets": {
+            "ge16k_lt64k": 66,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 69
+          },
+          "large_output_bytes": 10621642,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 135,
+          "large_outputs_primitive_string_this": 135,
+          "large_string_outputs": 135,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "low",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 0,
+          "string_outputs": 1380374
+        },
+        "TextDecoder.prototype.decode": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 0,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 1,
+            "unknown": 0
+          },
+          "calls": 6,
+          "errors": 0,
+          "large_binary_input_bytes": 9904363,
+          "large_binary_input_calls": 1,
+          "large_binary_output_bytes": 0,
+          "large_binary_outputs": 0,
+          "large_input_bytes": 0,
+          "large_input_calls": 0,
+          "large_output_buckets": {
+            "ge16k_lt64k": 0,
+            "ge1m": 1,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 0
+          },
+          "large_output_bytes": 9904336,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 1,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "low",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 0,
+          "string_outputs": 6
+        },
+        "TextEncoder.prototype.encode": {
+          "binary_roundtrip_hits": 0,
+          "callers": {
+            "app_js": 0,
+            "dependencies": 0,
+            "not_collected": 0,
+            "other": 0,
+            "runtime": 0,
+            "unknown": 0
+          },
+          "calls": 1,
+          "errors": 0,
+          "large_binary_input_bytes": 0,
+          "large_binary_input_calls": 0,
+          "large_binary_output_bytes": 95648,
+          "large_binary_outputs": 1,
+          "large_input_bytes": 95648,
+          "large_input_calls": 1,
+          "large_output_buckets": {
+            "ge16k_lt64k": 0,
+            "ge1m": 0,
+            "ge256k_lt1m": 0,
+            "ge64k_lt256k": 0
+          },
+          "large_output_bytes": 0,
+          "large_output_element_bytes": 0,
+          "large_output_elements": 0,
+          "large_outputs_args_undefined_or_integer": 0,
+          "large_outputs_primitive_string_this": 0,
+          "large_string_outputs": 0,
+          "markers": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "markers_input": {
+            "end_marker": 0,
+            "fence": 0,
+            "generated_code": 0,
+            "prompt_marker": 0
+          },
+          "output_reobserved_as_output": 0,
+          "output_reused_as_input": 0,
+          "repeat_digest_outputs": 0,
+          "retention_potential": "low",
+          "split_element_scan_truncated": 0,
+          "string_input_reobserved": 1,
+          "string_outputs": 0
+        }
+      },
+      "ops_failed": [],
+      "ops_wrapped": [
+        "Buffer.prototype.toString",
+        "JSON.stringify",
+        "JSON.parse",
+        "TextDecoder.prototype.decode",
+        "String.prototype.slice",
+        "String.prototype.substring",
+        "String.prototype.split",
+        "Array.prototype.join",
+        "Buffer.from",
+        "Buffer.byteLength",
+        "TextEncoder.prototype.encode"
+      ],
+      "repeat_digest_groups": [
+        {
+          "digest": "6b8d0f69406e5824325df1095d0b795f0f6ff9141f473d20ff0fc96d450fdbb9",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {
+            "JSON.parse": 19
+          },
+          "input_uses": 19,
+          "length": 28472,
+          "markers": {
+            "end_marker": false,
+            "fence": false,
+            "generated_code": false,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 80
+          },
+          "output_count": 80
+        },
+        {
+          "digest": "3e452085f38ef7dae6a1afb0757b471d5f5e3ddaec6d7568cfe6561db22c367b",
+          "first_caller": "app_js",
+          "first_op": "Array.prototype.join",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 16886,
+          "markers": {
+            "end_marker": false,
+            "fence": false,
+            "generated_code": false,
+            "prompt_marker": false
+          },
+          "ops": {
+            "Array.prototype.join": 21
+          },
+          "output_count": 21
+        },
+        {
+          "digest": "a136ae068ca5351ec69d61228ea134cd25b7cfe90b82da9f27d98ab95028479e",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 46059,
+          "markers": {
+            "end_marker": false,
+            "fence": false,
+            "generated_code": false,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 20
+          },
+          "output_count": 20
+        },
+        {
+          "digest": "65b1821408c6af3a36978ecf2b9569c2d1f6c2f33ee7b5070ac01f6a71e6b23b",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 46021,
+          "markers": {
+            "end_marker": false,
+            "fence": false,
+            "generated_code": false,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 20
+          },
+          "output_count": 20
+        },
+        {
+          "digest": "c7ef989bfd0c30d9ff7948bb8fd68ec231334c13aa3809581b8c693d59f36f60",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 33978,
+          "markers": {
+            "end_marker": false,
+            "fence": false,
+            "generated_code": false,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 20
+          },
+          "output_count": 20
+        },
+        {
+          "digest": "7532a2aa1e8f5def667cc1f1b672619b557aaa9e13bf70d42e521e3f5180027d",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 27964,
+          "markers": {
+            "end_marker": false,
+            "fence": false,
+            "generated_code": false,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 20
+          },
+          "output_count": 20
+        },
+        {
+          "digest": "46b07eb3120fc52b70bb96991df1b8bcb12bf81eb0903e526eb858a43afed4ac",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 53132,
+          "markers": {
+            "end_marker": true,
+            "fence": true,
+            "generated_code": true,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 19
+          },
+          "output_count": 19
+        },
+        {
+          "digest": "033c3813614e44f415b0da60779782ae8218f326c98b313055ca7624d22fa39e",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 53132,
+          "markers": {
+            "end_marker": true,
+            "fence": true,
+            "generated_code": true,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 18
+          },
+          "output_count": 18
+        },
+        {
+          "digest": "6dbb9e8f04d50f54a67760989258e22122aad566d04c05fba272a651dda3c4fa",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 53132,
+          "markers": {
+            "end_marker": true,
+            "fence": true,
+            "generated_code": true,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 17
+          },
+          "output_count": 17
+        },
+        {
+          "digest": "0e2f114e754b467971c7caac6f84eb53275fc19326840cf387f369641df3a922",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 53132,
+          "markers": {
+            "end_marker": true,
+            "fence": true,
+            "generated_code": true,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 16
+          },
+          "output_count": 16
+        },
+        {
+          "digest": "82380e786d9f7964457b623223fe085d84bdfbaac07117232714f85d44ee87f7",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 53132,
+          "markers": {
+            "end_marker": true,
+            "fence": true,
+            "generated_code": true,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 15
+          },
+          "output_count": 15
+        },
+        {
+          "digest": "a262ca5f8bb8c39245a3e9004817d6a66d02650a2ca78f6a4b313189a0c07189",
+          "first_caller": "app_js",
+          "first_op": "JSON.stringify",
+          "input_ops": {},
+          "input_uses": 0,
+          "length": 53132,
+          "markers": {
+            "end_marker": true,
+            "fence": true,
+            "generated_code": true,
+            "prompt_marker": false
+          },
+          "ops": {
+            "JSON.stringify": 14
+          },
+          "output_count": 14
+        }
+      ],
+      "repeat_digest_groups_total": 227,
+      "retention_note": "retention_potential is a bounded signal from digest reuse/repeats and marker presence only; it is not a heap residency measurement",
+      "schema": "ozma-j12-boundaries-preload-v1",
+      "task": "J12 diagnostic string-birth boundaries preload",
+      "threshold_note": "primitive string length >= 16384 UTF-16 code units (16 KiB ASCII)",
+      "threshold_utf16_code_units": 16384,
+      "totals": {
+        "app_js_large_outputs": 1481,
+        "binary_roundtrip_hits": 0,
+        "calls": 7032362,
+        "dependencies_large_outputs": 0,
+        "end_marker_outputs": 625,
+        "fence_marker_outputs": 622,
+        "generated_code_marker_outputs": 638,
+        "large_binary_input_bytes": 9904363,
+        "large_binary_input_calls": 1,
+        "large_binary_output_bytes": 216027,
+        "large_binary_outputs": 3,
+        "large_input_bytes": 43976758283,
+        "large_input_calls": 1105386,
+        "large_output_bytes": 162112092,
+        "large_output_elements": 0,
+        "large_string_outputs": 1484,
+        "not_collected_large_outputs": 0,
+        "other_large_outputs": 0,
+        "output_reobserved_as_output": 568,
+        "output_reused_as_input": 41,
+        "prompt_marker_outputs": 182,
+        "repeat_digest_outputs": 568,
+        "runtime_large_outputs": 3,
+        "string_input_reobserved": 41,
+        "string_outputs": 6190839,
+        "unknown_large_outputs": 0
+      }
+    },
+    "report_sanitization_errors": []
+  },
+  "research": "J12 measured string-birth boundaries diagnostic",
+  "run": {
+    "arm_limit_seconds": 600.0,
+    "baseline_memory": {
+      "processes": 2,
+      "pss_anon_kib": 236628,
+      "pss_file_kib": 17051,
+      "pss_kib": 253679,
+      "rss_kib": 367112
+    },
+    "close": {
+      "clean": true,
+      "eof_seen": true,
+      "exit_status": 0,
+      "method": "/exit",
+      "signal": null
+    },
+    "compaction": {
+      "detected_events": false,
+      "event_counts": {},
+      "event_types": [],
+      "events": 0,
+      "first_request_bytes": 56498,
+      "last_request_bytes": 1079870,
+      "max_prompt_tokens_env": 1000000,
+      "max_request_bytes_drop": 0,
+      "observed": false,
+      "request_bytes_drop_events": [],
+      "request_bytes_monotonic_non_decreasing": true
+    },
+    "completed": true,
+    "counts": {
+      "expected_server_response_count": 20,
+      "expected_turn_completion_request_count": 20,
+      "extra_provider_request_count": 0,
+      "matched_completion_response_count": 20,
+      "output_marker_count_ok": true,
+      "provider_request_count": 20,
+      "request_count_ok": true,
+      "response_count_ok": true,
+      "server_response_count": 20
+    },
+    "credentials": {
+      "github_token_env": false,
+      "provider_api_key_env": false,
+      "provider_bearer_token_env": false
+    },
+    "elapsed_note": "diagnostic only; attribution elapsed is not used for timing",
+    "elapsed_s": 27.127,
+    "extra_provider_request_turns": [],
+    "failure": null,
+    "last_turn_pss_kib": 524752,
+    "lines_per_response": 1000,
+    "missing_marker_count": 0,
+    "missing_markers": [],
+    "network": {
+      "ambient_env_forwarded": false,
+      "credentials_in_child_env": false,
+      "default_route_present": false,
+      "external_connect": "denied",
+      "external_probe_errno": "ENETUNREACH",
+      "interfaces": [
+        "lo"
+      ],
+      "loopback_connect": "allowed",
+      "method": "unshare --user --net network namespace; only loopback up",
+      "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+    },
+    "partial_preserved": false,
+    "peak_pss_kib": 524752,
+    "peak_rss_kib": 638228,
+    "pending_incomplete_request": null,
+    "row_fields": [
+      "turn",
+      "request_marker",
+      "request_marker_in_body",
+      "new_requests",
+      "request_bytes",
+      "response_marker",
+      "response_bytes",
+      "server_response_count",
+      "visible_marker",
+      "visible_ok",
+      "pss_kib",
+      "pss_anon_kib",
+      "pss_file_kib",
+      "rss_kib",
+      "processes"
+    ],
+    "rows": [
+      [
+        0,
+        "CTXMARK_0000",
+        true,
+        1,
+        56498,
+        "ENDREPLY0000",
+        50056,
+        1,
+        "ENDREPLY0000",
+        true,
+        350594,
+        332164,
+        18430,
+        468176,
+        2
+      ],
+      [
+        1,
+        "CTXMARK_0001",
+        true,
+        1,
+        109886,
+        "ENDREPLY0001",
+        50056,
+        2,
+        "ENDREPLY0001",
+        true,
+        372699,
+        354520,
+        18179,
+        490596,
+        2
+      ],
+      [
+        2,
+        "CTXMARK_0002",
+        true,
+        1,
+        163274,
+        "ENDREPLY0002",
+        50056,
+        3,
+        "ENDREPLY0002",
+        true,
+        393206,
+        372728,
+        20478,
+        508804,
+        2
+      ],
+      [
+        3,
+        "CTXMARK_0003",
+        true,
+        1,
+        216662,
+        "ENDREPLY0003",
+        50056,
+        4,
+        "ENDREPLY0003",
+        true,
+        404984,
+        386444,
+        18540,
+        522520,
+        2
+      ],
+      [
+        4,
+        "CTXMARK_0004",
+        true,
+        1,
+        270050,
+        "ENDREPLY0004",
+        50056,
+        5,
+        "ENDREPLY0004",
+        true,
+        421603,
+        403152,
+        18451,
+        539228,
+        2
+      ],
+      [
+        5,
+        "CTXMARK_0005",
+        true,
+        1,
+        323438,
+        "ENDREPLY0005",
+        50056,
+        6,
+        "ENDREPLY0005",
+        true,
+        436011,
+        417564,
+        18447,
+        553640,
+        2
+      ],
+      [
+        6,
+        "CTXMARK_0006",
+        true,
+        1,
+        376826,
+        "ENDREPLY0006",
+        50056,
+        7,
+        "ENDREPLY0006",
+        true,
+        452640,
+        434472,
+        18168,
+        570548,
+        2
+      ],
+      [
+        7,
+        "CTXMARK_0007",
+        true,
+        1,
+        430214,
+        "ENDREPLY0007",
+        50056,
+        8,
+        "ENDREPLY0007",
+        true,
+        445873,
+        427708,
+        18165,
+        563784,
+        2
+      ],
+      [
+        8,
+        "CTXMARK_0008",
+        true,
+        1,
+        483602,
+        "ENDREPLY0008",
+        50056,
+        9,
+        "ENDREPLY0008",
+        true,
+        448768,
+        430600,
+        18168,
+        566676,
+        2
+      ],
+      [
+        9,
+        "CTXMARK_0009",
+        true,
+        1,
+        536990,
+        "ENDREPLY0009",
+        50056,
+        10,
+        "ENDREPLY0009",
+        true,
+        454376,
+        436212,
+        18164,
+        572288,
+        2
+      ],
+      [
+        10,
+        "CTXMARK_0010",
+        true,
+        1,
+        590378,
+        "ENDREPLY0010",
+        51056,
+        11,
+        "ENDREPLY0010",
+        true,
+        462145,
+        439552,
+        22593,
+        575628,
+        2
+      ],
+      [
+        11,
+        "CTXMARK_0011",
+        true,
+        1,
+        644766,
+        "ENDREPLY0011",
+        51056,
+        12,
+        "ENDREPLY0011",
+        true,
+        451743,
+        432472,
+        19271,
+        568548,
+        2
+      ],
+      [
+        12,
+        "CTXMARK_0012",
+        true,
+        1,
+        699154,
+        "ENDREPLY0012",
+        51056,
+        13,
+        "ENDREPLY0012",
+        true,
+        456472,
+        438164,
+        18308,
+        574240,
+        2
+      ],
+      [
+        13,
+        "CTXMARK_0013",
+        true,
+        1,
+        753542,
+        "ENDREPLY0013",
+        51056,
+        14,
+        "ENDREPLY0013",
+        true,
+        499542,
+        482160,
+        17382,
+        618236,
+        2
+      ],
+      [
+        14,
+        "CTXMARK_0014",
+        true,
+        1,
+        807930,
+        "ENDREPLY0014",
+        51056,
+        15,
+        "ENDREPLY0014",
+        true,
+        488201,
+        469904,
+        18297,
+        605980,
+        2
+      ],
+      [
+        15,
+        "CTXMARK_0015",
+        true,
+        1,
+        862318,
+        "ENDREPLY0015",
+        51056,
+        16,
+        "ENDREPLY0015",
+        true,
+        492864,
+        474836,
+        18028,
+        610912,
+        2
+      ],
+      [
+        16,
+        "CTXMARK_0016",
+        true,
+        1,
+        916706,
+        "ENDREPLY0016",
+        51056,
+        17,
+        "ENDREPLY0016",
+        true,
+        498756,
+        480736,
+        18020,
+        616812,
+        2
+      ],
+      [
+        17,
+        "CTXMARK_0017",
+        true,
+        1,
+        971094,
+        "ENDREPLY0017",
+        51056,
+        18,
+        "ENDREPLY0017",
+        true,
+        507321,
+        489296,
+        18025,
+        625372,
+        2
+      ],
+      [
+        18,
+        "CTXMARK_0018",
+        true,
+        1,
+        1025482,
+        "ENDREPLY0018",
+        51056,
+        19,
+        "ENDREPLY0018",
+        true,
+        516554,
+        493952,
+        22602,
+        630028,
+        2
+      ],
+      [
+        19,
+        "CTXMARK_0019",
+        true,
+        1,
+        1079870,
+        "ENDREPLY0019",
+        51056,
+        20,
+        "ENDREPLY0019",
+        true,
+        524752,
+        502152,
+        22600,
+        638228,
+        2
+      ]
+    ],
+    "settle_s": 0.02,
+    "timed_out": false,
+    "tool_grants": [],
+    "turns_completed": 20,
+    "turns_requested": 20,
+    "visible_markers_checked": 20,
+    "workspace": {
+      "disposable_cleaned": true,
+      "empty_at_start": true,
+      "home_files_created": 8,
+      "session_only_folder_confirmation": true,
+      "trusted_folder_persisted": false,
+      "workdir_unchanged": true
+    }
+  },
+  "status": "finished"
+}

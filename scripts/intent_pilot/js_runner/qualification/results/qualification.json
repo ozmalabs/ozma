@@ -1,0 +1,905 @@
+{
+  "schema": "ozma-js-qualification/v1",
+  "overall_pass": true,
+  "precheck": {
+    "runner_present": true,
+    "host_present": true,
+    "preload_present": true,
+    "addon_present": true,
+    "entry_present": true,
+    "changed_entry_fixture_present": true,
+    "runner_executable": true,
+    "host_executable": true,
+    "entry_sha256_before": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "entry_sha256_expected": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "entry_sha256_matches_expected": true,
+    "pass": true
+  },
+  "entry": {
+    "sha256_expected": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "sha256_before": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "sha256_after": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+    "unchanged": true,
+    "pinned_match": true,
+    "changed_entry_fixture_sha256": "5d5a0085d315aead4077d2a592a8630af1a43d7689c88e649abab6cd47b6f03f",
+    "changed_entry_fixture_differs_from_pinned": true
+  },
+  "source_integrity": {
+    "package_files_before": 106,
+    "package_files_after": 106,
+    "package_bytes_before": 139464699,
+    "package_bytes_after": 139464699,
+    "package_tree_sha256_before": "a7a317d3d2d93dc8519804e6a03cbc2bfec5ee03a5c07482c46d57a59a7ddd62",
+    "package_tree_sha256_after": "a7a317d3d2d93dc8519804e6a03cbc2bfec5ee03a5c07482c46d57a59a7ddd62",
+    "package_tree_unchanged": true,
+    "unchanged": true
+  },
+  "isolation": {
+    "pass": true,
+    "private_home_and_tmpdir_per_run": true,
+    "ambient_env_replaced_by_allowlist": true,
+    "credentials_absent": true,
+    "allowed_env_keys": [
+      "HOME",
+      "TMPDIR",
+      "XDG_CONFIG_HOME",
+      "XDG_CACHE_HOME",
+      "XDG_DATA_HOME",
+      "XDG_STATE_HOME",
+      "PATH",
+      "LANG",
+      "TERM",
+      "COPILOT_AUTO_UPDATE",
+      "COPILOT_OFFLINE",
+      "HTTP_PROXY",
+      "HTTPS_PROXY"
+    ],
+    "offline_env": {
+      "COPILOT_AUTO_UPDATE": "false",
+      "COPILOT_OFFLINE": "true",
+      "HTTP_PROXY": "http://127.0.0.1:1",
+      "HTTPS_PROXY": "http://127.0.0.1:1"
+    },
+    "violations": []
+  },
+  "checks": {
+    "help_version_byte_exact": {
+      "pass": true,
+      "cases": {
+        "help": {
+          "flag": "--help",
+          "pass": true,
+          "modes": {
+            "direct": {
+              "exit_code": 0,
+              "stdout_len": 5610,
+              "stdout_sha256": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33",
+              "stderr_len": 0,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 754.984,
+              "selection": null,
+              "stats": null,
+              "stats_present": false,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            },
+            "disabled": {
+              "exit_code": 0,
+              "stdout_len": 5610,
+              "stdout_sha256": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33",
+              "stderr_len": 57,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 731.004,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null,
+              "stats_present": false,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            },
+            "enabled": {
+              "exit_code": 0,
+              "stdout_len": 5610,
+              "stdout_sha256": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33",
+              "stderr_len": 134,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 747.079,
+              "selection": {
+                "selected": true,
+                "reason": "selected"
+              },
+              "stats": {
+                "native_calls": 28,
+                "fallback_calls": 0,
+                "peak_scratch_bytes": 184
+              },
+              "stats_present": true,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            }
+          },
+          "byte_exact": {
+            "stdout_equal_across_modes": true,
+            "residual_stderr_equal_across_modes": true,
+            "exit_codes_equal_and_zero": true
+          },
+          "identity_hashes": {
+            "stdout_sha256": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33",
+            "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "option_line_count": 23
+        },
+        "version": {
+          "flag": "--version",
+          "pass": true,
+          "modes": {
+            "direct": {
+              "exit_code": 0,
+              "stdout_len": 24,
+              "stdout_sha256": "2805afb8326a92b1bdbe206d4c03e0a7a06defb1bd2b7041af1a02d9e0c45606",
+              "stderr_len": 0,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 726.124,
+              "selection": null,
+              "stats": null,
+              "stats_present": false,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            },
+            "disabled": {
+              "exit_code": 0,
+              "stdout_len": 24,
+              "stdout_sha256": "2805afb8326a92b1bdbe206d4c03e0a7a06defb1bd2b7041af1a02d9e0c45606",
+              "stderr_len": 57,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 737.122,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null,
+              "stats_present": false,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            },
+            "enabled": {
+              "exit_code": 0,
+              "stdout_len": 24,
+              "stdout_sha256": "2805afb8326a92b1bdbe206d4c03e0a7a06defb1bd2b7041af1a02d9e0c45606",
+              "stderr_len": 134,
+              "residual_stderr_len": 0,
+              "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "elapsed_ms": 748.638,
+              "selection": {
+                "selected": true,
+                "reason": "selected"
+              },
+              "stats": {
+                "native_calls": 28,
+                "fallback_calls": 0,
+                "peak_scratch_bytes": 184
+              },
+              "stats_present": true,
+              "issues": [],
+              "isolation": {
+                "private_home_isolated": true,
+                "private_tmpdir_isolated": true,
+                "credentials_absent": true,
+                "ambient_env_replaced": true
+              }
+            }
+          },
+          "byte_exact": {
+            "stdout_equal_across_modes": true,
+            "residual_stderr_equal_across_modes": true,
+            "exit_codes_equal_and_zero": true
+          },
+          "identity_hashes": {
+            "stdout_sha256": "2805afb8326a92b1bdbe206d4c03e0a7a06defb1bd2b7041af1a02d9e0c45606",
+            "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "version_line": "0.0.369"
+        }
+      }
+    },
+    "attribution_help_diagnostic": {
+      "pass": true,
+      "timed": false,
+      "policy": "posix-path-v1",
+      "same_cli": true,
+      "env": {
+        "OZMA_JS_ATTRIBUTION": "1"
+      },
+      "exit_code": 0,
+      "selection": {
+        "selected": true,
+        "reason": "selected"
+      },
+      "stats": {
+        "native_calls": 28,
+        "fallback_calls": 0,
+        "peak_scratch_bytes": 184
+      },
+      "attribution": {
+        "direct_entry_calls": 9,
+        "direct_dirname_calls": 9,
+        "direct_basename_calls": 0
+      },
+      "constraints": {
+        "direct_entry_calls_positive": true,
+        "direct_dirname_calls_positive": true,
+        "direct_basename_calls_nonnegative": true,
+        "dirname_plus_basename_equals_entry": true,
+        "entry_not_above_native_calls": true
+      },
+      "stdout_sha256": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33",
+      "direct_help_stdout_sha256": "2e29c3fed1c6ed767c1165a8aa9a78d3b6b3404dca3fa73de5e679bee21c0e33",
+      "stdout_matches_direct_help_byte_exact": true,
+      "residual_stderr_matches_direct_help": true,
+      "isolation": {
+        "private_home_isolated": true,
+        "private_tmpdir_isolated": true,
+        "credentials_absent": true,
+        "ambient_env_replaced": true
+      },
+      "issues": []
+    },
+    "pty_behaviour_proc_maps_stats": {
+      "pass": true,
+      "modes": {
+        "enabled": {
+          "mode": "enabled",
+          "confirmation": true,
+          "resize_redrew_prompt": true,
+          "interrupts_to_exit": 2,
+          "exit_status": 0,
+          "signal": null,
+          "isolation": {
+            "private_home_isolated": true,
+            "private_tmpdir_isolated": true,
+            "credentials_absent": true,
+            "ambient_env_replaced": true
+          },
+          "host_process_count": 1,
+          "same_executable": true,
+          "same_executable_matches_host_binary": true,
+          "addon_mapped": true,
+          "addon_mapping_matches_configured_path": true,
+          "addon_mapped_basenames": [
+            "libozma_dispatch.so"
+          ],
+          "libnode_mapped": true,
+          "process_exe_basenames": [
+            "ozma-js"
+          ],
+          "startup_tree_pss_kib": 258321,
+          "markers": {
+            "selection": {
+              "selected": true,
+              "reason": "selected"
+            },
+            "stats": {
+              "native_calls": 53,
+              "fallback_calls": 0,
+              "peak_scratch_bytes": 262
+            },
+            "attribution": null,
+            "stats_present": true,
+            "issues": []
+          },
+          "issues": []
+        },
+        "disabled": {
+          "mode": "disabled",
+          "confirmation": true,
+          "resize_redrew_prompt": true,
+          "interrupts_to_exit": 2,
+          "exit_status": 0,
+          "signal": null,
+          "isolation": {
+            "private_home_isolated": true,
+            "private_tmpdir_isolated": true,
+            "credentials_absent": true,
+            "ambient_env_replaced": true
+          },
+          "host_process_count": 1,
+          "same_executable": true,
+          "same_executable_matches_host_binary": true,
+          "addon_mapped": false,
+          "addon_mapping_matches_configured_path": null,
+          "addon_mapped_basenames": [],
+          "libnode_mapped": true,
+          "process_exe_basenames": [
+            "ozma-js"
+          ],
+          "startup_tree_pss_kib": 207377,
+          "markers": {
+            "selection": {
+              "selected": false,
+              "reason": "disabled"
+            },
+            "stats": null,
+            "attribution": null,
+            "stats_present": false,
+            "issues": []
+          },
+          "issues": []
+        },
+        "direct": {
+          "mode": "direct",
+          "confirmation": true,
+          "resize_redrew_prompt": true,
+          "interrupts_to_exit": 2,
+          "exit_status": 0,
+          "signal": null,
+          "isolation": {
+            "private_home_isolated": true,
+            "private_tmpdir_isolated": true,
+            "credentials_absent": true,
+            "ambient_env_replaced": true
+          },
+          "host_process_count": 1,
+          "same_executable": true,
+          "same_executable_matches_host_binary": true,
+          "addon_mapped": false,
+          "addon_mapping_matches_configured_path": null,
+          "addon_mapped_basenames": [],
+          "libnode_mapped": true,
+          "process_exe_basenames": [
+            "ozma-js"
+          ],
+          "startup_tree_pss_kib": 211393,
+          "markers": {
+            "selection": null,
+            "stats": null,
+            "attribution": null,
+            "stats_present": false,
+            "issues": []
+          },
+          "issues": []
+        }
+      },
+      "proc_maps": {
+        "same_executable_in_all_modes": true,
+        "addon_mapped_only_enabled": true,
+        "addon_configured_path_matched": true
+      },
+      "stats_required_calls": {
+        "stats_present": true,
+        "native_calls": 53,
+        "fallback_calls": 0,
+        "total_calls": 53,
+        "native_calls_positive": true,
+        "peak_scratch_bytes": 262,
+        "calls_positive": true
+      }
+    },
+    "negative_controls": {
+      "pass": true,
+      "missing_addon": {
+        "pass": true,
+        "exit_code": 0,
+        "exit_class": "fallback",
+        "selection": {
+          "selected": false,
+          "reason": "files_invalid"
+        },
+        "stats": null,
+        "stdout_sha256": "2805afb8326a92b1bdbe206d4c03e0a7a06defb1bd2b7041af1a02d9e0c45606",
+        "residual_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "elapsed_ms": 752.341,
+        "isolation": {
+          "private_home_isolated": true,
+          "private_tmpdir_isolated": true,
+          "credentials_absent": true,
+          "ambient_env_replaced": true
+        },
+        "issues": []
+      },
+      "changed_entry": {
+        "pass": true,
+        "exit_code": 0,
+        "exit_class": "fallback",
+        "direct_exit_code": 0,
+        "fixture_sha256": "5d5a0085d315aead4077d2a592a8630af1a43d7689c88e649abab6cd47b6f03f",
+        "fixture_differs_from_pinned_entry": true,
+        "selection": {
+          "selected": false,
+          "reason": "entry_sha256_mismatch"
+        },
+        "stats": null,
+        "stdout_sha256": "629656e3acffe0271ddf4f6fc2615dd267b5d872b5a3bed1b787c5341d2d3ff9",
+        "direct_stdout_sha256": "629656e3acffe0271ddf4f6fc2615dd267b5d872b5a3bed1b787c5341d2d3ff9",
+        "stdout_matches_direct_byte_exact": true,
+        "residual_stderr_matches_direct": true,
+        "elapsed_ms": 92.379,
+        "isolation": {
+          "private_home_isolated": true,
+          "private_tmpdir_isolated": true,
+          "credentials_absent": true,
+          "ambient_env_replaced": true
+        },
+        "issues": []
+      }
+    },
+    "benchmark_peak_tree_pss_and_wall": {
+      "pass": true,
+      "method": {
+        "roles": {
+          "A": "enabled via ozma-run --stats",
+          "B": "disabled via ozma-run --stats --disable"
+        },
+        "pairs_per_workload": 3,
+        "pair_orders": [
+          "AB",
+          "BA",
+          "AB"
+        ],
+        "workloads": {
+          "help": "non-PTY --help under isolated temporary HOME",
+          "terminal": "PTY confirmation, resize to 32x100, two Ctrl-C interrupts, clean exit"
+        },
+        "peak_tree_pss": "sum of PSS over the launch process and all live descendants, sampled every 2 ms until exit",
+        "wall": "monotonic time from launch to process exit/cleanup wait",
+        "isolated_home_per_run": true,
+        "attribution_env_absent_in_timing_comparisons": true
+      },
+      "workloads": {
+        "help": {
+          "pass": true,
+          "pairs_completed": 3,
+          "order_sequence": [
+            "AB",
+            "BA",
+            "AB"
+          ],
+          "pairs": [
+            {
+              "pair": 1,
+              "order": "AB",
+              "enabled": {
+                "peak_tree_pss_bytes": 225350656,
+                "wall_ms": 897.253,
+                "pss_samples": 223,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 208812032,
+                "wall_ms": 874.389,
+                "pss_samples": 231,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 16538624,
+                "wall_ms": 22.864
+              }
+            },
+            {
+              "pair": 2,
+              "order": "BA",
+              "enabled": {
+                "peak_tree_pss_bytes": 225061888,
+                "wall_ms": 864.372,
+                "pss_samples": 226,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 209274880,
+                "wall_ms": 860.783,
+                "pss_samples": 218,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 15787008,
+                "wall_ms": 3.589
+              }
+            },
+            {
+              "pair": 3,
+              "order": "AB",
+              "enabled": {
+                "peak_tree_pss_bytes": 224270336,
+                "wall_ms": 868.475,
+                "pss_samples": 225,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 209013760,
+                "wall_ms": 861.615,
+                "pss_samples": 223,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 15256576,
+                "wall_ms": 6.86
+              }
+            }
+          ],
+          "medians": {
+            "enabled_peak_tree_pss_bytes": 225061888,
+            "disabled_peak_tree_pss_bytes": 209013760,
+            "enabled_wall_ms": 868.475,
+            "disabled_wall_ms": 861.615
+          },
+          "paired_difference_enabled_minus_disabled": {
+            "peak_tree_pss_bytes": [
+              16538624,
+              15787008,
+              15256576
+            ],
+            "wall_ms": [
+              22.864,
+              3.589,
+              6.86
+            ]
+          },
+          "runs": [
+            {
+              "workload": "help",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 897.253,
+              "peak_tree_pss_bytes": 225350656,
+              "pss_samples": 223,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "selected"
+              },
+              "stats": {
+                "native_calls": 28,
+                "fallback_calls": 0,
+                "peak_scratch_bytes": 184
+              }
+            },
+            {
+              "workload": "help",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 874.389,
+              "peak_tree_pss_bytes": 208812032,
+              "pss_samples": 231,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            },
+            {
+              "workload": "help",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 860.783,
+              "peak_tree_pss_bytes": 209274880,
+              "pss_samples": 218,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            },
+            {
+              "workload": "help",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 864.372,
+              "peak_tree_pss_bytes": 225061888,
+              "pss_samples": 226,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "selected"
+              },
+              "stats": {
+                "native_calls": 28,
+                "fallback_calls": 0,
+                "peak_scratch_bytes": 184
+              }
+            },
+            {
+              "workload": "help",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 868.475,
+              "peak_tree_pss_bytes": 224270336,
+              "pss_samples": 225,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "selected"
+              },
+              "stats": {
+                "native_calls": 28,
+                "fallback_calls": 0,
+                "peak_scratch_bytes": 184
+              }
+            },
+            {
+              "workload": "help",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 861.615,
+              "peak_tree_pss_bytes": 209013760,
+              "pss_samples": 223,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            }
+          ]
+        },
+        "terminal": {
+          "pass": true,
+          "pairs_completed": 3,
+          "order_sequence": [
+            "AB",
+            "BA",
+            "AB"
+          ],
+          "pairs": [
+            {
+              "pair": 1,
+              "order": "AB",
+              "enabled": {
+                "peak_tree_pss_bytes": 261158912,
+                "wall_ms": 4485.233,
+                "pss_samples": 829,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 213266432,
+                "wall_ms": 4486.01,
+                "pss_samples": 857,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 47892480,
+                "wall_ms": -0.778
+              }
+            },
+            {
+              "pair": 2,
+              "order": "BA",
+              "enabled": {
+                "peak_tree_pss_bytes": 230320128,
+                "wall_ms": 4476.9,
+                "pss_samples": 777,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 218576896,
+                "wall_ms": 4512.14,
+                "pss_samples": 882,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 11743232,
+                "wall_ms": -35.24
+              }
+            },
+            {
+              "pair": 3,
+              "order": "AB",
+              "enabled": {
+                "peak_tree_pss_bytes": 231003136,
+                "wall_ms": 4562.242,
+                "pss_samples": 789,
+                "exit_code": 0
+              },
+              "disabled": {
+                "peak_tree_pss_bytes": 213339136,
+                "wall_ms": 4565.051,
+                "pss_samples": 753,
+                "exit_code": 0
+              },
+              "enabled_minus_disabled": {
+                "peak_tree_pss_bytes": 17664000,
+                "wall_ms": -2.81
+              }
+            }
+          ],
+          "medians": {
+            "enabled_peak_tree_pss_bytes": 231003136,
+            "disabled_peak_tree_pss_bytes": 213339136,
+            "enabled_wall_ms": 4485.233,
+            "disabled_wall_ms": 4512.14
+          },
+          "paired_difference_enabled_minus_disabled": {
+            "peak_tree_pss_bytes": [
+              47892480,
+              11743232,
+              17664000
+            ],
+            "wall_ms": [
+              -0.778,
+              -35.24,
+              -2.81
+            ]
+          },
+          "runs": [
+            {
+              "workload": "terminal",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 4485.233,
+              "peak_tree_pss_bytes": 261158912,
+              "pss_samples": 829,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "selected"
+              },
+              "stats": {
+                "native_calls": 53,
+                "fallback_calls": 0,
+                "peak_scratch_bytes": 284
+              }
+            },
+            {
+              "workload": "terminal",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 4486.01,
+              "peak_tree_pss_bytes": 213266432,
+              "pss_samples": 857,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            },
+            {
+              "workload": "terminal",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 4512.14,
+              "peak_tree_pss_bytes": 218576896,
+              "pss_samples": 882,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            },
+            {
+              "workload": "terminal",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 4476.9,
+              "peak_tree_pss_bytes": 230320128,
+              "pss_samples": 777,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "selected"
+              },
+              "stats": {
+                "native_calls": 53,
+                "fallback_calls": 0,
+                "peak_scratch_bytes": 284
+              }
+            },
+            {
+              "workload": "terminal",
+              "mode": "enabled",
+              "exit_code": 0,
+              "wall_ms": 4562.242,
+              "peak_tree_pss_bytes": 231003136,
+              "pss_samples": 789,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": true,
+                "reason": "selected"
+              },
+              "stats": {
+                "native_calls": 53,
+                "fallback_calls": 0,
+                "peak_scratch_bytes": 284
+              }
+            },
+            {
+              "workload": "terminal",
+              "mode": "disabled",
+              "exit_code": 0,
+              "wall_ms": 4565.051,
+              "peak_tree_pss_bytes": 213339136,
+              "pss_samples": 753,
+              "attribution_env_present": false,
+              "selection": {
+                "selected": false,
+                "reason": "disabled"
+              },
+              "stats": null
+            }
+          ],
+          "terminal_behaviour": {
+            "enabled": [
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              },
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              },
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              }
+            ],
+            "disabled": [
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              },
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              },
+              {
+                "confirmation": true,
+                "resize_redrew_prompt": true,
+                "interrupts_to_exit": 2,
+                "exit_code": 0
+              }
+            ]
+          }
+        }
+      },
+      "claims": {
+        "performance_gain_claimed": false,
+        "memory_reduction_claimed": false,
+        "note": "Raw isolated observations from three alternating AB/BA pairs per workload. No synthetic speedup, memory saving, or performance-gain claim is made; paired differences are reported without significance testing."
+      }
+    }
+  },
+  "issues": []
+}

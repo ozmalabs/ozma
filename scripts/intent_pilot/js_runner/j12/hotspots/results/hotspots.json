@@ -1,0 +1,6155 @@
+{
+  "aggregates": {
+    "allocation_totals_across_regions": {
+      "array": 367,
+      "arrow_function": 1089,
+      "function_expression": 3,
+      "new_expression": 51,
+      "object": 691,
+      "regex": 20,
+      "template_string": 228
+    },
+    "builtin_operation_totals_across_regions": {
+      "Array": 1,
+      "Array.from": 2,
+      "Array.isArray": 1,
+      "Date.now": 16,
+      "Date.parse": 2,
+      "JSON.stringify": 1,
+      "Math.ceil": 1,
+      "Math.floor": 1,
+      "Math.max": 4,
+      "Math.min": 3,
+      "Math.round": 2,
+      "Number": 1,
+      "Object.assign": 1,
+      "Object.create": 5,
+      "Object.defineProperty": 6,
+      "Object.freeze": 3,
+      "Object.fromEntries": 1,
+      "Object.keys": 9,
+      "Object.values": 1,
+      "Promise.all": 3,
+      "Promise.resolve": 47,
+      "String": 3,
+      "console.warn": 1,
+      "new:Array": 1,
+      "new:Date": 2,
+      "new:Error": 15,
+      "new:Map": 2,
+      "new:Promise": 2,
+      "new:Set": 12,
+      "new:TypeError": 1
+    },
+    "clean_positions": 38,
+    "clean_regions": 38,
+    "complete_regions": 38,
+    "dynamic_boundary_totals_across_regions": {
+      "accessor_definition": 2,
+      "arguments_reference": 7,
+      "assignment_expression": 391,
+      "augmented_assignment_expression": 40,
+      "await_expression": 203,
+      "catch_clause": 63,
+      "computed_member_access": 137,
+      "computed_property_name": 2,
+      "finally_clause": 12,
+      "optional_chain": 227,
+      "spread_element": 107,
+      "template_substitution": 275,
+      "throw_statement": 17,
+      "try_statement": 66,
+      "update_expression": 30
+    },
+    "enclosing_region_identity_presence": {
+      "arrow_function:2968:9365:2978:1584": {
+        "positions": 1,
+        "samples": 1326
+      },
+      "arrow_function:4936:50594:4948:12671": {
+        "positions": 2,
+        "samples": 16726
+      },
+      "arrow_function:4954:219:4957:3634": {
+        "positions": 7,
+        "samples": 5541
+      },
+      "arrow_function:4965:157720:4965:190941": {
+        "positions": 2,
+        "samples": 1832
+      },
+      "arrow_function:4965:82288:4965:84206": {
+        "positions": 1,
+        "samples": 249
+      },
+      "arrow_function:4967:20264:4968:35690": {
+        "positions": 3,
+        "samples": 1897
+      },
+      "arrow_function:4968:45337:4968:49446": {
+        "positions": 4,
+        "samples": 10446
+      },
+      "arrow_function:4973:2156:4973:4057": {
+        "positions": 2,
+        "samples": 947
+      },
+      "arrow_function:4997:1298:5189:1925": {
+        "positions": 1,
+        "samples": 218
+      },
+      "arrow_function:5305:6938:5306:24103": {
+        "positions": 1,
+        "samples": 148
+      },
+      "arrow_function:5319:1101:5319:1159": {
+        "positions": 1,
+        "samples": 630
+      },
+      "arrow_function:6449:2786:6456:16079": {
+        "positions": 1,
+        "samples": 259
+      },
+      "class:2968:10458:2978:1252": {
+        "positions": 1,
+        "samples": 1326
+      },
+      "class:4954:1368:4954:2146": {
+        "positions": 1,
+        "samples": 226
+      },
+      "class:4965:161893:4965:190384": {
+        "positions": 2,
+        "samples": 1832
+      },
+      "class:4965:82370:4965:84189": {
+        "positions": 1,
+        "samples": 249
+      },
+      "class:4967:26154:4968:7661": {
+        "positions": 3,
+        "samples": 1897
+      },
+      "class:4968:45561:4968:45798": {
+        "positions": 1,
+        "samples": 912
+      },
+      "class:5317:13885:5318:143": {
+        "positions": 1,
+        "samples": 465
+      },
+      "class:5318:148:5320:37": {
+        "positions": 2,
+        "samples": 2896
+      },
+      "class_declaration:4954:6733:4954:7279": {
+        "positions": 1,
+        "samples": 1930
+      },
+      "function_declaration:2964:933:2964:983": {
+        "positions": 1,
+        "samples": 659
+      },
+      "function_declaration:4936:53870:4936:54567": {
+        "positions": 1,
+        "samples": 653
+      },
+      "function_declaration:4954:6620:4954:9518": {
+        "positions": 1,
+        "samples": 1930
+      },
+      "function_declaration:4954:736:4954:871": {
+        "positions": 1,
+        "samples": 600
+      },
+      "function_declaration:4955:1240:4955:1382": {
+        "positions": 1,
+        "samples": 1009
+      },
+      "function_declaration:4955:1700:4955:2034": {
+        "positions": 1,
+        "samples": 334
+      },
+      "function_declaration:4955:234:4955:4093": {
+        "positions": 4,
+        "samples": 2785
+      },
+      "function_declaration:4955:2571:4955:3251": {
+        "positions": 1,
+        "samples": 825
+      },
+      "function_declaration:4973:3088:4973:3527": {
+        "positions": 1,
+        "samples": 726
+      },
+      "function_declaration:4973:3527:4973:3680": {
+        "positions": 1,
+        "samples": 221
+      },
+      "function_declaration:522:24065:522:24219": {
+        "positions": 1,
+        "samples": 162
+      },
+      "function_declaration:5288:1773:5288:1902": {
+        "positions": 1,
+        "samples": 3155
+      },
+      "function_declaration:5288:6875:5288:7316": {
+        "positions": 1,
+        "samples": 1183
+      },
+      "function_declaration:5306:6139:5306:6928": {
+        "positions": 1,
+        "samples": 148
+      },
+      "function_declaration:5315:4:5317:4": {
+        "positions": 1,
+        "samples": 782
+      },
+      "function_declaration:5317:11912:5317:12041": {
+        "positions": 1,
+        "samples": 835
+      },
+      "function_declaration:5317:12969:5317:13447": {
+        "positions": 1,
+        "samples": 3156
+      },
+      "function_declaration:5317:13447:5317:13877": {
+        "positions": 1,
+        "samples": 811
+      },
+      "function_declaration:5325:1076:5325:1321": {
+        "positions": 1,
+        "samples": 517
+      },
+      "function_declaration:5728:36965:5728:37044": {
+        "positions": 1,
+        "samples": 146
+      },
+      "function_expression:4936:50656:4948:12667": {
+        "positions": 2,
+        "samples": 16726
+      },
+      "function_expression:4948:7531:4948:8495": {
+        "positions": 1,
+        "samples": 16073
+      },
+      "function_expression:4954:12151:4957:3605": {
+        "positions": 4,
+        "samples": 2785
+      },
+      "function_expression:4968:46234:4968:46589": {
+        "positions": 1,
+        "samples": 1619
+      },
+      "function_expression:4968:46803:4968:46908": {
+        "positions": 1,
+        "samples": 443
+      },
+      "function_expression:4968:47643:4968:47818": {
+        "positions": 1,
+        "samples": 7472
+      },
+      "function_expression:4997:1373:5189:1832": {
+        "positions": 1,
+        "samples": 218
+      },
+      "function_expression:5167:12727:5167:12790": {
+        "positions": 1,
+        "samples": 218
+      },
+      "function_expression:5305:6972:5306:24101": {
+        "positions": 1,
+        "samples": 148
+      },
+      "function_expression:5306:6455:5306:6927": {
+        "positions": 1,
+        "samples": 148
+      },
+      "method_definition:2968:13425:2968:14200": {
+        "positions": 1,
+        "samples": 1326
+      },
+      "method_definition:4954:1837:4954:1978": {
+        "positions": 1,
+        "samples": 226
+      },
+      "method_definition:4954:7078:4954:7278": {
+        "positions": 1,
+        "samples": 1930
+      },
+      "method_definition:4965:162275:4965:162463": {
+        "positions": 1,
+        "samples": 1338
+      },
+      "method_definition:4965:166158:4965:166423": {
+        "positions": 1,
+        "samples": 494
+      },
+      "method_definition:4965:83420:4965:83915": {
+        "positions": 1,
+        "samples": 249
+      },
+      "method_definition:4967:26550:4967:27095": {
+        "positions": 1,
+        "samples": 734
+      },
+      "method_definition:4967:27672:4968:121": {
+        "positions": 1,
+        "samples": 1030
+      },
+      "method_definition:4968:3704:4968:3761": {
+        "positions": 1,
+        "samples": 133
+      },
+      "method_definition:4968:45567:4968:45623": {
+        "positions": 1,
+        "samples": 912
+      },
+      "method_definition:5317:13988:5317:14161": {
+        "positions": 1,
+        "samples": 465
+      },
+      "method_definition:5318:459:5320:36": {
+        "positions": 2,
+        "samples": 2896
+      },
+      "program:1:1:7964:1": {
+        "positions": 38,
+        "samples": 54356
+      },
+      "statement_block:2968:9369:2978:1584": {
+        "positions": 1,
+        "samples": 1326
+      },
+      "statement_block:4936:50604:4948:12671": {
+        "positions": 2,
+        "samples": 16726
+      },
+      "statement_block:4936:50666:4948:12667": {
+        "positions": 2,
+        "samples": 16726
+      },
+      "statement_block:4954:12162:4957:3605": {
+        "positions": 4,
+        "samples": 2785
+      },
+      "statement_block:4954:230:4957:3634": {
+        "positions": 7,
+        "samples": 5541
+      },
+      "statement_block:4954:6647:4954:9518": {
+        "positions": 1,
+        "samples": 1930
+      },
+      "statement_block:4955:257:4955:4093": {
+        "positions": 3,
+        "samples": 2168
+      },
+      "statement_block:4965:157731:4965:190941": {
+        "positions": 2,
+        "samples": 1832
+      },
+      "statement_block:4965:82299:4965:84206": {
+        "positions": 1,
+        "samples": 249
+      },
+      "statement_block:4967:20275:4968:35690": {
+        "positions": 3,
+        "samples": 1897
+      },
+      "statement_block:4968:45341:4968:49446": {
+        "positions": 4,
+        "samples": 10446
+      },
+      "statement_block:4973:2160:4973:4057": {
+        "positions": 2,
+        "samples": 947
+      },
+      "statement_block:4997:1309:5189:1925": {
+        "positions": 1,
+        "samples": 218
+      },
+      "statement_block:4997:1384:5189:1832": {
+        "positions": 1,
+        "samples": 218
+      },
+      "statement_block:5305:6942:5306:24103": {
+        "positions": 1,
+        "samples": 148
+      },
+      "statement_block:5305:6983:5306:24101": {
+        "positions": 1,
+        "samples": 148
+      },
+      "statement_block:5306:6166:5306:6928": {
+        "positions": 1,
+        "samples": 148
+      },
+      "statement_block:5318:464:5320:36": {
+        "positions": 1,
+        "samples": 630
+      }
+    },
+    "loop_totals_across_regions": {
+      "do_statement": 1,
+      "for_in_statement": 26,
+      "for_statement": 31
+    },
+    "node_kind_totals_across_regions": {
+      "arguments": 3735,
+      "array": 367,
+      "array_pattern": 174,
+      "arrow_function": 1091,
+      "assignment_expression": 391,
+      "assignment_pattern": 9,
+      "augmented_assignment_expression": 40,
+      "await_expression": 203,
+      "binary_expression": 2132,
+      "break_statement": 20,
+      "call_expression": 3696,
+      "catch_clause": 63,
+      "computed_property_name": 2,
+      "continue_statement": 11,
+      "do_statement": 1,
+      "else_clause": 42,
+      "empty_statement": 6,
+      "escape_sequence": 31,
+      "expression_statement": 1030,
+      "finally_clause": 12,
+      "for_in_statement": 26,
+      "for_statement": 31,
+      "formal_parameters": 690,
+      "function_declaration": 37,
+      "function_expression": 9,
+      "identifier": 12934,
+      "if_statement": 489,
+      "lexical_declaration": 601,
+      "member_expression": 4942,
+      "method_definition": 13,
+      "new_expression": 51,
+      "null": 313,
+      "number": 1797,
+      "object": 691,
+      "object_pattern": 76,
+      "optional_chain": 227,
+      "pair": 2021,
+      "pair_pattern": 246,
+      "parenthesized_expression": 1353,
+      "property_identifier": 7218,
+      "regex": 20,
+      "regex_flags": 13,
+      "regex_pattern": 20,
+      "required_parameter": 229,
+      "rest_pattern": 3,
+      "return_statement": 479,
+      "sequence_expression": 1083,
+      "spread_element": 107,
+      "statement_block": 1208,
+      "string": 1138,
+      "string_fragment": 1395,
+      "subscript_expression": 137,
+      "switch_body": 7,
+      "switch_case": 25,
+      "switch_default": 2,
+      "switch_statement": 7,
+      "template_string": 228,
+      "template_substitution": 275,
+      "ternary_expression": 354,
+      "this": 97,
+      "throw_statement": 17,
+      "try_statement": 66,
+      "unary_expression": 1239,
+      "update_expression": 30,
+      "variable_declaration": 14,
+      "variable_declarator": 1286
+    },
+    "overlap_note": "Region facts and sums include nested regions and are not disjoint totals.",
+    "total_allocations_across_regions": 2449,
+    "total_builtin_operations_across_regions": 150,
+    "total_dynamic_boundaries_across_regions": 1579,
+    "total_loops_across_regions": 58,
+    "total_position_samples": 54356,
+    "unique_positions": 38,
+    "unique_regions": 38
+  },
+  "checksums": {
+    "report_sha256": "ae7a58f46613cc1f0363fb4178b0c991375761590966364fec03c7d554cbe333",
+    "source_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03"
+  },
+  "decision": {
+    "application_changed": false,
+    "caveats": [
+      "cpu_profile_samples_count_function_start_positions_only",
+      "no_allocation_lifetime_aliasing_or_retention_evidence",
+      "no_source_snippet_or_user_content_retained",
+      "existing_graph_pattern_catalog_unavailable_not_exhaustive_search"
+    ],
+    "conclusion": "Abstain. The dominant CPU-profile region cannot be evaluated against an exact existing graph pattern because the catalog and Rust verifier are unavailable and no exhaustive search was performed. It also fails structural purity gates for narrow reuse. No application change was made.",
+    "decision": "abstain",
+    "dominant_position": {
+      "column": 7539,
+      "line": 4948
+    },
+    "dominant_region_hotspot_positions": 1,
+    "dominant_region_id": "function_expression:4948:7531:4948:8495",
+    "dominant_region_sample_share_of_app_js": {
+      "loader_default": 0.6166,
+      "loader_optimize": 0.3434
+    },
+    "dominant_region_total_samples": 16073,
+    "exact_existing_graph_patterns": {
+      "basis": "no exact existing graph pattern catalog or Rust verifier is available. No exhaustive pattern search was performed.",
+      "catalog_status": "unavailable",
+      "catalog_verifier": "none",
+      "exhaustive_search_performed": false,
+      "match_evaluated": false,
+      "matched": false,
+      "matched_pattern_ids": [],
+      "search_scope": "not_performed_catalog_unavailable"
+    },
+    "gates": {
+      "bounded_region_bytes": true,
+      "exact_existing_graph_pattern_catalog_available": false,
+      "exact_existing_graph_pattern_exhaustive_search_performed": false,
+      "exact_existing_graph_pattern_match": false,
+      "no_allocations": false,
+      "no_dynamic_boundaries": false,
+      "no_loops": false,
+      "no_nested_functions": true,
+      "region_clean": true,
+      "region_evidence_complete": true
+    },
+    "gc_subtype_labels_used": false,
+    "qualified_for_narrow_reuse": false,
+    "reasons": [
+      "exact_existing_graph_pattern_catalog_unavailable",
+      "exact_existing_graph_pattern_exhaustive_search_not_performed",
+      "exact_existing_graph_pattern_match_not_evaluated",
+      "loops_present",
+      "allocations_present",
+      "dynamic_boundaries_present"
+    ],
+    "replacement_implemented": false,
+    "runtime_reuse_authorized": false,
+    "sampling_basis": "cpu_profile_function_start_positions_only",
+    "schema": "ozma-js-j12-hotspots-decision/1"
+  },
+  "dominant_region": {
+    "decision": {
+      "application_changed": false,
+      "caveats": [
+        "cpu_profile_samples_count_function_start_positions_only",
+        "no_allocation_lifetime_aliasing_or_retention_evidence",
+        "no_source_snippet_or_user_content_retained",
+        "existing_graph_pattern_catalog_unavailable_not_exhaustive_search"
+      ],
+      "conclusion": "Abstain. The dominant CPU-profile region cannot be evaluated against an exact existing graph pattern because the catalog and Rust verifier are unavailable and no exhaustive search was performed. It also fails structural purity gates for narrow reuse. No application change was made.",
+      "decision": "abstain",
+      "dominant_position": {
+        "column": 7539,
+        "line": 4948
+      },
+      "dominant_region_hotspot_positions": 1,
+      "dominant_region_id": "function_expression:4948:7531:4948:8495",
+      "dominant_region_sample_share_of_app_js": {
+        "loader_default": 0.6166,
+        "loader_optimize": 0.3434
+      },
+      "dominant_region_total_samples": 16073,
+      "exact_existing_graph_patterns": {
+        "basis": "no exact existing graph pattern catalog or Rust verifier is available. No exhaustive pattern search was performed.",
+        "catalog_status": "unavailable",
+        "catalog_verifier": "none",
+        "exhaustive_search_performed": false,
+        "match_evaluated": false,
+        "matched": false,
+        "matched_pattern_ids": [],
+        "search_scope": "not_performed_catalog_unavailable"
+      },
+      "gates": {
+        "bounded_region_bytes": true,
+        "exact_existing_graph_pattern_catalog_available": false,
+        "exact_existing_graph_pattern_exhaustive_search_performed": false,
+        "exact_existing_graph_pattern_match": false,
+        "no_allocations": false,
+        "no_dynamic_boundaries": false,
+        "no_loops": false,
+        "no_nested_functions": true,
+        "region_clean": true,
+        "region_evidence_complete": true
+      },
+      "gc_subtype_labels_used": false,
+      "qualified_for_narrow_reuse": false,
+      "reasons": [
+        "exact_existing_graph_pattern_catalog_unavailable",
+        "exact_existing_graph_pattern_exhaustive_search_not_performed",
+        "exact_existing_graph_pattern_match_not_evaluated",
+        "loops_present",
+        "allocations_present",
+        "dynamic_boundaries_present"
+      ],
+      "replacement_implemented": false,
+      "runtime_reuse_authorized": false,
+      "sampling_basis": "cpu_profile_function_start_positions_only",
+      "schema": "ozma-js-j12-hotspots-decision/1"
+    },
+    "hotspot_positions": [
+      {
+        "column": 7539,
+        "line": 4948,
+        "samples": {
+          "loader_default": 8342,
+          "loader_optimize": 7731
+        }
+      }
+    ],
+    "region": {
+      "allocation_count": 1,
+      "allocation_kinds": {
+        "object": 1
+      },
+      "builtin_operation_total": 3,
+      "builtin_operations": {
+        "Array": 1,
+        "Object.freeze": 1,
+        "console.warn": 1
+      },
+      "call_callee_kinds": {
+        "identifier": 10,
+        "member_expression": 3
+      },
+      "call_expression_count": 13,
+      "clean": true,
+      "dynamic_boundaries": {
+        "arguments_reference": 4,
+        "assignment_expression": 11,
+        "computed_member_access": 8,
+        "update_expression": 3
+      },
+      "dynamic_boundary_flags": [
+        "arguments_reference",
+        "assignment_expression",
+        "computed_member_access",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 26,
+      "enclosing_region_ids": [
+        "statement_block:4936:50666:4948:12667",
+        "function_expression:4936:50656:4948:12667",
+        "statement_block:4936:50604:4948:12671",
+        "arrow_function:4936:50594:4948:12671",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 8495,
+      "end_line": 4948,
+      "evidence_complete": true,
+      "loop_count": 4,
+      "loop_kinds": {
+        "for_in_statement": 2,
+        "for_statement": 2
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 18,
+      "named_node_count": 307,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 13,
+        "assignment_expression": 11,
+        "binary_expression": 32,
+        "call_expression": 13,
+        "else_clause": 1,
+        "expression_statement": 7,
+        "for_in_statement": 2,
+        "for_statement": 2,
+        "formal_parameters": 1,
+        "function_expression": 1,
+        "identifier": 96,
+        "if_statement": 4,
+        "member_expression": 18,
+        "null": 2,
+        "number": 12,
+        "object": 1,
+        "parenthesized_expression": 10,
+        "property_identifier": 18,
+        "required_parameter": 3,
+        "return_statement": 1,
+        "sequence_expression": 6,
+        "statement_block": 3,
+        "string": 10,
+        "string_fragment": 9,
+        "subscript_expression": 8,
+        "ternary_expression": 3,
+        "unary_expression": 6,
+        "update_expression": 3,
+        "variable_declaration": 5,
+        "variable_declarator": 6
+      },
+      "region_id": "function_expression:4948:7531:4948:8495",
+      "region_kind": "function_expression",
+      "start_column": 7531,
+      "start_line": 4948,
+      "subscript_expression_count": 8,
+      "total_node_count": 539,
+      "unnamed_node_count": 232,
+      "utf8_bytes": 964
+    },
+    "region_id": "function_expression:4948:7531:4948:8495",
+    "sample_share_of_app_js": {
+      "loader_default": 0.6166,
+      "loader_optimize": 0.3434
+    },
+    "samples": {
+      "loader_default": 8342,
+      "loader_optimize": 7731
+    },
+    "total_samples": 16073
+  },
+  "hotspots": [
+    {
+      "byte_offset": 5013466,
+      "clean": true,
+      "column": 7539,
+      "enclosing_region_ids": [
+        "function_expression:4948:7531:4948:8495",
+        "statement_block:4936:50666:4948:12667",
+        "function_expression:4936:50656:4948:12667",
+        "statement_block:4936:50604:4948:12671",
+        "arrow_function:4936:50594:4948:12671",
+        "program:1:1:7964:1"
+      ],
+      "line": 4948,
+      "line_utf16_units": 24692,
+      "line_utf8_bytes": 24692,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 7539,
+      "node_start_line": 4948,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:4948:7531:4948:8495",
+      "rank": 1,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.6166,
+        "loader_optimize": 0.3434
+      },
+      "samples": {
+        "loader_default": 8342,
+        "loader_optimize": 7731
+      },
+      "segments_present": {
+        "loader_default": 95,
+        "loader_optimize": 136
+      },
+      "total_samples": 16073,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6260814,
+      "clean": true,
+      "column": 47651,
+      "enclosing_region_ids": [
+        "function_expression:4968:47643:4968:47818",
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "line": 4968,
+      "line_utf16_units": 67152,
+      "line_utf8_bytes": 67152,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 47651,
+      "node_start_line": 4968,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:4968:47643:4968:47818",
+      "rank": 2,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.2866,
+        "loader_optimize": 0.1597
+      },
+      "samples": {
+        "loader_default": 459,
+        "loader_optimize": 7013
+      },
+      "segments_present": {
+        "loader_default": 67,
+        "loader_optimize": 109
+      },
+      "total_samples": 7472,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7969549,
+      "clean": true,
+      "column": 12981,
+      "enclosing_region_ids": [
+        "function_declaration:5317:12969:5317:13447",
+        "program:1:1:7964:1"
+      ],
+      "line": 5317,
+      "line_utf16_units": 14399,
+      "line_utf8_bytes": 14399,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 12981,
+      "node_start_line": 5317,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5317:12969:5317:13447",
+      "rank": 3,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.1211,
+        "loader_optimize": 0.0674
+      },
+      "samples": {
+        "loader_default": 1141,
+        "loader_optimize": 2015
+      },
+      "segments_present": {
+        "loader_default": 88,
+        "loader_optimize": 119
+      },
+      "total_samples": 3156,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7710937,
+      "clean": true,
+      "column": 1785,
+      "enclosing_region_ids": [
+        "function_declaration:5288:1773:5288:1902",
+        "program:1:1:7964:1"
+      ],
+      "line": 5288,
+      "line_utf16_units": 11509,
+      "line_utf8_bytes": 11509,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 1785,
+      "node_start_line": 5288,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5288:1773:5288:1902",
+      "rank": 4,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.121,
+        "loader_optimize": 0.0674
+      },
+      "samples": {
+        "loader_default": 1499,
+        "loader_optimize": 1656
+      },
+      "segments_present": {
+        "loader_default": 88,
+        "loader_optimize": 126
+      },
+      "total_samples": 3155,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7971430,
+      "clean": true,
+      "column": 462,
+      "enclosing_region_ids": [
+        "method_definition:5318:459:5320:36",
+        "class:5318:148:5320:37",
+        "program:1:1:7964:1"
+      ],
+      "line": 5318,
+      "line_utf16_units": 796,
+      "line_utf8_bytes": 796,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 462,
+      "node_start_line": 5318,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:5318:459:5320:36",
+      "rank": 5,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0869,
+        "loader_optimize": 0.0484
+      },
+      "samples": {
+        "loader_default": 372,
+        "loader_optimize": 1894
+      },
+      "segments_present": {
+        "loader_default": 75,
+        "loader_optimize": 124
+      },
+      "total_samples": 2266,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5059847,
+      "clean": true,
+      "column": 7082,
+      "enclosing_region_ids": [
+        "method_definition:4954:7078:4954:7278",
+        "class_declaration:4954:6733:4954:7279",
+        "statement_block:4954:6647:4954:9518",
+        "function_declaration:4954:6620:4954:9518",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "line": 4954,
+      "line_utf16_units": 13148,
+      "line_utf8_bytes": 13148,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 7082,
+      "node_start_line": 4954,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4954:7078:4954:7278",
+      "rank": 6,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.074,
+        "loader_optimize": 0.0412
+      },
+      "samples": {
+        "loader_default": 835,
+        "loader_optimize": 1095
+      },
+      "segments_present": {
+        "loader_default": 87,
+        "loader_optimize": 120
+      },
+      "total_samples": 1930,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6259405,
+      "clean": true,
+      "column": 46242,
+      "enclosing_region_ids": [
+        "function_expression:4968:46234:4968:46589",
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "line": 4968,
+      "line_utf16_units": 67152,
+      "line_utf8_bytes": 67152,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 46242,
+      "node_start_line": 4968,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:4968:46234:4968:46589",
+      "rank": 7,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0621,
+        "loader_optimize": 0.0346
+      },
+      "samples": {
+        "loader_default": 533,
+        "loader_optimize": 1086
+      },
+      "segments_present": {
+        "loader_default": 80,
+        "loader_optimize": 119
+      },
+      "total_samples": 1619,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6144057,
+      "clean": true,
+      "column": 162287,
+      "enclosing_region_ids": [
+        "method_definition:4965:162275:4965:162463",
+        "class:4965:161893:4965:190384",
+        "statement_block:4965:157731:4965:190941",
+        "arrow_function:4965:157720:4965:190941",
+        "program:1:1:7964:1"
+      ],
+      "line": 4965,
+      "line_utf16_units": 203437,
+      "line_utf8_bytes": 203437,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 162287,
+      "node_start_line": 4965,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4965:162275:4965:162463",
+      "rank": 8,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0513,
+        "loader_optimize": 0.0286
+      },
+      "samples": {
+        "loader_default": 445,
+        "loader_optimize": 893
+      },
+      "segments_present": {
+        "loader_default": 70,
+        "loader_optimize": 119
+      },
+      "total_samples": 1338,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 3999833,
+      "clean": true,
+      "column": 13434,
+      "enclosing_region_ids": [
+        "method_definition:2968:13425:2968:14200",
+        "class:2968:10458:2978:1252",
+        "statement_block:2968:9369:2978:1584",
+        "arrow_function:2968:9365:2978:1584",
+        "program:1:1:7964:1"
+      ],
+      "line": 2968,
+      "line_utf16_units": 17162,
+      "line_utf8_bytes": 17162,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 13434,
+      "node_start_line": 2968,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:2968:13425:2968:14200",
+      "rank": 9,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0509,
+        "loader_optimize": 0.0283
+      },
+      "samples": {
+        "loader_default": 402,
+        "loader_optimize": 924
+      },
+      "segments_present": {
+        "loader_default": 95,
+        "loader_optimize": 136
+      },
+      "total_samples": 1326,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7716038,
+      "clean": true,
+      "column": 6886,
+      "enclosing_region_ids": [
+        "function_declaration:5288:6875:5288:7316",
+        "program:1:1:7964:1"
+      ],
+      "line": 5288,
+      "line_utf16_units": 11509,
+      "line_utf8_bytes": 11509,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 6886,
+      "node_start_line": 5288,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5288:6875:5288:7316",
+      "rank": 10,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0454,
+        "loader_optimize": 0.0253
+      },
+      "samples": {
+        "loader_default": 554,
+        "loader_optimize": 629
+      },
+      "segments_present": {
+        "loader_default": 90,
+        "loader_optimize": 122
+      },
+      "total_samples": 1183,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6212927,
+      "clean": true,
+      "column": 27687,
+      "enclosing_region_ids": [
+        "method_definition:4967:27672:4968:121",
+        "class:4967:26154:4968:7661",
+        "statement_block:4967:20275:4968:35690",
+        "arrow_function:4967:20264:4968:35690",
+        "program:1:1:7964:1"
+      ],
+      "line": 4967,
+      "line_utf16_units": 27922,
+      "line_utf8_bytes": 27922,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 27687,
+      "node_start_line": 4967,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4967:27672:4968:121",
+      "rank": 11,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0395,
+        "loader_optimize": 0.022
+      },
+      "samples": {
+        "loader_default": 185,
+        "loader_optimize": 845
+      },
+      "segments_present": {
+        "loader_default": 53,
+        "loader_optimize": 120
+      },
+      "total_samples": 1030,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5067165,
+      "clean": true,
+      "column": 1251,
+      "enclosing_region_ids": [
+        "function_declaration:4955:1240:4955:1382",
+        "statement_block:4955:257:4955:4093",
+        "function_declaration:4955:234:4955:4093",
+        "statement_block:4954:12162:4957:3605",
+        "function_expression:4954:12151:4957:3605",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "line": 4955,
+      "line_utf16_units": 4692,
+      "line_utf8_bytes": 4692,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 1251,
+      "node_start_line": 4955,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:4955:1240:4955:1382",
+      "rank": 12,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0387,
+        "loader_optimize": 0.0216
+      },
+      "samples": {
+        "loader_default": 287,
+        "loader_optimize": 722
+      },
+      "segments_present": {
+        "loader_default": 42,
+        "loader_optimize": 111
+      },
+      "total_samples": 1009,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6258741,
+      "clean": true,
+      "column": 45578,
+      "enclosing_region_ids": [
+        "method_definition:4968:45567:4968:45623",
+        "class:4968:45561:4968:45798",
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "line": 4968,
+      "line_utf16_units": 67152,
+      "line_utf8_bytes": 67152,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 45578,
+      "node_start_line": 4968,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4968:45567:4968:45623",
+      "rank": 13,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.035,
+        "loader_optimize": 0.0195
+      },
+      "samples": {
+        "loader_default": 368,
+        "loader_optimize": 544
+      },
+      "segments_present": {
+        "loader_default": 77,
+        "loader_optimize": 112
+      },
+      "total_samples": 912,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7968492,
+      "clean": true,
+      "column": 11924,
+      "enclosing_region_ids": [
+        "function_declaration:5317:11912:5317:12041",
+        "program:1:1:7964:1"
+      ],
+      "line": 5317,
+      "line_utf16_units": 14399,
+      "line_utf8_bytes": 14399,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 11924,
+      "node_start_line": 5317,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5317:11912:5317:12041",
+      "rank": 14,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.032,
+        "loader_optimize": 0.0178
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 835
+      },
+      "segments_present": {
+        "loader_default": 0,
+        "loader_optimize": 109
+      },
+      "total_samples": 835,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5068496,
+      "clean": true,
+      "column": 2582,
+      "enclosing_region_ids": [
+        "function_declaration:4955:2571:4955:3251",
+        "statement_block:4955:257:4955:4093",
+        "function_declaration:4955:234:4955:4093",
+        "statement_block:4954:12162:4957:3605",
+        "function_expression:4954:12151:4957:3605",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "line": 4955,
+      "line_utf16_units": 4692,
+      "line_utf8_bytes": 4692,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 2582,
+      "node_start_line": 4955,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:4955:2571:4955:3251",
+      "rank": 15,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0316,
+        "loader_optimize": 0.0176
+      },
+      "samples": {
+        "loader_default": 495,
+        "loader_optimize": 330
+      },
+      "segments_present": {
+        "loader_default": 78,
+        "loader_optimize": 103
+      },
+      "total_samples": 825,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7970027,
+      "clean": true,
+      "column": 13459,
+      "enclosing_region_ids": [
+        "function_declaration:5317:13447:5317:13877",
+        "program:1:1:7964:1"
+      ],
+      "line": 5317,
+      "line_utf16_units": 14399,
+      "line_utf8_bytes": 14399,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 13459,
+      "node_start_line": 5317,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5317:13447:5317:13877",
+      "rank": 16,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0311,
+        "loader_optimize": 0.0173
+      },
+      "samples": {
+        "loader_default": 336,
+        "loader_optimize": 475
+      },
+      "segments_present": {
+        "loader_default": 78,
+        "loader_optimize": 105
+      },
+      "total_samples": 811,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7955218,
+      "clean": true,
+      "column": 15,
+      "enclosing_region_ids": [
+        "function_declaration:5315:4:5317:4",
+        "program:1:1:7964:1"
+      ],
+      "line": 5315,
+      "line_utf16_units": 98,
+      "line_utf8_bytes": 98,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 15,
+      "node_start_line": 5315,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5315:4:5317:4",
+      "rank": 17,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.03,
+        "loader_optimize": 0.0167
+      },
+      "samples": {
+        "loader_default": 371,
+        "loader_optimize": 411
+      },
+      "segments_present": {
+        "loader_default": 83,
+        "loader_optimize": 110
+      },
+      "total_samples": 782,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6211803,
+      "clean": true,
+      "column": 26563,
+      "enclosing_region_ids": [
+        "method_definition:4967:26550:4967:27095",
+        "class:4967:26154:4968:7661",
+        "statement_block:4967:20275:4968:35690",
+        "arrow_function:4967:20264:4968:35690",
+        "program:1:1:7964:1"
+      ],
+      "line": 4967,
+      "line_utf16_units": 27922,
+      "line_utf8_bytes": 27922,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 26563,
+      "node_start_line": 4967,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4967:26550:4967:27095",
+      "rank": 18,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0282,
+        "loader_optimize": 0.0157
+      },
+      "samples": {
+        "loader_default": 291,
+        "loader_optimize": 443
+      },
+      "segments_present": {
+        "loader_default": 56,
+        "loader_optimize": 98
+      },
+      "total_samples": 734,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6287676,
+      "clean": true,
+      "column": 3100,
+      "enclosing_region_ids": [
+        "function_declaration:4973:3088:4973:3527",
+        "statement_block:4973:2160:4973:4057",
+        "arrow_function:4973:2156:4973:4057",
+        "program:1:1:7964:1"
+      ],
+      "line": 4973,
+      "line_utf16_units": 239954,
+      "line_utf8_bytes": 239954,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 3100,
+      "node_start_line": 4973,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:4973:3088:4973:3527",
+      "rank": 19,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0279,
+        "loader_optimize": 0.0155
+      },
+      "samples": {
+        "loader_default": 333,
+        "loader_optimize": 393
+      },
+      "segments_present": {
+        "loader_default": 69,
+        "loader_optimize": 107
+      },
+      "total_samples": 726,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 3973822,
+      "clean": true,
+      "column": 945,
+      "enclosing_region_ids": [
+        "function_declaration:2964:933:2964:983",
+        "program:1:1:7964:1"
+      ],
+      "line": 2964,
+      "line_utf16_units": 1892,
+      "line_utf8_bytes": 1892,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 945,
+      "node_start_line": 2964,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:2964:933:2964:983",
+      "rank": 20,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0253,
+        "loader_optimize": 0.0141
+      },
+      "samples": {
+        "loader_default": 304,
+        "loader_optimize": 355
+      },
+      "segments_present": {
+        "loader_default": 90,
+        "loader_optimize": 124
+      },
+      "total_samples": 659,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5001630,
+      "clean": true,
+      "column": 53880,
+      "enclosing_region_ids": [
+        "function_declaration:4936:53870:4936:54567",
+        "statement_block:4936:50666:4948:12667",
+        "function_expression:4936:50656:4948:12667",
+        "statement_block:4936:50604:4948:12671",
+        "arrow_function:4936:50594:4948:12671",
+        "program:1:1:7964:1"
+      ],
+      "line": 4936,
+      "line_utf16_units": 57409,
+      "line_utf8_bytes": 57409,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 53880,
+      "node_start_line": 4936,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:4936:53870:4936:54567",
+      "rank": 21,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0251,
+        "loader_optimize": 0.014
+      },
+      "samples": {
+        "loader_default": 316,
+        "loader_optimize": 337
+      },
+      "segments_present": {
+        "loader_default": 88,
+        "loader_optimize": 119
+      },
+      "total_samples": 653,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7972866,
+      "clean": true,
+      "column": 1101,
+      "enclosing_region_ids": [
+        "arrow_function:5319:1101:5319:1159",
+        "statement_block:5318:464:5320:36",
+        "method_definition:5318:459:5320:36",
+        "class:5318:148:5320:37",
+        "program:1:1:7964:1"
+      ],
+      "line": 5319,
+      "line_utf16_units": 1166,
+      "line_utf8_bytes": 1166,
+      "named_node_kind": "identifier",
+      "node_kind": "identifier",
+      "node_named": true,
+      "node_start_column": 1101,
+      "node_start_line": 5319,
+      "on_node_start": true,
+      "primary_region_id": "arrow_function:5319:1101:5319:1159",
+      "rank": 22,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0242,
+        "loader_optimize": 0.0135
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 630
+      },
+      "segments_present": {
+        "loader_default": 0,
+        "loader_optimize": 126
+      },
+      "total_samples": 630,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5066158,
+      "clean": true,
+      "column": 244,
+      "enclosing_region_ids": [
+        "function_declaration:4955:234:4955:4093",
+        "statement_block:4954:12162:4957:3605",
+        "function_expression:4954:12151:4957:3605",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "line": 4955,
+      "line_utf16_units": 4692,
+      "line_utf8_bytes": 4692,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 244,
+      "node_start_line": 4955,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:4955:234:4955:4093",
+      "rank": 23,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0237,
+        "loader_optimize": 0.0132
+      },
+      "samples": {
+        "loader_default": 236,
+        "loader_optimize": 381
+      },
+      "segments_present": {
+        "loader_default": 72,
+        "loader_optimize": 111
+      },
+      "total_samples": 617,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5053513,
+      "clean": true,
+      "column": 748,
+      "enclosing_region_ids": [
+        "function_declaration:4954:736:4954:871",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "line": 4954,
+      "line_utf16_units": 13148,
+      "line_utf8_bytes": 13148,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 748,
+      "node_start_line": 4954,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:4954:736:4954:871",
+      "rank": 24,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.023,
+        "loader_optimize": 0.0128
+      },
+      "samples": {
+        "loader_default": 212,
+        "loader_optimize": 388
+      },
+      "segments_present": {
+        "loader_default": 61,
+        "loader_optimize": 107
+      },
+      "total_samples": 600,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7976670,
+      "clean": true,
+      "column": 1088,
+      "enclosing_region_ids": [
+        "function_declaration:5325:1076:5325:1321",
+        "program:1:1:7964:1"
+      ],
+      "line": 5325,
+      "line_utf16_units": 2299,
+      "line_utf8_bytes": 2299,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 1088,
+      "node_start_line": 5325,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5325:1076:5325:1321",
+      "rank": 25,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0198,
+        "loader_optimize": 0.011
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 517
+      },
+      "segments_present": {
+        "loader_default": 0,
+        "loader_optimize": 114
+      },
+      "total_samples": 517,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6147932,
+      "clean": true,
+      "column": 166162,
+      "enclosing_region_ids": [
+        "method_definition:4965:166158:4965:166423",
+        "class:4965:161893:4965:190384",
+        "statement_block:4965:157731:4965:190941",
+        "arrow_function:4965:157720:4965:190941",
+        "program:1:1:7964:1"
+      ],
+      "line": 4965,
+      "line_utf16_units": 203437,
+      "line_utf8_bytes": 203437,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 166162,
+      "node_start_line": 4965,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4965:166158:4965:166423",
+      "rank": 26,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.019,
+        "loader_optimize": 0.0106
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 494
+      },
+      "segments_present": {
+        "loader_default": 0,
+        "loader_optimize": 116
+      },
+      "total_samples": 494,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7970570,
+      "clean": true,
+      "column": 14002,
+      "enclosing_region_ids": [
+        "method_definition:5317:13988:5317:14161",
+        "class:5317:13885:5318:143",
+        "program:1:1:7964:1"
+      ],
+      "line": 5317,
+      "line_utf16_units": 14399,
+      "line_utf8_bytes": 14399,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 14002,
+      "node_start_line": 5317,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:5317:13988:5317:14161",
+      "rank": 27,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0178,
+        "loader_optimize": 0.0099
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 465
+      },
+      "segments_present": {
+        "loader_default": 0,
+        "loader_optimize": 107
+      },
+      "total_samples": 465,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6259974,
+      "clean": true,
+      "column": 46811,
+      "enclosing_region_ids": [
+        "function_expression:4968:46803:4968:46908",
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "line": 4968,
+      "line_utf16_units": 67152,
+      "line_utf8_bytes": 67152,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 46811,
+      "node_start_line": 4968,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:4968:46803:4968:46908",
+      "rank": 28,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.017,
+        "loader_optimize": 0.0095
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 443
+      },
+      "segments_present": {
+        "loader_default": 0,
+        "loader_optimize": 114
+      },
+      "total_samples": 443,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5067625,
+      "clean": true,
+      "column": 1711,
+      "enclosing_region_ids": [
+        "function_declaration:4955:1700:4955:2034",
+        "statement_block:4955:257:4955:4093",
+        "function_declaration:4955:234:4955:4093",
+        "statement_block:4954:12162:4957:3605",
+        "function_expression:4954:12151:4957:3605",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "line": 4955,
+      "line_utf16_units": 4692,
+      "line_utf8_bytes": 4692,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 1711,
+      "node_start_line": 4955,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:4955:1700:4955:2034",
+      "rank": 29,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0128,
+        "loader_optimize": 0.0071
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 334
+      },
+      "segments_present": {
+        "loader_default": 0,
+        "loader_optimize": 99
+      },
+      "total_samples": 334,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 9518890,
+      "clean": true,
+      "column": 2786,
+      "enclosing_region_ids": [
+        "arrow_function:6449:2786:6456:16079",
+        "program:1:1:7964:1"
+      ],
+      "line": 6449,
+      "line_utf16_units": 18909,
+      "line_utf8_bytes": 18909,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 2786,
+      "node_start_line": 6449,
+      "on_node_start": true,
+      "primary_region_id": "arrow_function:6449:2786:6456:16079",
+      "rank": 30,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": false
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0099,
+        "loader_optimize": 0.0055
+      },
+      "samples": {
+        "loader_default": 259,
+        "loader_optimize": 0
+      },
+      "segments_present": {
+        "loader_default": 83,
+        "loader_optimize": 0
+      },
+      "total_samples": 259,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6065197,
+      "clean": true,
+      "column": 83427,
+      "enclosing_region_ids": [
+        "method_definition:4965:83420:4965:83915",
+        "class:4965:82370:4965:84189",
+        "statement_block:4965:82299:4965:84206",
+        "arrow_function:4965:82288:4965:84206",
+        "program:1:1:7964:1"
+      ],
+      "line": 4965,
+      "line_utf16_units": 203437,
+      "line_utf8_bytes": 203437,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 83427,
+      "node_start_line": 4965,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4965:83420:4965:83915",
+      "rank": 31,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0096,
+        "loader_optimize": 0.0053
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 249
+      },
+      "segments_present": {
+        "loader_default": 0,
+        "loader_optimize": 109
+      },
+      "total_samples": 249,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5054614,
+      "clean": true,
+      "column": 1849,
+      "enclosing_region_ids": [
+        "method_definition:4954:1837:4954:1978",
+        "class:4954:1368:4954:2146",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "line": 4954,
+      "line_utf16_units": 13148,
+      "line_utf8_bytes": 13148,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 1849,
+      "node_start_line": 4954,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4954:1837:4954:1978",
+      "rank": 32,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": false
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0087,
+        "loader_optimize": 0.0048
+      },
+      "samples": {
+        "loader_default": 226,
+        "loader_optimize": 0
+      },
+      "segments_present": {
+        "loader_default": 74,
+        "loader_optimize": 0
+      },
+      "total_samples": 226,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6288115,
+      "clean": true,
+      "column": 3539,
+      "enclosing_region_ids": [
+        "function_declaration:4973:3527:4973:3680",
+        "statement_block:4973:2160:4973:4057",
+        "arrow_function:4973:2156:4973:4057",
+        "program:1:1:7964:1"
+      ],
+      "line": 4973,
+      "line_utf16_units": 239954,
+      "line_utf8_bytes": 239954,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 3539,
+      "node_start_line": 4973,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:4973:3527:4973:3680",
+      "rank": 33,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": false
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0085,
+        "loader_optimize": 0.0047
+      },
+      "samples": {
+        "loader_default": 221,
+        "loader_optimize": 0
+      },
+      "segments_present": {
+        "loader_default": 74,
+        "loader_optimize": 0
+      },
+      "total_samples": 221,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6892750,
+      "clean": true,
+      "column": 12735,
+      "enclosing_region_ids": [
+        "function_expression:5167:12727:5167:12790",
+        "statement_block:4997:1384:5189:1832",
+        "function_expression:4997:1373:5189:1832",
+        "statement_block:4997:1309:5189:1925",
+        "arrow_function:4997:1298:5189:1925",
+        "program:1:1:7964:1"
+      ],
+      "line": 5167,
+      "line_utf16_units": 14602,
+      "line_utf8_bytes": 14602,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 12735,
+      "node_start_line": 5167,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:5167:12727:5167:12790",
+      "rank": 34,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": false
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0084,
+        "loader_optimize": 0.0047
+      },
+      "samples": {
+        "loader_default": 218,
+        "loader_optimize": 0
+      },
+      "segments_present": {
+        "loader_default": 81,
+        "loader_optimize": 0
+      },
+      "total_samples": 218,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 1859756,
+      "clean": true,
+      "column": 24076,
+      "enclosing_region_ids": [
+        "function_declaration:522:24065:522:24219",
+        "program:1:1:7964:1"
+      ],
+      "line": 522,
+      "line_utf16_units": 26054,
+      "line_utf8_bytes": 26054,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 24076,
+      "node_start_line": 522,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:522:24065:522:24219",
+      "rank": 35,
+      "repeated_across_segments": {
+        "loader_default": false,
+        "loader_optimize": false
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0062,
+        "loader_optimize": 0.0035
+      },
+      "samples": {
+        "loader_default": 162,
+        "loader_optimize": 0
+      },
+      "segments_present": {
+        "loader_default": 32,
+        "loader_optimize": 0
+      },
+      "total_samples": 162,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7908153,
+      "clean": true,
+      "column": 6463,
+      "enclosing_region_ids": [
+        "function_expression:5306:6455:5306:6927",
+        "statement_block:5306:6166:5306:6928",
+        "function_declaration:5306:6139:5306:6928",
+        "statement_block:5305:6983:5306:24101",
+        "function_expression:5305:6972:5306:24101",
+        "statement_block:5305:6942:5306:24103",
+        "arrow_function:5305:6938:5306:24103",
+        "program:1:1:7964:1"
+      ],
+      "line": 5306,
+      "line_utf16_units": 33865,
+      "line_utf8_bytes": 33865,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 6463,
+      "node_start_line": 5306,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:5306:6455:5306:6927",
+      "rank": 36,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": false
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0057,
+        "loader_optimize": 0.0032
+      },
+      "samples": {
+        "loader_default": 148,
+        "loader_optimize": 0
+      },
+      "segments_present": {
+        "loader_default": 76,
+        "loader_optimize": 0
+      },
+      "total_samples": 148,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 8668239,
+      "clean": true,
+      "column": 36977,
+      "enclosing_region_ids": [
+        "function_declaration:5728:36965:5728:37044",
+        "program:1:1:7964:1"
+      ],
+      "line": 5728,
+      "line_utf16_units": 37273,
+      "line_utf8_bytes": 37273,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 36977,
+      "node_start_line": 5728,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5728:36965:5728:37044",
+      "rank": 37,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": false
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0056,
+        "loader_optimize": 0.0031
+      },
+      "samples": {
+        "loader_default": 146,
+        "loader_optimize": 0
+      },
+      "segments_present": {
+        "loader_default": 60,
+        "loader_optimize": 0
+      },
+      "total_samples": 146,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6216880,
+      "clean": true,
+      "column": 3717,
+      "enclosing_region_ids": [
+        "method_definition:4968:3704:4968:3761",
+        "class:4967:26154:4968:7661",
+        "statement_block:4967:20275:4968:35690",
+        "arrow_function:4967:20264:4968:35690",
+        "program:1:1:7964:1"
+      ],
+      "line": 4968,
+      "line_utf16_units": 67152,
+      "line_utf8_bytes": 67152,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 3717,
+      "node_start_line": 4968,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4968:3704:4968:3761",
+      "rank": 38,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": false
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0051,
+        "loader_optimize": 0.0028
+      },
+      "samples": {
+        "loader_default": 133,
+        "loader_optimize": 0
+      },
+      "segments_present": {
+        "loader_default": 49,
+        "loader_optimize": 0
+      },
+      "total_samples": 133,
+      "utf16_byte_delta": 0
+    }
+  ],
+  "inputs": {
+    "arms": {
+      "loader_default": {
+        "app_js_samples": 26067,
+        "segments_closed": 96
+      },
+      "loader_optimize": {
+        "app_js_samples": 46800,
+        "segments_closed": 137
+      }
+    },
+    "parser": {
+      "error_nodes": 4,
+      "missing_nodes": 0,
+      "named_nodes_total": 2581424,
+      "nodes_total": 4606754,
+      "root_has_error": true
+    },
+    "positions_resolved": 38,
+    "regions_resolved": 38,
+    "report_sha256": "ae7a58f46613cc1f0363fb4178b0c991375761590966364fec03c7d554cbe333",
+    "source_bytes": 9904363,
+    "source_label": "app_bundle",
+    "source_lines": 7964,
+    "source_sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03"
+  },
+  "limits": [
+    "Read-only static analysis of the pinned Copilot 1.0.63 app payload with Ozagia js_bindings parse.",
+    "Only CPU-profile source positions from the profiling report are used. GC subtype labels are ignored.",
+    "CPU-profile samples count function-start positions and do not measure duration, allocation bytes or retained memory.",
+    "No source snippets, prompts, credentials or user content are copied into this report.",
+    "No application file, loader, host or runtime policy was modified and no runtime reuse is authorized."
+  ],
+  "method": {
+    "cdp_line_base": 0,
+    "column_encoding": "utf-16",
+    "existing_graph_pattern_catalog": "unavailable_no_rust_verifier",
+    "existing_graph_pattern_claims_rejected": true,
+    "existing_graph_pattern_exhaustive_search_performed": false,
+    "gc_subtype_label_fields_used": 0,
+    "gc_subtype_labels_ignored": true,
+    "no_timing_claim": true,
+    "parser_api": "ozagia.index.js_bindings.parse",
+    "parser_suffix": ".js",
+    "position_source": "arms cpu_profile app_source_positions only",
+    "profiling_input_schema": "ozma-js-j12-profiling-report/1",
+    "report_line_is_cdp_plus_one": true,
+    "samples_are_cpu_profile_function_start_counts_not_durations": true,
+    "utf16_byte_correction": true
+  },
+  "regions": [
+    {
+      "allocation_count": 1,
+      "allocation_kinds": {
+        "object": 1
+      },
+      "builtin_operation_total": 3,
+      "builtin_operations": {
+        "Array": 1,
+        "Object.freeze": 1,
+        "console.warn": 1
+      },
+      "call_callee_kinds": {
+        "identifier": 10,
+        "member_expression": 3
+      },
+      "call_expression_count": 13,
+      "clean": true,
+      "dynamic_boundaries": {
+        "arguments_reference": 4,
+        "assignment_expression": 11,
+        "computed_member_access": 8,
+        "update_expression": 3
+      },
+      "dynamic_boundary_flags": [
+        "arguments_reference",
+        "assignment_expression",
+        "computed_member_access",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 26,
+      "enclosing_region_ids": [
+        "statement_block:4936:50666:4948:12667",
+        "function_expression:4936:50656:4948:12667",
+        "statement_block:4936:50604:4948:12671",
+        "arrow_function:4936:50594:4948:12671",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 8495,
+      "end_line": 4948,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4948,
+          7539
+        ]
+      ],
+      "loop_count": 4,
+      "loop_kinds": {
+        "for_in_statement": 2,
+        "for_statement": 2
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 18,
+      "named_node_count": 307,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 13,
+        "assignment_expression": 11,
+        "binary_expression": 32,
+        "call_expression": 13,
+        "else_clause": 1,
+        "expression_statement": 7,
+        "for_in_statement": 2,
+        "for_statement": 2,
+        "formal_parameters": 1,
+        "function_expression": 1,
+        "identifier": 96,
+        "if_statement": 4,
+        "member_expression": 18,
+        "null": 2,
+        "number": 12,
+        "object": 1,
+        "parenthesized_expression": 10,
+        "property_identifier": 18,
+        "required_parameter": 3,
+        "return_statement": 1,
+        "sequence_expression": 6,
+        "statement_block": 3,
+        "string": 10,
+        "string_fragment": 9,
+        "subscript_expression": 8,
+        "ternary_expression": 3,
+        "unary_expression": 6,
+        "update_expression": 3,
+        "variable_declaration": 5,
+        "variable_declarator": 6
+      },
+      "region_id": "function_expression:4948:7531:4948:8495",
+      "region_kind": "function_expression",
+      "sample_share_of_app_js": {
+        "loader_default": 0.6166,
+        "loader_optimize": 0.3434
+      },
+      "samples": {
+        "loader_default": 8342,
+        "loader_optimize": 7731
+      },
+      "start_column": 7531,
+      "start_line": 4948,
+      "subscript_expression_count": 8,
+      "total_node_count": 539,
+      "total_samples": 16073,
+      "unnamed_node_count": 232,
+      "utf8_bytes": 964
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 2
+      },
+      "call_expression_count": 2,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 5
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression"
+      ],
+      "dynamic_boundary_total": 5,
+      "enclosing_region_ids": [
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 47818,
+      "end_line": 4968,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4968,
+          47651
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 14,
+      "named_node_count": 78,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 2,
+        "assignment_expression": 5,
+        "binary_expression": 2,
+        "call_expression": 2,
+        "expression_statement": 1,
+        "formal_parameters": 1,
+        "function_expression": 1,
+        "identifier": 20,
+        "if_statement": 1,
+        "lexical_declaration": 1,
+        "member_expression": 14,
+        "null": 3,
+        "number": 1,
+        "parenthesized_expression": 3,
+        "property_identifier": 14,
+        "required_parameter": 1,
+        "sequence_expression": 1,
+        "statement_block": 2,
+        "variable_declarator": 3
+      },
+      "region_id": "function_expression:4968:47643:4968:47818",
+      "region_kind": "function_expression",
+      "sample_share_of_app_js": {
+        "loader_default": 0.2866,
+        "loader_optimize": 0.1597
+      },
+      "samples": {
+        "loader_default": 459,
+        "loader_optimize": 7013
+      },
+      "start_column": 47643,
+      "start_line": 4968,
+      "subscript_expression_count": 0,
+      "total_node_count": 130,
+      "total_samples": 7472,
+      "unnamed_node_count": 52,
+      "utf8_bytes": 175
+    },
+    {
+      "allocation_count": 4,
+      "allocation_kinds": {
+        "array": 1,
+        "object": 3
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 6,
+        "member_expression": 7
+      },
+      "call_expression_count": 13,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 3,
+        "augmented_assignment_expression": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "augmented_assignment_expression"
+      ],
+      "dynamic_boundary_total": 4,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 13447,
+      "end_line": 5317,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5317,
+          12981
+        ]
+      ],
+      "loop_count": 2,
+      "loop_kinds": {
+        "for_in_statement": 2
+      },
+      "max_loop_nesting": 2,
+      "member_expression_count": 9,
+      "named_node_count": 208,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 13,
+        "array": 1,
+        "assignment_expression": 3,
+        "augmented_assignment_expression": 1,
+        "binary_expression": 8,
+        "break_statement": 1,
+        "call_expression": 13,
+        "continue_statement": 2,
+        "else_clause": 1,
+        "expression_statement": 3,
+        "for_in_statement": 2,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 64,
+        "if_statement": 6,
+        "lexical_declaration": 5,
+        "member_expression": 9,
+        "number": 6,
+        "object": 3,
+        "object_pattern": 1,
+        "pair": 9,
+        "pair_pattern": 2,
+        "parenthesized_expression": 7,
+        "property_identifier": 20,
+        "required_parameter": 2,
+        "return_statement": 1,
+        "sequence_expression": 3,
+        "statement_block": 5,
+        "string": 3,
+        "string_fragment": 3,
+        "ternary_expression": 1,
+        "variable_declarator": 8
+      },
+      "region_id": "function_declaration:5317:12969:5317:13447",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.1211,
+        "loader_optimize": 0.0674
+      },
+      "samples": {
+        "loader_default": 1141,
+        "loader_optimize": 2015
+      },
+      "start_column": 12969,
+      "start_line": 5317,
+      "subscript_expression_count": 0,
+      "total_node_count": 371,
+      "total_samples": 3156,
+      "unnamed_node_count": 163,
+      "utf8_bytes": 478
+    },
+    {
+      "allocation_count": 2,
+      "allocation_kinds": {
+        "new_expression": 1,
+        "template_string": 1
+      },
+      "builtin_operation_total": 1,
+      "builtin_operations": {
+        "new:TypeError": 1
+      },
+      "call_callee_kinds": {
+        "member_expression": 1
+      },
+      "call_expression_count": 1,
+      "clean": true,
+      "dynamic_boundaries": {
+        "template_substitution": 1,
+        "throw_statement": 1
+      },
+      "dynamic_boundary_flags": [
+        "template_substitution",
+        "throw_statement"
+      ],
+      "dynamic_boundary_total": 2,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 1902,
+      "end_line": 5288,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5288,
+          1785
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 1,
+      "named_node_count": 36,
+      "nested_function_count": 0,
+      "new_expression_count": 1,
+      "node_kinds": {
+        "arguments": 2,
+        "binary_expression": 1,
+        "call_expression": 1,
+        "escape_sequence": 4,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 7,
+        "if_statement": 1,
+        "member_expression": 1,
+        "new_expression": 1,
+        "parenthesized_expression": 1,
+        "property_identifier": 1,
+        "required_parameter": 1,
+        "return_statement": 1,
+        "statement_block": 1,
+        "string": 2,
+        "string_fragment": 4,
+        "template_string": 1,
+        "template_substitution": 1,
+        "throw_statement": 1,
+        "unary_expression": 2
+      },
+      "region_id": "function_declaration:5288:1773:5288:1902",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.121,
+        "loader_optimize": 0.0674
+      },
+      "samples": {
+        "loader_default": 1499,
+        "loader_optimize": 1656
+      },
+      "start_column": 1773,
+      "start_line": 5288,
+      "subscript_expression_count": 0,
+      "total_node_count": 65,
+      "total_samples": 3155,
+      "unnamed_node_count": 29,
+      "utf8_bytes": 129
+    },
+    {
+      "allocation_count": 15,
+      "allocation_kinds": {
+        "array": 4,
+        "arrow_function": 5,
+        "new_expression": 1,
+        "object": 3,
+        "template_string": 2
+      },
+      "builtin_operation_total": 2,
+      "builtin_operations": {
+        "Math.max": 1,
+        "new:Array": 1
+      },
+      "call_callee_kinds": {
+        "identifier": 2,
+        "member_expression": 21
+      },
+      "call_expression_count": 23,
+      "clean": true,
+      "dynamic_boundaries": {
+        "accessor_definition": 1,
+        "assignment_expression": 9,
+        "augmented_assignment_expression": 2,
+        "computed_member_access": 7,
+        "optional_chain": 1,
+        "update_expression": 5
+      },
+      "dynamic_boundary_flags": [
+        "accessor_definition",
+        "assignment_expression",
+        "augmented_assignment_expression",
+        "computed_member_access",
+        "optional_chain",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 25,
+      "enclosing_region_ids": [
+        "class:5318:148:5320:37",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 36,
+      "end_line": 5320,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5318,
+          462
+        ]
+      ],
+      "loop_count": 8,
+      "loop_kinds": {
+        "for_in_statement": 4,
+        "for_statement": 4
+      },
+      "max_loop_nesting": 4,
+      "member_expression_count": 67,
+      "named_node_count": 734,
+      "nested_function_count": 5,
+      "new_expression_count": 1,
+      "node_kinds": {
+        "arguments": 24,
+        "array": 4,
+        "arrow_function": 5,
+        "assignment_expression": 9,
+        "augmented_assignment_expression": 2,
+        "binary_expression": 75,
+        "call_expression": 23,
+        "continue_statement": 6,
+        "expression_statement": 9,
+        "for_in_statement": 4,
+        "for_statement": 4,
+        "formal_parameters": 1,
+        "identifier": 196,
+        "if_statement": 13,
+        "lexical_declaration": 20,
+        "member_expression": 67,
+        "method_definition": 1,
+        "new_expression": 1,
+        "number": 26,
+        "object": 3,
+        "object_pattern": 2,
+        "optional_chain": 1,
+        "pair": 11,
+        "pair_pattern": 3,
+        "parenthesized_expression": 22,
+        "property_identifier": 82,
+        "return_statement": 3,
+        "sequence_expression": 5,
+        "statement_block": 14,
+        "string": 13,
+        "string_fragment": 12,
+        "subscript_expression": 7,
+        "template_string": 2,
+        "ternary_expression": 5,
+        "this": 10,
+        "unary_expression": 13,
+        "update_expression": 5,
+        "variable_declarator": 31
+      },
+      "region_id": "method_definition:5318:459:5320:36",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0869,
+        "loader_optimize": 0.0484
+      },
+      "samples": {
+        "loader_default": 372,
+        "loader_optimize": 1894
+      },
+      "start_column": 459,
+      "start_line": 5318,
+      "subscript_expression_count": 7,
+      "total_node_count": 1285,
+      "total_samples": 2266,
+      "unnamed_node_count": 551,
+      "utf8_bytes": 1541
+    },
+    {
+      "allocation_count": 1,
+      "allocation_kinds": {
+        "arrow_function": 1
+      },
+      "builtin_operation_total": 1,
+      "builtin_operations": {
+        "Object.assign": 1
+      },
+      "call_callee_kinds": {
+        "member_expression": 4
+      },
+      "call_expression_count": 4,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1,
+        "computed_member_access": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access"
+      ],
+      "dynamic_boundary_total": 2,
+      "enclosing_region_ids": [
+        "class_declaration:4954:6733:4954:7279",
+        "statement_block:4954:6647:4954:9518",
+        "function_declaration:4954:6620:4954:9518",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 7278,
+      "end_line": 4954,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4954,
+          7082
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 9,
+      "named_node_count": 78,
+      "nested_function_count": 1,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 4,
+        "arrow_function": 1,
+        "assignment_expression": 1,
+        "binary_expression": 3,
+        "call_expression": 4,
+        "expression_statement": 1,
+        "formal_parameters": 2,
+        "identifier": 17,
+        "if_statement": 1,
+        "lexical_declaration": 2,
+        "member_expression": 9,
+        "method_definition": 1,
+        "null": 1,
+        "number": 3,
+        "parenthesized_expression": 1,
+        "property_identifier": 10,
+        "required_parameter": 3,
+        "return_statement": 2,
+        "sequence_expression": 1,
+        "statement_block": 1,
+        "subscript_expression": 1,
+        "this": 4,
+        "unary_expression": 2,
+        "variable_declarator": 3
+      },
+      "region_id": "method_definition:4954:7078:4954:7278",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.074,
+        "loader_optimize": 0.0412
+      },
+      "samples": {
+        "loader_default": 835,
+        "loader_optimize": 1095
+      },
+      "start_column": 7078,
+      "start_line": 4954,
+      "subscript_expression_count": 1,
+      "total_node_count": 129,
+      "total_samples": 1930,
+      "unnamed_node_count": 51,
+      "utf8_bytes": 200
+    },
+    {
+      "allocation_count": 3,
+      "allocation_kinds": {
+        "array": 1,
+        "new_expression": 1,
+        "object": 1
+      },
+      "builtin_operation_total": 3,
+      "builtin_operations": {
+        "Object.create": 3
+      },
+      "call_callee_kinds": {
+        "member_expression": 3
+      },
+      "call_expression_count": 3,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 3,
+        "computed_member_access": 7,
+        "update_expression": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 11,
+      "enclosing_region_ids": [
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 46589,
+      "end_line": 4968,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4968,
+          46242
+        ]
+      ],
+      "loop_count": 1,
+      "loop_kinds": {
+        "for_statement": 1
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 8,
+      "named_node_count": 133,
+      "nested_function_count": 0,
+      "new_expression_count": 1,
+      "node_kinds": {
+        "arguments": 4,
+        "array": 1,
+        "assignment_expression": 3,
+        "binary_expression": 4,
+        "call_expression": 3,
+        "expression_statement": 1,
+        "for_statement": 1,
+        "formal_parameters": 1,
+        "function_expression": 1,
+        "identifier": 37,
+        "lexical_declaration": 3,
+        "member_expression": 8,
+        "new_expression": 1,
+        "null": 6,
+        "number": 1,
+        "object": 1,
+        "pair": 10,
+        "property_identifier": 16,
+        "required_parameter": 3,
+        "return_statement": 1,
+        "sequence_expression": 1,
+        "statement_block": 2,
+        "string": 5,
+        "string_fragment": 5,
+        "subscript_expression": 7,
+        "ternary_expression": 1,
+        "update_expression": 1,
+        "variable_declarator": 5
+      },
+      "region_id": "function_expression:4968:46234:4968:46589",
+      "region_kind": "function_expression",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0621,
+        "loader_optimize": 0.0346
+      },
+      "samples": {
+        "loader_default": 533,
+        "loader_optimize": 1086
+      },
+      "start_column": 46234,
+      "start_line": 4968,
+      "subscript_expression_count": 7,
+      "total_node_count": 236,
+      "total_samples": 1619,
+      "unnamed_node_count": 103,
+      "utf8_bytes": 355
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 3,
+        "subscript_expression": 1
+      },
+      "call_expression_count": 4,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1,
+        "computed_member_access": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access"
+      ],
+      "dynamic_boundary_total": 2,
+      "enclosing_region_ids": [
+        "class:4965:161893:4965:190384",
+        "statement_block:4965:157731:4965:190941",
+        "arrow_function:4965:157720:4965:190941",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 162463,
+      "end_line": 4965,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4965,
+          162287
+        ]
+      ],
+      "loop_count": 1,
+      "loop_kinds": {
+        "for_statement": 1
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 9,
+      "named_node_count": 54,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 4,
+        "assignment_expression": 1,
+        "binary_expression": 2,
+        "call_expression": 4,
+        "empty_statement": 1,
+        "expression_statement": 2,
+        "for_statement": 1,
+        "formal_parameters": 1,
+        "identifier": 2,
+        "lexical_declaration": 1,
+        "member_expression": 9,
+        "method_definition": 1,
+        "number": 1,
+        "property_identifier": 10,
+        "return_statement": 1,
+        "statement_block": 2,
+        "subscript_expression": 1,
+        "this": 8,
+        "unary_expression": 1,
+        "variable_declarator": 1
+      },
+      "region_id": "method_definition:4965:162275:4965:162463",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0513,
+        "loader_optimize": 0.0286
+      },
+      "samples": {
+        "loader_default": 445,
+        "loader_optimize": 893
+      },
+      "start_column": 162275,
+      "start_line": 4965,
+      "subscript_expression_count": 1,
+      "total_node_count": 93,
+      "total_samples": 1338,
+      "unnamed_node_count": 39,
+      "utf8_bytes": 188
+    },
+    {
+      "allocation_count": 4,
+      "allocation_kinds": {
+        "object": 4
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 1,
+        "member_expression": 4
+      },
+      "call_expression_count": 5,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 6,
+        "computed_member_access": 20,
+        "update_expression": 4
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 30,
+      "enclosing_region_ids": [
+        "class:2968:10458:2978:1252",
+        "statement_block:2968:9369:2978:1584",
+        "arrow_function:2968:9365:2978:1584",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 14200,
+      "end_line": 2968,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          2968,
+          13434
+        ]
+      ],
+      "loop_count": 4,
+      "loop_kinds": {
+        "for_statement": 4
+      },
+      "max_loop_nesting": 2,
+      "member_expression_count": 30,
+      "named_node_count": 355,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 5,
+        "assignment_expression": 6,
+        "binary_expression": 38,
+        "break_statement": 2,
+        "call_expression": 5,
+        "else_clause": 1,
+        "expression_statement": 6,
+        "for_statement": 4,
+        "formal_parameters": 1,
+        "identifier": 82,
+        "if_statement": 5,
+        "lexical_declaration": 8,
+        "member_expression": 30,
+        "method_definition": 1,
+        "number": 16,
+        "object": 4,
+        "pair": 12,
+        "parenthesized_expression": 10,
+        "property_identifier": 43,
+        "required_parameter": 5,
+        "return_statement": 1,
+        "statement_block": 5,
+        "string": 3,
+        "string_fragment": 2,
+        "subscript_expression": 20,
+        "this": 21,
+        "unary_expression": 7,
+        "update_expression": 4,
+        "variable_declarator": 8
+      },
+      "region_id": "method_definition:2968:13425:2968:14200",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0509,
+        "loader_optimize": 0.0283
+      },
+      "samples": {
+        "loader_default": 402,
+        "loader_optimize": 924
+      },
+      "start_column": 13425,
+      "start_line": 2968,
+      "subscript_expression_count": 20,
+      "total_node_count": 618,
+      "total_samples": 1326,
+      "unnamed_node_count": 263,
+      "utf8_bytes": 775
+    },
+    {
+      "allocation_count": 3,
+      "allocation_kinds": {
+        "object": 2,
+        "regex": 1
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 6,
+        "member_expression": 6
+      },
+      "call_expression_count": 12,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1,
+        "augmented_assignment_expression": 3
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "augmented_assignment_expression"
+      ],
+      "dynamic_boundary_total": 4,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 7316,
+      "end_line": 5288,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5288,
+          6886
+        ]
+      ],
+      "loop_count": 1,
+      "loop_kinds": {
+        "for_in_statement": 1
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 9,
+      "named_node_count": 172,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 12,
+        "assignment_expression": 1,
+        "assignment_pattern": 2,
+        "augmented_assignment_expression": 3,
+        "binary_expression": 8,
+        "call_expression": 12,
+        "continue_statement": 2,
+        "escape_sequence": 2,
+        "expression_statement": 2,
+        "for_in_statement": 1,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 44,
+        "if_statement": 5,
+        "lexical_declaration": 3,
+        "member_expression": 9,
+        "number": 9,
+        "object": 2,
+        "object_pattern": 2,
+        "pair": 1,
+        "pair_pattern": 3,
+        "parenthesized_expression": 7,
+        "property_identifier": 13,
+        "regex": 1,
+        "regex_pattern": 1,
+        "required_parameter": 2,
+        "return_statement": 4,
+        "sequence_expression": 2,
+        "statement_block": 3,
+        "string": 3,
+        "string_fragment": 1,
+        "unary_expression": 5,
+        "variable_declarator": 5
+      },
+      "region_id": "function_declaration:5288:6875:5288:7316",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0454,
+        "loader_optimize": 0.0253
+      },
+      "samples": {
+        "loader_default": 554,
+        "loader_optimize": 629
+      },
+      "start_column": 6875,
+      "start_line": 5288,
+      "subscript_expression_count": 0,
+      "total_node_count": 308,
+      "total_samples": 1183,
+      "unnamed_node_count": 136,
+      "utf8_bytes": 441
+    },
+    {
+      "allocation_count": 1,
+      "allocation_kinds": {
+        "template_string": 1
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 4
+      },
+      "call_expression_count": 4,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 2,
+        "computed_member_access": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access"
+      ],
+      "dynamic_boundary_total": 3,
+      "enclosing_region_ids": [
+        "class:4967:26154:4968:7661",
+        "statement_block:4967:20275:4968:35690",
+        "arrow_function:4967:20264:4968:35690",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 121,
+      "end_line": 4968,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4967,
+          27687
+        ]
+      ],
+      "loop_count": 1,
+      "loop_kinds": {
+        "for_statement": 1
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 18,
+      "named_node_count": 108,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 4,
+        "assignment_expression": 2,
+        "binary_expression": 7,
+        "break_statement": 2,
+        "call_expression": 4,
+        "continue_statement": 1,
+        "empty_statement": 1,
+        "expression_statement": 2,
+        "for_statement": 1,
+        "formal_parameters": 1,
+        "identifier": 12,
+        "if_statement": 4,
+        "lexical_declaration": 1,
+        "member_expression": 18,
+        "method_definition": 1,
+        "number": 4,
+        "parenthesized_expression": 5,
+        "property_identifier": 19,
+        "required_parameter": 1,
+        "sequence_expression": 2,
+        "statement_block": 3,
+        "string_fragment": 1,
+        "subscript_expression": 1,
+        "template_string": 1,
+        "this": 7,
+        "unary_expression": 2,
+        "variable_declarator": 1
+      },
+      "region_id": "method_definition:4967:27672:4968:121",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0395,
+        "loader_optimize": 0.022
+      },
+      "samples": {
+        "loader_default": 185,
+        "loader_optimize": 845
+      },
+      "start_column": 27672,
+      "start_line": 4967,
+      "subscript_expression_count": 1,
+      "total_node_count": 187,
+      "total_samples": 1030,
+      "unnamed_node_count": 79,
+      "utf8_bytes": 372
+    },
+    {
+      "allocation_count": 2,
+      "allocation_kinds": {
+        "object": 2
+      },
+      "builtin_operation_total": 1,
+      "builtin_operations": {
+        "Object.create": 1
+      },
+      "call_callee_kinds": {
+        "member_expression": 2
+      },
+      "call_expression_count": 2,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1,
+        "computed_member_access": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access"
+      ],
+      "dynamic_boundary_total": 2,
+      "enclosing_region_ids": [
+        "statement_block:4955:257:4955:4093",
+        "function_declaration:4955:234:4955:4093",
+        "statement_block:4954:12162:4957:3605",
+        "function_expression:4954:12151:4957:3605",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 1382,
+      "end_line": 4955,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4955,
+          1251
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 6,
+      "named_node_count": 44,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 2,
+        "assignment_expression": 1,
+        "binary_expression": 2,
+        "call_expression": 2,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 12,
+        "member_expression": 6,
+        "object": 2,
+        "pair": 2,
+        "property_identifier": 8,
+        "required_parameter": 1,
+        "return_statement": 1,
+        "sequence_expression": 1,
+        "statement_block": 1,
+        "subscript_expression": 1
+      },
+      "region_id": "function_declaration:4955:1240:4955:1382",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0387,
+        "loader_optimize": 0.0216
+      },
+      "samples": {
+        "loader_default": 287,
+        "loader_optimize": 722
+      },
+      "start_column": 1240,
+      "start_line": 4955,
+      "subscript_expression_count": 1,
+      "total_node_count": 74,
+      "total_samples": 1009,
+      "unnamed_node_count": 30,
+      "utf8_bytes": 142
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 1,
+      "builtin_operations": {
+        "Object.keys": 1
+      },
+      "call_callee_kinds": {
+        "member_expression": 1
+      },
+      "call_expression_count": 1,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1,
+        "computed_member_access": 2
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access"
+      ],
+      "dynamic_boundary_total": 3,
+      "enclosing_region_ids": [
+        "class:4968:45561:4968:45798",
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 45623,
+      "end_line": 4968,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4968,
+          45578
+        ]
+      ],
+      "loop_count": 1,
+      "loop_kinds": {
+        "for_in_statement": 1
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 1,
+      "named_node_count": 22,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 1,
+        "assignment_expression": 1,
+        "call_expression": 1,
+        "expression_statement": 1,
+        "for_in_statement": 1,
+        "formal_parameters": 1,
+        "identifier": 7,
+        "member_expression": 1,
+        "method_definition": 1,
+        "property_identifier": 2,
+        "required_parameter": 1,
+        "statement_block": 1,
+        "subscript_expression": 2,
+        "this": 1
+      },
+      "region_id": "method_definition:4968:45567:4968:45623",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.035,
+        "loader_optimize": 0.0195
+      },
+      "samples": {
+        "loader_default": 368,
+        "loader_optimize": 544
+      },
+      "start_column": 45567,
+      "start_line": 4968,
+      "subscript_expression_count": 2,
+      "total_node_count": 39,
+      "total_samples": 912,
+      "unnamed_node_count": 17,
+      "utf8_bytes": 56
+    },
+    {
+      "allocation_count": 5,
+      "allocation_kinds": {
+        "array": 4,
+        "object": 1
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 1,
+        "member_expression": 1
+      },
+      "call_expression_count": 2,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1,
+        "spread_element": 2
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "spread_element"
+      ],
+      "dynamic_boundary_total": 3,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 12041,
+      "end_line": 5317,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5317,
+          11924
+        ]
+      ],
+      "loop_count": 1,
+      "loop_kinds": {
+        "for_in_statement": 1
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 3,
+      "named_node_count": 54,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 2,
+        "array": 4,
+        "assignment_expression": 1,
+        "binary_expression": 3,
+        "call_expression": 2,
+        "expression_statement": 1,
+        "for_in_statement": 1,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 16,
+        "lexical_declaration": 1,
+        "member_expression": 3,
+        "object": 1,
+        "pair": 1,
+        "property_identifier": 4,
+        "required_parameter": 1,
+        "return_statement": 1,
+        "spread_element": 2,
+        "statement_block": 1,
+        "string": 2,
+        "string_fragment": 2,
+        "ternary_expression": 1,
+        "variable_declarator": 2
+      },
+      "region_id": "function_declaration:5317:11912:5317:12041",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.032,
+        "loader_optimize": 0.0178
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 835
+      },
+      "start_column": 11912,
+      "start_line": 5317,
+      "subscript_expression_count": 0,
+      "total_node_count": 103,
+      "total_samples": 835,
+      "unnamed_node_count": 49,
+      "utf8_bytes": 129
+    },
+    {
+      "allocation_count": 3,
+      "allocation_kinds": {
+        "new_expression": 3
+      },
+      "builtin_operation_total": 3,
+      "builtin_operations": {
+        "new:Error": 3
+      },
+      "call_callee_kinds": {
+        "identifier": 3,
+        "member_expression": 1
+      },
+      "call_expression_count": 4,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 4,
+        "augmented_assignment_expression": 3,
+        "computed_member_access": 1,
+        "throw_statement": 3
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "augmented_assignment_expression",
+        "computed_member_access",
+        "throw_statement"
+      ],
+      "dynamic_boundary_total": 11,
+      "enclosing_region_ids": [
+        "statement_block:4955:257:4955:4093",
+        "function_declaration:4955:234:4955:4093",
+        "statement_block:4954:12162:4957:3605",
+        "function_expression:4954:12151:4957:3605",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 3251,
+      "end_line": 4955,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4955,
+          2582
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 18,
+      "named_node_count": 231,
+      "nested_function_count": 0,
+      "new_expression_count": 3,
+      "node_kinds": {
+        "arguments": 7,
+        "assignment_expression": 4,
+        "augmented_assignment_expression": 3,
+        "binary_expression": 27,
+        "call_expression": 4,
+        "else_clause": 1,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 57,
+        "if_statement": 9,
+        "lexical_declaration": 4,
+        "member_expression": 18,
+        "new_expression": 3,
+        "null": 1,
+        "number": 7,
+        "parenthesized_expression": 10,
+        "property_identifier": 18,
+        "required_parameter": 2,
+        "return_statement": 6,
+        "sequence_expression": 7,
+        "statement_block": 5,
+        "string": 14,
+        "string_fragment": 12,
+        "subscript_expression": 1,
+        "throw_statement": 3,
+        "unary_expression": 2,
+        "variable_declarator": 4
+      },
+      "region_id": "function_declaration:4955:2571:4955:3251",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0316,
+        "loader_optimize": 0.0176
+      },
+      "samples": {
+        "loader_default": 495,
+        "loader_optimize": 330
+      },
+      "start_column": 2571,
+      "start_line": 4955,
+      "subscript_expression_count": 1,
+      "total_node_count": 410,
+      "total_samples": 825,
+      "unnamed_node_count": 179,
+      "utf8_bytes": 680
+    },
+    {
+      "allocation_count": 1,
+      "allocation_kinds": {
+        "array": 1
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {},
+      "call_expression_count": 0,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 3,
+        "augmented_assignment_expression": 4,
+        "computed_member_access": 7,
+        "update_expression": 6
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "augmented_assignment_expression",
+        "computed_member_access",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 20,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 13877,
+      "end_line": 5317,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5317,
+          13459
+        ]
+      ],
+      "loop_count": 6,
+      "loop_kinds": {
+        "for_statement": 6
+      },
+      "max_loop_nesting": 3,
+      "member_expression_count": 16,
+      "named_node_count": 211,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "array": 1,
+        "assignment_expression": 3,
+        "augmented_assignment_expression": 4,
+        "binary_expression": 14,
+        "break_statement": 2,
+        "expression_statement": 7,
+        "for_statement": 6,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 65,
+        "if_statement": 4,
+        "lexical_declaration": 10,
+        "member_expression": 16,
+        "number": 13,
+        "parenthesized_expression": 6,
+        "property_identifier": 16,
+        "required_parameter": 1,
+        "return_statement": 2,
+        "statement_block": 7,
+        "string": 2,
+        "subscript_expression": 7,
+        "unary_expression": 4,
+        "update_expression": 6,
+        "variable_declarator": 13
+      },
+      "region_id": "function_declaration:5317:13447:5317:13877",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0311,
+        "loader_optimize": 0.0173
+      },
+      "samples": {
+        "loader_default": 336,
+        "loader_optimize": 475
+      },
+      "start_column": 13447,
+      "start_line": 5317,
+      "subscript_expression_count": 7,
+      "total_node_count": 379,
+      "total_samples": 811,
+      "unnamed_node_count": 168,
+      "utf8_bytes": 430
+    },
+    {
+      "allocation_count": 22,
+      "allocation_kinds": {
+        "array": 1,
+        "object": 2,
+        "regex": 2,
+        "template_string": 17
+      },
+      "builtin_operation_total": 1,
+      "builtin_operations": {
+        "Object.values": 1
+      },
+      "call_callee_kinds": {
+        "member_expression": 12
+      },
+      "call_expression_count": 12,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 23,
+        "augmented_assignment_expression": 4,
+        "computed_member_access": 15,
+        "template_substitution": 19,
+        "update_expression": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "augmented_assignment_expression",
+        "computed_member_access",
+        "template_substitution",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 62,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 4,
+      "end_line": 5317,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5315,
+          15
+        ]
+      ],
+      "loop_count": 4,
+      "loop_kinds": {
+        "for_in_statement": 1,
+        "for_statement": 3
+      },
+      "max_loop_nesting": 3,
+      "member_expression_count": 39,
+      "named_node_count": 630,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 12,
+        "array": 1,
+        "assignment_expression": 23,
+        "augmented_assignment_expression": 4,
+        "binary_expression": 67,
+        "call_expression": 12,
+        "escape_sequence": 17,
+        "expression_statement": 3,
+        "for_in_statement": 1,
+        "for_statement": 3,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 159,
+        "if_statement": 1,
+        "lexical_declaration": 9,
+        "member_expression": 39,
+        "null": 4,
+        "number": 55,
+        "object": 2,
+        "parenthesized_expression": 11,
+        "property_identifier": 39,
+        "regex": 2,
+        "regex_flags": 2,
+        "regex_pattern": 2,
+        "required_parameter": 1,
+        "return_statement": 2,
+        "sequence_expression": 6,
+        "statement_block": 5,
+        "string": 4,
+        "string_fragment": 36,
+        "subscript_expression": 15,
+        "template_string": 17,
+        "template_substitution": 19,
+        "ternary_expression": 26,
+        "unary_expression": 12,
+        "update_expression": 1,
+        "variable_declarator": 16
+      },
+      "region_id": "function_declaration:5315:4:5317:4",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.03,
+        "loader_optimize": 0.0167
+      },
+      "samples": {
+        "loader_default": 371,
+        "loader_optimize": 411
+      },
+      "start_column": 4,
+      "start_line": 5315,
+      "subscript_expression_count": 15,
+      "total_node_count": 1076,
+      "total_samples": 782,
+      "unnamed_node_count": 446,
+      "utf8_bytes": 1365
+    },
+    {
+      "allocation_count": 2,
+      "allocation_kinds": {
+        "array": 2
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 14
+      },
+      "call_expression_count": 14,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression"
+      ],
+      "dynamic_boundary_total": 1,
+      "enclosing_region_ids": [
+        "class:4967:26154:4968:7661",
+        "statement_block:4967:20275:4968:35690",
+        "arrow_function:4967:20264:4968:35690",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 27095,
+      "end_line": 4967,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4967,
+          26563
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 24,
+      "named_node_count": 138,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 14,
+        "array": 2,
+        "assignment_expression": 1,
+        "binary_expression": 3,
+        "call_expression": 14,
+        "expression_statement": 2,
+        "formal_parameters": 1,
+        "identifier": 20,
+        "lexical_declaration": 2,
+        "member_expression": 24,
+        "method_definition": 1,
+        "null": 1,
+        "number": 1,
+        "parenthesized_expression": 1,
+        "property_identifier": 25,
+        "required_parameter": 2,
+        "return_statement": 1,
+        "sequence_expression": 2,
+        "statement_block": 1,
+        "string": 1,
+        "string_fragment": 1,
+        "this": 14,
+        "unary_expression": 1,
+        "variable_declarator": 3
+      },
+      "region_id": "method_definition:4967:26550:4967:27095",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0282,
+        "loader_optimize": 0.0157
+      },
+      "samples": {
+        "loader_default": 291,
+        "loader_optimize": 443
+      },
+      "start_column": 26550,
+      "start_line": 4967,
+      "subscript_expression_count": 0,
+      "total_node_count": 234,
+      "total_samples": 734,
+      "unnamed_node_count": 96,
+      "utf8_bytes": 545
+    },
+    {
+      "allocation_count": 5,
+      "allocation_kinds": {
+        "function_expression": 2,
+        "new_expression": 1,
+        "object": 1,
+        "regex": 1
+      },
+      "builtin_operation_total": 1,
+      "builtin_operations": {
+        "new:Error": 1
+      },
+      "call_callee_kinds": {
+        "identifier": 2,
+        "member_expression": 5,
+        "parenthesized_expression": 2
+      },
+      "call_expression_count": 9,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1,
+        "computed_member_access": 3,
+        "throw_statement": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access",
+        "throw_statement"
+      ],
+      "dynamic_boundary_total": 5,
+      "enclosing_region_ids": [
+        "statement_block:4973:2160:4973:4057",
+        "arrow_function:4973:2156:4973:4057",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 3527,
+      "end_line": 4973,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4973,
+          3100
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 18,
+      "named_node_count": 166,
+      "nested_function_count": 2,
+      "new_expression_count": 1,
+      "node_kinds": {
+        "arguments": 10,
+        "assignment_expression": 1,
+        "binary_expression": 8,
+        "call_expression": 9,
+        "formal_parameters": 3,
+        "function_declaration": 1,
+        "function_expression": 2,
+        "identifier": 40,
+        "if_statement": 1,
+        "member_expression": 18,
+        "new_expression": 1,
+        "number": 3,
+        "object": 1,
+        "parenthesized_expression": 5,
+        "property_identifier": 18,
+        "regex": 1,
+        "regex_pattern": 1,
+        "required_parameter": 5,
+        "return_statement": 5,
+        "sequence_expression": 1,
+        "statement_block": 6,
+        "string": 5,
+        "string_fragment": 3,
+        "subscript_expression": 3,
+        "switch_body": 1,
+        "switch_case": 2,
+        "switch_statement": 1,
+        "ternary_expression": 1,
+        "throw_statement": 1,
+        "unary_expression": 2,
+        "variable_declaration": 3,
+        "variable_declarator": 4
+      },
+      "region_id": "function_declaration:4973:3088:4973:3527",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0279,
+        "loader_optimize": 0.0155
+      },
+      "samples": {
+        "loader_default": 333,
+        "loader_optimize": 393
+      },
+      "start_column": 3088,
+      "start_line": 4973,
+      "subscript_expression_count": 3,
+      "total_node_count": 300,
+      "total_samples": 726,
+      "unnamed_node_count": 134,
+      "utf8_bytes": 439
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 1,
+        "member_expression": 1
+      },
+      "call_expression_count": 2,
+      "clean": true,
+      "dynamic_boundaries": {},
+      "dynamic_boundary_flags": [],
+      "dynamic_boundary_total": 0,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 983,
+      "end_line": 2964,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          2964,
+          945
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 1,
+      "named_node_count": 15,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 2,
+        "call_expression": 2,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 4,
+        "member_expression": 1,
+        "property_identifier": 1,
+        "required_parameter": 1,
+        "return_statement": 1,
+        "statement_block": 1
+      },
+      "region_id": "function_declaration:2964:933:2964:983",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0253,
+        "loader_optimize": 0.0141
+      },
+      "samples": {
+        "loader_default": 304,
+        "loader_optimize": 355
+      },
+      "start_column": 933,
+      "start_line": 2964,
+      "subscript_expression_count": 0,
+      "total_node_count": 26,
+      "total_samples": 659,
+      "unnamed_node_count": 11,
+      "utf8_bytes": 50
+    },
+    {
+      "allocation_count": 8,
+      "allocation_kinds": {
+        "object": 8
+      },
+      "builtin_operation_total": 8,
+      "builtin_operations": {
+        "Object.defineProperty": 6,
+        "Object.freeze": 2
+      },
+      "call_callee_kinds": {
+        "member_expression": 8
+      },
+      "call_expression_count": 8,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 3
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression"
+      ],
+      "dynamic_boundary_total": 3,
+      "enclosing_region_ids": [
+        "statement_block:4936:50666:4948:12667",
+        "function_expression:4936:50656:4948:12667",
+        "statement_block:4936:50604:4948:12671",
+        "arrow_function:4936:50594:4948:12671",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 54567,
+      "end_line": 4936,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4936,
+          53880
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 13,
+      "named_node_count": 212,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 8,
+        "assignment_expression": 3,
+        "binary_expression": 3,
+        "call_expression": 8,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 41,
+        "member_expression": 13,
+        "null": 4,
+        "number": 16,
+        "object": 8,
+        "pair": 25,
+        "parenthesized_expression": 2,
+        "property_identifier": 38,
+        "required_parameter": 8,
+        "return_statement": 1,
+        "sequence_expression": 2,
+        "statement_block": 1,
+        "string": 6,
+        "string_fragment": 6,
+        "ternary_expression": 2,
+        "unary_expression": 15
+      },
+      "region_id": "function_declaration:4936:53870:4936:54567",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0251,
+        "loader_optimize": 0.014
+      },
+      "samples": {
+        "loader_default": 316,
+        "loader_optimize": 337
+      },
+      "start_column": 53870,
+      "start_line": 4936,
+      "subscript_expression_count": 0,
+      "total_node_count": 376,
+      "total_samples": 653,
+      "unnamed_node_count": 164,
+      "utf8_bytes": 697
+    },
+    {
+      "allocation_count": 1,
+      "allocation_kinds": {
+        "arrow_function": 1
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 1,
+        "member_expression": 2
+      },
+      "call_expression_count": 3,
+      "clean": true,
+      "dynamic_boundaries": {},
+      "dynamic_boundary_flags": [],
+      "dynamic_boundary_total": 0,
+      "enclosing_region_ids": [
+        "statement_block:5318:464:5320:36",
+        "method_definition:5318:459:5320:36",
+        "class:5318:148:5320:37",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 1159,
+      "end_line": 5319,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5319,
+          1101
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 2,
+      "named_node_count": 26,
+      "nested_function_count": 1,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 3,
+        "arrow_function": 2,
+        "binary_expression": 1,
+        "call_expression": 3,
+        "identifier": 7,
+        "lexical_declaration": 1,
+        "member_expression": 2,
+        "number": 1,
+        "property_identifier": 2,
+        "return_statement": 1,
+        "statement_block": 1,
+        "unary_expression": 1,
+        "variable_declarator": 1
+      },
+      "region_id": "arrow_function:5319:1101:5319:1159",
+      "region_kind": "arrow_function",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0242,
+        "loader_optimize": 0.0135
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 630
+      },
+      "start_column": 1101,
+      "start_line": 5319,
+      "subscript_expression_count": 0,
+      "total_node_count": 44,
+      "total_samples": 630,
+      "unnamed_node_count": 18,
+      "utf8_bytes": 58
+    },
+    {
+      "allocation_count": 19,
+      "allocation_kinds": {
+        "array": 2,
+        "arrow_function": 1,
+        "new_expression": 7,
+        "object": 9
+      },
+      "builtin_operation_total": 6,
+      "builtin_operations": {
+        "Math.floor": 1,
+        "Object.create": 1,
+        "new:Error": 4
+      },
+      "call_callee_kinds": {
+        "identifier": 26,
+        "member_expression": 33,
+        "subscript_expression": 1
+      },
+      "call_expression_count": 60,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 26,
+        "augmented_assignment_expression": 15,
+        "catch_clause": 1,
+        "computed_member_access": 18,
+        "throw_statement": 5,
+        "try_statement": 1,
+        "update_expression": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "augmented_assignment_expression",
+        "catch_clause",
+        "computed_member_access",
+        "throw_statement",
+        "try_statement",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 67,
+      "enclosing_region_ids": [
+        "statement_block:4954:12162:4957:3605",
+        "function_expression:4954:12151:4957:3605",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 4093,
+      "end_line": 4955,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4955,
+          244
+        ]
+      ],
+      "loop_count": 6,
+      "loop_kinds": {
+        "do_statement": 1,
+        "for_in_statement": 1,
+        "for_statement": 4
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 136,
+      "named_node_count": 1389,
+      "nested_function_count": 1,
+      "new_expression_count": 7,
+      "node_kinds": {
+        "arguments": 67,
+        "array": 2,
+        "array_pattern": 1,
+        "arrow_function": 1,
+        "assignment_expression": 26,
+        "augmented_assignment_expression": 15,
+        "binary_expression": 63,
+        "break_statement": 1,
+        "call_expression": 60,
+        "catch_clause": 1,
+        "do_statement": 1,
+        "else_clause": 4,
+        "empty_statement": 3,
+        "expression_statement": 22,
+        "for_in_statement": 1,
+        "for_statement": 4,
+        "formal_parameters": 12,
+        "function_declaration": 12,
+        "identifier": 388,
+        "if_statement": 25,
+        "lexical_declaration": 24,
+        "member_expression": 136,
+        "new_expression": 7,
+        "null": 4,
+        "number": 38,
+        "object": 9,
+        "pair": 25,
+        "parenthesized_expression": 42,
+        "property_identifier": 161,
+        "required_parameter": 15,
+        "return_statement": 21,
+        "sequence_expression": 27,
+        "statement_block": 28,
+        "string": 29,
+        "string_fragment": 21,
+        "subscript_expression": 18,
+        "ternary_expression": 9,
+        "throw_statement": 5,
+        "try_statement": 1,
+        "unary_expression": 20,
+        "update_expression": 1,
+        "variable_declarator": 39
+      },
+      "region_id": "function_declaration:4955:234:4955:4093",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0237,
+        "loader_optimize": 0.0132
+      },
+      "samples": {
+        "loader_default": 236,
+        "loader_optimize": 381
+      },
+      "start_column": 234,
+      "start_line": 4955,
+      "subscript_expression_count": 18,
+      "total_node_count": 2432,
+      "total_samples": 617,
+      "unnamed_node_count": 1043,
+      "utf8_bytes": 3859
+    },
+    {
+      "allocation_count": 5,
+      "allocation_kinds": {
+        "regex": 5
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 5
+      },
+      "call_expression_count": 5,
+      "clean": true,
+      "dynamic_boundaries": {},
+      "dynamic_boundary_flags": [],
+      "dynamic_boundary_total": 0,
+      "enclosing_region_ids": [
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 871,
+      "end_line": 4954,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4954,
+          748
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 5,
+      "named_node_count": 53,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 5,
+        "call_expression": 5,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 3,
+        "member_expression": 5,
+        "property_identifier": 5,
+        "regex": 5,
+        "regex_flags": 5,
+        "regex_pattern": 5,
+        "required_parameter": 1,
+        "return_statement": 1,
+        "statement_block": 1,
+        "string": 5,
+        "string_fragment": 5
+      },
+      "region_id": "function_declaration:4954:736:4954:871",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.023,
+        "loader_optimize": 0.0128
+      },
+      "samples": {
+        "loader_default": 212,
+        "loader_optimize": 388
+      },
+      "start_column": 736,
+      "start_line": 4954,
+      "subscript_expression_count": 0,
+      "total_node_count": 99,
+      "total_samples": 600,
+      "unnamed_node_count": 46,
+      "utf8_bytes": 135
+    },
+    {
+      "allocation_count": 5,
+      "allocation_kinds": {
+        "array": 1,
+        "new_expression": 1,
+        "object": 3
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 1,
+        "member_expression": 3
+      },
+      "call_expression_count": 4,
+      "clean": true,
+      "dynamic_boundaries": {},
+      "dynamic_boundary_flags": [],
+      "dynamic_boundary_total": 0,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 1321,
+      "end_line": 5325,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5325,
+          1088
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 6,
+      "named_node_count": 78,
+      "nested_function_count": 0,
+      "new_expression_count": 1,
+      "node_kinds": {
+        "arguments": 5,
+        "array": 1,
+        "call_expression": 4,
+        "expression_statement": 1,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 17,
+        "if_statement": 1,
+        "lexical_declaration": 2,
+        "member_expression": 6,
+        "new_expression": 1,
+        "object": 3,
+        "object_pattern": 1,
+        "pair": 7,
+        "pair_pattern": 2,
+        "parenthesized_expression": 1,
+        "property_identifier": 15,
+        "required_parameter": 2,
+        "return_statement": 2,
+        "statement_block": 1,
+        "string": 1,
+        "unary_expression": 1,
+        "variable_declarator": 2
+      },
+      "region_id": "function_declaration:5325:1076:5325:1321",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0198,
+        "loader_optimize": 0.011
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 517
+      },
+      "start_column": 1076,
+      "start_line": 5325,
+      "subscript_expression_count": 0,
+      "total_node_count": 142,
+      "total_samples": 517,
+      "unnamed_node_count": 64,
+      "utf8_bytes": 245
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 5
+      },
+      "call_expression_count": 5,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 3,
+        "computed_property_name": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_property_name"
+      ],
+      "dynamic_boundary_total": 4,
+      "enclosing_region_ids": [
+        "class:4965:161893:4965:190384",
+        "statement_block:4965:157731:4965:190941",
+        "arrow_function:4965:157720:4965:190941",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 166423,
+      "end_line": 4965,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4965,
+          166162
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 14,
+      "named_node_count": 84,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 5,
+        "assignment_expression": 3,
+        "binary_expression": 4,
+        "call_expression": 5,
+        "computed_property_name": 1,
+        "expression_statement": 1,
+        "formal_parameters": 1,
+        "identifier": 16,
+        "member_expression": 14,
+        "method_definition": 1,
+        "parenthesized_expression": 2,
+        "property_identifier": 14,
+        "required_parameter": 1,
+        "sequence_expression": 3,
+        "statement_block": 1,
+        "ternary_expression": 4,
+        "this": 8
+      },
+      "region_id": "method_definition:4965:166158:4965:166423",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.019,
+        "loader_optimize": 0.0106
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 494
+      },
+      "start_column": 166158,
+      "start_line": 4965,
+      "subscript_expression_count": 0,
+      "total_node_count": 136,
+      "total_samples": 494,
+      "unnamed_node_count": 52,
+      "utf8_bytes": 265
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 2,
+        "member_expression": 3
+      },
+      "call_expression_count": 5,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression"
+      ],
+      "dynamic_boundary_total": 1,
+      "enclosing_region_ids": [
+        "class:5317:13885:5318:143",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 14161,
+      "end_line": 5317,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5317,
+          14002
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 9,
+      "named_node_count": 62,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 5,
+        "assignment_expression": 1,
+        "binary_expression": 4,
+        "call_expression": 5,
+        "formal_parameters": 1,
+        "identifier": 11,
+        "lexical_declaration": 1,
+        "member_expression": 9,
+        "method_definition": 1,
+        "number": 1,
+        "parenthesized_expression": 1,
+        "property_identifier": 10,
+        "required_parameter": 1,
+        "return_statement": 1,
+        "sequence_expression": 2,
+        "statement_block": 1,
+        "this": 5,
+        "unary_expression": 1,
+        "variable_declarator": 1
+      },
+      "region_id": "method_definition:5317:13988:5317:14161",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0178,
+        "loader_optimize": 0.0099
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 465
+      },
+      "start_column": 13988,
+      "start_line": 5317,
+      "subscript_expression_count": 0,
+      "total_node_count": 101,
+      "total_samples": 465,
+      "unnamed_node_count": 39,
+      "utf8_bytes": 173
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 1
+      },
+      "call_expression_count": 1,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 3,
+        "computed_member_access": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "computed_member_access"
+      ],
+      "dynamic_boundary_total": 4,
+      "enclosing_region_ids": [
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 46908,
+      "end_line": 4968,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4968,
+          46811
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 8,
+      "named_node_count": 50,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 1,
+        "assignment_expression": 3,
+        "binary_expression": 2,
+        "call_expression": 1,
+        "expression_statement": 1,
+        "formal_parameters": 1,
+        "function_expression": 1,
+        "identifier": 14,
+        "lexical_declaration": 1,
+        "member_expression": 8,
+        "number": 1,
+        "parenthesized_expression": 1,
+        "property_identifier": 8,
+        "required_parameter": 2,
+        "sequence_expression": 2,
+        "statement_block": 1,
+        "subscript_expression": 1,
+        "variable_declarator": 1
+      },
+      "region_id": "function_expression:4968:46803:4968:46908",
+      "region_kind": "function_expression",
+      "sample_share_of_app_js": {
+        "loader_default": 0.017,
+        "loader_optimize": 0.0095
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 443
+      },
+      "start_column": 46803,
+      "start_line": 4968,
+      "subscript_expression_count": 1,
+      "total_node_count": 81,
+      "total_samples": 443,
+      "unnamed_node_count": 31,
+      "utf8_bytes": 105
+    },
+    {
+      "allocation_count": 2,
+      "allocation_kinds": {
+        "array": 1,
+        "new_expression": 1
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 5
+      },
+      "call_expression_count": 5,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 2,
+        "augmented_assignment_expression": 2,
+        "computed_member_access": 2
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "augmented_assignment_expression",
+        "computed_member_access"
+      ],
+      "dynamic_boundary_total": 6,
+      "enclosing_region_ids": [
+        "statement_block:4955:257:4955:4093",
+        "function_declaration:4955:234:4955:4093",
+        "statement_block:4954:12162:4957:3605",
+        "function_expression:4954:12151:4957:3605",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 2034,
+      "end_line": 4955,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4955,
+          1711
+        ]
+      ],
+      "loop_count": 1,
+      "loop_kinds": {
+        "for_in_statement": 1
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 11,
+      "named_node_count": 118,
+      "nested_function_count": 0,
+      "new_expression_count": 1,
+      "node_kinds": {
+        "arguments": 6,
+        "array": 1,
+        "assignment_expression": 2,
+        "augmented_assignment_expression": 2,
+        "binary_expression": 6,
+        "call_expression": 5,
+        "for_in_statement": 1,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 41,
+        "if_statement": 1,
+        "lexical_declaration": 1,
+        "member_expression": 11,
+        "new_expression": 1,
+        "number": 2,
+        "parenthesized_expression": 6,
+        "property_identifier": 11,
+        "required_parameter": 1,
+        "return_statement": 2,
+        "sequence_expression": 3,
+        "statement_block": 1,
+        "string": 1,
+        "string_fragment": 1,
+        "subscript_expression": 2,
+        "ternary_expression": 2,
+        "unary_expression": 2,
+        "variable_declarator": 4
+      },
+      "region_id": "function_declaration:4955:1700:4955:2034",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0128,
+        "loader_optimize": 0.0071
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 334
+      },
+      "start_column": 1700,
+      "start_line": 4955,
+      "subscript_expression_count": 2,
+      "total_node_count": 209,
+      "total_samples": 334,
+      "unnamed_node_count": 91,
+      "utf8_bytes": 334
+    },
+    {
+      "allocation_count": 2330,
+      "allocation_kinds": {
+        "array": 349,
+        "arrow_function": 1080,
+        "new_expression": 35,
+        "object": 648,
+        "regex": 11,
+        "template_string": 207
+      },
+      "builtin_operation_total": 117,
+      "builtin_operations": {
+        "Array.from": 2,
+        "Array.isArray": 1,
+        "Date.now": 16,
+        "Date.parse": 2,
+        "Math.max": 3,
+        "Math.min": 3,
+        "Math.round": 2,
+        "Number": 1,
+        "Object.fromEntries": 1,
+        "Object.keys": 8,
+        "Promise.all": 3,
+        "Promise.resolve": 47,
+        "String": 3,
+        "new:Date": 2,
+        "new:Error": 7,
+        "new:Map": 2,
+        "new:Promise": 2,
+        "new:Set": 12
+      },
+      "call_callee_kinds": {
+        "identifier": 1591,
+        "member_expression": 1320,
+        "parenthesized_expression": 528
+      },
+      "call_expression_count": 3439,
+      "clean": true,
+      "dynamic_boundaries": {
+        "accessor_definition": 1,
+        "assignment_expression": 261,
+        "augmented_assignment_expression": 6,
+        "await_expression": 203,
+        "catch_clause": 62,
+        "computed_member_access": 29,
+        "computed_property_name": 1,
+        "finally_clause": 11,
+        "optional_chain": 226,
+        "spread_element": 105,
+        "template_substitution": 255,
+        "throw_statement": 7,
+        "try_statement": 64,
+        "update_expression": 6
+      },
+      "dynamic_boundary_flags": [
+        "accessor_definition",
+        "assignment_expression",
+        "augmented_assignment_expression",
+        "await_expression",
+        "catch_clause",
+        "computed_member_access",
+        "computed_property_name",
+        "finally_clause",
+        "optional_chain",
+        "spread_element",
+        "template_substitution",
+        "throw_statement",
+        "try_statement",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 1237,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 16079,
+      "end_line": 6456,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          6449,
+          2786
+        ]
+      ],
+      "loop_count": 15,
+      "loop_kinds": {
+        "for_in_statement": 12,
+        "for_statement": 3
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 4366,
+      "named_node_count": 49866,
+      "nested_function_count": 1080,
+      "new_expression_count": 35,
+      "node_kinds": {
+        "arguments": 3462,
+        "array": 349,
+        "array_pattern": 173,
+        "arrow_function": 1081,
+        "assignment_expression": 261,
+        "assignment_pattern": 7,
+        "augmented_assignment_expression": 6,
+        "await_expression": 203,
+        "binary_expression": 1707,
+        "break_statement": 12,
+        "call_expression": 3439,
+        "catch_clause": 62,
+        "computed_property_name": 1,
+        "else_clause": 33,
+        "empty_statement": 1,
+        "escape_sequence": 8,
+        "expression_statement": 949,
+        "finally_clause": 11,
+        "for_in_statement": 12,
+        "for_statement": 3,
+        "formal_parameters": 639,
+        "function_declaration": 8,
+        "identifier": 11293,
+        "if_statement": 404,
+        "lexical_declaration": 499,
+        "member_expression": 4366,
+        "method_definition": 1,
+        "new_expression": 35,
+        "null": 285,
+        "number": 1554,
+        "object": 648,
+        "object_pattern": 70,
+        "optional_chain": 226,
+        "pair": 1912,
+        "pair_pattern": 236,
+        "parenthesized_expression": 1190,
+        "property_identifier": 6514,
+        "regex": 11,
+        "regex_flags": 6,
+        "regex_pattern": 11,
+        "required_parameter": 148,
+        "rest_pattern": 3,
+        "return_statement": 407,
+        "sequence_expression": 995,
+        "spread_element": 105,
+        "statement_block": 1090,
+        "string": 1022,
+        "string_fragment": 1266,
+        "subscript_expression": 29,
+        "switch_body": 6,
+        "switch_case": 23,
+        "switch_default": 2,
+        "switch_statement": 6,
+        "template_string": 207,
+        "template_substitution": 255,
+        "ternary_expression": 291,
+        "throw_statement": 7,
+        "try_statement": 64,
+        "unary_expression": 1130,
+        "update_expression": 6,
+        "variable_declarator": 1116
+      },
+      "region_id": "arrow_function:6449:2786:6456:16079",
+      "region_kind": "arrow_function",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0099,
+        "loader_optimize": 0.0055
+      },
+      "samples": {
+        "loader_default": 259,
+        "loader_optimize": 0
+      },
+      "start_column": 2786,
+      "start_line": 6449,
+      "subscript_expression_count": 29,
+      "total_node_count": 89283,
+      "total_samples": 259,
+      "unnamed_node_count": 39417,
+      "utf8_bytes": 154553
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 6
+      },
+      "call_expression_count": 6,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 5,
+        "update_expression": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 6,
+      "enclosing_region_ids": [
+        "class:4965:82370:4965:84189",
+        "statement_block:4965:82299:4965:84206",
+        "arrow_function:4965:82288:4965:84206",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 83915,
+      "end_line": 4965,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4965,
+          83427
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 23,
+      "named_node_count": 149,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 6,
+        "assignment_expression": 5,
+        "binary_expression": 17,
+        "call_expression": 6,
+        "formal_parameters": 1,
+        "identifier": 21,
+        "if_statement": 1,
+        "lexical_declaration": 1,
+        "member_expression": 23,
+        "method_definition": 1,
+        "number": 7,
+        "parenthesized_expression": 5,
+        "property_identifier": 24,
+        "return_statement": 2,
+        "sequence_expression": 5,
+        "statement_block": 1,
+        "ternary_expression": 2,
+        "this": 15,
+        "unary_expression": 4,
+        "update_expression": 1,
+        "variable_declarator": 1
+      },
+      "region_id": "method_definition:4965:83420:4965:83915",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0096,
+        "loader_optimize": 0.0053
+      },
+      "samples": {
+        "loader_default": 0,
+        "loader_optimize": 249
+      },
+      "start_column": 83420,
+      "start_line": 4965,
+      "subscript_expression_count": 0,
+      "total_node_count": 244,
+      "total_samples": 249,
+      "unnamed_node_count": 95,
+      "utf8_bytes": 495
+    },
+    {
+      "allocation_count": 1,
+      "allocation_kinds": {
+        "arrow_function": 1
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "member_expression": 5
+      },
+      "call_expression_count": 5,
+      "clean": true,
+      "dynamic_boundaries": {},
+      "dynamic_boundary_flags": [],
+      "dynamic_boundary_total": 0,
+      "enclosing_region_ids": [
+        "class:4954:1368:4954:2146",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 1978,
+      "end_line": 4954,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4954,
+          1849
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 7,
+      "named_node_count": 57,
+      "nested_function_count": 1,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 5,
+        "arrow_function": 1,
+        "binary_expression": 2,
+        "call_expression": 5,
+        "formal_parameters": 1,
+        "identifier": 15,
+        "member_expression": 7,
+        "method_definition": 1,
+        "parenthesized_expression": 1,
+        "property_identifier": 8,
+        "required_parameter": 2,
+        "return_statement": 1,
+        "sequence_expression": 2,
+        "statement_block": 1,
+        "string": 1,
+        "string_fragment": 1,
+        "ternary_expression": 1,
+        "this": 1,
+        "unary_expression": 1
+      },
+      "region_id": "method_definition:4954:1837:4954:1978",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0087,
+        "loader_optimize": 0.0048
+      },
+      "samples": {
+        "loader_default": 226,
+        "loader_optimize": 0
+      },
+      "start_column": 1837,
+      "start_line": 4954,
+      "subscript_expression_count": 0,
+      "total_node_count": 95,
+      "total_samples": 226,
+      "unnamed_node_count": 38,
+      "utf8_bytes": 141
+    },
+    {
+      "allocation_count": 3,
+      "allocation_kinds": {
+        "function_expression": 1,
+        "object": 2
+      },
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 1,
+        "member_expression": 3
+      },
+      "call_expression_count": 4,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression"
+      ],
+      "dynamic_boundary_total": 1,
+      "enclosing_region_ids": [
+        "statement_block:4973:2160:4973:4057",
+        "arrow_function:4973:2156:4973:4057",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 3680,
+      "end_line": 4973,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4973,
+          3539
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 5,
+      "named_node_count": 57,
+      "nested_function_count": 1,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 4,
+        "assignment_expression": 1,
+        "binary_expression": 2,
+        "call_expression": 4,
+        "expression_statement": 1,
+        "formal_parameters": 2,
+        "function_declaration": 1,
+        "function_expression": 1,
+        "identifier": 14,
+        "member_expression": 5,
+        "number": 1,
+        "object": 2,
+        "pair": 1,
+        "parenthesized_expression": 1,
+        "property_identifier": 6,
+        "required_parameter": 3,
+        "return_statement": 2,
+        "statement_block": 2,
+        "string": 1,
+        "unary_expression": 1,
+        "variable_declaration": 1,
+        "variable_declarator": 1
+      },
+      "region_id": "function_declaration:4973:3527:4973:3680",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0085,
+        "loader_optimize": 0.0047
+      },
+      "samples": {
+        "loader_default": 221,
+        "loader_optimize": 0
+      },
+      "start_column": 3527,
+      "start_line": 4973,
+      "subscript_expression_count": 0,
+      "total_node_count": 102,
+      "total_samples": 221,
+      "unnamed_node_count": 45,
+      "utf8_bytes": 153
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 1
+      },
+      "call_expression_count": 1,
+      "clean": true,
+      "dynamic_boundaries": {
+        "assignment_expression": 2,
+        "finally_clause": 1,
+        "try_statement": 1
+      },
+      "dynamic_boundary_flags": [
+        "assignment_expression",
+        "finally_clause",
+        "try_statement"
+      ],
+      "dynamic_boundary_total": 4,
+      "enclosing_region_ids": [
+        "statement_block:4997:1384:5189:1832",
+        "function_expression:4997:1373:5189:1832",
+        "statement_block:4997:1309:5189:1925",
+        "arrow_function:4997:1298:5189:1925",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 12790,
+      "end_line": 5167,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5167,
+          12735
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 0,
+      "named_node_count": 32,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 1,
+        "assignment_expression": 2,
+        "call_expression": 1,
+        "expression_statement": 2,
+        "finally_clause": 1,
+        "formal_parameters": 1,
+        "function_expression": 1,
+        "identifier": 11,
+        "number": 1,
+        "required_parameter": 3,
+        "return_statement": 1,
+        "statement_block": 3,
+        "try_statement": 1,
+        "unary_expression": 1,
+        "variable_declaration": 1,
+        "variable_declarator": 1
+      },
+      "region_id": "function_expression:5167:12727:5167:12790",
+      "region_kind": "function_expression",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0084,
+        "loader_optimize": 0.0047
+      },
+      "samples": {
+        "loader_default": 218,
+        "loader_optimize": 0
+      },
+      "start_column": 12727,
+      "start_line": 5167,
+      "subscript_expression_count": 0,
+      "total_node_count": 56,
+      "total_samples": 218,
+      "unnamed_node_count": 24,
+      "utf8_bytes": 63
+    },
+    {
+      "allocation_count": 1,
+      "allocation_kinds": {
+        "object": 1
+      },
+      "builtin_operation_total": 1,
+      "builtin_operations": {
+        "JSON.stringify": 1
+      },
+      "call_callee_kinds": {
+        "identifier": 1,
+        "member_expression": 2
+      },
+      "call_expression_count": 3,
+      "clean": true,
+      "dynamic_boundaries": {},
+      "dynamic_boundary_flags": [],
+      "dynamic_boundary_total": 0,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 24219,
+      "end_line": 522,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          522,
+          24076
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 3,
+      "named_node_count": 44,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 3,
+        "call_expression": 3,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 10,
+        "member_expression": 3,
+        "number": 2,
+        "object": 1,
+        "pair": 5,
+        "property_identifier": 8,
+        "required_parameter": 3,
+        "return_statement": 1,
+        "statement_block": 1,
+        "unary_expression": 2
+      },
+      "region_id": "function_declaration:522:24065:522:24219",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0062,
+        "loader_optimize": 0.0035
+      },
+      "samples": {
+        "loader_default": 162,
+        "loader_optimize": 0
+      },
+      "start_column": 24065,
+      "start_line": 522,
+      "subscript_expression_count": 0,
+      "total_node_count": 74,
+      "total_samples": 162,
+      "unnamed_node_count": 30,
+      "utf8_bytes": 154
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "identifier": 2,
+        "member_expression": 6
+      },
+      "call_expression_count": 8,
+      "clean": true,
+      "dynamic_boundaries": {
+        "arguments_reference": 3,
+        "assignment_expression": 7,
+        "computed_member_access": 11,
+        "update_expression": 2
+      },
+      "dynamic_boundary_flags": [
+        "arguments_reference",
+        "assignment_expression",
+        "computed_member_access",
+        "update_expression"
+      ],
+      "dynamic_boundary_total": 23,
+      "enclosing_region_ids": [
+        "statement_block:5306:6166:5306:6928",
+        "function_declaration:5306:6139:5306:6928",
+        "statement_block:5305:6983:5306:24101",
+        "function_expression:5305:6972:5306:24101",
+        "statement_block:5305:6942:5306:24103",
+        "arrow_function:5305:6938:5306:24103",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 6927,
+      "end_line": 5306,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5306,
+          6463
+        ]
+      ],
+      "loop_count": 2,
+      "loop_kinds": {
+        "for_statement": 2
+      },
+      "max_loop_nesting": 1,
+      "member_expression_count": 12,
+      "named_node_count": 191,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 8,
+        "assignment_expression": 7,
+        "binary_expression": 15,
+        "call_expression": 8,
+        "else_clause": 1,
+        "expression_statement": 4,
+        "for_statement": 2,
+        "formal_parameters": 1,
+        "function_expression": 1,
+        "identifier": 57,
+        "if_statement": 2,
+        "member_expression": 12,
+        "null": 2,
+        "number": 14,
+        "parenthesized_expression": 2,
+        "property_identifier": 12,
+        "return_statement": 1,
+        "sequence_expression": 4,
+        "statement_block": 3,
+        "string": 4,
+        "string_fragment": 4,
+        "subscript_expression": 11,
+        "ternary_expression": 4,
+        "this": 1,
+        "unary_expression": 1,
+        "update_expression": 2,
+        "variable_declaration": 4,
+        "variable_declarator": 4
+      },
+      "region_id": "function_expression:5306:6455:5306:6927",
+      "region_kind": "function_expression",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0057,
+        "loader_optimize": 0.0032
+      },
+      "samples": {
+        "loader_default": 148,
+        "loader_optimize": 0
+      },
+      "start_column": 6455,
+      "start_line": 5306,
+      "subscript_expression_count": 11,
+      "total_node_count": 331,
+      "total_samples": 148,
+      "unnamed_node_count": 140,
+      "utf8_bytes": 472
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 1,
+      "builtin_operations": {
+        "Math.ceil": 1
+      },
+      "call_callee_kinds": {
+        "identifier": 1,
+        "member_expression": 2
+      },
+      "call_expression_count": 3,
+      "clean": true,
+      "dynamic_boundaries": {},
+      "dynamic_boundary_flags": [],
+      "dynamic_boundary_total": 0,
+      "enclosing_region_ids": [
+        "program:1:1:7964:1"
+      ],
+      "end_column": 37044,
+      "end_line": 5728,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          5728,
+          36977
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 2,
+      "named_node_count": 38,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 3,
+        "binary_expression": 2,
+        "call_expression": 3,
+        "formal_parameters": 1,
+        "function_declaration": 1,
+        "identifier": 14,
+        "lexical_declaration": 1,
+        "member_expression": 2,
+        "number": 1,
+        "property_identifier": 2,
+        "required_parameter": 2,
+        "return_statement": 1,
+        "statement_block": 1,
+        "string": 1,
+        "ternary_expression": 1,
+        "variable_declarator": 2
+      },
+      "region_id": "function_declaration:5728:36965:5728:37044",
+      "region_kind": "function_declaration",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0056,
+        "loader_optimize": 0.0031
+      },
+      "samples": {
+        "loader_default": 146,
+        "loader_optimize": 0
+      },
+      "start_column": 36965,
+      "start_line": 5728,
+      "subscript_expression_count": 0,
+      "total_node_count": 65,
+      "total_samples": 146,
+      "unnamed_node_count": 27,
+      "utf8_bytes": 79
+    },
+    {
+      "allocation_count": 0,
+      "allocation_kinds": {},
+      "builtin_operation_total": 0,
+      "builtin_operations": {},
+      "call_callee_kinds": {
+        "subscript_expression": 1
+      },
+      "call_expression_count": 1,
+      "clean": true,
+      "dynamic_boundaries": {
+        "computed_member_access": 2
+      },
+      "dynamic_boundary_flags": [
+        "computed_member_access"
+      ],
+      "dynamic_boundary_total": 2,
+      "enclosing_region_ids": [
+        "class:4967:26154:4968:7661",
+        "statement_block:4967:20275:4968:35690",
+        "arrow_function:4967:20264:4968:35690",
+        "program:1:1:7964:1"
+      ],
+      "end_column": 3761,
+      "end_line": 4968,
+      "evidence_complete": true,
+      "hotspot_position_count": 1,
+      "hotspot_positions": [
+        [
+          4968,
+          3717
+        ]
+      ],
+      "loop_count": 0,
+      "loop_kinds": {},
+      "max_loop_nesting": 0,
+      "member_expression_count": 2,
+      "named_node_count": 20,
+      "nested_function_count": 0,
+      "new_expression_count": 0,
+      "node_kinds": {
+        "arguments": 1,
+        "call_expression": 1,
+        "expression_statement": 1,
+        "formal_parameters": 1,
+        "identifier": 4,
+        "member_expression": 2,
+        "method_definition": 1,
+        "property_identifier": 3,
+        "required_parameter": 1,
+        "statement_block": 1,
+        "subscript_expression": 2,
+        "this": 2
+      },
+      "region_id": "method_definition:4968:3704:4968:3761",
+      "region_kind": "method_definition",
+      "sample_share_of_app_js": {
+        "loader_default": 0.0051,
+        "loader_optimize": 0.0028
+      },
+      "samples": {
+        "loader_default": 133,
+        "loader_optimize": 0
+      },
+      "start_column": 3704,
+      "start_line": 4968,
+      "subscript_expression_count": 2,
+      "total_node_count": 33,
+      "total_samples": 133,
+      "unnamed_node_count": 13,
+      "utf8_bytes": 57
+    }
+  ],
+  "schema": "ozma-js-j12-hotspots-report/1",
+  "scope": "Static read-only J12 hotspot structure aggregation. No application change, no code execution and no timing claim",
+  "top_hotspots": [
+    {
+      "byte_offset": 5013466,
+      "clean": true,
+      "column": 7539,
+      "enclosing_region_ids": [
+        "function_expression:4948:7531:4948:8495",
+        "statement_block:4936:50666:4948:12667",
+        "function_expression:4936:50656:4948:12667",
+        "statement_block:4936:50604:4948:12671",
+        "arrow_function:4936:50594:4948:12671",
+        "program:1:1:7964:1"
+      ],
+      "line": 4948,
+      "line_utf16_units": 24692,
+      "line_utf8_bytes": 24692,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 7539,
+      "node_start_line": 4948,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:4948:7531:4948:8495",
+      "rank": 1,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.6166,
+        "loader_optimize": 0.3434
+      },
+      "samples": {
+        "loader_default": 8342,
+        "loader_optimize": 7731
+      },
+      "segments_present": {
+        "loader_default": 95,
+        "loader_optimize": 136
+      },
+      "total_samples": 16073,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6260814,
+      "clean": true,
+      "column": 47651,
+      "enclosing_region_ids": [
+        "function_expression:4968:47643:4968:47818",
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "line": 4968,
+      "line_utf16_units": 67152,
+      "line_utf8_bytes": 67152,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 47651,
+      "node_start_line": 4968,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:4968:47643:4968:47818",
+      "rank": 2,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.2866,
+        "loader_optimize": 0.1597
+      },
+      "samples": {
+        "loader_default": 459,
+        "loader_optimize": 7013
+      },
+      "segments_present": {
+        "loader_default": 67,
+        "loader_optimize": 109
+      },
+      "total_samples": 7472,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7969549,
+      "clean": true,
+      "column": 12981,
+      "enclosing_region_ids": [
+        "function_declaration:5317:12969:5317:13447",
+        "program:1:1:7964:1"
+      ],
+      "line": 5317,
+      "line_utf16_units": 14399,
+      "line_utf8_bytes": 14399,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 12981,
+      "node_start_line": 5317,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5317:12969:5317:13447",
+      "rank": 3,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.1211,
+        "loader_optimize": 0.0674
+      },
+      "samples": {
+        "loader_default": 1141,
+        "loader_optimize": 2015
+      },
+      "segments_present": {
+        "loader_default": 88,
+        "loader_optimize": 119
+      },
+      "total_samples": 3156,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7710937,
+      "clean": true,
+      "column": 1785,
+      "enclosing_region_ids": [
+        "function_declaration:5288:1773:5288:1902",
+        "program:1:1:7964:1"
+      ],
+      "line": 5288,
+      "line_utf16_units": 11509,
+      "line_utf8_bytes": 11509,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 1785,
+      "node_start_line": 5288,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5288:1773:5288:1902",
+      "rank": 4,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.121,
+        "loader_optimize": 0.0674
+      },
+      "samples": {
+        "loader_default": 1499,
+        "loader_optimize": 1656
+      },
+      "segments_present": {
+        "loader_default": 88,
+        "loader_optimize": 126
+      },
+      "total_samples": 3155,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7971430,
+      "clean": true,
+      "column": 462,
+      "enclosing_region_ids": [
+        "method_definition:5318:459:5320:36",
+        "class:5318:148:5320:37",
+        "program:1:1:7964:1"
+      ],
+      "line": 5318,
+      "line_utf16_units": 796,
+      "line_utf8_bytes": 796,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 462,
+      "node_start_line": 5318,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:5318:459:5320:36",
+      "rank": 5,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0869,
+        "loader_optimize": 0.0484
+      },
+      "samples": {
+        "loader_default": 372,
+        "loader_optimize": 1894
+      },
+      "segments_present": {
+        "loader_default": 75,
+        "loader_optimize": 124
+      },
+      "total_samples": 2266,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 5059847,
+      "clean": true,
+      "column": 7082,
+      "enclosing_region_ids": [
+        "method_definition:4954:7078:4954:7278",
+        "class_declaration:4954:6733:4954:7279",
+        "statement_block:4954:6647:4954:9518",
+        "function_declaration:4954:6620:4954:9518",
+        "statement_block:4954:230:4957:3634",
+        "arrow_function:4954:219:4957:3634",
+        "program:1:1:7964:1"
+      ],
+      "line": 4954,
+      "line_utf16_units": 13148,
+      "line_utf8_bytes": 13148,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 7082,
+      "node_start_line": 4954,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4954:7078:4954:7278",
+      "rank": 6,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.074,
+        "loader_optimize": 0.0412
+      },
+      "samples": {
+        "loader_default": 835,
+        "loader_optimize": 1095
+      },
+      "segments_present": {
+        "loader_default": 87,
+        "loader_optimize": 120
+      },
+      "total_samples": 1930,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6259405,
+      "clean": true,
+      "column": 46242,
+      "enclosing_region_ids": [
+        "function_expression:4968:46234:4968:46589",
+        "statement_block:4968:45341:4968:49446",
+        "arrow_function:4968:45337:4968:49446",
+        "program:1:1:7964:1"
+      ],
+      "line": 4968,
+      "line_utf16_units": 67152,
+      "line_utf8_bytes": 67152,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 46242,
+      "node_start_line": 4968,
+      "on_node_start": true,
+      "primary_region_id": "function_expression:4968:46234:4968:46589",
+      "rank": 7,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0621,
+        "loader_optimize": 0.0346
+      },
+      "samples": {
+        "loader_default": 533,
+        "loader_optimize": 1086
+      },
+      "segments_present": {
+        "loader_default": 80,
+        "loader_optimize": 119
+      },
+      "total_samples": 1619,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 6144057,
+      "clean": true,
+      "column": 162287,
+      "enclosing_region_ids": [
+        "method_definition:4965:162275:4965:162463",
+        "class:4965:161893:4965:190384",
+        "statement_block:4965:157731:4965:190941",
+        "arrow_function:4965:157720:4965:190941",
+        "program:1:1:7964:1"
+      ],
+      "line": 4965,
+      "line_utf16_units": 203437,
+      "line_utf8_bytes": 203437,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 162287,
+      "node_start_line": 4965,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:4965:162275:4965:162463",
+      "rank": 8,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0513,
+        "loader_optimize": 0.0286
+      },
+      "samples": {
+        "loader_default": 445,
+        "loader_optimize": 893
+      },
+      "segments_present": {
+        "loader_default": 70,
+        "loader_optimize": 119
+      },
+      "total_samples": 1338,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 3999833,
+      "clean": true,
+      "column": 13434,
+      "enclosing_region_ids": [
+        "method_definition:2968:13425:2968:14200",
+        "class:2968:10458:2978:1252",
+        "statement_block:2968:9369:2978:1584",
+        "arrow_function:2968:9365:2978:1584",
+        "program:1:1:7964:1"
+      ],
+      "line": 2968,
+      "line_utf16_units": 17162,
+      "line_utf8_bytes": 17162,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 13434,
+      "node_start_line": 2968,
+      "on_node_start": true,
+      "primary_region_id": "method_definition:2968:13425:2968:14200",
+      "rank": 9,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0509,
+        "loader_optimize": 0.0283
+      },
+      "samples": {
+        "loader_default": 402,
+        "loader_optimize": 924
+      },
+      "segments_present": {
+        "loader_default": 95,
+        "loader_optimize": 136
+      },
+      "total_samples": 1326,
+      "utf16_byte_delta": 0
+    },
+    {
+      "byte_offset": 7716038,
+      "clean": true,
+      "column": 6886,
+      "enclosing_region_ids": [
+        "function_declaration:5288:6875:5288:7316",
+        "program:1:1:7964:1"
+      ],
+      "line": 5288,
+      "line_utf16_units": 11509,
+      "line_utf8_bytes": 11509,
+      "named_node_kind": "formal_parameters",
+      "node_kind": "unnamed_token",
+      "node_named": false,
+      "node_start_column": 6886,
+      "node_start_line": 5288,
+      "on_node_start": true,
+      "primary_region_id": "function_declaration:5288:6875:5288:7316",
+      "rank": 10,
+      "repeated_across_segments": {
+        "loader_default": true,
+        "loader_optimize": true
+      },
+      "sample_share_of_app_js": {
+        "loader_default": 0.0454,
+        "loader_optimize": 0.0253
+      },
+      "samples": {
+        "loader_default": 554,
+        "loader_optimize": 629
+      },
+      "segments_present": {
+        "loader_default": 90,
+        "loader_optimize": 122
+      },
+      "total_samples": 1183,
+      "utf16_byte_delta": 0
+    }
+  ]
+}

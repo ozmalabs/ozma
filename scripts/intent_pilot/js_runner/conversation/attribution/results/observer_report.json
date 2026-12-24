@@ -1,0 +1,360 @@
+{
+  "artifacts": {
+    "fixture": "tests/fixtures/caller_accuracy/",
+    "observer": "observer.cjs",
+    "report": "results/observer_report.json",
+    "runner": "tests/test_observer.py"
+  },
+  "fixture_caller_accuracy": {
+    "baseline_exit_status": 0,
+    "baseline_stdout_sha256": "8818bea862116d10d3ee898c2011b47d3c0cd0f3d52d0de262e6f16a575b8f13",
+    "checks": {
+      "fixture_app_calls": 2,
+      "fixture_index_basename_calls": 2,
+      "fixture_other_calls": 2,
+      "observer_inert_with_attribution_only": true,
+      "observer_inert_with_stats_only": true,
+      "observer_inert_without_stats_and_attribution": true,
+      "observer_preserved_dispatch_stats": true
+    },
+    "dispatch_aggregate": {
+      "direct_basename_calls": 1,
+      "direct_dirname_calls": 1,
+      "direct_entry_calls": 2,
+      "fallback_calls": 0,
+      "native_calls": 6,
+      "peak_scratch_bytes": 36
+    },
+    "dispatch_only_stats": {
+      "direct_basename_calls": 1,
+      "direct_dirname_calls": 1,
+      "direct_entry_calls": 2,
+      "fallback_calls": 0,
+      "native_calls": 6,
+      "peak_scratch_bytes": 36
+    },
+    "dispatch_stats_lines": [
+      {
+        "direct_basename_calls": 1,
+        "direct_dirname_calls": 1,
+        "direct_entry_calls": 2,
+        "fallback_calls": 0,
+        "native_calls": 6,
+        "peak_scratch_bytes": 36
+      }
+    ],
+    "observer_aggregate": {
+      "dispatch_probe_calls": 6,
+      "immediate_app_js_calls": 2,
+      "immediate_index_js_calls": 2,
+      "immediate_other_calls": 2,
+      "immediate_unknown_calls": 0,
+      "non_dispatch_get_call_sites_calls": 0,
+      "observed_get_call_sites_calls": 6
+    },
+    "observer_stats_lines": [
+      {
+        "dispatch_probe_calls": 6,
+        "immediate_app_js_calls": 2,
+        "immediate_index_js_calls": 2,
+        "immediate_other_calls": 2,
+        "immediate_unknown_calls": 0,
+        "non_dispatch_get_call_sites_calls": 0,
+        "observed_get_call_sites_calls": 6
+      }
+    ]
+  },
+  "limits": [
+    "Separate diagnostic only, confined to conversation/attribution; dispatch, host, package and sibling files were not edited.",
+    "observer.cjs is loaded before dispatch/preload.cjs via --require and only wraps node:util.getCallSites when OZMA_JS_STATS=1 and OZMA_JS_ATTRIBUTION=1.",
+    "Immediate caller classification is index.js (the configured absolute entry whose basename is index.js), sibling app.js, or other; unknown is counted separately if the immediate frame has no scriptName.",
+    "The wrapper requests one extra frame in the same single original getCallSites call and slices off only its own frame, preserving dispatch frame indices and not making extra getCallSites, path or application calls.",
+    "Only integer counters are retained/printed at normal exit; no per-call stack, frame, argument or path is stored or emitted.",
+    "Copilot 1.0.63 --version/--help and the synthetic prompt each produced multiple stats lines because the application launched another ozma-js process with the same argv; aggregates sum sanitized counters across observed normal-exit processes.",
+    "Network denial is enforced only by the disposable unshare -Urn namespace with loopback up; it is not a production sandbox claim.",
+    "The synthetic provider is deterministic, loopback-only Anthropic Messages format; no real inference, GitHub login, token or provider credential was used.",
+    "No interactive TUI, tools, edits, multi-turn conversation or real provider was exercised.",
+    "Results are one Linux x86-64 sample against pinned 1.0.63; they do not establish update compatibility or performance."
+  ],
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "package": {
+    "commit": "c440c72e8c",
+    "files": {
+      "app.js": {
+        "bytes": 9904363,
+        "sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03"
+      },
+      "index.js": {
+        "bytes": 16030,
+        "sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d"
+      },
+      "npm-loader.js": {
+        "bytes": 1310,
+        "sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b"
+      }
+    },
+    "hashes_after": {
+      "app.js": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+      "index.js": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+      "npm-loader.js": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+      "package.json": "0891333133e93d0f81dead37b6d07ae9117c13bbdcc3670478e2e9c325d4e661"
+    },
+    "hashes_before": {
+      "app.js": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03",
+      "index.js": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d",
+      "npm-loader.js": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+      "package.json": "0891333133e93d0f81dead37b6d07ae9117c13bbdcc3670478e2e9c325d4e661"
+    },
+    "name": "@github/copilot",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "provider_prompt": {
+    "cli": {
+      "exit_status": 0,
+      "login_prompt_seen": false,
+      "reply_ok_seen": true,
+      "stderr_without_stats_sha256": "eb1b81b4c9577da4701e8e2fdb23145c667d581a3c6848015a1fe013d255b94d",
+      "stdout_sha256": "586cba78dd0cf4b8ef8f078201b85f4a875bc1c419df0a01001810db2f68c841"
+    },
+    "credentials": {
+      "github_token_env_present": false,
+      "provider_api_key_env_present": false,
+      "provider_bearer_token_env_present": false,
+      "request_auth_headers": []
+    },
+    "dispatch_aggregate": {
+      "direct_basename_calls": 16,
+      "direct_dirname_calls": 1,
+      "direct_entry_calls": 17,
+      "fallback_calls": 0,
+      "native_calls": 44,
+      "peak_scratch_bytes": 188
+    },
+    "dispatch_stats_lines": [
+      {
+        "direct_basename_calls": 16,
+        "direct_dirname_calls": 1,
+        "direct_entry_calls": 17,
+        "fallback_calls": 0,
+        "native_calls": 44,
+        "peak_scratch_bytes": 188
+      }
+    ],
+    "disposable_cleaned": true,
+    "listen_address": "127.0.0.1",
+    "mode": "noninteractive -p prompt through official index.js",
+    "model": "claude-sonnet-4.6",
+    "observer_aggregate": {
+      "dispatch_probe_calls": 44,
+      "immediate_app_js_calls": 18,
+      "immediate_index_js_calls": 17,
+      "immediate_other_calls": 9,
+      "immediate_unknown_calls": 0,
+      "non_dispatch_get_call_sites_calls": 0,
+      "observed_get_call_sites_calls": 44
+    },
+    "observer_stats_lines": [
+      {
+        "dispatch_probe_calls": 44,
+        "immediate_app_js_calls": 18,
+        "immediate_index_js_calls": 17,
+        "immediate_other_calls": 9,
+        "immediate_unknown_calls": 0,
+        "non_dispatch_get_call_sites_calls": 0,
+        "observed_get_call_sites_calls": 44
+      }
+    ],
+    "offline_mode": true,
+    "proc_proof": {
+      "all_exe_hashes_match_ozma_js": true,
+      "all_executables_same_as_ozma_js": true,
+      "entry_script_basenames": [
+        "index.js"
+      ],
+      "libnode_mapped": true,
+      "native_copilot_mappings": 0,
+      "ozma_js_sha256": "de9338f1909a9a6e142512913c3134570e93d8a9ff4c9481cf49611a0243e928",
+      "process_count": 1,
+      "sample_while_model_waiting": true
+    },
+    "provider_type": "anthropic",
+    "server_requests": [
+      {
+        "auth_headers": [],
+        "bytes": 53308,
+        "messages": 1,
+        "method": "POST",
+        "model": "claude-sonnet-4.6",
+        "path": "/v1/messages",
+        "stream": true
+      }
+    ],
+    "stats_line_count": 1,
+    "trusted_folder_persisted": false,
+    "workdir_unchanged": true
+  },
+  "real_help_version": {
+    "--help": {
+      "baseline_exit_status": 0,
+      "baseline_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "baseline_stdout_sha256": "1d5f4d3d9d5b6f7007b6d8e4881f2e7eb079f90a533c9cf13b556bc994cf3f30",
+      "dispatch_aggregate": {
+        "direct_basename_calls": 12,
+        "direct_dirname_calls": 2,
+        "direct_entry_calls": 14,
+        "fallback_calls": 0,
+        "native_calls": 31,
+        "peak_scratch_bytes": 368
+      },
+      "dispatch_stats_lines": [
+        {
+          "direct_basename_calls": 6,
+          "direct_dirname_calls": 1,
+          "direct_entry_calls": 7,
+          "fallback_calls": 0,
+          "native_calls": 23,
+          "peak_scratch_bytes": 184
+        },
+        {
+          "direct_basename_calls": 6,
+          "direct_dirname_calls": 1,
+          "direct_entry_calls": 7,
+          "fallback_calls": 0,
+          "native_calls": 8,
+          "peak_scratch_bytes": 184
+        }
+      ],
+      "index_js_matches_dispatch_direct_entry": true,
+      "observer_aggregate": {
+        "dispatch_probe_calls": 31,
+        "immediate_app_js_calls": 7,
+        "immediate_index_js_calls": 14,
+        "immediate_other_calls": 10,
+        "immediate_unknown_calls": 0,
+        "non_dispatch_get_call_sites_calls": 0,
+        "observed_get_call_sites_calls": 31
+      },
+      "observer_exit_status": 0,
+      "observer_stats_lines": [
+        {
+          "dispatch_probe_calls": 23,
+          "immediate_app_js_calls": 7,
+          "immediate_index_js_calls": 7,
+          "immediate_other_calls": 9,
+          "immediate_unknown_calls": 0,
+          "non_dispatch_get_call_sites_calls": 0,
+          "observed_get_call_sites_calls": 23
+        },
+        {
+          "dispatch_probe_calls": 8,
+          "immediate_app_js_calls": 0,
+          "immediate_index_js_calls": 7,
+          "immediate_other_calls": 1,
+          "immediate_unknown_calls": 0,
+          "non_dispatch_get_call_sites_calls": 0,
+          "observed_get_call_sites_calls": 8
+        }
+      ],
+      "observer_stdout_sha256": "1d5f4d3d9d5b6f7007b6d8e4881f2e7eb079f90a533c9cf13b556bc994cf3f30",
+      "stats_line_count": 2,
+      "stderr_identical_after_removing_stats": true,
+      "stdout_identical_to_baseline": true
+    },
+    "--version": {
+      "baseline_exit_status": 0,
+      "baseline_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "baseline_stdout_sha256": "5d8d141ad2320cbe220ca8aef874cb9aa45a5924c1ddcf28c97aa7f31c3181aa",
+      "dispatch_aggregate": {
+        "direct_basename_calls": 12,
+        "direct_dirname_calls": 2,
+        "direct_entry_calls": 14,
+        "fallback_calls": 0,
+        "native_calls": 31,
+        "peak_scratch_bytes": 368
+      },
+      "dispatch_stats_lines": [
+        {
+          "direct_basename_calls": 6,
+          "direct_dirname_calls": 1,
+          "direct_entry_calls": 7,
+          "fallback_calls": 0,
+          "native_calls": 23,
+          "peak_scratch_bytes": 184
+        },
+        {
+          "direct_basename_calls": 6,
+          "direct_dirname_calls": 1,
+          "direct_entry_calls": 7,
+          "fallback_calls": 0,
+          "native_calls": 8,
+          "peak_scratch_bytes": 184
+        }
+      ],
+      "index_js_matches_dispatch_direct_entry": true,
+      "observer_aggregate": {
+        "dispatch_probe_calls": 31,
+        "immediate_app_js_calls": 7,
+        "immediate_index_js_calls": 14,
+        "immediate_other_calls": 10,
+        "immediate_unknown_calls": 0,
+        "non_dispatch_get_call_sites_calls": 0,
+        "observed_get_call_sites_calls": 31
+      },
+      "observer_exit_status": 0,
+      "observer_stats_lines": [
+        {
+          "dispatch_probe_calls": 23,
+          "immediate_app_js_calls": 7,
+          "immediate_index_js_calls": 7,
+          "immediate_other_calls": 9,
+          "immediate_unknown_calls": 0,
+          "non_dispatch_get_call_sites_calls": 0,
+          "observed_get_call_sites_calls": 23
+        },
+        {
+          "dispatch_probe_calls": 8,
+          "immediate_app_js_calls": 0,
+          "immediate_index_js_calls": 7,
+          "immediate_other_calls": 1,
+          "immediate_unknown_calls": 0,
+          "non_dispatch_get_call_sites_calls": 0,
+          "observed_get_call_sites_calls": 8
+        }
+      ],
+      "observer_stdout_sha256": "5d8d141ad2320cbe220ca8aef874cb9aa45a5924c1ddcf28c97aa7f31c3181aa",
+      "stats_line_count": 2,
+      "stderr_identical_after_removing_stats": true,
+      "stdout_identical_to_baseline": true
+    }
+  },
+  "requirements": {
+    "account_free_disposable_unshare_urn": true,
+    "fixture_caller_accuracy_verified": true,
+    "no_app_source_copied_or_altered": true,
+    "no_credentials_accessed": true,
+    "no_edits_outside_attribution": true,
+    "no_extra_induced_calls": true,
+    "no_retained_stacks_or_paths_in_counters": true,
+    "observer_loaded_before_dispatch_via_require": true,
+    "only_uses_existing_getCallSites_samples": true,
+    "real_pinned_1_0_63_help_version_stdout_unchanged": true,
+    "real_pinned_1_0_63_help_version_verified": true,
+    "sanitized_counts_only": true,
+    "synthetic_local_provider_prompt_verified": true
+  },
+  "scope": "Conversation/attribution only; separate preload observer loaded before dispatch/preload.cjs; no edits to dispatch, host, package or sibling files; no copied application source and no credentials.",
+  "task": "J11 diagnostic getCallSites observer for immediate path caller attribution"
+}

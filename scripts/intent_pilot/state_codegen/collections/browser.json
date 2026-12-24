@@ -1,0 +1,128 @@
+{
+  "chromium": {
+    "products": {
+      "batch16": {
+        "callbacks": 3072,
+        "crossings": 192,
+        "ms": 547.771,
+        "sha256": "42e53b2f3c0e12a7e5e1688998f7caf7921041218ee5941b4499b3e631051464",
+        "views": 512
+      },
+      "batch64": {
+        "callbacks": 3072,
+        "crossings": 48,
+        "ms": 425.44,
+        "sha256": "42e53b2f3c0e12a7e5e1688998f7caf7921041218ee5941b4499b3e631051464",
+        "views": 512
+      },
+      "local": {
+        "callbacks": 3072,
+        "crossings": 0,
+        "ms": 99.382,
+        "sha256": "42e53b2f3c0e12a7e5e1688998f7caf7921041218ee5941b4499b3e631051464",
+        "views": 512
+      },
+      "packed64": {
+        "callbacks": 3072,
+        "crossings": 48,
+        "ms": 132.139,
+        "sha256": "42e53b2f3c0e12a7e5e1688998f7caf7921041218ee5941b4499b3e631051464",
+        "views": 512
+      }
+    },
+    "queue": {
+      "batch16": {
+        "callbacks": 3072,
+        "crossings": 192,
+        "ms": 500.707,
+        "sha256": "f480bfc37b1438311f48a7d1829e250ca2c929026cfd57bbb7fbe2fb3cbb56a2",
+        "views": 512
+      },
+      "batch64": {
+        "callbacks": 3072,
+        "crossings": 48,
+        "ms": 397.265,
+        "sha256": "f480bfc37b1438311f48a7d1829e250ca2c929026cfd57bbb7fbe2fb3cbb56a2",
+        "views": 512
+      },
+      "local": {
+        "callbacks": 3072,
+        "crossings": 0,
+        "ms": 91.426,
+        "sha256": "f480bfc37b1438311f48a7d1829e250ca2c929026cfd57bbb7fbe2fb3cbb56a2",
+        "views": 512
+      },
+      "packed64": {
+        "callbacks": 3072,
+        "crossings": 48,
+        "ms": 132.403,
+        "sha256": "f480bfc37b1438311f48a7d1829e250ca2c929026cfd57bbb7fbe2fb3cbb56a2",
+        "views": 512
+      }
+    },
+    "version": "145.0.7632.6"
+  },
+  "firefox": {
+    "products": {
+      "batch16": {
+        "callbacks": 3072,
+        "crossings": 192,
+        "ms": 832.526,
+        "sha256": "42e53b2f3c0e12a7e5e1688998f7caf7921041218ee5941b4499b3e631051464",
+        "views": 512
+      },
+      "batch64": {
+        "callbacks": 3072,
+        "crossings": 48,
+        "ms": 603.228,
+        "sha256": "42e53b2f3c0e12a7e5e1688998f7caf7921041218ee5941b4499b3e631051464",
+        "views": 512
+      },
+      "local": {
+        "callbacks": 3072,
+        "crossings": 0,
+        "ms": 104.768,
+        "sha256": "42e53b2f3c0e12a7e5e1688998f7caf7921041218ee5941b4499b3e631051464",
+        "views": 512
+      },
+      "packed64": {
+        "callbacks": 3072,
+        "crossings": 48,
+        "ms": 274.481,
+        "sha256": "42e53b2f3c0e12a7e5e1688998f7caf7921041218ee5941b4499b3e631051464",
+        "views": 512
+      }
+    },
+    "queue": {
+      "batch16": {
+        "callbacks": 3072,
+        "crossings": 192,
+        "ms": 868.257,
+        "sha256": "f480bfc37b1438311f48a7d1829e250ca2c929026cfd57bbb7fbe2fb3cbb56a2",
+        "views": 512
+      },
+      "batch64": {
+        "callbacks": 3072,
+        "crossings": 48,
+        "ms": 637.245,
+        "sha256": "f480bfc37b1438311f48a7d1829e250ca2c929026cfd57bbb7fbe2fb3cbb56a2",
+        "views": 512
+      },
+      "local": {
+        "callbacks": 3072,
+        "crossings": 0,
+        "ms": 109.926,
+        "sha256": "f480bfc37b1438311f48a7d1829e250ca2c929026cfd57bbb7fbe2fb3cbb56a2",
+        "views": 512
+      },
+      "packed64": {
+        "callbacks": 3072,
+        "crossings": 48,
+        "ms": 298.99,
+        "sha256": "f480bfc37b1438311f48a7d1829e250ca2c929026cfd57bbb7fbe2fb3cbb56a2",
+        "views": 512
+      }
+    },
+    "version": "146.0.1"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "index": {
+    "pin": "sha256:707adc363a7ecd2434be4f1068ddf2b378e9128e8660cf87c079da330fa3fb05",
+    "schema": "ozagia.js-component/2",
+    "extractor": "2f434f352630f6a18f07508fc864b47b759fb58eafc5ea9a71127dfc23686aaf",
+    "graph": "b38e5a2b2ac1e86181f56bf8052c898aed6fd1f27bacbd78306765e916b755c1"
+  },
+  "variant": "sha256:ea128d1f3f6e9a9d5fb010ee61beae45977f8567c6d1c1d925dc6d4f66194160",
+  "native_roundtrip": true,
+  "nodes": 545,
+  "edges": 591,
+  "bindings": 47,
+  "outcomes": {
+    "exact": "offline-candidate",
+    "formatted": "review-only",
+    "private_rename": "review-only",
+    "row_rename": "review-only",
+    "field": "engine",
+    "sink": "engine",
+    "lost_binding": "engine",
+    "callback": "engine",
+    "malformed": "engine",
+    "changed_css": "engine",
+    "stale_index": "engine",
+    "changed_pin": "engine",
+    "esbuild": "review-only"
+  },
+  "browser_digests_checked": true,
+  "live_access": false
+}

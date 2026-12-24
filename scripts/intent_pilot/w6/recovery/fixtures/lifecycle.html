@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>E2 lifecycle harness</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 1rem; }
+  #rows { min-height: 2rem; border: 1px solid #888; padding: 0.5rem; }
+  nav { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
+</style>
+</head>
+<body data-e2="recovery-harness">
+<h1>E2 lifecycle harness</h1>
+<p id="status" role="status">idle</p>
+<nav aria-label="Lifecycle controls">
+  <button id="load-a" type="button">Load A</button>
+  <button id="load-b" type="button">Load B</button>
+  <button id="switch-tenant" type="button">Switch tenant</button>
+  <button id="logout" type="button">Log out</button>
+  <button id="revoke" type="button">Revoke</button>
+  <button id="disable" type="button">Disable</button>
+</nav>
+<ul id="rows" aria-label="Messages" tabindex="0"></ul>
+<script>
+(() => {
+  "use strict";
+  const state = {
+    profile: "one",
+    tenant: "demo",
+    grant: "active",
+    disabled: false,
+    generation: 1,
+    nextTicket: 1,
+    rows: [],
+    cache: new Map(),
+    pending: new Set(),
+    selected: null,
+    lastReason: null,
+  };
+  const stats = { started: 0, painted: 0, droppedLate: 0, rejected: 0, denied: 0 };
+  const rowsEl = document.getElementById("rows");
+  const statusEl = document.getElementById("status");
+
+  function setCookies() {
+    const set = (name, value) => {
+      if (value === "") {
+        document.cookie = name + "=; Max-Age=0; Path=/; SameSite=Lax";
+      } else {
+        document.cookie = name + "=" + encodeURIComponent(value) + "; Path=/; SameSite=Lax";
+      }
+    };
+    set("e2_profile", state.profile);
+    set("e2_tenant", state.tenant);
+    set("e2_grant", state.grant);
+  }
+
+  function render() {
+    rowsEl.replaceChildren();
+    for (const row of state.rows) {
+      const li = document.createElement("li");
+      li.dataset.id = String(row.id);
+      li.dataset.revision = String(row.revision);
+      li.textContent = row.author + ": " + row.text;
+      rowsEl.appendChild(li);
+    }
+    statusEl.textContent = state.statusText || "idle";
+    window.__e2Lifecycle.statusText = statusEl.textContent;
+  }
+
+  function setStatus(text) {
+    state.statusText = text;
+    statusEl.textContent = text;
+  }
+
+  function clearScopedState() {
+    state.generation += 1;
+    state.rows = [];
+    state.cache.clear();
+    state.selected = null;
+    state.pending.clear();
+  }
+
+  function lifecycle(reason) {
+    if (reason === "switch-tenant") {
+      clearScopedState();
+      state.tenant = state.tenant === "demo" ? "other" : "demo";
+      state.profile = state.profile === "one" ? "one-other" : "one";
+      state.grant = "active";
+      state.disabled = false;
+      state.lastReason = reason;
+      setCookies();
+      setStatus("tenant-switched:" + state.profile + ":" + state.tenant);
+    } else if (reason === "logout") {
+      clearScopedState();
+      state.profile = "";
+      state.tenant = "";
+      state.grant = "logged-out";
+      state.disabled = false;
+      state.lastReason = reason;
+      setCookies();
+      setStatus("logged-out");
+    } else if (reason === "revoke") {
+      clearScopedState();
+      state.grant = "revoked";
+      state.disabled = false;
+      state.lastReason = reason;
+      setCookies();
+      setStatus("revoked");
+    } else if (reason === "disable") {
+      clearScopedState();
+      state.grant = "disabled";
+      state.disabled = true;
+      state.lastReason = reason;
+      setCookies();
+      setStatus("disabled");
+    }
+    render();
+  }
+
+  function outcome(ticket, data) {
+    if (
+      state.disabled ||
+      state.grant !== "active" ||
+      ticket.generation !== state.generation ||
+      ticket.profile !== state.profile ||
+      ticket.tenant !== state.tenant ||
+      !data || data.tenant !== state.tenant || data.channel !== ticket.channel ||
+      !Array.isArray(data.rows)
+    ) {
+      stats.droppedLate += 1;
+      return "dropped-stale-generation";
+    }
+    stats.painted += 1;
+    state.rows = data.rows.map((row) => ({
+      id: row.id, revision: row.revision, author: row.author, text: row.text,
+    }));
+    const key = state.profile + ":" + state.tenant + ":" + ticket.channel;
+    state.cache.set(key, state.rows.slice());
+    if (state.selected != null && !state.rows.some((r) => r.id === state.selected)) {
+      state.selected = null;
+    }
+    setStatus("loaded:" + ticket.channel + ":" + state.tenant + ":" + state.profile);
+    render();
+    return "painted";
+  }
+
+  function begin(channel) {
+    if (state.disabled || state.grant !== "active" || !state.profile || !state.tenant) {
+      stats.denied += 1;
+      setStatus("denied:" + state.grant);
+      return { denied: true };
+    }
+    const ticket = {
+      id: state.nextTicket++,
+      generation: state.generation,
+      profile: state.profile,
+      tenant: state.tenant,
+      channel,
+    };
+    state.pending.add(ticket.id);
+    stats.started += 1;
+    setStatus("loading:" + channel);
+    render();
+    const url = "/e2/api/history?channel=" + encodeURIComponent(channel) +
+      "&tenant=" + encodeURIComponent(ticket.tenant);
+    fetch(url, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      redirect: "error",
+    }).then(async (response) => {
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.json();
+    }).then((data) => {
+      state.pending.delete(ticket.id);
+      const result = outcome(ticket, data);
+      state.lastOutcome = { ticket: ticket.id, result };
+      render();
+    }).catch((error) => {
+      state.pending.delete(ticket.id);
+      stats.rejected += 1;
+      if (ticket.generation === state.generation && state.grant === "active") {
+        setStatus("load-failed:" + error.message);
+        render();
+      }
+    });
+    return { denied: false, ticket: ticket.id };
+  }
+
+  window.__e2Lifecycle = {
+    state,
+    stats,
+    lifecycle,
+    begin,
+    inspect() {
+      return {
+        profile: state.profile,
+        tenant: state.tenant,
+        grant: state.grant,
+        disabled: state.disabled,
+        generation: state.generation,
+        status: statusEl.textContent,
+        rows: state.rows.map((r) => ({ id: r.id, text: r.text })),
+        cacheKeys: Array.from(state.cache.keys()),
+        cacheTexts: Array.from(state.cache.values()).flat().map((r) => r.text),
+        pending: state.pending.size,
+        stats: { ...stats },
+        lastOutcome: state.lastOutcome || null,
+      };
+    },
+  };
+
+  for (const id of ["load-a", "load-b"]) {
+    const channel = id === "load-a" ? "a" : "b";
+    document.getElementById(id).addEventListener("click", () => begin(channel));
+  }
+  document.getElementById("switch-tenant").addEventListener("click", () => lifecycle("switch-tenant"));
+  document.getElementById("logout").addEventListener("click", () => lifecycle("logout"));
+  document.getElementById("revoke").addEventListener("click", () => lifecycle("revoke"));
+  document.getElementById("disable").addEventListener("click", () => lifecycle("disable"));
+
+  setCookies();
+  render();
+})();
+</script>
+</body>
+</html>

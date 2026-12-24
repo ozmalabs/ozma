@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "ozma-chat-profile"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "ozma_chat_profile"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ozma-chat-run"
+path = "src/main.rs"
+
+[[bin]]
+name = "ozma-chat-graph"
+path = "src/bin/ozma_chat_graph.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+debug = false
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,2167 @@
+{
+  "all_requested_arms_completed": true,
+  "arms": {
+    "combined": {
+      "addon_mapped_expected": true,
+      "all_clean_exit": true,
+      "all_linked_history_complete": true,
+      "all_markers_valid": true,
+      "all_process_maps_valid": true,
+      "all_request_markers_valid": true,
+      "all_stats_numeric_valid": true,
+      "all_stderr_residual_empty": true,
+      "all_stdout_exact": true,
+      "all_tool_blocks_absent": true,
+      "dispatch_expected": true,
+      "issues": [],
+      "label": "dispatch selector with low-memory V8 policy",
+      "low_memory_expected": true,
+      "multiple_stats_lines_observed": false,
+      "optimize_for_size_expected": true,
+      "preload_required_expected": true,
+      "provider_requests_total": 3,
+      "reason_expected": "selected",
+      "selected_expected": true,
+      "selector_flags": [
+        "--low-memory"
+      ],
+      "selector_used": true,
+      "state": {
+        "clean_env": true,
+        "credential_env_keys_present": [],
+        "credentials_in_child_env": false,
+        "disposable_cleaned": true,
+        "environment": {
+          "ambient_env_forwarded": false,
+          "clean": true,
+          "credential_env_keys_present": [],
+          "expected_keys_only": true,
+          "fixed_path_only": true,
+          "forbidden_keys_present": [],
+          "keys": [
+            "ALL_PROXY",
+            "COPILOT_AUTO_UPDATE",
+            "COPILOT_MODEL",
+            "COPILOT_OFFLINE",
+            "COPILOT_PROVIDER_BASE_URL",
+            "COPILOT_PROVIDER_TYPE",
+            "HOME",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "LANG",
+            "NO_PROXY",
+            "PATH",
+            "TERM",
+            "TMPDIR"
+          ],
+          "proxies_loopback_closed": true
+        },
+        "home_files_created": 9,
+        "home_initially_empty": true,
+        "log_files_created": 3,
+        "log_markers": {
+          "custom_provider_anthropic_logged": true,
+          "github_login_logged": false,
+          "offline_mode_logged": true
+        },
+        "login_prompt_seen": false,
+        "permission_flags_passed": [],
+        "permission_grants_passed": false,
+        "trusted_folder_persisted": false,
+        "work_initially_empty": true,
+        "workdir_unchanged": true
+      },
+      "stats_line_counts": [
+        1,
+        1,
+        1
+      ],
+      "stats_records_total": 3,
+      "stats_totals": {
+        "fallback_calls": 0,
+        "native_calls": 225,
+        "peak_scratch_bytes_max": 180
+      },
+      "turns": [
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "preload.cjs"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": true,
+            "addon_mapping_basenames": [
+              "libozma_dispatch.so"
+            ],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": true,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": true,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 1,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53303,
+            "prompt_markers_present": [
+              1
+            ],
+            "reply_markers_present": [],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "selected",
+            "selected": true
+          },
+          "session_link": "new --session-id",
+          "signal": null,
+          "stats": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_aggregate": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_line_count": 1,
+          "stats_lines": [
+            {
+              "fallback_calls": 0,
+              "native_calls": 75,
+              "peak_scratch_bytes": 180
+            }
+          ],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 134,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f2397d4f275ea5cbc19be28da3deeea92c2ad6add67fa54e0aff36fae5fa0f62",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "8e96ed4666b1c08afeb200a93b934e5d6784719875c1de7ab59fddf02e203406",
+          "turn": 1,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "preload.cjs"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": true,
+            "addon_mapping_basenames": [
+              "libozma_dispatch.so"
+            ],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": true,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": true,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 3,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53650,
+            "prompt_markers_present": [
+              1,
+              2
+            ],
+            "reply_markers_present": [
+              1
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "selected",
+            "selected": true
+          },
+          "session_link": "--resume",
+          "signal": null,
+          "stats": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_aggregate": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_line_count": 1,
+          "stats_lines": [
+            {
+              "fallback_calls": 0,
+              "native_calls": 75,
+              "peak_scratch_bytes": 180
+            }
+          ],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 134,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f2397d4f275ea5cbc19be28da3deeea92c2ad6add67fa54e0aff36fae5fa0f62",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "986ee3f868c8a503d964a2147faeda2feedb6024616d97f72c1da061e5361272",
+          "turn": 2,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "preload.cjs"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": true,
+            "addon_mapping_basenames": [
+              "libozma_dispatch.so"
+            ],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": true,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": true,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 5,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53997,
+            "prompt_markers_present": [
+              1,
+              2,
+              3
+            ],
+            "reply_markers_present": [
+              1,
+              2
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "selected",
+            "selected": true
+          },
+          "session_link": "existing --session-id",
+          "signal": null,
+          "stats": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_aggregate": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_line_count": 1,
+          "stats_lines": [
+            {
+              "fallback_calls": 0,
+              "native_calls": 75,
+              "peak_scratch_bytes": 180
+            }
+          ],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 134,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f2397d4f275ea5cbc19be28da3deeea92c2ad6add67fa54e0aff36fae5fa0f62",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "a0d5e8e06a6ffdb71f415512275c42ba870a62aafbe0ddf12bdd822a7b6705c2",
+          "turn": 3,
+          "workdir_unchanged": true
+        }
+      ]
+    },
+    "direct": {
+      "addon_mapped_expected": false,
+      "all_clean_exit": true,
+      "all_linked_history_complete": true,
+      "all_markers_valid": true,
+      "all_process_maps_valid": true,
+      "all_request_markers_valid": true,
+      "all_stats_numeric_valid": true,
+      "all_stderr_residual_empty": true,
+      "all_stdout_exact": true,
+      "all_tool_blocks_absent": true,
+      "dispatch_expected": false,
+      "issues": [],
+      "label": "direct embedded host",
+      "low_memory_expected": false,
+      "multiple_stats_lines_observed": false,
+      "optimize_for_size_expected": false,
+      "preload_required_expected": false,
+      "provider_requests_total": 3,
+      "reason_expected": null,
+      "selected_expected": null,
+      "selector_flags": [],
+      "selector_used": false,
+      "state": {
+        "clean_env": true,
+        "credential_env_keys_present": [],
+        "credentials_in_child_env": false,
+        "disposable_cleaned": true,
+        "environment": {
+          "ambient_env_forwarded": false,
+          "clean": true,
+          "credential_env_keys_present": [],
+          "expected_keys_only": true,
+          "fixed_path_only": true,
+          "forbidden_keys_present": [],
+          "keys": [
+            "ALL_PROXY",
+            "COPILOT_AUTO_UPDATE",
+            "COPILOT_MODEL",
+            "COPILOT_OFFLINE",
+            "COPILOT_PROVIDER_BASE_URL",
+            "COPILOT_PROVIDER_TYPE",
+            "HOME",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "LANG",
+            "NO_PROXY",
+            "PATH",
+            "TERM",
+            "TMPDIR"
+          ],
+          "proxies_loopback_closed": true
+        },
+        "home_files_created": 9,
+        "home_initially_empty": true,
+        "log_files_created": 3,
+        "log_markers": {
+          "custom_provider_anthropic_logged": true,
+          "github_login_logged": false,
+          "offline_mode_logged": true
+        },
+        "login_prompt_seen": false,
+        "permission_flags_passed": [],
+        "permission_grants_passed": false,
+        "trusted_folder_persisted": false,
+        "work_initially_empty": true,
+        "workdir_unchanged": true
+      },
+      "stats_line_counts": [
+        0,
+        0,
+        0
+      ],
+      "stats_records_total": 0,
+      "stats_totals": null,
+      "turns": [
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 1,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53303,
+            "prompt_markers_present": [
+              1
+            ],
+            "reply_markers_present": [],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": null,
+          "session_link": "new --session-id",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 0,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "8e96ed4666b1c08afeb200a93b934e5d6784719875c1de7ab59fddf02e203406",
+          "turn": 1,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 3,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53650,
+            "prompt_markers_present": [
+              1,
+              2
+            ],
+            "reply_markers_present": [
+              1
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": null,
+          "session_link": "--resume",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 0,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "986ee3f868c8a503d964a2147faeda2feedb6024616d97f72c1da061e5361272",
+          "turn": 2,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 5,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53997,
+            "prompt_markers_present": [
+              1,
+              2,
+              3
+            ],
+            "reply_markers_present": [
+              1,
+              2
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": null,
+          "session_link": "existing --session-id",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 0,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "a0d5e8e06a6ffdb71f415512275c42ba870a62aafbe0ddf12bdd822a7b6705c2",
+          "turn": 3,
+          "workdir_unchanged": true
+        }
+      ]
+    },
+    "disabled": {
+      "addon_mapped_expected": false,
+      "all_clean_exit": true,
+      "all_linked_history_complete": true,
+      "all_markers_valid": true,
+      "all_process_maps_valid": true,
+      "all_request_markers_valid": true,
+      "all_stats_numeric_valid": true,
+      "all_stderr_residual_empty": true,
+      "all_stdout_exact": true,
+      "all_tool_blocks_absent": true,
+      "dispatch_expected": false,
+      "issues": [],
+      "label": "disabled selector fallback",
+      "low_memory_expected": false,
+      "multiple_stats_lines_observed": false,
+      "optimize_for_size_expected": false,
+      "preload_required_expected": false,
+      "provider_requests_total": 3,
+      "reason_expected": "disabled",
+      "selected_expected": false,
+      "selector_flags": [
+        "--disable"
+      ],
+      "selector_used": true,
+      "state": {
+        "clean_env": true,
+        "credential_env_keys_present": [],
+        "credentials_in_child_env": false,
+        "disposable_cleaned": true,
+        "environment": {
+          "ambient_env_forwarded": false,
+          "clean": true,
+          "credential_env_keys_present": [],
+          "expected_keys_only": true,
+          "fixed_path_only": true,
+          "forbidden_keys_present": [],
+          "keys": [
+            "ALL_PROXY",
+            "COPILOT_AUTO_UPDATE",
+            "COPILOT_MODEL",
+            "COPILOT_OFFLINE",
+            "COPILOT_PROVIDER_BASE_URL",
+            "COPILOT_PROVIDER_TYPE",
+            "HOME",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "LANG",
+            "NO_PROXY",
+            "PATH",
+            "TERM",
+            "TMPDIR"
+          ],
+          "proxies_loopback_closed": true
+        },
+        "home_files_created": 9,
+        "home_initially_empty": true,
+        "log_files_created": 3,
+        "log_markers": {
+          "custom_provider_anthropic_logged": true,
+          "github_login_logged": false,
+          "offline_mode_logged": true
+        },
+        "login_prompt_seen": false,
+        "permission_flags_passed": [],
+        "permission_grants_passed": false,
+        "trusted_folder_persisted": false,
+        "work_initially_empty": true,
+        "workdir_unchanged": true
+      },
+      "stats_line_counts": [
+        0,
+        0,
+        0
+      ],
+      "stats_records_total": 0,
+      "stats_totals": null,
+      "turns": [
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 1,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53303,
+            "prompt_markers_present": [
+              1
+            ],
+            "reply_markers_present": [],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "disabled",
+            "selected": false
+          },
+          "session_link": "new --session-id",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 57,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f1f7fd308202ff309bc6e4bf8b10eef3eebcda9ae3743a45271024d9f29efc15",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "8e96ed4666b1c08afeb200a93b934e5d6784719875c1de7ab59fddf02e203406",
+          "turn": 1,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 3,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53650,
+            "prompt_markers_present": [
+              1,
+              2
+            ],
+            "reply_markers_present": [
+              1
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "disabled",
+            "selected": false
+          },
+          "session_link": "--resume",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 57,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f1f7fd308202ff309bc6e4bf8b10eef3eebcda9ae3743a45271024d9f29efc15",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "986ee3f868c8a503d964a2147faeda2feedb6024616d97f72c1da061e5361272",
+          "turn": 2,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 5,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53997,
+            "prompt_markers_present": [
+              1,
+              2,
+              3
+            ],
+            "reply_markers_present": [
+              1,
+              2
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "disabled",
+            "selected": false
+          },
+          "session_link": "existing --session-id",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 57,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f1f7fd308202ff309bc6e4bf8b10eef3eebcda9ae3743a45271024d9f29efc15",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "a0d5e8e06a6ffdb71f415512275c42ba870a62aafbe0ddf12bdd822a7b6705c2",
+          "turn": 3,
+          "workdir_unchanged": true
+        }
+      ]
+    },
+    "dispatch": {
+      "addon_mapped_expected": true,
+      "all_clean_exit": true,
+      "all_linked_history_complete": true,
+      "all_markers_valid": true,
+      "all_process_maps_valid": true,
+      "all_request_markers_valid": true,
+      "all_stats_numeric_valid": true,
+      "all_stderr_residual_empty": true,
+      "all_stdout_exact": true,
+      "all_tool_blocks_absent": true,
+      "dispatch_expected": true,
+      "issues": [],
+      "label": "dispatch selector",
+      "low_memory_expected": false,
+      "multiple_stats_lines_observed": false,
+      "optimize_for_size_expected": false,
+      "preload_required_expected": true,
+      "provider_requests_total": 3,
+      "reason_expected": "selected",
+      "selected_expected": true,
+      "selector_flags": [],
+      "selector_used": true,
+      "state": {
+        "clean_env": true,
+        "credential_env_keys_present": [],
+        "credentials_in_child_env": false,
+        "disposable_cleaned": true,
+        "environment": {
+          "ambient_env_forwarded": false,
+          "clean": true,
+          "credential_env_keys_present": [],
+          "expected_keys_only": true,
+          "fixed_path_only": true,
+          "forbidden_keys_present": [],
+          "keys": [
+            "ALL_PROXY",
+            "COPILOT_AUTO_UPDATE",
+            "COPILOT_MODEL",
+            "COPILOT_OFFLINE",
+            "COPILOT_PROVIDER_BASE_URL",
+            "COPILOT_PROVIDER_TYPE",
+            "HOME",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "LANG",
+            "NO_PROXY",
+            "PATH",
+            "TERM",
+            "TMPDIR"
+          ],
+          "proxies_loopback_closed": true
+        },
+        "home_files_created": 9,
+        "home_initially_empty": true,
+        "log_files_created": 3,
+        "log_markers": {
+          "custom_provider_anthropic_logged": true,
+          "github_login_logged": false,
+          "offline_mode_logged": true
+        },
+        "login_prompt_seen": false,
+        "permission_flags_passed": [],
+        "permission_grants_passed": false,
+        "trusted_folder_persisted": false,
+        "work_initially_empty": true,
+        "workdir_unchanged": true
+      },
+      "stats_line_counts": [
+        1,
+        1,
+        1
+      ],
+      "stats_records_total": 3,
+      "stats_totals": {
+        "fallback_calls": 0,
+        "native_calls": 225,
+        "peak_scratch_bytes_max": 180
+      },
+      "turns": [
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "preload.cjs"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": true,
+            "addon_mapping_basenames": [
+              "libozma_dispatch.so"
+            ],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": true,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 1,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53303,
+            "prompt_markers_present": [
+              1
+            ],
+            "reply_markers_present": [],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "selected",
+            "selected": true
+          },
+          "session_link": "new --session-id",
+          "signal": null,
+          "stats": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_aggregate": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_line_count": 1,
+          "stats_lines": [
+            {
+              "fallback_calls": 0,
+              "native_calls": 75,
+              "peak_scratch_bytes": 180
+            }
+          ],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 134,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f2397d4f275ea5cbc19be28da3deeea92c2ad6add67fa54e0aff36fae5fa0f62",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "8e96ed4666b1c08afeb200a93b934e5d6784719875c1de7ab59fddf02e203406",
+          "turn": 1,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "preload.cjs"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": true,
+            "addon_mapping_basenames": [
+              "libozma_dispatch.so"
+            ],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": true,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 3,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53650,
+            "prompt_markers_present": [
+              1,
+              2
+            ],
+            "reply_markers_present": [
+              1
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "selected",
+            "selected": true
+          },
+          "session_link": "--resume",
+          "signal": null,
+          "stats": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_aggregate": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_line_count": 1,
+          "stats_lines": [
+            {
+              "fallback_calls": 0,
+              "native_calls": 75,
+              "peak_scratch_bytes": 180
+            }
+          ],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 134,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f2397d4f275ea5cbc19be28da3deeea92c2ad6add67fa54e0aff36fae5fa0f62",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "986ee3f868c8a503d964a2147faeda2feedb6024616d97f72c1da061e5361272",
+          "turn": 2,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "preload.cjs"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": true,
+            "addon_mapping_basenames": [
+              "libozma_dispatch.so"
+            ],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": false,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": true,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 5,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53997,
+            "prompt_markers_present": [
+              1,
+              2,
+              3
+            ],
+            "reply_markers_present": [
+              1,
+              2
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "selected",
+            "selected": true
+          },
+          "session_link": "existing --session-id",
+          "signal": null,
+          "stats": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_aggregate": {
+            "fallback_calls": 0,
+            "native_calls": 75,
+            "peak_scratch_bytes": 180
+          },
+          "stats_line_count": 1,
+          "stats_lines": [
+            {
+              "fallback_calls": 0,
+              "native_calls": 75,
+              "peak_scratch_bytes": 180
+            }
+          ],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 134,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f2397d4f275ea5cbc19be28da3deeea92c2ad6add67fa54e0aff36fae5fa0f62",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "a0d5e8e06a6ffdb71f415512275c42ba870a62aafbe0ddf12bdd822a7b6705c2",
+          "turn": 3,
+          "workdir_unchanged": true
+        }
+      ]
+    },
+    "low_memory_only": {
+      "addon_mapped_expected": false,
+      "all_clean_exit": true,
+      "all_linked_history_complete": true,
+      "all_markers_valid": true,
+      "all_process_maps_valid": true,
+      "all_request_markers_valid": true,
+      "all_stats_numeric_valid": true,
+      "all_stderr_residual_empty": true,
+      "all_stdout_exact": true,
+      "all_tool_blocks_absent": true,
+      "dispatch_expected": false,
+      "issues": [],
+      "label": "disabled selector with low-memory V8 policy",
+      "low_memory_expected": true,
+      "multiple_stats_lines_observed": false,
+      "optimize_for_size_expected": true,
+      "preload_required_expected": false,
+      "provider_requests_total": 3,
+      "reason_expected": "disabled",
+      "selected_expected": false,
+      "selector_flags": [
+        "--disable",
+        "--low-memory"
+      ],
+      "selector_used": true,
+      "state": {
+        "clean_env": true,
+        "credential_env_keys_present": [],
+        "credentials_in_child_env": false,
+        "disposable_cleaned": true,
+        "environment": {
+          "ambient_env_forwarded": false,
+          "clean": true,
+          "credential_env_keys_present": [],
+          "expected_keys_only": true,
+          "fixed_path_only": true,
+          "forbidden_keys_present": [],
+          "keys": [
+            "ALL_PROXY",
+            "COPILOT_AUTO_UPDATE",
+            "COPILOT_MODEL",
+            "COPILOT_OFFLINE",
+            "COPILOT_PROVIDER_BASE_URL",
+            "COPILOT_PROVIDER_TYPE",
+            "HOME",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "LANG",
+            "NO_PROXY",
+            "PATH",
+            "TERM",
+            "TMPDIR"
+          ],
+          "proxies_loopback_closed": true
+        },
+        "home_files_created": 9,
+        "home_initially_empty": true,
+        "log_files_created": 3,
+        "log_markers": {
+          "custom_provider_anthropic_logged": true,
+          "github_login_logged": false,
+          "offline_mode_logged": true
+        },
+        "login_prompt_seen": false,
+        "permission_flags_passed": [],
+        "permission_grants_passed": false,
+        "trusted_folder_persisted": false,
+        "work_initially_empty": true,
+        "workdir_unchanged": true
+      },
+      "stats_line_counts": [
+        0,
+        0,
+        0
+      ],
+      "stats_records_total": 0,
+      "stats_totals": null,
+      "turns": [
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": true,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 1,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53303,
+            "prompt_markers_present": [
+              1
+            ],
+            "reply_markers_present": [],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "disabled",
+            "selected": false
+          },
+          "session_link": "new --session-id",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 57,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f1f7fd308202ff309bc6e4bf8b10eef3eebcda9ae3743a45271024d9f29efc15",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "8e96ed4666b1c08afeb200a93b934e5d6784719875c1de7ab59fddf02e203406",
+          "turn": 1,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": true,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 3,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53650,
+            "prompt_markers_present": [
+              1,
+              2
+            ],
+            "reply_markers_present": [
+              1
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "disabled",
+            "selected": false
+          },
+          "session_link": "--resume",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 57,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f1f7fd308202ff309bc6e4bf8b10eef3eebcda9ae3743a45271024d9f29efc15",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "986ee3f868c8a503d964a2147faeda2feedb6024616d97f72c1da061e5361272",
+          "turn": 2,
+          "workdir_unchanged": true
+        },
+        {
+          "clean_exit": true,
+          "exit_status": 0,
+          "login_prompt_seen": false,
+          "markers_valid": true,
+          "permission_flags_passed": [],
+          "proc_proof": {
+            "all_exe_hashes_match_ozma_js": true,
+            "all_executables_same_as_ozma_js": true,
+            "copilot_related_mapping_basenames": [
+              "runtime.node",
+              "session-store.db-shm"
+            ],
+            "copilot_related_mappings": 6,
+            "entry_script_basenames": [
+              "npm-loader.js"
+            ],
+            "exe_basenames": [
+              "ozma-js"
+            ],
+            "external_copilot_binary_seen": false,
+            "libnode_basenames": [
+              "libnode.so.137"
+            ],
+            "libnode_mapped": true,
+            "native_copilot_mappings": 0,
+            "ozma_js_sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+            "process_count": 1,
+            "sample_while_model_waiting": true
+          },
+          "process_maps": {
+            "addon_mapped": false,
+            "addon_mapping_basenames": [],
+            "entry_arg_present": true,
+            "native_executable_cmdline_args": 0,
+            "native_executable_cmdline_seen": false,
+            "optimize_for_size_arg_present": true,
+            "permission_grant_flags_in_cmdline": [],
+            "permission_grant_flags_present": false,
+            "preload_required_arg_present": false,
+            "process_count": 1
+          },
+          "request": {
+            "auth_headers": [],
+            "block_types": [
+              "ephemeral",
+              "text"
+            ],
+            "current_prompt_marker_present": true,
+            "future_prompt_markers_absent": true,
+            "linked_history_complete": true,
+            "messages": 5,
+            "method": "POST",
+            "model": "claude-sonnet-4.6",
+            "path": "/v1/messages",
+            "payload_bytes": 53997,
+            "prompt_markers_present": [
+              1,
+              2,
+              3
+            ],
+            "reply_markers_present": [
+              1,
+              2
+            ],
+            "request_count_this_turn": 1,
+            "roles": [
+              "user",
+              "assistant",
+              "user",
+              "assistant",
+              "user"
+            ],
+            "stream": true,
+            "tool_execution_in_request": false,
+            "tool_result_blocks": 0,
+            "tool_use_blocks": 0,
+            "valid": true
+          },
+          "request_count_this_turn": 1,
+          "selection": {
+            "reason": "disabled",
+            "selected": false
+          },
+          "session_link": "existing --session-id",
+          "signal": null,
+          "stats": null,
+          "stats_aggregate": null,
+          "stats_line_count": 0,
+          "stats_lines": [],
+          "stats_numeric_valid": true,
+          "stderr_bytes": 57,
+          "stderr_residual_bytes": 0,
+          "stderr_residual_empty": true,
+          "stderr_residual_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr_sha256": "f1f7fd308202ff309bc6e4bf8b10eef3eebcda9ae3743a45271024d9f29efc15",
+          "stdout_bytes": 25,
+          "stdout_matches_expected": true,
+          "stdout_sha256": "a0d5e8e06a6ffdb71f415512275c42ba870a62aafbe0ddf12bdd822a7b6705c2",
+          "turn": 3,
+          "workdir_unchanged": true
+        }
+      ]
+    }
+  },
+  "arms_executed": [
+    "direct",
+    "disabled",
+    "dispatch",
+    "low_memory_only",
+    "combined"
+  ],
+  "arms_requested": [
+    "direct",
+    "disabled",
+    "dispatch",
+    "low_memory_only",
+    "combined"
+  ],
+  "arms_skipped": {},
+  "artifacts": {
+    "addon": {
+      "bytes": 316720,
+      "sha256": "cc8799187dc135ee8bbfd9788cded2b4cd31f89cafa071d6888e4e91df3cf4db",
+      "unchanged": true
+    },
+    "host": {
+      "bytes": 443232,
+      "sha256": "39fc8a2de280e91d00d836e330ab744b9b95f5ecbeac6464a69b75676b46ca8f",
+      "unchanged": true
+    },
+    "preload": {
+      "bytes": 7098,
+      "sha256": "ff8f7c58f71cb8192b3eaba5c97b28ecdc1a4f98622f48354a44afe998c8d9ea",
+      "unchanged": true
+    },
+    "selector": {
+      "bytes": 685816,
+      "sha256": "fe35820d652042a9bdeb0c81e876baaa01fb507b70c05c66f7f88f56291b6974",
+      "unchanged": true
+    }
+  },
+  "checks": {
+    "all_executed_arms_clean_exit": true,
+    "all_executed_arms_exit_equal": true,
+    "artifact_hashes_unchanged": true,
+    "clean_child_environment": true,
+    "empty_disposable_home_work_per_arm": true,
+    "entry_pinned_digest": true,
+    "host_runtime_verified": true,
+    "log_markers_verified": true,
+    "native_executable_never_permitted": true,
+    "network_loopback_only": true,
+    "no_external_copilot_binary": true,
+    "no_login_or_credentials": true,
+    "no_permission_grants": true,
+    "no_tool_executions": true,
+    "process_maps_verified": true,
+    "request_markers_and_linked_history_verified": true,
+    "request_metadata_equal_across_arms": true,
+    "residual_stderr_empty": true,
+    "residual_stderr_exact_equal_across_arms": true,
+    "selector_markers_and_numeric_stats_valid": true,
+    "source_hashes_unchanged": true,
+    "stdout_exact_equal_across_arms": true,
+    "stdout_exact_matches_expected": true,
+    "three_requests_per_arm": true
+  },
+  "comparison_complete": true,
+  "conversation": {
+    "documented_session_id_resume_used": true,
+    "expected_stdout_per_turn": [
+      "CONV_TURN_01_REPLY_B3N6",
+      "CONV_TURN_02_REPLY_H8D1",
+      "CONV_TURN_03_REPLY_Y2P4"
+    ],
+    "model": "claude-sonnet-4.6",
+    "no_credentials_or_login": true,
+    "provider_base_url": "synthetic loopback HTTP 127.0.0.1 ephemeral port",
+    "request_auth_headers": [],
+    "session_linking": [
+      "--session-id sets UUID for new session",
+      "--resume resumes that session ID",
+      "--session-id resumes existing session ID"
+    ],
+    "synthetic_markers": {
+      "prompts": [
+        "CONV_TURN_01_PROMPT_Q7M2",
+        "CONV_TURN_02_PROMPT_R4T8",
+        "CONV_TURN_03_PROMPT_W9K5"
+      ],
+      "replies": [
+        "CONV_TURN_01_REPLY_B3N6",
+        "CONV_TURN_02_REPLY_H8D1",
+        "CONV_TURN_03_REPLY_Y2P4"
+      ]
+    },
+    "tool_executions_observed": false,
+    "tool_permission_flags_passed": false,
+    "transport": "three separate noninteractive -p processes sharing one fresh disposable HOME, linked with documented --session-id/--resume",
+    "turns": 3
+  },
+  "entry": {
+    "allow_multiple_stats": true,
+    "bytes": 1310,
+    "expected_sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b",
+    "file": "npm-loader.js",
+    "kind": "loader",
+    "pinned_digest_match": true,
+    "requires_node_major": 24,
+    "sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b"
+  },
+  "host_runtime": {
+    "embedded_node_version": "v24.22.1",
+    "entry_requires_node_major": 24,
+    "libnode_basenames": [
+      "libnode.so.137"
+    ],
+    "node_major": 24,
+    "node_version": "v24.22.1"
+  },
+  "issues": [],
+  "limits": [
+    "Separate verification only: package files, probe.py and sibling artifacts are not edited or replaced.",
+    "No credentials, GitHub login/token, provider API key/bearer token, ambient user environment, tool grants or tool permissions were used.",
+    "The synthetic loopback model is deterministic and returns text marker replies only; no real inference, file edits, shell commands or tool executions occurred.",
+    "Three prompts per arm use documented noninteractive --session-id/--resume linkage across separate processes sharing one disposable empty HOME; the session store is removed with the disposable root.",
+    "Provider requests, process maps and numeric stats are sampled per prompt while the application waits for the synthetic model response.",
+    "Stats are execution diagnostics only, not timing, compatibility, memory-reduction or production-readiness claims.",
+    "Network denial applies only in this probe's private user/network namespace.",
+    "Results are one Linux x86-64 sample against the pinned @github/copilot@1.0.63 package.",
+    "npm-loader.js is verified only as the pinned fallback loader with optional native platform packages absent under embedded Node 24; its native executable branch is never permitted or exercised."
+  ],
+  "native_executable_guard": {
+    "all_process_executables_embedded_host": true,
+    "loader_native_branch_disabled": true,
+    "native_executable_permitted": false,
+    "optional_native_package_present": false,
+    "optional_platform_packages_present": []
+  },
+  "network": {
+    "ambient_env_forwarded": false,
+    "credentials_in_child_env": false,
+    "default_route_present": false,
+    "external_connect": "denied",
+    "external_probe_errno": "ENETUNREACH",
+    "interfaces": [
+      "lo"
+    ],
+    "loopback_connect": "allowed",
+    "method": "unshare --user --net network namespace; only loopback up",
+    "proxies": "loopback-closed 127.0.0.1:1 with loopback NO_PROXY"
+  },
+  "package": {
+    "commit": "c440c72e8c",
+    "file_count_after": 316,
+    "file_count_before": 316,
+    "files": {
+      "app.js": {
+        "bytes": 9904363,
+        "sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03"
+      },
+      "index.js": {
+        "bytes": 16030,
+        "sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d"
+      },
+      "npm-loader.js": {
+        "bytes": 1310,
+        "sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b"
+      }
+    },
+    "name": "@github/copilot",
+    "optional_native_package_present": false,
+    "optional_native_packages": [],
+    "package_tree_sha256_after": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "package_tree_sha256_before": "067ea5edc3979a266acf42298ea95308a5cb38a4c5df073807c6b5d2a29657f9",
+    "unchanged": true,
+    "version": "1.0.63"
+  },
+  "provider_requests_per_arm": {
+    "combined": 3,
+    "direct": 3,
+    "disabled": 3,
+    "dispatch": 3,
+    "low_memory_only": 3
+  },
+  "requirements": {
+    "artifact_hashes_unchanged": true,
+    "clean_child_environment": true,
+    "clean_exits": true,
+    "documented_session_id_resume_used": true,
+    "empty_disposable_home_per_arm": true,
+    "entry_digest_verified": true,
+    "exact_outputs": true,
+    "host_runtime_verified": true,
+    "network_loopback_only": true,
+    "no_credentials_or_login": true,
+    "no_external_copilot_binary": true,
+    "no_native_executable": true,
+    "no_tool_executions": true,
+    "numeric_stats_verified": true,
+    "process_maps_verified": true,
+    "request_markers_verified": true,
+    "source_hashes_unchanged": true,
+    "synthetic_loopback_model_used": true,
+    "three_linked_prompts_per_arm": true
+  },
+  "research": "linked noninteractive Copilot 1.0.63 conversation verification",
+  "schema": "ozma.conversation.verify/1",
+  "scope": "Private user/network namespace verification of unchanged official @github/copilot@1.0.63 npm-loader.js with a synthetic Anthropic Messages loopback model; no sibling files, package files or probe PTY work were edited."
+}

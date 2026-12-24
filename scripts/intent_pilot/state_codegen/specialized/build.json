@@ -1,0 +1,296 @@
+{
+  "addition": {
+    "executable_sha256": "cad52690a682f81318bbcfece56ebe5dbf0a8cb7605b5613074f0e31acbb74b9",
+    "pins": {
+      "application": "dbcbf6ee575be1ff67b0c70ee6b1ce6c581255b5d0d20edf8806fe18e1d5036c",
+      "application_artifact": "cad52690a682f81318bbcfece56ebe5dbf0a8cb7605b5613074f0e31acbb74b9",
+      "application_key": "eb55dc1938292e9d5db20c721ba02f1ee298518341e6e9946e22ac5746f56b5d",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "81fbd70588b467ec0d40a4c07bf23c7d64f01c7bcfbf1a59a8b9c598ce1f19ef",
+      "compiled_runtime_source": "f29abc25e215a117dbdde3358b664e27f2dcf2d0ae536a2ecbe47bebb6854700",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "c498d97450279cffcae20600fa893b2a668db281a1dc7bf4025ead8b8263022a",
+      "runtime_artifact": "0b2ca82b867849268233a303535877422f5102e76265ed6cb6b12d52536e5d85",
+      "runtime_key": "798de736cd0f7fc6a485a3cdd3e1f95eeb87524c6c2896254b1c81a723e18d0a",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [
+      "application"
+    ],
+    "reused": [
+      "runtime"
+    ],
+    "stdout_sha256": "8d117584898287608b87543b70b2d332e5fbab43dc853484e1c506383da3bbfa",
+    "wall_ms": 509.972
+  },
+  "cold": {
+    "executable_sha256": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+    "pins": {
+      "application": "ccacc31cd8fc6b30f9be2c6eb91d79954c284e49052f66c521d8e4573607cbb5",
+      "application_artifact": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+      "application_key": "c70f6dda0bbcd56d6ab1dd96546fca0270fb906d3bfaf9cd5f983b7393e4b213",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "bbcdd62e98fcfad8473a13205ec76c6f0e4b57d449caacaec601f9d1e6a67fbb",
+      "compiled_runtime_source": "f29abc25e215a117dbdde3358b664e27f2dcf2d0ae536a2ecbe47bebb6854700",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "c498d97450279cffcae20600fa893b2a668db281a1dc7bf4025ead8b8263022a",
+      "runtime_artifact": "0b2ca82b867849268233a303535877422f5102e76265ed6cb6b12d52536e5d85",
+      "runtime_key": "798de736cd0f7fc6a485a3cdd3e1f95eeb87524c6c2896254b1c81a723e18d0a",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [
+      "runtime",
+      "application"
+    ],
+    "reused": [],
+    "wall_ms": 2961.67
+  },
+  "corruption": "repaired",
+  "edit": {
+    "executable_sha256": "e925cfc96c2f45ec2d01bd8cd9ac47707f27256d0da53d064027a5dd7911e5a6",
+    "pins": {
+      "application": "995c276ad3ce9eb613b11e71da2b6b84efbadc6306f8b4babab3ec186e2a5dbb",
+      "application_artifact": "e925cfc96c2f45ec2d01bd8cd9ac47707f27256d0da53d064027a5dd7911e5a6",
+      "application_key": "3274a79fecd9e9c6df377a5e9b8590ae7bcbe3a7063cb4632a8797593fb181a1",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "9b532329ae37ef7dcd61a8c72b067acffb8ce35319c86a644ea83576f2d82dc8",
+      "compiled_runtime_source": "f29abc25e215a117dbdde3358b664e27f2dcf2d0ae536a2ecbe47bebb6854700",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "c498d97450279cffcae20600fa893b2a668db281a1dc7bf4025ead8b8263022a",
+      "runtime_artifact": "0b2ca82b867849268233a303535877422f5102e76265ed6cb6b12d52536e5d85",
+      "runtime_key": "798de736cd0f7fc6a485a3cdd3e1f95eeb87524c6c2896254b1c81a723e18d0a",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [
+      "application"
+    ],
+    "reused": [
+      "runtime"
+    ],
+    "wall_ms": 493.022
+  },
+  "generic": {
+    "executable_sha256": "ae1bb1587513aacd6c2a234be97de6a3cdb19c912cfe84e4b5887c12248a9966",
+    "pins": {
+      "application": "8aeb9d611728e2e4d4ad4f5a4b811b6a22ab0a80215b8ac03c851a6f0c76cc74",
+      "application_artifact": "ae1bb1587513aacd6c2a234be97de6a3cdb19c912cfe84e4b5887c12248a9966",
+      "application_key": "b190d34deeca215a9bdbc27464958af49f0602c79b636a461732c101652b9417",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "c20e6fb2fb71dedd8e675489e1102f2f3724e51fad027788f3ff326cc6cba6b4",
+      "compiled_runtime_source": "2958fec5ed690820c8c8a9778fcc1e44cf03f66bf179e671e7a73dd667c978a9",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "213eaa8c4c7cbab741cd1b25eff9867e562bc6130dee12f36317572608d03c0a",
+      "runtime_artifact": "c1cee7ddb0e772beb15559e1a83ded5bf9d58d2e30039e29b4a6674de821b51e",
+      "runtime_key": "cacfbb8f181409223d7fe0fce04f3c4dd44f6b2fc613c30160078e827f858c3c",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [],
+    "reused": [
+      "runtime",
+      "application"
+    ],
+    "wall_ms": 52.386
+  },
+  "persistent": {
+    "executable_sha256": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+    "pins": {
+      "application": "ccacc31cd8fc6b30f9be2c6eb91d79954c284e49052f66c521d8e4573607cbb5",
+      "application_artifact": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+      "application_key": "37e897956c501d2a1105b656a15e7b48c13860150d279e490ab1ff50a17b0421",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "bbcdd62e98fcfad8473a13205ec76c6f0e4b57d449caacaec601f9d1e6a67fbb",
+      "compiled_runtime_source": "f29abc25e215a117dbdde3358b664e27f2dcf2d0ae536a2ecbe47bebb6854700",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "c498d97450279cffcae20600fa893b2a668db281a1dc7bf4025ead8b8263022a",
+      "runtime_artifact": "8f97ae2fbd894bcda5195adb2a6614ab9628c947ae1dcf7bde7fe34c90af56f9",
+      "runtime_key": "798de736cd0f7fc6a485a3cdd3e1f95eeb87524c6c2896254b1c81a723e18d0a",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [],
+    "reused": [
+      "runtime",
+      "application"
+    ],
+    "wall_ms": 55.144
+  },
+  "prime": {
+    "executable_sha256": "18f35831866225d436bc162b48a04efd8cfb679bb3cb26ccdd17130e53619a3f",
+    "pins": {
+      "application": "a409f95947ea602602b9388f101cfd8ec450a7fcbd9de39e2b6f03cfe34b45e0",
+      "application_artifact": "18f35831866225d436bc162b48a04efd8cfb679bb3cb26ccdd17130e53619a3f",
+      "application_key": "8c17d73bf194daf92df5656c3a52ec48e004ad1d6c388227342934d8274e5000",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "1bb55a9e720aca1eb4beceb83e6a9b6fb03ac4e6513824a61c03c0d1d5c85cac",
+      "compiled_runtime_source": "f29abc25e215a117dbdde3358b664e27f2dcf2d0ae536a2ecbe47bebb6854700",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "c498d97450279cffcae20600fa893b2a668db281a1dc7bf4025ead8b8263022a",
+      "runtime_artifact": "0b2ca82b867849268233a303535877422f5102e76265ed6cb6b12d52536e5d85",
+      "runtime_key": "798de736cd0f7fc6a485a3cdd3e1f95eeb87524c6c2896254b1c81a723e18d0a",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [
+      "application"
+    ],
+    "reused": [
+      "runtime"
+    ],
+    "stdout_sha256": "ff1a3b6abfb030eb67eb87097ba9f953a7856b047db28ea94ccf5aa4aa1bb895",
+    "wall_ms": 476.682
+  },
+  "restore": {
+    "executable_sha256": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+    "pins": {
+      "application": "ccacc31cd8fc6b30f9be2c6eb91d79954c284e49052f66c521d8e4573607cbb5",
+      "application_artifact": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+      "application_key": "c70f6dda0bbcd56d6ab1dd96546fca0270fb906d3bfaf9cd5f983b7393e4b213",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "bbcdd62e98fcfad8473a13205ec76c6f0e4b57d449caacaec601f9d1e6a67fbb",
+      "compiled_runtime_source": "f29abc25e215a117dbdde3358b664e27f2dcf2d0ae536a2ecbe47bebb6854700",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "c498d97450279cffcae20600fa893b2a668db281a1dc7bf4025ead8b8263022a",
+      "runtime_artifact": "0b2ca82b867849268233a303535877422f5102e76265ed6cb6b12d52536e5d85",
+      "runtime_key": "798de736cd0f7fc6a485a3cdd3e1f95eeb87524c6c2896254b1c81a723e18d0a",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [],
+    "reused": [
+      "runtime",
+      "application"
+    ],
+    "wall_ms": 54.562
+  },
+  "runtime_edit": {
+    "executable_sha256": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+    "pins": {
+      "application": "ccacc31cd8fc6b30f9be2c6eb91d79954c284e49052f66c521d8e4573607cbb5",
+      "application_artifact": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+      "application_key": "f99d8f89f4639edef508037a3270a794489352b87f0c0ed6aa433615f22c660e",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "50b6af5c0fac2956b4008a74c028e5e229a1ea9ea35e6c429fdcbe1a34865bc0",
+      "compiled_runtime_source": "01f1d606107fa07a2531b6c4e250f6220a5d017ab66eed38df92d859d71bd641",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "fcee91318c915ae85745fbd39e3032f15630f72c85ff3bd836fcb142fdb68f39",
+      "runtime_artifact": "451a7bfbf39e885a06cc8775acfe517c5678624bf89064da8d19bd6d7c16ed77",
+      "runtime_key": "1bfea67048f88883195d8aaaf3bba5547bcdcec85d9055d1e5ea97d754845398",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [
+      "runtime",
+      "application"
+    ],
+    "reused": [],
+    "wall_ms": 1030.365
+  },
+  "runtime_repair": {
+    "executable_sha256": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+    "pins": {
+      "application": "ccacc31cd8fc6b30f9be2c6eb91d79954c284e49052f66c521d8e4573607cbb5",
+      "application_artifact": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+      "application_key": "c70f6dda0bbcd56d6ab1dd96546fca0270fb906d3bfaf9cd5f983b7393e4b213",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "bbcdd62e98fcfad8473a13205ec76c6f0e4b57d449caacaec601f9d1e6a67fbb",
+      "compiled_runtime_source": "f29abc25e215a117dbdde3358b664e27f2dcf2d0ae536a2ecbe47bebb6854700",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "c498d97450279cffcae20600fa893b2a668db281a1dc7bf4025ead8b8263022a",
+      "runtime_artifact": "0b2ca82b867849268233a303535877422f5102e76265ed6cb6b12d52536e5d85",
+      "runtime_key": "798de736cd0f7fc6a485a3cdd3e1f95eeb87524c6c2896254b1c81a723e18d0a",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [
+      "runtime"
+    ],
+    "reused": [
+      "application"
+    ],
+    "wall_ms": 513.646
+  },
+  "version": {
+    "executable_sha256": "85522fb22163f8a4e73db70723012182066144a17a17f4b6d7c2f9474a5703c5",
+    "pins": {
+      "application": "02ea5cd500b472cc19dcd1fe943eafbe124b73dae69ac8af0ffdcbb4d1c87f4b",
+      "application_artifact": "85522fb22163f8a4e73db70723012182066144a17a17f4b6d7c2f9474a5703c5",
+      "application_key": "45a3fee1c8a76f0bea2ae83853e45d33c35a2f8be7725085737937a0175827f6",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "98e2342a7f8c3d1196b9d12a0a85dc78f97f4e944709a070fa59a9475106638b",
+      "compiled_runtime_source": "2958fec5ed690820c8c8a9778fcc1e44cf03f66bf179e671e7a73dd667c978a9",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "213eaa8c4c7cbab741cd1b25eff9867e562bc6130dee12f36317572608d03c0a",
+      "runtime_artifact": "39bf4252a3fa5556e61295b74630f216be84adf4175795659e39cc5096e0b1a1",
+      "runtime_key": "cacfbb8f181409223d7fe0fce04f3c4dd44f6b2fc613c30160078e827f858c3c",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [
+      "runtime",
+      "application"
+    ],
+    "reused": [],
+    "stdout_sha256": "9dc9ea62e99b8ad0ec61dda88f277b7f2970ed652c2380521e456fe7e26cf025",
+    "wall_ms": 1000.538
+  },
+  "warm": {
+    "executable_sha256": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+    "pins": {
+      "application": "ccacc31cd8fc6b30f9be2c6eb91d79954c284e49052f66c521d8e4573607cbb5",
+      "application_artifact": "27fbffd921df0a1aa158703b8e9c0ea4c4f2aa0d6251edbd1a22e38bde7b4c8b",
+      "application_key": "c70f6dda0bbcd56d6ab1dd96546fca0270fb906d3bfaf9cd5f983b7393e4b213",
+      "cargo": "ebd7bb0145f6e359952d668b58f92ead8ac3544ae7f40bb44a417c951f6c4889",
+      "cargo_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+      "compiled_application_source": "bbcdd62e98fcfad8473a13205ec76c6f0e4b57d449caacaec601f9d1e6a67fbb",
+      "compiled_runtime_source": "f29abc25e215a117dbdde3358b664e27f2dcf2d0ae536a2ecbe47bebb6854700",
+      "compiler": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d",
+      "dependency": "92545b66ebea909d997c4b449ccb746288cc5b231f90e866cbb6dee0568477ac",
+      "runtime": "c498d97450279cffcae20600fa893b2a668db281a1dc7bf4025ead8b8263022a",
+      "runtime_artifact": "0b2ca82b867849268233a303535877422f5102e76265ed6cb6b12d52536e5d85",
+      "runtime_key": "798de736cd0f7fc6a485a3cdd3e1f95eeb87524c6c2896254b1c81a723e18d0a",
+      "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "serde_json": "1.0.157",
+      "serde_json_checksum": "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+    },
+    "rebuilt": [],
+    "reused": [
+      "runtime",
+      "application"
+    ],
+    "wall_ms": 55.058
+  }
+}

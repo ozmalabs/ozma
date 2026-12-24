@@ -1,0 +1,99 @@
+{
+  "schema": "ozma-j12-policy-criteria-v1",
+  "frozen_utc": "2026-12-24T12:52:00Z",
+  "scope": "V8 intermediate memory policy screening and paired 100-turn evaluation under unchanged embedded Node 24 + Copilot 1.0.63 npm-loader.js",
+  "constraints": {
+    "no_forced_full_gc": true,
+    "forbidden_node_options_substrings": [
+      "expose-gc",
+      "gc-global",
+      "stress-compaction",
+      "full-gc",
+      "gc-interval"
+    ],
+    "require_clean_exit": true,
+    "require_no_tool_grants": true,
+    "require_loopback_only": true,
+    "require_unchanged_prompts_compaction_sessions": true,
+    "child_inheritance_required": true,
+    "require_prompt_markers": true,
+    "require_response_markers": true,
+    "require_request_response_accounting": true
+  },
+  "screening": {
+    "turns": 20,
+    "lines_per_response": 1000,
+    "max_prompt_tokens_env": 1000000,
+    "baseline": {
+      "name": "default",
+      "node_options": []
+    },
+    "candidates": [
+      {
+        "name": "hgp20",
+        "node_options": ["--heap-growing-percent=20"]
+      },
+      {
+        "name": "hgp50",
+        "node_options": ["--heap-growing-percent=50"]
+      },
+      {
+        "name": "mss8",
+        "node_options": ["--max-semi-space-size=8"]
+      },
+      {
+        "name": "mss4",
+        "node_options": ["--max-semi-space-size=4"]
+      },
+      {
+        "name": "hgp20_mss8",
+        "node_options": ["--heap-growing-percent=20", "--max-semi-space-size=8"]
+      },
+      {
+        "name": "hgp50_mss8",
+        "node_options": ["--heap-growing-percent=50", "--max-semi-space-size=8"]
+      },
+      {
+        "name": "optimize",
+        "node_options": ["--optimize-for-size"]
+      }
+    ],
+    "pairing": "adjacent baseline/candidate pairs; pair order alternates by candidate index (baseline first for even index, candidate first for odd index)",
+    "latency_cap_added_fraction": 0.15,
+    "memory_target_reduction_fraction": 0.25,
+    "tie_break": [
+      "lower_peak_pss_ratio",
+      "lower_elapsed_ratio",
+      "lower_peak_rss_kib",
+      "lexicographic_name"
+    ],
+    "rules": [
+      "invalid runs are excluded from selection",
+      "tier1_meets_both_targets: valid candidates with added_elapsed_fraction <= latency_cap_added_fraction and memory_reduction_fraction >= memory_target_reduction_fraction; choose by tie_break",
+      "tier2_meets_latency_cap: if tier1 is empty, valid candidates with added_elapsed_fraction <= latency_cap_added_fraction and memory_reduction_fraction > 0; choose by tie_break",
+      "tier3_default: if no candidate meets the latency cap with positive memory reduction, select default baseline with no extra node options"
+    ]
+  },
+  "final": {
+    "turns": 100,
+    "lines_per_response": 1000,
+    "max_prompt_tokens_env": 1000000,
+    "sequence": ["default", "selected", "selected", "default"],
+    "pairs": [
+      {
+        "pair_id": "pair1",
+        "order": ["default", "selected"]
+      },
+      {
+        "pair_id": "pair2",
+        "order": ["selected", "default"]
+      }
+    ],
+    "target_peak_pss_reduction_fraction": 0.25,
+    "max_added_elapsed_fraction": 0.15,
+    "require_identical_markers_request_compaction_accounting": true,
+    "require_clean_exit": true,
+    "require_no_tool_grants": true,
+    "require_compaction_observed": true
+  }
+}

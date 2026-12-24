@@ -1,0 +1,142 @@
+{
+  "checks": {
+    "accounting_identical": true,
+    "accounting_mismatch_fields": [],
+    "all_clean_exit": true,
+    "all_no_tool_grants": true,
+    "all_runs_valid": true,
+    "compaction_observed_all": true,
+    "max_added_elapsed_fraction": 0.15,
+    "pass_targets": true,
+    "target_latency_cap_met": true,
+    "target_memory_reduction_fraction": 0.25,
+    "target_memory_reduction_met": true
+  },
+  "comparison": {
+    "median_added_elapsed_fraction": 0.128048,
+    "median_elapsed_ratio": 1.128048,
+    "median_peak_pss_ratio": 0.599549,
+    "median_peak_pss_reduction_fraction": 0.400451,
+    "paired_added_elapsed_fraction_median": 0.128224,
+    "paired_elapsed_ratio_median": 1.128224,
+    "paired_memory_reduction_fraction_median": 0.40027,
+    "paired_peak_pss_ratio_median": 0.599731
+  },
+  "constraints": {
+    "live_release_claim": false,
+    "native_ownership_claim": false,
+    "no_forced_full_gc": true,
+    "require_request_response_accounting": true
+  },
+  "criteria_sha256": "44616ac13f6c9dfeb5c390645f1bffd7e2888ba922ca4d3324835761f8224cf1",
+  "default": {
+    "elapsed_s_median": 102.9065,
+    "elapsed_s_values": [
+      102.348,
+      103.465
+    ],
+    "last_turn_pss_kib_median": 888266.5,
+    "last_turn_pss_kib_values": [
+      898285.0,
+      878248.0
+    ],
+    "peak_pss_kib_median": 888266.5,
+    "peak_pss_kib_values": [
+      878248.0,
+      898285.0
+    ],
+    "peak_rss_kib_median": 1003622.0,
+    "peak_rss_kib_values": [
+      1011444.0,
+      995800.0
+    ],
+    "run_count": 2
+  },
+  "duplicate_role_count": false,
+  "input_sha256": "9f9c590113591ed5116bd3bf50d58e3d4ceda9f78275bfb0c7d5610a3729cf65",
+  "invalid_runs": [],
+  "pairs": [
+    {
+      "added_elapsed_fraction": 0.160609,
+      "default_elapsed_s": 102.348,
+      "default_peak_pss_kib": 898285.0,
+      "default_run_id": "alternate_pair1_default",
+      "elapsed_ratio": 1.160609,
+      "expected_order": [
+        "default",
+        "selected"
+      ],
+      "memory_reduction_fraction": 0.416389,
+      "observed_order": [
+        "default",
+        "selected"
+      ],
+      "order_matches": true,
+      "pair_id": "pair1",
+      "peak_pss_ratio": 0.583611,
+      "selected_elapsed_s": 118.786,
+      "selected_peak_pss_kib": 524249.0,
+      "selected_run_id": "alternate_pair1_selected",
+      "valid": true
+    },
+    {
+      "added_elapsed_fraction": 0.095839,
+      "default_elapsed_s": 103.465,
+      "default_peak_pss_kib": 878248.0,
+      "default_run_id": "alternate_pair2_default",
+      "elapsed_ratio": 1.095839,
+      "expected_order": [
+        "selected",
+        "default"
+      ],
+      "memory_reduction_fraction": 0.38415,
+      "observed_order": [
+        "selected",
+        "default"
+      ],
+      "order_matches": true,
+      "pair_id": "pair2",
+      "peak_pss_ratio": 0.61585,
+      "selected_elapsed_s": 113.381,
+      "selected_peak_pss_kib": 540869.0,
+      "selected_run_id": "alternate_pair2_selected",
+      "valid": true
+    }
+  ],
+  "phase": "final_evaluation",
+  "runs_expected": 4,
+  "runs_total": 4,
+  "schema": "ozma-j12-policy-final-evaluation-v1",
+  "selected": {
+    "elapsed_s_median": 116.0835,
+    "elapsed_s_values": [
+      113.381,
+      118.786
+    ],
+    "last_turn_pss_kib_median": 532559.0,
+    "last_turn_pss_kib_values": [
+      524249.0,
+      540869.0
+    ],
+    "peak_pss_kib_median": 532559.0,
+    "peak_pss_kib_values": [
+      524249.0,
+      540869.0
+    ],
+    "peak_rss_kib_median": 652926.0,
+    "peak_rss_kib_values": [
+      647356.0,
+      658496.0
+    ],
+    "run_count": 2
+  },
+  "selected_mode": {
+    "default_node_options": [],
+    "name": "hgp50_mss8",
+    "node_options": [
+      "--heap-growing-percent=50",
+      "--max-semi-space-size=8"
+    ]
+  },
+  "unexpected_run_count": false
+}

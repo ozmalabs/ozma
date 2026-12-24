@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "ozma_dispatch"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "ozma_dispatch"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "ozma-selector"
+path = "src/bin/selector.rs"
+
+[profile.release]
+strip = true

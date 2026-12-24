@@ -1,0 +1,23 @@
+{
+  "engines": {
+    "firefox": "146.0.1",
+    "chromium": "159.0.8154.6"
+  },
+  "commands_per_build": 514,
+  "builds": 2,
+  "source_sha256": "126ca2a09705a0c6b5b7647872e2a4f7712d0ae7654b1d778159c18917d14759",
+  "optimized_sha256": "89c48242264d8fd2f59468f9986cdaf800396db38f1ddd8a9b091aad9bd4b2ed",
+  "binary_sha256": "6874767fd3ed2f18eb47d23d51661692cd8ff079f4eda4e79c68ad8211ed4df9",
+  "rust_process_pss_kib_by_command": {
+    "10": 566,
+    "514": 566
+  },
+  "callback_count": 315,
+  "disable_sticky": true,
+  "handoff_no_replay": true,
+  "rust_stdio_us": {
+    "median": 8.98,
+    "p95": 11.931,
+    "warmup": 10
+  }
+}

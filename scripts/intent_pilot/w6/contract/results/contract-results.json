@@ -1,0 +1,200 @@
+{
+  "contract": "I1/E1",
+  "scope": "synthetic W6 read contract only; no live promotion",
+  "checks": {
+    "v1": {
+      "l0_oracle_north": true,
+      "l0_oracle_south": true,
+      "l2_oracle": true,
+      "l2_network_disabled": true,
+      "l2_seccomp_network_denial": true,
+      "l2_fixture_requests_during_replay": 0,
+      "l2_strace_network_syscalls": 0,
+      "l2_strace_requested": true,
+      "l2_strace_instrumented": true
+    },
+    "heldout_v2": {
+      "l0_oracle_north": true,
+      "l0_oracle_south": true,
+      "l2_oracle": true,
+      "l2_network_disabled": true,
+      "l2_seccomp_network_denial": true,
+      "l2_fixture_requests_during_replay": 0,
+      "l2_strace_network_syscalls": 0,
+      "l2_strace_requested": true,
+      "l2_strace_instrumented": true
+    }
+  },
+  "tenants": {
+    "north": {
+      "profile": "ozma-w6-contract-north",
+      "wire_tenant": "demo",
+      "membership": {
+        "a": true,
+        "b": true
+      },
+      "states_compared": [
+        "open/loaded",
+        "older_loaded/cursor_boundary",
+        "events_applied/edit_delete_add",
+        "switch_b/empty",
+        "cached_return"
+      ]
+    },
+    "south": {
+      "profile": "ozma-w6-contract-south",
+      "wire_tenant": "demo",
+      "membership": {
+        "a": true,
+        "b": false
+      },
+      "states_compared": [
+        "open/loaded",
+        "older_loaded/cursor_boundary",
+        "events_applied/edit_delete_add",
+        "switch_b/denied_error",
+        "cached_return"
+      ]
+    }
+  },
+  "l1_trace": {
+    "schema": "recorder_schema.json",
+    "browser_local_validator_ok": true,
+    "browser_local_tamper_rejected": true,
+    "python_validator_ok": true,
+    "python_tamper_rejected": true,
+    "forbidden_fields_absent": [
+      "headers",
+      "cookies",
+      "storage",
+      "raw_author_text"
+    ],
+    "entries_per_tenant": {
+      "north": 14,
+      "south": 14
+    }
+  },
+  "l2_replay": {
+    "implementation": "rust_l2 reuses intent_pilot model/state/package bindings",
+    "network_used": false,
+    "network_denial": "libseccomp (socket/connect EPERM installed before replay)",
+    "network_denial_proof": {
+      "binary_proof": {
+        "schema_version": 1,
+        "network_denial": "libseccomp",
+        "seccomp_installed": true,
+        "socket_denied": true,
+        "socket_errno": 1,
+        "connect_denied": true,
+        "connect_errno": 1
+      },
+      "strace_proof": {
+        "strace_requested": true,
+        "strace_instrumented": true,
+        "socket_denied_lines": 1,
+        "connect_denied_lines": 1
+      }
+    },
+    "strace_requested": true,
+    "strace_instrumented": true,
+    "fixture_requests_during_replay": 0,
+    "strace_network_syscalls": 0,
+    "seccomp_network_denial": true,
+    "oracle_match": true,
+    "wire_tenant": "demo"
+  },
+  "heldout_v2": {
+    "used_for_schema_derivation": false,
+    "seed_changes": "different IDs, authors, labels, nonzero sequence boundary",
+    "l0_oracle": true,
+    "l2_oracle": true,
+    "l2_network_disabled": true,
+    "l2_seccomp_network_denial": true,
+    "l2_fixture_requests_during_replay": 0,
+    "l2_strace_network_syscalls": 0,
+    "l2_strace_instrumented": true,
+    "tenants": {
+      "north": {
+        "profile": "ozma-w6-contract-north",
+        "states": [
+          "loaded",
+          "older_loaded",
+          "events_applied",
+          "empty",
+          "cached_return"
+        ]
+      },
+      "south": {
+        "profile": "ozma-w6-contract-south",
+        "states": [
+          "loaded",
+          "older_loaded",
+          "events_applied",
+          "load_failed",
+          "cached_return"
+        ]
+      }
+    }
+  },
+  "canaries": {
+    "same_shape_revision_skip_l2_rejected": true,
+    "same_shape_revision_skip_l0_rejected": true,
+    "foreign_tenant_envelope_l0_rejected": true,
+    "cross_tenant_same_shape_content": {
+      "local_rust_accepted": true,
+      "independent_oracle_detected": true,
+      "disposition": "suspend on failed canary; server/profile authorization remains a conformance dependency; shape check does not prove semantics"
+    }
+  },
+  "mutation_guards": {
+    "v1": {
+      "read_markers_unchanged": true,
+      "presence_unchanged": true,
+      "mutation_log_unchanged": true,
+      "non_get_requests": 0
+    },
+    "v2": {
+      "read_markers_unchanged": true,
+      "presence_unchanged": true,
+      "mutation_log_unchanged": true,
+      "non_get_requests": 0
+    },
+    "guard_probe_detected_mutation": true
+  },
+  "sanitization": {
+    "recorder_allowlists_method_route_query_status_and_hashes_only": true,
+    "headers_cookies_storage_raw_content_forbidden": true,
+    "marker_scan": "passed",
+    "content_markers_checked": 4,
+    "secret_markers_checked": 1
+  },
+  "limitations": [
+    "The unmodified W6 page hard-codes wire tenant 'demo'; the two tenants are scoped by separate loopback origins and persistent browser profiles, while oracle tuples carry the profile-scoped tenant ID.",
+    "L2 is offline read replay with a synthetic four-response workflow; it installs a Linux libseccomp filter denying socket/connect before replay and requires strace when instrumented checks are requested; it does not cover writes, notifications, live events, reconnects, or arbitrary routes.",
+    "Local semantic checks in the reused Rust client catch same-shape revision/gap/cursor/envelope errors, but a same-shape payload containing another tenant's otherwise-valid rows is caught only by independent oracle/server authorization; that remains a conformance dependency and suspends that invariant.",
+    "Accessibility comparison covers the fixture's ARIA snapshot, accessible names, keyboard focus order, empty state and denied error state in Firefox 146; it is not a cross-engine or full WCAG audit.",
+    "L1 replay inputs are synthetic fixture responses only; no real session capture, headers, cookies or storage values are recorded.",
+    "No native view, live L3 binding, performance claim, or E2/E3 result is established by this contract run."
+  ],
+  "network_denial_proof": {
+    "mechanism": "libseccomp",
+    "seccomp_installed_before_replay": true,
+    "socket_denied": true,
+    "socket_errno": 1,
+    "connect_denied": true,
+    "connect_errno": 1,
+    "strace_requested": true,
+    "strace_instrumented": true,
+    "strace_observed_socket_denied_lines": 1,
+    "strace_observed_connect_denied_lines": 1
+  },
+  "browser": {
+    "name": "firefox-playwright",
+    "version": "146.0.1"
+  },
+  "fail_closed_instrumentation": {
+    "strace_requested_but_unavailable_fails": true,
+    "missing_instrument_not_reported_as_zero": true,
+    "libseccomp_missing_fails_in_binary": "enforced by install_network_denial returning Err before replay"
+  }
+}

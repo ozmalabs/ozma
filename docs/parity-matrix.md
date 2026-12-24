@@ -1,5 +1,99 @@
 # Parity matrix
 
+[J13](../scripts/intent_pilot/js_runner/j13/README.md) — outbound context
+membership and ordering under repeated runs remain unverified. Visible
+terminal markers alone do not establish what was sent to the provider.
+Direct native formatting matched 650 synthetic reply hashes. Peak PSS rose
+against the reusable Buffer control with eight replies retained. Copying Rust
+output into V8 released temporary storage before return and brought peak PSS
+within 2% of Buffer in both retention modes; fixture only.
+
+[J12 terminal qualification](../scripts/intent_pilot/js_runner/j12/README.md)
+on Copilot 1.0.63: default and size-mode embedded Node 24 runs completed 650
+synthetic turns each with matching markers, request counts, byte lengths and
+clean exits. Eight 100-turn governor runs matched markers and
+request accounting. A separate forced activation matched seven settled
+viewports. The 50% growth / 8 MiB semi-space policy also matched seven settled
+viewports with both flags verified in the terminal child. Raw repaint and
+scrollback equivalence remain open. The first
+650-turn adaptive and alternate static runs matched all 651 deliveries but
+failed strict startup memory accounting. Corrected fixed/default runs both
+passed individually; reply 602 differed by 55,145 outbound bytes despite
+matching markers. Exact request parity failed. Sealed string
+placement after `join` increased peak PSS in both pairs and stays disabled.
+
+[Ozma JS](../scripts/intent_pilot/js_runner/README.md): Copilot 0.0.369
+startup, resize and double-interrupt exit passed in Node, Bun and the Rust
+host with embedded libnode. Path dispatch matched help/version bytes and
+fallback controls; nine direct dirname calls verified on help. Rendered trust
+screen text, styling and cursor agreed across three packaged modes before and
+after resize. No authenticated or tool-use equivalence claim.
+
+[Copilot 1.0.63](../scripts/intent_pilot/js_runner/session/newer/README.md):
+one isolated local provider request completed using the JS entry on embedded
+Node 22. The [Node 24 host](../scripts/intent_pilot/js_runner/conversation/engine24/README.md)
+also passed ten checks including the original npm launcher and local provider.
+ACP required sign-in on Node 22. Both entries separately completed 15/15
+linked prompt checks. The packaged loader handled 71 Rust path calls on one
+synthetic request. See J12 above for the later 650-turn qualification.
+The two 100-turn Node 24 terminal runs matched all request/response lengths
+and visible markers, including after one synthetic compaction each. Summary
+quality and real model behavior remain untested.
+
+[W6 channel qualification](../scripts/intent_pilot/w6/README.md): Firefox and
+Chromium matched the five-state fixture oracle with the native and declared
+package Rust CLIs. Both GTK modes passed 486 combined ledger checks; ten
+live-region observations remain unverified. Recovery failed 15/100 cases in
+the browser control. Local fixture only.
+
+[F1–F12 memory-first pilot](../scripts/intent_pilot/claude_bench/acquire/F_SERIES.md):
+650-turn loopback workloads matched 651,598 lines and 16,290 viewports across
+eager, disk-virtualized and Rust-mmap hosts in Node and Bun. Shared immutable
+mappings lowered file PSS, and native reopen preserved 650 records and 50 recent
+markers. Owned-host results only; restore engine is independent of the CLIs.
+
+[E-series](../scripts/intent_pilot/claude_bench/acquire/README.md): 772 identical
+tests on original, diff-only and three packed entries across six orders.
+Telemetry retained. Synthetic Copilot resume retained 49 recent turn markers.
+
+[Claude Code D-series](../scripts/intent_pilot/claude_bench/RESIDENCY.md):
+bundled and Wasm diff entries passed 772 unchanged tests. All 2,890 source
+files parsed. Memory improvement remains unproven.
+
+[Claude Code public mods](../scripts/intent_pilot/claude_bench/README.md):
+the control, range parser, indexed width scan, combined and suffix scan matched
+all 772 upstream tests. Native kernel studies are separate from CLI parity.
+
+[Collection trials](../scripts/intent_pilot/state_codegen/COLLECTIONS.md):
+queue and product traces matched Node, Bun and native workers. Both browser
+hosts preserved callbacks and DOM output; local JS was faster in both.
+
+[Bun 1.5.0 and Node v20.5.1](../scripts/intent_pilot/state_codegen/SHARED.md#three-runtime-comparison)
+matched generated Rust on four integer applications and 12 reducer streams.
+
+[Shared JS components](../scripts/intent_pilot/state_codegen/SHARED.md): four
+bounded integer modules and 16 variants matched Node. Firefox, Chromium and
+Node matched on the meter delegation, callback and fallback experiment.
+
+The [direct reducer](../scripts/intent_pilot/state_codegen/DIRECT.md) matched
+the 12 prior traces and passed three persistent reset checks. Scope remains
+the owned reducer and its reviewed graph shape.
+
+[Typed reducer parity](../scripts/intent_pilot/state_codegen/SPECIALIZATION.md)
+matched 12,773 output lines across five local worker configurations. This
+experiment is outside KVMA cutover decisions.
+
+[Generated JavaScript worker parity](../scripts/intent_pilot/state_codegen/README.md)
+is a fixture-only experiment independent of KVMA node cutover.
+
+The [resident worker and code generation results](../scripts/intent_pilot/RESIDENT.md)
+are separate JavaScript experiments and do not affect KVMA cutover gates.
+
+The [browser intent fixture ledger](../scripts/intent_pilot/README.md) tracks
+web/Rust channel behavior separately. It supplies no node cutover evidence.
+The [Node.js worker dispatch checks](../scripts/intent_pilot/SELECTION.md)
+exercise an offline JavaScript process, independent of the KVMA node runtime.
+
 Status of Python → Rust node parity. This matrix is the Gate 0 artifact from
 [`docs/rust-reconciliation-plan.md`](rust-reconciliation-plan.md) §3 and is
 also the acceptance tracker for

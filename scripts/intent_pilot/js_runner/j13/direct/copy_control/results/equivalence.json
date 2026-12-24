@@ -1,0 +1,52 @@
+{
+  "suite": "equivalence",
+  "ok": true,
+  "checks": 680117,
+  "cases": 78,
+  "categories": [
+    "exact-differential",
+    "final-copy-accounting"
+  ],
+  "node": "24.22.1",
+  "napi": "10",
+  "copy_capabilities": {
+    "module_api_version": 8,
+    "copy_api": "napi_create_string_latin1",
+    "copied_into_v8": true,
+    "external_string": false,
+    "file_backing": false,
+    "sibling_formatter": "j13_direct",
+    "synthetic_fixture": "pty_engine24.synthetic_reply",
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536,
+    "max_live_bytes": 41943040,
+    "max_live_strings": 4096
+  },
+  "external_capabilities": {
+    "module_api_version": 10,
+    "external_string_latin1": true,
+    "synthetic_fixture": "pty_engine24.synthetic_reply",
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536,
+    "max_live_bytes": 41943040,
+    "max_live_strings": 4096
+  },
+  "final_copy_stats": {
+    "live_box_bytes": 0,
+    "live_box_strings": 0,
+    "peak_temp_box_bytes": 53056,
+    "copy_calls": 78,
+    "total_copied_bytes": 677956,
+    "total_generated": 78,
+    "total_generated_bytes": 677956,
+    "total_released": 78,
+    "copied_events": 0,
+    "max_live_bytes": 41943040,
+    "max_turn": 9999,
+    "max_lines": 1000,
+    "max_reply_bytes": 65536
+  },
+  "error": null
+}

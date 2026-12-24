@@ -1,0 +1,147 @@
+{
+  "train": [
+    {
+      "source": [
+        [
+          "panel.focus"
+        ],
+        [
+          "page.paint"
+        ]
+      ],
+      "target": [
+        [
+          "page.paint"
+        ],
+        [
+          "audit.record"
+        ],
+        [
+          "panel.focus"
+        ]
+      ]
+    },
+    {
+      "source": [
+        [
+          "input.select"
+        ],
+        [
+          "row.update"
+        ]
+      ],
+      "target": [
+        [
+          "row.update"
+        ],
+        [
+          "audit.record"
+        ],
+        [
+          "input.select"
+        ]
+      ]
+    },
+    {
+      "source": [
+        [
+          "dialog.show"
+        ],
+        [
+          "form.reset"
+        ]
+      ],
+      "target": [
+        [
+          "form.reset"
+        ],
+        [
+          "audit.record"
+        ],
+        [
+          "dialog.show"
+        ]
+      ]
+    }
+  ],
+  "query": [
+    [
+      "stream.flush"
+    ],
+    [
+      "queue.close"
+    ]
+  ],
+  "extra": [
+    [
+      "stream.flush"
+    ],
+    [
+      "queue.close"
+    ],
+    [
+      "store.delete"
+    ]
+  ],
+  "result": {
+    "model": {
+      "fields": 1,
+      "slots": [
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 1
+        },
+        {
+          "fields": [
+            {
+              "kind": "const",
+              "value": "audit.record"
+            }
+          ],
+          "kind": "insert"
+        },
+        {
+          "fields": [
+            {
+              "field": 0,
+              "kind": "copy"
+            }
+          ],
+          "kind": "copy",
+          "source": 0
+        }
+      ],
+      "source_len": 2
+    },
+    "predictions": [
+      {
+        "id": "unseen",
+        "prediction": [
+          [
+            "queue.close"
+          ],
+          [
+            "audit.record"
+          ],
+          [
+            "stream.flush"
+          ]
+        ],
+        "status": "ok"
+      },
+      {
+        "id": "extra",
+        "reason": "query_length_mismatch",
+        "status": "abstain"
+      }
+    ],
+    "status": "ok"
+  },
+  "execution_authorized": false
+}

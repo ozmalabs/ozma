@@ -1,0 +1,5322 @@
+{
+  "boundaries": {
+    "addon": {
+      "asset_counts_by_kind": {
+        "external_binary": 6,
+        "native_addon": 22,
+        "native_executable": 6,
+        "native_library": 4,
+        "wasm": 4
+      },
+      "assets": [
+        {
+          "bytes": 1451216,
+          "kind": "native_addon",
+          "path": "clipboard/node_modules/@teddyzhu/clipboard-darwin-arm64/clipboard.darwin-arm64.node"
+        },
+        {
+          "bytes": 1529936,
+          "kind": "native_addon",
+          "path": "clipboard/node_modules/@teddyzhu/clipboard-darwin-x64/clipboard.darwin-x64.node"
+        },
+        {
+          "bytes": 1532744,
+          "kind": "native_addon",
+          "path": "clipboard/node_modules/@teddyzhu/clipboard-linux-arm64-gnu/clipboard.linux-arm64-gnu.node"
+        },
+        {
+          "bytes": 1708960,
+          "kind": "native_addon",
+          "path": "clipboard/node_modules/@teddyzhu/clipboard-linux-x64-gnu/clipboard.linux-x64-gnu.node"
+        },
+        {
+          "bytes": 1270784,
+          "kind": "native_addon",
+          "path": "clipboard/node_modules/@teddyzhu/clipboard-win32-arm64-msvc/clipboard.win32-arm64-msvc.node"
+        },
+        {
+          "bytes": 1542144,
+          "kind": "native_addon",
+          "path": "clipboard/node_modules/@teddyzhu/clipboard-win32-x64-msvc/clipboard.win32-x64-msvc.node"
+        },
+        {
+          "bytes": 99496,
+          "kind": "native_addon",
+          "path": "prebuilds/darwin-arm64/keytar.node"
+        },
+        {
+          "bytes": 83928,
+          "kind": "native_addon",
+          "path": "prebuilds/darwin-arm64/pty.node"
+        },
+        {
+          "bytes": 50432,
+          "kind": "external_binary",
+          "path": "prebuilds/darwin-arm64/spawn-helper"
+        },
+        {
+          "bytes": 63328,
+          "kind": "native_addon",
+          "path": "prebuilds/darwin-x64/keytar.node"
+        },
+        {
+          "bytes": 67240,
+          "kind": "native_addon",
+          "path": "prebuilds/darwin-x64/pty.node"
+        },
+        {
+          "bytes": 33712,
+          "kind": "external_binary",
+          "path": "prebuilds/darwin-x64/spawn-helper"
+        },
+        {
+          "bytes": 134032,
+          "kind": "native_addon",
+          "path": "prebuilds/linux-arm64/keytar.node"
+        },
+        {
+          "bytes": 69064,
+          "kind": "native_addon",
+          "path": "prebuilds/linux-arm64/pty.node"
+        },
+        {
+          "bytes": 97400,
+          "kind": "native_addon",
+          "path": "prebuilds/linux-x64/keytar.node"
+        },
+        {
+          "bytes": 72664,
+          "kind": "native_addon",
+          "path": "prebuilds/linux-x64/pty.node"
+        },
+        {
+          "bytes": 302080,
+          "kind": "native_addon",
+          "path": "prebuilds/win32-arm64/conpty.node"
+        },
+        {
+          "bytes": 1167392,
+          "kind": "native_executable",
+          "path": "prebuilds/win32-arm64/conpty/OpenConsole.exe"
+        },
+        {
+          "bytes": 102944,
+          "kind": "native_library",
+          "path": "prebuilds/win32-arm64/conpty/conpty.dll"
+        },
+        {
+          "bytes": 122368,
+          "kind": "native_addon",
+          "path": "prebuilds/win32-arm64/conpty_console_list.node"
+        },
+        {
+          "bytes": 148992,
+          "kind": "native_addon",
+          "path": "prebuilds/win32-arm64/keytar.node"
+        },
+        {
+          "bytes": 290816,
+          "kind": "native_addon",
+          "path": "prebuilds/win32-arm64/pty.node"
+        },
+        {
+          "bytes": 286720,
+          "kind": "native_executable",
+          "path": "prebuilds/win32-arm64/winpty-agent.exe"
+        },
+        {
+          "bytes": 236544,
+          "kind": "native_library",
+          "path": "prebuilds/win32-arm64/winpty.dll"
+        },
+        {
+          "bytes": 312832,
+          "kind": "native_addon",
+          "path": "prebuilds/win32-x64/conpty.node"
+        },
+        {
+          "bytes": 1153064,
+          "kind": "native_executable",
+          "path": "prebuilds/win32-x64/conpty/OpenConsole.exe"
+        },
+        {
+          "bytes": 109104,
+          "kind": "native_library",
+          "path": "prebuilds/win32-x64/conpty/conpty.dll"
+        },
+        {
+          "bytes": 133632,
+          "kind": "native_addon",
+          "path": "prebuilds/win32-x64/conpty_console_list.node"
+        },
+        {
+          "bytes": 162816,
+          "kind": "native_addon",
+          "path": "prebuilds/win32-x64/keytar.node"
+        },
+        {
+          "bytes": 305664,
+          "kind": "native_addon",
+          "path": "prebuilds/win32-x64/pty.node"
+        },
+        {
+          "bytes": 308224,
+          "kind": "native_executable",
+          "path": "prebuilds/win32-x64/winpty-agent.exe"
+        },
+        {
+          "bytes": 257024,
+          "kind": "native_library",
+          "path": "prebuilds/win32-x64/winpty.dll"
+        },
+        {
+          "bytes": 4528512,
+          "kind": "external_binary",
+          "path": "ripgrep/bin/darwin-arm64/rg"
+        },
+        {
+          "bytes": 4742676,
+          "kind": "external_binary",
+          "path": "ripgrep/bin/darwin-x64/rg"
+        },
+        {
+          "bytes": 4774312,
+          "kind": "external_binary",
+          "path": "ripgrep/bin/linux-arm64/rg"
+        },
+        {
+          "bytes": 5728000,
+          "kind": "external_binary",
+          "path": "ripgrep/bin/linux-x64/rg"
+        },
+        {
+          "bytes": 4883456,
+          "kind": "native_executable",
+          "path": "ripgrep/bin/win32-arm64/rg.exe"
+        },
+        {
+          "bytes": 5430272,
+          "kind": "native_executable",
+          "path": "ripgrep/bin/win32-x64/rg.exe"
+        },
+        {
+          "bytes": 10530962,
+          "kind": "wasm",
+          "path": "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.wasm"
+        },
+        {
+          "bytes": 1380769,
+          "kind": "wasm",
+          "path": "tree-sitter-bash.wasm"
+        },
+        {
+          "bytes": 944125,
+          "kind": "wasm",
+          "path": "tree-sitter-powershell.wasm"
+        },
+        {
+          "bytes": 205488,
+          "kind": "wasm",
+          "path": "tree-sitter.wasm"
+        }
+      ],
+      "files_with_addon_boundary": [
+        "clipboard/node_modules/@teddyzhu/clipboard/index.js",
+        "index.js",
+        "sdk/index.js",
+        "worker/conoutSocketWorker.js"
+      ],
+      "files_with_create_require": [
+        "clipboard/node_modules/@teddyzhu/clipboard/index.js",
+        "index.js",
+        "sdk/index.js",
+        "worker/conoutSocketWorker.js"
+      ],
+      "files_with_wasm_boundary": [
+        "index.js",
+        "sdk/index.js",
+        "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js"
+      ],
+      "native_addon_specifier_occurrences": 53,
+      "wasm_specifier_occurrences": 0
+    },
+    "worker": {
+      "summary": {
+        "worker_api_files": 12,
+        "worker_boundary_files": 12,
+        "worker_constructor_files": 3,
+        "worker_entry_files": 1,
+        "worker_threads_files": 4
+      },
+      "worker_api_files": [
+        "index.js",
+        "sdk/index.js",
+        "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.js",
+        "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.min.js",
+        "sharp/node_modules/@emnapi/runtime/dist/emnapi.esm-bundler.js",
+        "sharp/node_modules/@emnapi/runtime/dist/emnapi.iife.js",
+        "sharp/node_modules/@emnapi/runtime/dist/emnapi.js",
+        "sharp/node_modules/@emnapi/runtime/dist/emnapi.min.js",
+        "sharp/node_modules/@emnapi/runtime/dist/emnapi.min.mjs",
+        "sharp/node_modules/@emnapi/runtime/dist/emnapi.mjs",
+        "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js",
+        "worker/conoutSocketWorker.js"
+      ],
+      "worker_constructor_files": [
+        "index.js",
+        "sdk/index.js",
+        "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js"
+      ],
+      "worker_entry_files": [
+        "worker/conoutSocketWorker.js"
+      ],
+      "worker_script_references": [
+        {
+          "count": 1,
+          "path": "index.js",
+          "value": "worker/conoutSocketWorker.js"
+        },
+        {
+          "count": 1,
+          "path": "sdk/index.js",
+          "value": "worker/conoutSocketWorker.js"
+        }
+      ],
+      "worker_threads_files": [
+        "index.js",
+        "sdk/index.js",
+        "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js",
+        "worker/conoutSocketWorker.js"
+      ]
+    }
+  },
+  "checksums": {
+    "closure_manifests_sha256": {
+      "bin:index.js": "0dd0fbdaf7ee09ba979dbefbfb47943ce85d261a3e3339d9a7d97205c83bfe1e",
+      "sdk:sdk/index.js": "ef4285568c6256403d47b8fd2105199f2713e01bd8013cdfeb73c2dd264d926c",
+      "worker:worker/conoutSocketWorker.js": "5b4876b064b3be410e937a59e7d6516d73d3a927c910c87ac94ace1496a78f64"
+    },
+    "extractor_sha256": "ea3ea31bb79172d89e9e2e3114fc00cdcd2e41ac6cbd49f2e16ccf4a8c64f17d",
+    "rust_binary_sha256": "3bab6434c71c66b409c701b1f4431f27e8ca43cf840bc721feac90e6ca61d79b",
+    "source_file_manifest_sha256": "07353df9858d16b7f661460ed804083e51bdd6870e4e2770071114d36b714c16",
+    "tool_sources_manifest_sha256": "21a4cebfe25f200b1e651f40070fb3c8331db28fb7f50058b9a8c5704328b6e6"
+  },
+  "coverage": {
+    "by_extension": {
+      ".js": {
+        "bytes": 25224664,
+        "files": 14,
+        "parse_exceptions": 0,
+        "parsed": 14,
+        "tree_errors": 2
+      },
+      ".mjs": {
+        "bytes": 61817,
+        "files": 2,
+        "parse_exceptions": 0,
+        "parsed": 2,
+        "tree_errors": 0
+      }
+    },
+    "clean_tree_fraction": 0.875,
+    "coverage_fraction": 1.0,
+    "js_bytes": 25286481,
+    "js_files_attempted": 16,
+    "js_files_clean_trees": 14,
+    "js_files_discovered": 16,
+    "js_files_empty": 2,
+    "js_files_parse_exceptions": 0,
+    "js_files_parsed": 16,
+    "js_files_skipped": 0,
+    "js_files_tree_errors": 2,
+    "js_files_utf8_valid": 16,
+    "js_lines": 13205,
+    "parse_errors": {
+      "error_nodes": 11,
+      "files_with_tree_errors": 2,
+      "missing_nodes": 0
+    },
+    "skipped": []
+  },
+  "entries": [
+    {
+      "closure": [
+        "clipboard/node_modules/@teddyzhu/clipboard/index.js",
+        "index.js"
+      ],
+      "closure_bytes": 14485607,
+      "closure_sha256": "0dd0fbdaf7ee09ba979dbefbfb47943ce85d261a3e3339d9a7d97205c83bfe1e",
+      "eligible": false,
+      "exists": true,
+      "kind": "bin",
+      "path": "index.js",
+      "reasons": [
+        "addon_boundary",
+        "create_require",
+        "dynamic_import",
+        "dynamic_require",
+        "eval_call",
+        "external_dependency",
+        "function_constructor",
+        "network_api",
+        "node_api_dependency",
+        "parse_errors",
+        "process_loading",
+        "require_shim",
+        "unresolved_import",
+        "wasm_boundary",
+        "worker_boundary"
+      ]
+    },
+    {
+      "closure": [
+        "sdk/index.js"
+      ],
+      "closure_bytes": 10303872,
+      "closure_sha256": "ef4285568c6256403d47b8fd2105199f2713e01bd8013cdfeb73c2dd264d926c",
+      "eligible": false,
+      "exists": true,
+      "kind": "sdk",
+      "path": "sdk/index.js",
+      "reasons": [
+        "addon_boundary",
+        "create_require",
+        "dynamic_import",
+        "dynamic_require",
+        "eval_call",
+        "external_dependency",
+        "function_constructor",
+        "network_api",
+        "node_api_dependency",
+        "parse_errors",
+        "require_shim",
+        "wasm_boundary",
+        "worker_boundary"
+      ]
+    },
+    {
+      "closure": [
+        "worker/conoutSocketWorker.js"
+      ],
+      "closure_bytes": 1935,
+      "closure_sha256": "5b4876b064b3be410e937a59e7d6516d73d3a927c910c87ac94ace1496a78f64",
+      "eligible": false,
+      "exists": true,
+      "kind": "worker",
+      "path": "worker/conoutSocketWorker.js",
+      "reasons": [
+        "addon_boundary",
+        "create_require",
+        "node_api_dependency",
+        "require_shim",
+        "worker_boundary"
+      ]
+    }
+  ],
+  "extractor": {
+    "extractor_sha256": "ea3ea31bb79172d89e9e2e3114fc00cdcd2e41ac6cbd49f2e16ccf4a8c64f17d",
+    "name": "ozagia.index.js_bindings.parse (tree-sitter TSX grammar)",
+    "python": "3.14.8",
+    "rust_aggregator": "copilot_js_graph",
+    "rust_binary_sha256": "3bab6434c71c66b409c701b1f4431f27e8ca43cf840bc721feac90e6ca61d79b",
+    "suffix_fallback": {
+      ".cjs": ".js",
+      ".mjs": ".js"
+    },
+    "tool_sources_manifest_sha256": "21a4cebfe25f200b1e651f40070fb3c8331db28fb7f50058b9a8c5704328b6e6",
+    "tree_sitter": "0.27.0",
+    "tree_sitter_typescript": "0.23.2"
+  },
+  "files": [
+    {
+      "boundary_literals": [],
+      "bytes": 0,
+      "effects": [],
+      "eligibility": {
+        "closure": [
+          "clipboard/index.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "empty_file"
+        ],
+        "reasons": [
+          "empty_file"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 0,
+      "node_apis": {
+        "builtins": {},
+        "globals": {}
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 1,
+        "nodes_total": 1,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "clipboard/index.js",
+      "role": "empty_stub",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "utf8": true,
+      "worker_api_refs": {},
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-android-arm-eabi"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-android-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-darwin-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-darwin-universal"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-darwin-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-freebsd-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-freebsd-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-arm-gnueabihf"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-arm-musleabihf"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-arm-ohos"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-arm64-gnu"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-arm64-musl"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-arm64-ohos"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-ppc64-gnu"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-riscv64-gnu"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-riscv64-musl"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-s390x-gnu"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-x64-gnu"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-x64-musl"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-linux-x64-ohos"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-wasm32-wasi"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-win32-arm64-msvc"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-win32-ia32-msvc"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard-win32-x64-msvc"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.android-arm-eabi.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.android-arm64.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.darwin-arm64.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.darwin-universal.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.darwin-x64.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.freebsd-arm64.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.freebsd-x64.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-arm-gnueabihf.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-arm-musleabihf.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-arm-ohos.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-arm64-gnu.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-arm64-musl.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-arm64-ohos.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-ppc64-gnu.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-riscv64-gnu.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-riscv64-musl.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-s390x-gnu.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-x64-gnu.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-x64-musl.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.linux-x64-ohos.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.win32-arm64-msvc.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.win32-ia32-msvc.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "./clipboard.win32-x64-msvc.node"
+        }
+      ],
+      "bytes": 11877,
+      "effects": [
+        "addon_boundary",
+        "create_require",
+        "node_api",
+        "require_call",
+        "require_nonliteral"
+      ],
+      "eligibility": {
+        "closure": [
+          "clipboard/node_modules/@teddyzhu/clipboard/index.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "addon_boundary",
+          "create_require",
+          "dynamic_require",
+          "node_api_dependency",
+          "unresolved_import"
+        ],
+        "reasons": [
+          "addon_boundary",
+          "create_require",
+          "dynamic_require",
+          "node_api_dependency",
+          "unresolved_import"
+        ]
+      },
+      "entries": [
+        "bin:index.js"
+      ],
+      "imports": [
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.android-arm-eabi.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.android-arm64.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.darwin-arm64.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.darwin-universal.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.darwin-x64.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.freebsd-arm64.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.freebsd-x64.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-arm-gnueabihf.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-arm-musleabihf.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-arm-ohos.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-arm64-gnu.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-arm64-musl.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-arm64-ohos.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-ppc64-gnu.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-riscv64-gnu.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-riscv64-musl.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-s390x-gnu.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-x64-gnu.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-x64-musl.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.linux-x64-ohos.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "candidate": "clipboard/node_modules/@teddyzhu/clipboard/clipboard.wasi.cjs",
+            "kind": "relative_unresolved",
+            "specifier": "./clipboard.wasi.cjs"
+          },
+          "specifier": "./clipboard.wasi.cjs"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.win32-arm64-msvc.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.win32-ia32-msvc.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "./clipboard.win32-x64-msvc.node"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-android-arm-eabi",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-android-arm-eabi"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-android-arm64",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-android-arm64"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": true,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-darwin-arm64",
+            "package_path": "clipboard/node_modules/@teddyzhu/clipboard-darwin-arm64",
+            "package_present": true
+          },
+          "specifier": "@teddyzhu/clipboard-darwin-arm64"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-darwin-universal",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-darwin-universal"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": true,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-darwin-x64",
+            "package_path": "clipboard/node_modules/@teddyzhu/clipboard-darwin-x64",
+            "package_present": true
+          },
+          "specifier": "@teddyzhu/clipboard-darwin-x64"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-freebsd-arm64",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-freebsd-arm64"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-freebsd-x64",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-freebsd-x64"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-arm-gnueabihf",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-arm-gnueabihf"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-arm-musleabihf",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-arm-musleabihf"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-arm-ohos",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-arm-ohos"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": true,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-arm64-gnu",
+            "package_path": "clipboard/node_modules/@teddyzhu/clipboard-linux-arm64-gnu",
+            "package_present": true
+          },
+          "specifier": "@teddyzhu/clipboard-linux-arm64-gnu"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-arm64-musl",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-arm64-musl"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-arm64-ohos",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-arm64-ohos"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-ppc64-gnu",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-ppc64-gnu"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-riscv64-gnu",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-riscv64-gnu"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-riscv64-musl",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-riscv64-musl"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-s390x-gnu",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-s390x-gnu"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": true,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-x64-gnu",
+            "package_path": "clipboard/node_modules/@teddyzhu/clipboard-linux-x64-gnu",
+            "package_present": true
+          },
+          "specifier": "@teddyzhu/clipboard-linux-x64-gnu"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-x64-musl",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-x64-musl"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-linux-x64-ohos",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-linux-x64-ohos"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-wasm32-wasi",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-wasm32-wasi"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": true,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-win32-arm64-msvc",
+            "package_path": "clipboard/node_modules/@teddyzhu/clipboard-win32-arm64-msvc",
+            "package_present": true
+          },
+          "specifier": "@teddyzhu/clipboard-win32-arm64-msvc"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-win32-ia32-msvc",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@teddyzhu/clipboard-win32-ia32-msvc"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "asset_present": true,
+            "kind": "addon_boundary",
+            "package": "@teddyzhu/clipboard-win32-x64-msvc",
+            "package_path": "clipboard/node_modules/@teddyzhu/clipboard-win32-x64-msvc",
+            "package_present": true
+          },
+          "specifier": "@teddyzhu/clipboard-win32-x64-msvc"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "child_process"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:fs"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "module",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:module"
+        },
+        {
+          "count": 1,
+          "kind": "require_nonliteral",
+          "resolution": {
+            "kind": "nonliteral"
+          },
+          "specifier": null
+        }
+      ],
+      "lines": 414,
+      "node_apis": {
+        "builtins": {
+          "child_process": 1,
+          "fs": 1,
+          "module": 1
+        },
+        "globals": {
+          "__filename": 1,
+          "process": 41,
+          "require": 53
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 1824,
+        "nodes_total": 3351,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "clipboard/node_modules/@teddyzhu/clipboard/index.js",
+      "role": "native_addon_loader",
+      "sha256": "4a2cfbde961608202fc82f4a0de445ae2ed93a853e4a2f25d8801ba431115946",
+      "utf8": true,
+      "worker_api_refs": {},
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/colour"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-darwin-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-darwin-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-darwin-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-darwin-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-dev"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-dev-wasm32"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-dev/cplusplus"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-dev/include"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-arm"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-ppc64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-riscv64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-s390x"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linuxmusl-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linuxmusl-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-win32-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-win32-ia32"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-win32-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-arm"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-ppc64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-riscv64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-s390x"
+        },
+        {
+          "category": "addon_package",
+          "count": 2,
+          "value": "@img/sharp-linux-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linuxmusl-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linuxmusl-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-wasm32"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-wasm32/versions"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-win32-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-win32-ia32"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-win32-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@teddyzhu/clipboard"
+        },
+        {
+          "category": "addon_package",
+          "count": 4,
+          "value": "clipboard"
+        },
+        {
+          "category": "addon_package",
+          "count": 4,
+          "value": "sharp"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "../src/build/Release/sharp-wasm32.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": ".node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "/keytar.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "@img/sharp-wasm32/sharp.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "msal.js.node"
+        },
+        {
+          "category": "prebuild_marker",
+          "count": 2,
+          "value": "node_modules.asar"
+        },
+        {
+          "category": "prebuild_marker",
+          "count": 2,
+          "value": "node_modules.asar.unpacked"
+        },
+        {
+          "category": "prebuild_marker",
+          "count": 2,
+          "value": "prebuilds/"
+        },
+        {
+          "category": "wasm_path",
+          "count": 1,
+          "value": "tree-sitter-bash.wasm"
+        },
+        {
+          "category": "wasm_path",
+          "count": 1,
+          "value": "tree-sitter-powershell.wasm"
+        },
+        {
+          "category": "wasm_path",
+          "count": 2,
+          "value": "tree-sitter.wasm"
+        },
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "node:worker_threads"
+        },
+        {
+          "category": "worker_runtime",
+          "count": 5,
+          "value": "worker_threads"
+        },
+        {
+          "category": "worker_script_path",
+          "count": 1,
+          "value": "worker/conoutSocketWorker.js"
+        }
+      ],
+      "bytes": 14473730,
+      "effects": [
+        "addon_boundary",
+        "create_require",
+        "dynamic_import",
+        "eval_call",
+        "function_constructor",
+        "network_call",
+        "node_api",
+        "process_loading",
+        "require_call",
+        "require_shim",
+        "require_shim_nonliteral",
+        "wasm_boundary",
+        "worker_boundary",
+        "worker_constructor"
+      ],
+      "eligibility": {
+        "closure": [
+          "clipboard/node_modules/@teddyzhu/clipboard/index.js",
+          "index.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "addon_boundary",
+          "create_require",
+          "dynamic_import",
+          "dynamic_require",
+          "eval_call",
+          "external_dependency",
+          "function_constructor",
+          "network_api",
+          "node_api_dependency",
+          "parse_errors",
+          "process_loading",
+          "require_shim",
+          "wasm_boundary",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "addon_boundary",
+          "create_require",
+          "dynamic_import",
+          "dynamic_require",
+          "eval_call",
+          "external_dependency",
+          "function_constructor",
+          "network_api",
+          "node_api_dependency",
+          "parse_errors",
+          "process_loading",
+          "require_shim",
+          "unresolved_import",
+          "wasm_boundary",
+          "worker_boundary"
+        ]
+      },
+      "entries": [
+        "bin:index.js"
+      ],
+      "imports": [
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "fs/promises",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs/promises"
+        },
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "module",
+            "kind": "node_builtin"
+          },
+          "specifier": "module"
+        },
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:child_process"
+        },
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:crypto"
+        },
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:util"
+        },
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "path"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "assert",
+            "kind": "node_builtin"
+          },
+          "specifier": "assert"
+        },
+        {
+          "count": 10,
+          "kind": "import",
+          "resolution": {
+            "builtin": "buffer",
+            "kind": "node_builtin"
+          },
+          "specifier": "buffer"
+        },
+        {
+          "count": 13,
+          "kind": "import",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "child_process"
+        },
+        {
+          "count": 15,
+          "kind": "import",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "crypto"
+        },
+        {
+          "count": 3,
+          "kind": "import",
+          "resolution": {
+            "builtin": "events",
+            "kind": "node_builtin"
+          },
+          "specifier": "events"
+        },
+        {
+          "count": 44,
+          "kind": "import",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs"
+        },
+        {
+          "count": 11,
+          "kind": "import",
+          "resolution": {
+            "builtin": "fs/promises",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs/promises"
+        },
+        {
+          "count": 5,
+          "kind": "import",
+          "resolution": {
+            "builtin": "http",
+            "kind": "node_builtin"
+          },
+          "specifier": "http"
+        },
+        {
+          "count": 4,
+          "kind": "import",
+          "resolution": {
+            "builtin": "https",
+            "kind": "node_builtin"
+          },
+          "specifier": "https"
+        },
+        {
+          "count": 3,
+          "kind": "import",
+          "resolution": {
+            "builtin": "module",
+            "kind": "node_builtin"
+          },
+          "specifier": "module"
+        },
+        {
+          "count": 2,
+          "kind": "import",
+          "resolution": {
+            "builtin": "net",
+            "kind": "node_builtin"
+          },
+          "specifier": "net"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "assert",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:assert"
+        },
+        {
+          "count": 3,
+          "kind": "import",
+          "resolution": {
+            "builtin": "buffer",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:buffer"
+        },
+        {
+          "count": 10,
+          "kind": "import",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:child_process"
+        },
+        {
+          "count": 5,
+          "kind": "import",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:crypto"
+        },
+        {
+          "count": 4,
+          "kind": "import",
+          "resolution": {
+            "builtin": "events",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:events"
+        },
+        {
+          "count": 17,
+          "kind": "import",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:fs"
+        },
+        {
+          "count": 14,
+          "kind": "import",
+          "resolution": {
+            "builtin": "fs/promises",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:fs/promises"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "http",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:http"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "https",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:https"
+        },
+        {
+          "count": 12,
+          "kind": "import",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:os"
+        },
+        {
+          "count": 27,
+          "kind": "import",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:path"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "perf_hooks",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:perf_hooks"
+        },
+        {
+          "count": 33,
+          "kind": "import",
+          "resolution": {
+            "builtin": "process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:process"
+        },
+        {
+          "count": 8,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:stream"
+        },
+        {
+          "count": 2,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream/web",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:stream/web"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "string_decoder",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:string_decoder"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "tty",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:tty"
+        },
+        {
+          "count": 5,
+          "kind": "import",
+          "resolution": {
+            "builtin": "url",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:url"
+        },
+        {
+          "count": 13,
+          "kind": "import",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:util"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "zlib",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:zlib"
+        },
+        {
+          "count": 15,
+          "kind": "import",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "os"
+        },
+        {
+          "count": 59,
+          "kind": "import",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "path"
+        },
+        {
+          "count": 2,
+          "kind": "import",
+          "resolution": {
+            "builtin": "process",
+            "kind": "node_builtin"
+          },
+          "specifier": "process"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "readline",
+            "kind": "node_builtin"
+          },
+          "specifier": "readline"
+        },
+        {
+          "count": 12,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream/consumers",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream/consumers"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream/promises",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream/promises"
+        },
+        {
+          "count": 4,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream/web",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream/web"
+        },
+        {
+          "count": 21,
+          "kind": "import",
+          "resolution": {
+            "builtin": "url",
+            "kind": "node_builtin"
+          },
+          "specifier": "url"
+        },
+        {
+          "count": 6,
+          "kind": "import",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "util"
+        },
+        {
+          "count": 3,
+          "kind": "import",
+          "resolution": {
+            "builtin": "vm",
+            "kind": "node_builtin"
+          },
+          "specifier": "vm"
+        },
+        {
+          "count": 6,
+          "kind": "import",
+          "resolution": {
+            "builtin": "zlib",
+            "kind": "node_builtin"
+          },
+          "specifier": "zlib"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "path"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "url",
+            "kind": "node_builtin"
+          },
+          "specifier": "url"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@img/sharp-libvips-dev",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@img/sharp-libvips-dev/cplusplus"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@img/sharp-libvips-dev",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@img/sharp-libvips-dev/include"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "asset_present": true,
+            "kind": "addon_boundary",
+            "package": "@img/sharp-wasm32",
+            "package_path": "sharp/node_modules/@img/sharp-wasm32",
+            "package_present": true
+          },
+          "specifier": "@img/sharp-wasm32/versions"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "kind": "bare_resolved_js",
+            "scope": "package_root_search",
+            "target": "clipboard/node_modules/@teddyzhu/clipboard/index.js"
+          },
+          "specifier": "@teddyzhu/clipboard"
+        },
+        {
+          "count": 29,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "assert",
+            "kind": "node_builtin"
+          },
+          "specifier": "assert"
+        },
+        {
+          "count": 5,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "async_hooks",
+            "kind": "node_builtin"
+          },
+          "specifier": "async_hooks"
+        },
+        {
+          "count": 19,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "buffer",
+            "kind": "node_builtin"
+          },
+          "specifier": "buffer"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "kind": "external_unresolved",
+            "package": "bufferutil",
+            "specifier": "bufferutil"
+          },
+          "specifier": "bufferutil"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "kind": "external_unresolved",
+            "package": "canvas",
+            "specifier": "canvas"
+          },
+          "specifier": "canvas"
+        },
+        {
+          "count": 5,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "child_process"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "console",
+            "kind": "node_builtin"
+          },
+          "specifier": "console"
+        },
+        {
+          "count": 2,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "constants",
+            "kind": "node_builtin"
+          },
+          "specifier": "constants"
+        },
+        {
+          "count": 15,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "crypto"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "diagnostics_channel",
+            "kind": "node_builtin"
+          },
+          "specifier": "diagnostics_channel"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "kind": "external_unresolved",
+            "package": "encoding",
+            "specifier": "encoding"
+          },
+          "specifier": "encoding"
+        },
+        {
+          "count": 15,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "events",
+            "kind": "node_builtin"
+          },
+          "specifier": "events"
+        },
+        {
+          "count": 24,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs"
+        },
+        {
+          "count": 2,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "fs/promises",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs/promises"
+        },
+        {
+          "count": 14,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "http",
+            "kind": "node_builtin"
+          },
+          "specifier": "http"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "http2",
+            "kind": "node_builtin"
+          },
+          "specifier": "http2"
+        },
+        {
+          "count": 8,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "https",
+            "kind": "node_builtin"
+          },
+          "specifier": "https"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "module",
+            "kind": "node_builtin"
+          },
+          "specifier": "module"
+        },
+        {
+          "count": 10,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "net",
+            "kind": "node_builtin"
+          },
+          "specifier": "net"
+        },
+        {
+          "count": 31,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "assert",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:assert"
+        },
+        {
+          "count": 5,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "async_hooks",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:async_hooks"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "buffer",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:buffer"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:child_process"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "console",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:console"
+        },
+        {
+          "count": 7,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:crypto"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "diagnostics_channel",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:diagnostics_channel"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "dns",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:dns"
+        },
+        {
+          "count": 10,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "events",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:events"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:fs"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "fs/promises",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:fs/promises"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "http",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:http"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "http2",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:http2"
+        },
+        {
+          "count": 5,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "net",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:net"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:os"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:path"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "perf_hooks",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:perf_hooks"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:process"
+        },
+        {
+          "count": 2,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "querystring",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:querystring"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "sqlite",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:sqlite"
+        },
+        {
+          "count": 21,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "stream",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:stream"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "timers",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:timers"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "tls",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:tls"
+        },
+        {
+          "count": 17,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:util"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "util/types",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:util/types"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "worker_threads",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:worker_threads"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "zlib",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:zlib"
+        },
+        {
+          "count": 14,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "os"
+        },
+        {
+          "count": 27,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "path"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "perf_hooks",
+            "kind": "node_builtin"
+          },
+          "specifier": "perf_hooks"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "process",
+            "kind": "node_builtin"
+          },
+          "specifier": "process"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "querystring",
+            "kind": "node_builtin"
+          },
+          "specifier": "querystring"
+        },
+        {
+          "count": 33,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "stream",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream"
+        },
+        {
+          "count": 8,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "stream/web",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream/web"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "string_decoder",
+            "kind": "node_builtin"
+          },
+          "specifier": "string_decoder"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "timers",
+            "kind": "node_builtin"
+          },
+          "specifier": "timers"
+        },
+        {
+          "count": 5,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "tls",
+            "kind": "node_builtin"
+          },
+          "specifier": "tls"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "tty",
+            "kind": "node_builtin"
+          },
+          "specifier": "tty"
+        },
+        {
+          "count": 9,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "url",
+            "kind": "node_builtin"
+          },
+          "specifier": "url"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "kind": "external_unresolved",
+            "package": "utf-8-validate",
+            "specifier": "utf-8-validate"
+          },
+          "specifier": "utf-8-validate"
+        },
+        {
+          "count": 31,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "util"
+        },
+        {
+          "count": 2,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "util/types",
+            "kind": "node_builtin"
+          },
+          "specifier": "util/types"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "worker_threads",
+            "kind": "node_builtin"
+          },
+          "specifier": "worker_threads"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "zlib",
+            "kind": "node_builtin"
+          },
+          "specifier": "zlib"
+        },
+        {
+          "count": 9,
+          "kind": "require_shim_nonliteral",
+          "resolution": {
+            "kind": "nonliteral"
+          },
+          "specifier": null
+        }
+      ],
+      "lines": 3460,
+      "node_apis": {
+        "builtins": {
+          "assert": 62,
+          "async_hooks": 10,
+          "buffer": 36,
+          "child_process": 32,
+          "console": 2,
+          "constants": 2,
+          "crypto": 43,
+          "diagnostics_channel": 5,
+          "dns": 1,
+          "events": 32,
+          "fs": 87,
+          "fs/promises": 29,
+          "http": 24,
+          "http2": 2,
+          "https": 13,
+          "module": 5,
+          "net": 17,
+          "os": 42,
+          "path": 119,
+          "perf_hooks": 3,
+          "process": 39,
+          "querystring": 3,
+          "readline": 1,
+          "sqlite": 1,
+          "stream": 74,
+          "stream/consumers": 1,
+          "stream/promises": 1,
+          "stream/web": 14,
+          "string_decoder": 4,
+          "timers": 2,
+          "tls": 6,
+          "tty": 4,
+          "url": 36,
+          "util": 68,
+          "util/types": 5,
+          "vm": 3,
+          "worker_threads": 5,
+          "zlib": 14
+        },
+        "globals": {
+          "Atomics": 4,
+          "Buffer": 387,
+          "Bun": 2,
+          "Deno": 19,
+          "Function": 35,
+          "SharedArrayBuffer": 3,
+          "WebAssembly": 35,
+          "XMLHttpRequest": 4,
+          "__dirname": 6,
+          "__filename": 2,
+          "eval": 4,
+          "fetch": 38,
+          "process": 896,
+          "require": 9,
+          "setImmediate": 36
+        }
+      },
+      "parse": {
+        "error_nodes": 6,
+        "errors": [
+          {
+            "children_types": [
+              "number",
+              ":"
+            ],
+            "end_line": 260,
+            "line": 260,
+            "parent_type": "member_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              ":"
+            ],
+            "end_line": 683,
+            "line": 683,
+            "parent_type": "member_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              "+"
+            ],
+            "end_line": 683,
+            "line": 683,
+            "parent_type": "call_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              ":"
+            ],
+            "end_line": 683,
+            "line": 683,
+            "parent_type": "binary_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              ":",
+              "number",
+              ";"
+            ],
+            "end_line": 1237,
+            "line": 1237,
+            "parent_type": "member_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              ":"
+            ],
+            "end_line": 2883,
+            "line": 2883,
+            "parent_type": "member_expression"
+          }
+        ],
+        "has_error": true,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 2320939,
+        "nodes_total": 4143064,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "index.js",
+      "role": "app_entry",
+      "sha256": "8d92a3f72ae19ed0cc0b18cd4e37bac0f4bf198f78fe9532f52482c4d7f482cf",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2,
+        "MessagePort": 10,
+        "Worker": 3,
+        "workerData": 1
+      },
+      "worker_constructors": 1
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/colour"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-darwin-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-darwin-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-darwin-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-darwin-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-dev"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-dev-wasm32"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-dev/cplusplus"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-dev/include"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-arm"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-ppc64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-riscv64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-s390x"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linux-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linuxmusl-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-linuxmusl-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-win32-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-win32-ia32"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-libvips-win32-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-arm"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-ppc64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-riscv64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linux-s390x"
+        },
+        {
+          "category": "addon_package",
+          "count": 2,
+          "value": "@img/sharp-linux-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linuxmusl-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-linuxmusl-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-wasm32"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-wasm32/versions"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-win32-arm64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-win32-ia32"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "@img/sharp-win32-x64"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "clipboard"
+        },
+        {
+          "category": "addon_package",
+          "count": 4,
+          "value": "sharp"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "../src/build/Release/sharp-wasm32.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": ".node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "/keytar.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "@img/sharp-wasm32/sharp.node"
+        },
+        {
+          "category": "native_addon_path",
+          "count": 1,
+          "value": "msal.js.node"
+        },
+        {
+          "category": "prebuild_marker",
+          "count": 2,
+          "value": "node_modules.asar"
+        },
+        {
+          "category": "prebuild_marker",
+          "count": 2,
+          "value": "node_modules.asar.unpacked"
+        },
+        {
+          "category": "prebuild_marker",
+          "count": 2,
+          "value": "prebuilds/"
+        },
+        {
+          "category": "worker_runtime",
+          "count": 5,
+          "value": "worker_threads"
+        },
+        {
+          "category": "worker_script_path",
+          "count": 1,
+          "value": "worker/conoutSocketWorker.js"
+        }
+      ],
+      "bytes": 10303872,
+      "effects": [
+        "addon_boundary",
+        "create_require",
+        "dynamic_import",
+        "eval_call",
+        "function_constructor",
+        "network_call",
+        "node_api",
+        "require_shim",
+        "require_shim_nonliteral",
+        "wasm_boundary",
+        "worker_boundary",
+        "worker_constructor"
+      ],
+      "eligibility": {
+        "closure": [
+          "sdk/index.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "addon_boundary",
+          "create_require",
+          "dynamic_import",
+          "dynamic_require",
+          "eval_call",
+          "external_dependency",
+          "function_constructor",
+          "network_api",
+          "node_api_dependency",
+          "parse_errors",
+          "require_shim",
+          "wasm_boundary",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "addon_boundary",
+          "create_require",
+          "dynamic_import",
+          "dynamic_require",
+          "eval_call",
+          "external_dependency",
+          "function_constructor",
+          "network_api",
+          "node_api_dependency",
+          "parse_errors",
+          "require_shim",
+          "wasm_boundary",
+          "worker_boundary"
+        ]
+      },
+      "entries": [
+        "sdk:sdk/index.js"
+      ],
+      "imports": [
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:child_process"
+        },
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:crypto"
+        },
+        {
+          "count": 1,
+          "kind": "dynamic_import",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:util"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "assert",
+            "kind": "node_builtin"
+          },
+          "specifier": "assert"
+        },
+        {
+          "count": 10,
+          "kind": "import",
+          "resolution": {
+            "builtin": "buffer",
+            "kind": "node_builtin"
+          },
+          "specifier": "buffer"
+        },
+        {
+          "count": 11,
+          "kind": "import",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "child_process"
+        },
+        {
+          "count": 12,
+          "kind": "import",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "crypto"
+        },
+        {
+          "count": 3,
+          "kind": "import",
+          "resolution": {
+            "builtin": "events",
+            "kind": "node_builtin"
+          },
+          "specifier": "events"
+        },
+        {
+          "count": 38,
+          "kind": "import",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs"
+        },
+        {
+          "count": 9,
+          "kind": "import",
+          "resolution": {
+            "builtin": "fs/promises",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs/promises"
+        },
+        {
+          "count": 5,
+          "kind": "import",
+          "resolution": {
+            "builtin": "http",
+            "kind": "node_builtin"
+          },
+          "specifier": "http"
+        },
+        {
+          "count": 4,
+          "kind": "import",
+          "resolution": {
+            "builtin": "https",
+            "kind": "node_builtin"
+          },
+          "specifier": "https"
+        },
+        {
+          "count": 2,
+          "kind": "import",
+          "resolution": {
+            "builtin": "module",
+            "kind": "node_builtin"
+          },
+          "specifier": "module"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "net",
+            "kind": "node_builtin"
+          },
+          "specifier": "net"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "assert",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:assert"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "buffer",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:buffer"
+        },
+        {
+          "count": 9,
+          "kind": "import",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:child_process"
+        },
+        {
+          "count": 5,
+          "kind": "import",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:crypto"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "events",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:events"
+        },
+        {
+          "count": 13,
+          "kind": "import",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:fs"
+        },
+        {
+          "count": 13,
+          "kind": "import",
+          "resolution": {
+            "builtin": "fs/promises",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:fs/promises"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "http",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:http"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "https",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:https"
+        },
+        {
+          "count": 8,
+          "kind": "import",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:os"
+        },
+        {
+          "count": 17,
+          "kind": "import",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:path"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "perf_hooks",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:perf_hooks"
+        },
+        {
+          "count": 11,
+          "kind": "import",
+          "resolution": {
+            "builtin": "process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:process"
+        },
+        {
+          "count": 5,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:stream"
+        },
+        {
+          "count": 2,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream/web",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:stream/web"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "string_decoder",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:string_decoder"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "tty",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:tty"
+        },
+        {
+          "count": 3,
+          "kind": "import",
+          "resolution": {
+            "builtin": "url",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:url"
+        },
+        {
+          "count": 10,
+          "kind": "import",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:util"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "zlib",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:zlib"
+        },
+        {
+          "count": 10,
+          "kind": "import",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "os"
+        },
+        {
+          "count": 46,
+          "kind": "import",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "path"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "process",
+            "kind": "node_builtin"
+          },
+          "specifier": "process"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "readline",
+            "kind": "node_builtin"
+          },
+          "specifier": "readline"
+        },
+        {
+          "count": 12,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream"
+        },
+        {
+          "count": 4,
+          "kind": "import",
+          "resolution": {
+            "builtin": "stream/web",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream/web"
+        },
+        {
+          "count": 21,
+          "kind": "import",
+          "resolution": {
+            "builtin": "url",
+            "kind": "node_builtin"
+          },
+          "specifier": "url"
+        },
+        {
+          "count": 6,
+          "kind": "import",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "util"
+        },
+        {
+          "count": 3,
+          "kind": "import",
+          "resolution": {
+            "builtin": "vm",
+            "kind": "node_builtin"
+          },
+          "specifier": "vm"
+        },
+        {
+          "count": 6,
+          "kind": "import",
+          "resolution": {
+            "builtin": "zlib",
+            "kind": "node_builtin"
+          },
+          "specifier": "zlib"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@img/sharp-libvips-dev",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@img/sharp-libvips-dev/cplusplus"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "asset_present": false,
+            "kind": "addon_boundary",
+            "package": "@img/sharp-libvips-dev",
+            "package_path": null,
+            "package_present": false
+          },
+          "specifier": "@img/sharp-libvips-dev/include"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "asset_present": true,
+            "kind": "addon_boundary",
+            "package": "@img/sharp-wasm32",
+            "package_path": "sharp/node_modules/@img/sharp-wasm32",
+            "package_present": true
+          },
+          "specifier": "@img/sharp-wasm32/versions"
+        },
+        {
+          "count": 25,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "assert",
+            "kind": "node_builtin"
+          },
+          "specifier": "assert"
+        },
+        {
+          "count": 5,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "async_hooks",
+            "kind": "node_builtin"
+          },
+          "specifier": "async_hooks"
+        },
+        {
+          "count": 13,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "buffer",
+            "kind": "node_builtin"
+          },
+          "specifier": "buffer"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "kind": "external_unresolved",
+            "package": "canvas",
+            "specifier": "canvas"
+          },
+          "specifier": "canvas"
+        },
+        {
+          "count": 5,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "child_process"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "console",
+            "kind": "node_builtin"
+          },
+          "specifier": "console"
+        },
+        {
+          "count": 11,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "crypto"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "diagnostics_channel",
+            "kind": "node_builtin"
+          },
+          "specifier": "diagnostics_channel"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "kind": "external_unresolved",
+            "package": "encoding",
+            "specifier": "encoding"
+          },
+          "specifier": "encoding"
+        },
+        {
+          "count": 10,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "events",
+            "kind": "node_builtin"
+          },
+          "specifier": "events"
+        },
+        {
+          "count": 16,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs"
+        },
+        {
+          "count": 11,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "http",
+            "kind": "node_builtin"
+          },
+          "specifier": "http"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "http2",
+            "kind": "node_builtin"
+          },
+          "specifier": "http2"
+        },
+        {
+          "count": 7,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "https",
+            "kind": "node_builtin"
+          },
+          "specifier": "https"
+        },
+        {
+          "count": 8,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "net",
+            "kind": "node_builtin"
+          },
+          "specifier": "net"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "child_process",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:child_process"
+        },
+        {
+          "count": 2,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:crypto"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "events",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:events"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:os"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:path"
+        },
+        {
+          "count": 5,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "stream",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:stream"
+        },
+        {
+          "count": 7,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "node:util"
+        },
+        {
+          "count": 11,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "os"
+        },
+        {
+          "count": 17,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "path"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "perf_hooks",
+            "kind": "node_builtin"
+          },
+          "specifier": "perf_hooks"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "process",
+            "kind": "node_builtin"
+          },
+          "specifier": "process"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "querystring",
+            "kind": "node_builtin"
+          },
+          "specifier": "querystring"
+        },
+        {
+          "count": 22,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "stream",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream"
+        },
+        {
+          "count": 8,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "stream/web",
+            "kind": "node_builtin"
+          },
+          "specifier": "stream/web"
+        },
+        {
+          "count": 2,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "string_decoder",
+            "kind": "node_builtin"
+          },
+          "specifier": "string_decoder"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "timers",
+            "kind": "node_builtin"
+          },
+          "specifier": "timers"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "tls",
+            "kind": "node_builtin"
+          },
+          "specifier": "tls"
+        },
+        {
+          "count": 3,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "tty",
+            "kind": "node_builtin"
+          },
+          "specifier": "tty"
+        },
+        {
+          "count": 6,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "url",
+            "kind": "node_builtin"
+          },
+          "specifier": "url"
+        },
+        {
+          "count": 27,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "util"
+        },
+        {
+          "count": 2,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "util/types",
+            "kind": "node_builtin"
+          },
+          "specifier": "util/types"
+        },
+        {
+          "count": 4,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "worker_threads",
+            "kind": "node_builtin"
+          },
+          "specifier": "worker_threads"
+        },
+        {
+          "count": 2,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "zlib",
+            "kind": "node_builtin"
+          },
+          "specifier": "zlib"
+        },
+        {
+          "count": 9,
+          "kind": "require_shim_nonliteral",
+          "resolution": {
+            "kind": "nonliteral"
+          },
+          "specifier": null
+        }
+      ],
+      "lines": 2251,
+      "node_apis": {
+        "builtins": {
+          "assert": 27,
+          "async_hooks": 5,
+          "buffer": 24,
+          "child_process": 27,
+          "console": 1,
+          "crypto": 31,
+          "diagnostics_channel": 4,
+          "events": 17,
+          "fs": 67,
+          "fs/promises": 22,
+          "http": 17,
+          "http2": 1,
+          "https": 12,
+          "module": 2,
+          "net": 9,
+          "os": 30,
+          "path": 81,
+          "perf_hooks": 2,
+          "process": 15,
+          "querystring": 1,
+          "readline": 1,
+          "stream": 44,
+          "stream/web": 14,
+          "string_decoder": 3,
+          "timers": 1,
+          "tls": 4,
+          "tty": 4,
+          "url": 30,
+          "util": 51,
+          "util/types": 2,
+          "vm": 3,
+          "worker_threads": 4,
+          "zlib": 9
+        },
+        "globals": {
+          "Atomics": 2,
+          "Buffer": 247,
+          "Bun": 2,
+          "Deno": 19,
+          "Function": 31,
+          "SharedArrayBuffer": 2,
+          "WebAssembly": 3,
+          "XMLHttpRequest": 2,
+          "__dirname": 4,
+          "__filename": 2,
+          "eval": 2,
+          "fetch": 26,
+          "process": 542,
+          "require": 6,
+          "setImmediate": 15
+        }
+      },
+      "parse": {
+        "error_nodes": 5,
+        "errors": [
+          {
+            "children_types": [
+              "number",
+              ":"
+            ],
+            "end_line": 308,
+            "line": 308,
+            "parent_type": "member_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              ":"
+            ],
+            "end_line": 907,
+            "line": 907,
+            "parent_type": "member_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              "+"
+            ],
+            "end_line": 907,
+            "line": 907,
+            "parent_type": "call_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              ":"
+            ],
+            "end_line": 907,
+            "line": 907,
+            "parent_type": "binary_expression"
+          },
+          {
+            "children_types": [
+              "number",
+              ":",
+              "number",
+              ";"
+            ],
+            "end_line": 1492,
+            "line": 1492,
+            "parent_type": "member_expression"
+          }
+        ],
+        "has_error": true,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 1365559,
+        "nodes_total": 2479155,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sdk/index.js",
+      "role": "sdk_entry",
+      "sha256": "3063b6af2aab8435861ae5ddd328761af00a5705fc504432841442e9027b6b5f",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2,
+        "MessagePort": 5,
+        "Worker": 3,
+        "workerData": 1
+      },
+      "worker_constructors": 1
+    },
+    {
+      "boundary_literals": [],
+      "bytes": 0,
+      "effects": [],
+      "eligibility": {
+        "closure": [
+          "sharp/index.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "empty_file"
+        ],
+        "reasons": [
+          "empty_file"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 0,
+      "node_apis": {
+        "builtins": {},
+        "globals": {}
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 1,
+        "nodes_total": 1,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/index.js",
+      "role": "empty_stub",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "utf8": true,
+      "worker_api_refs": {},
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 41976,
+      "effects": [
+        "function_constructor",
+        "node_api",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 1354,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "Buffer": 2,
+          "Function": 3,
+          "process": 15,
+          "require": 2,
+          "setImmediate": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 6753,
+        "nodes_total": 11773,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.js",
+      "role": "wasm_runtime_support",
+      "sha256": "dac707331e346e7fa401d72b5863d28a178fb7a2ed4080df98227a604c065091",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2
+      },
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 20846,
+      "effects": [
+        "function_constructor",
+        "node_api",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.min.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 1,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "Buffer": 2,
+          "Function": 3,
+          "process": 15,
+          "require": 2,
+          "setImmediate": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 6404,
+        "nodes_total": 10851,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.min.js",
+      "role": "wasm_runtime_support",
+      "sha256": "9d4033324d2641b00f771437c11efcacb68fd2ec3e79345985698a3f6fe8f2e0",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2
+      },
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 51414,
+      "effects": [
+        "function_constructor",
+        "node_api",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.esm-bundler.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "external_dependency",
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "external_dependency",
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "kind": "external_unresolved",
+            "package": "tslib",
+            "specifier": "tslib"
+          },
+          "specifier": "tslib"
+        }
+      ],
+      "lines": 1410,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "Buffer": 2,
+          "Function": 3,
+          "process": 15,
+          "require": 2,
+          "setImmediate": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 8148,
+        "nodes_total": 14393,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/dist/emnapi.esm-bundler.js",
+      "role": "wasm_runtime_support",
+      "sha256": "053dc951df633d6bfa51da5cbe7128a81c2ce915f71e4f7a6cc3d4b16f8e3cdc",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2
+      },
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 59832,
+      "effects": [
+        "function_constructor",
+        "node_api",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.iife.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 1481,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "Buffer": 2,
+          "Function": 3,
+          "process": 15,
+          "require": 2,
+          "setImmediate": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 8492,
+        "nodes_total": 14972,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/dist/emnapi.iife.js",
+      "role": "wasm_runtime_support",
+      "sha256": "757d333790c6ae95bb748020a79b7233d5278b3bd7d81b3ad0a01dc5e8d8df39",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2
+      },
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 60108,
+      "effects": [
+        "function_constructor",
+        "node_api",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 1482,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "Buffer": 2,
+          "Function": 3,
+          "process": 15,
+          "require": 2,
+          "setImmediate": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 8552,
+        "nodes_total": 15081,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/dist/emnapi.js",
+      "role": "wasm_runtime_support",
+      "sha256": "30c32f91ebd3d2d9e4a8f3d4133289d6443ba4c9f06d43cdcf8457a67b3bf002",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2
+      },
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 25458,
+      "effects": [
+        "function_constructor",
+        "node_api",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.min.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 1,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "Buffer": 2,
+          "Function": 3,
+          "process": 15,
+          "require": 2,
+          "setImmediate": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 7848,
+        "nodes_total": 13625,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/dist/emnapi.min.js",
+      "role": "wasm_runtime_support",
+      "sha256": "f70e4a343d3c255e0ad5ccd0b144b92818a76efcecc0dee360c6029e922bd0ca",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2
+      },
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 20639,
+      "effects": [
+        "function_constructor",
+        "node_api",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.min.mjs"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 1,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "Buffer": 2,
+          "Function": 3,
+          "process": 15,
+          "require": 2,
+          "setImmediate": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 6351,
+        "nodes_total": 10774,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".mjs",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/dist/emnapi.min.mjs",
+      "role": "wasm_runtime_support",
+      "sha256": "cc7bd088bb5f806f73bd60276a0c5c905f57afce5abf25b05f5a3e59f75b9237",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2
+      },
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 41178,
+      "effects": [
+        "function_constructor",
+        "node_api",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.mjs"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [],
+      "lines": 1323,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "Buffer": 2,
+          "Function": 3,
+          "process": 15,
+          "require": 2,
+          "setImmediate": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 6619,
+        "nodes_total": 11574,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".mjs",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/dist/emnapi.mjs",
+      "role": "wasm_runtime_support",
+      "sha256": "8d506c7d233dcc175d83dc6de725d6321bdd318a3f6df6e0d3d137d98f477b43",
+      "utf8": true,
+      "worker_api_refs": {
+        "MessageChannel": 2
+      },
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [],
+      "bytes": 196,
+      "effects": [
+        "node_api",
+        "require_call"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.js",
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.min.js",
+          "sharp/node_modules/@emnapi/runtime/index.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "node_api_dependency"
+        ],
+        "reasons": [
+          "function_constructor",
+          "node_api_dependency",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "kind": "relative_js",
+            "scope": "relative",
+            "target": "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.js"
+          },
+          "specifier": "./dist/emnapi.cjs.js"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "kind": "relative_js",
+            "scope": "relative",
+            "target": "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.min.js"
+          },
+          "specifier": "./dist/emnapi.cjs.min.js"
+        }
+      ],
+      "lines": 5,
+      "node_apis": {
+        "builtins": {},
+        "globals": {
+          "process": 2,
+          "require": 2
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 40,
+        "nodes_total": 70,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@emnapi/runtime/index.js",
+      "role": "wasm_runtime_support",
+      "sha256": "c406ece13dc7dcd5aec8b02c2d3d11c87acbfb01dee17f30483bec071c20a0c5",
+      "utf8": true,
+      "worker_api_refs": {},
+      "worker_constructors": 0
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "wasm_path",
+          "count": 1,
+          "value": "sharp-wasm32.node.wasm"
+        },
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "parentPort"
+        },
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "workerData"
+        },
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 173420,
+      "effects": [
+        "function_constructor",
+        "network_call",
+        "node_api",
+        "process_loading",
+        "require_call",
+        "wasm_boundary",
+        "worker_boundary",
+        "worker_constructor"
+      ],
+      "eligibility": {
+        "closure": [
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.js",
+          "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.min.js",
+          "sharp/node_modules/@emnapi/runtime/index.js",
+          "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "function_constructor",
+          "network_api",
+          "node_api_dependency",
+          "process_loading",
+          "wasm_boundary",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "function_constructor",
+          "network_api",
+          "node_api_dependency",
+          "process_loading",
+          "wasm_boundary",
+          "worker_boundary"
+        ]
+      },
+      "entries": [],
+      "imports": [
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "kind": "bare_resolved_js",
+            "scope": "node_modules_ancestor",
+            "target": "sharp/node_modules/@emnapi/runtime/index.js"
+          },
+          "specifier": "@emnapi/runtime"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "crypto",
+            "kind": "node_builtin"
+          },
+          "specifier": "crypto"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "fs",
+            "kind": "node_builtin"
+          },
+          "specifier": "fs"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "os",
+            "kind": "node_builtin"
+          },
+          "specifier": "os"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "path"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "util",
+            "kind": "node_builtin"
+          },
+          "specifier": "util"
+        },
+        {
+          "count": 1,
+          "kind": "require",
+          "resolution": {
+            "builtin": "worker_threads",
+            "kind": "node_builtin"
+          },
+          "specifier": "worker_threads"
+        }
+      ],
+      "lines": 1,
+      "node_apis": {
+        "builtins": {
+          "crypto": 1,
+          "fs": 1,
+          "os": 1,
+          "path": 1,
+          "util": 1,
+          "worker_threads": 1
+        },
+        "globals": {
+          "Atomics": 3,
+          "Buffer": 6,
+          "Function": 1,
+          "SharedArrayBuffer": 5,
+          "WebAssembly": 5,
+          "Worker": 1,
+          "XMLHttpRequest": 3,
+          "__dirname": 1,
+          "__filename": 2,
+          "fetch": 1,
+          "process": 13,
+          "require": 7
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 45834,
+        "nodes_total": 80545,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js",
+      "role": "wasm_addon_runtime",
+      "sha256": "e9354f3a605225b1eea27751fe8c65ae8ebca2554d6049c1fdfc13ff32392071",
+      "utf8": true,
+      "worker_api_refs": {
+        "Worker": 2,
+        "isMainThread": 1,
+        "workerData": 1
+      },
+      "worker_constructors": 1
+    },
+    {
+      "boundary_literals": [
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "clipboard"
+        },
+        {
+          "category": "addon_package",
+          "count": 1,
+          "value": "sharp"
+        },
+        {
+          "category": "worker_runtime",
+          "count": 1,
+          "value": "worker_threads"
+        }
+      ],
+      "bytes": 1935,
+      "effects": [
+        "addon_boundary",
+        "create_require",
+        "node_api",
+        "require_shim",
+        "worker_boundary"
+      ],
+      "eligibility": {
+        "closure": [
+          "worker/conoutSocketWorker.js"
+        ],
+        "eligible": false,
+        "own_reasons": [
+          "addon_boundary",
+          "create_require",
+          "node_api_dependency",
+          "require_shim",
+          "worker_boundary"
+        ],
+        "reasons": [
+          "addon_boundary",
+          "create_require",
+          "node_api_dependency",
+          "require_shim",
+          "worker_boundary"
+        ]
+      },
+      "entries": [
+        "worker:worker/conoutSocketWorker.js"
+      ],
+      "imports": [
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "module",
+            "kind": "node_builtin"
+          },
+          "specifier": "module"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "path",
+            "kind": "node_builtin"
+          },
+          "specifier": "path"
+        },
+        {
+          "count": 1,
+          "kind": "import",
+          "resolution": {
+            "builtin": "url",
+            "kind": "node_builtin"
+          },
+          "specifier": "url"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "net",
+            "kind": "node_builtin"
+          },
+          "specifier": "net"
+        },
+        {
+          "count": 1,
+          "kind": "require_shim",
+          "resolution": {
+            "builtin": "worker_threads",
+            "kind": "node_builtin"
+          },
+          "specifier": "worker_threads"
+        }
+      ],
+      "lines": 21,
+      "node_apis": {
+        "builtins": {
+          "module": 1,
+          "net": 1,
+          "path": 1,
+          "url": 1,
+          "worker_threads": 1
+        },
+        "globals": {
+          "__filename": 1,
+          "require": 6
+        }
+      },
+      "parse": {
+        "error_nodes": 0,
+        "errors": [],
+        "has_error": false,
+        "missing": [],
+        "missing_nodes": 0,
+        "named_nodes": 440,
+        "nodes_total": 797,
+        "parse_error": "",
+        "status": "ok",
+        "tree_returned": true
+      },
+      "parser": "ozagia.index.js_bindings.parse",
+      "parser_suffix": ".js",
+      "parser_suffix_used": ".js",
+      "path": "worker/conoutSocketWorker.js",
+      "role": "worker_entry",
+      "sha256": "150805e5228a6cfe4dca5ebe32008033cf467c71e2d34f3d7d71c669e773ff0d",
+      "utf8": true,
+      "worker_api_refs": {
+        "parentPort": 2,
+        "workerData": 1
+      },
+      "worker_constructors": 0
+    }
+  ],
+  "graph": {
+    "addon_boundary_occurrences": 53,
+    "cycles": [],
+    "external_occurrences": 7,
+    "nonliteral_occurrences": 19,
+    "resolved_edge_count": 4,
+    "resolved_edges": [
+      {
+        "count": 1,
+        "from": "index.js",
+        "kind": "require_shim",
+        "specifier": "@teddyzhu/clipboard",
+        "to": "clipboard/node_modules/@teddyzhu/clipboard/index.js"
+      },
+      {
+        "count": 1,
+        "from": "sharp/node_modules/@emnapi/runtime/index.js",
+        "kind": "require",
+        "specifier": "./dist/emnapi.cjs.js",
+        "to": "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.js"
+      },
+      {
+        "count": 1,
+        "from": "sharp/node_modules/@emnapi/runtime/index.js",
+        "kind": "require",
+        "specifier": "./dist/emnapi.cjs.min.js",
+        "to": "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.min.js"
+      },
+      {
+        "count": 1,
+        "from": "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js",
+        "kind": "require",
+        "specifier": "@emnapi/runtime",
+        "to": "sharp/node_modules/@emnapi/runtime/index.js"
+      }
+    ],
+    "unresolved_occurrences": 1,
+    "wasm_boundary_occurrences": 0
+  },
+  "node_api_inventory": {
+    "builtins": {
+      "assert": 89,
+      "async_hooks": 15,
+      "buffer": 60,
+      "child_process": 60,
+      "console": 3,
+      "constants": 2,
+      "crypto": 75,
+      "diagnostics_channel": 9,
+      "dns": 1,
+      "events": 49,
+      "fs": 156,
+      "fs/promises": 51,
+      "http": 41,
+      "http2": 3,
+      "https": 25,
+      "module": 9,
+      "net": 27,
+      "os": 73,
+      "path": 202,
+      "perf_hooks": 5,
+      "process": 54,
+      "querystring": 4,
+      "readline": 2,
+      "sqlite": 1,
+      "stream": 118,
+      "stream/consumers": 1,
+      "stream/promises": 1,
+      "stream/web": 28,
+      "string_decoder": 7,
+      "timers": 3,
+      "tls": 10,
+      "tty": 8,
+      "url": 67,
+      "util": 120,
+      "util/types": 7,
+      "vm": 6,
+      "worker_threads": 11,
+      "zlib": 23
+    },
+    "files_using_node_api": [
+      "clipboard/node_modules/@teddyzhu/clipboard/index.js",
+      "index.js",
+      "sdk/index.js",
+      "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.js",
+      "sharp/node_modules/@emnapi/runtime/dist/emnapi.cjs.min.js",
+      "sharp/node_modules/@emnapi/runtime/dist/emnapi.esm-bundler.js",
+      "sharp/node_modules/@emnapi/runtime/dist/emnapi.iife.js",
+      "sharp/node_modules/@emnapi/runtime/dist/emnapi.js",
+      "sharp/node_modules/@emnapi/runtime/dist/emnapi.min.js",
+      "sharp/node_modules/@emnapi/runtime/dist/emnapi.min.mjs",
+      "sharp/node_modules/@emnapi/runtime/dist/emnapi.mjs",
+      "sharp/node_modules/@emnapi/runtime/index.js",
+      "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js",
+      "worker/conoutSocketWorker.js"
+    ],
+    "files_using_node_builtins": [
+      "clipboard/node_modules/@teddyzhu/clipboard/index.js",
+      "index.js",
+      "sdk/index.js",
+      "sharp/node_modules/@img/sharp-wasm32/lib/sharp-wasm32.node.js",
+      "worker/conoutSocketWorker.js"
+    ],
+    "globals": {
+      "Atomics": 9,
+      "Buffer": 656,
+      "Bun": 4,
+      "Deno": 38,
+      "Function": 91,
+      "SharedArrayBuffer": 10,
+      "WebAssembly": 43,
+      "Worker": 1,
+      "XMLHttpRequest": 9,
+      "__dirname": 11,
+      "__filename": 8,
+      "eval": 6,
+      "fetch": 65,
+      "process": 1614,
+      "require": 99,
+      "setImmediate": 67
+    }
+  },
+  "package": {
+    "build_git_commit": "83653a1",
+    "engines_node": ">=22",
+    "name": "@github/copilot",
+    "package_json_bytes": 984,
+    "package_json_path": "package.json",
+    "package_json_sha256": "579f87d5e46a88c789d3919968eba0c683aad120a8acb002e870519a19eb3f20",
+    "type": "module",
+    "version": "0.0.369"
+  },
+  "schema": "ozma-js-runner.graph/1",
+  "scope": {
+    "eligibility_policy": "conservative-placement/1",
+    "executed": false,
+    "js_extensions": [
+      ".js",
+      ".mjs",
+      ".cjs"
+    ],
+    "mode": "static-offline-read-only",
+    "package": "@github/copilot",
+    "parser": "ozagia.index.js_bindings.parse (tree-sitter TSX grammar)",
+    "source_copied": false,
+    "source_root": "/tmp/opencode/ozma-js-feasibility/node_modules/@github/copilot",
+    "version": "0.0.369"
+  },
+  "summary": {
+    "addon_boundary_files": 4,
+    "clean_tree_files": 14,
+    "cycles": 0,
+    "edge_occurrences_by_kind": {
+      "dynamic_import": 9,
+      "import": 717,
+      "require": 63,
+      "require_nonliteral": 1,
+      "require_shim": 702,
+      "require_shim_nonliteral": 18
+    },
+    "eligible_entries": 0,
+    "empty_files": 2,
+    "entries": 3,
+    "error_nodes": 11,
+    "ineligible_entries": 3,
+    "js_bytes": 25286481,
+    "js_files": 16,
+    "js_lines": 13205,
+    "missing_nodes": 0,
+    "named_nodes": 3793805,
+    "node_api_files": 14,
+    "node_builtin_files": 5,
+    "node_builtin_unique": 38,
+    "nodes_total": 6810027,
+    "parse_exception_files": 0,
+    "parsed_files": 16,
+    "placement_eligible_files": 0,
+    "placement_ineligible_files": 16,
+    "resolved_occurrences_by_kind": {
+      "addon_boundary": 53,
+      "bare_resolved_js": 2,
+      "external_unresolved": 7,
+      "node_builtin": 1426,
+      "nonliteral": 19,
+      "relative_js": 2,
+      "relative_unresolved": 1
+    },
+    "tree_error_files": 2,
+    "wasm_boundary_files": 3,
+    "worker_boundary_files": 12
+  },
+  "timing": {
+    "discovery_seconds": 0.005053,
+    "extract_seconds": 17.171938,
+    "rust_compute_seconds": 0.001443682,
+    "rust_wall_seconds": 0.004428,
+    "total_before_write_seconds": 17.189964
+  }
+}
