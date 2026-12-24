@@ -1,0 +1,97 @@
+{
+  "original": {
+    "wall_s": 24.99565,
+    "cpu_s": 77.90525,
+    "stage_ms": 0.516,
+    "mod_wall_s": {
+      "agents-md": 0.24285,
+      "diff": 13.58845,
+      "easel": 0.7111,
+      "hipaa-default": 0.1206,
+      "sec-default": 8.19455,
+      "telemetry": 2.10855
+    }
+  },
+  "diff": {
+    "wall_s": 18.7624,
+    "cpu_s": 48.7876,
+    "stage_ms": 0.6865,
+    "mod_wall_s": {
+      "agents-md": 0.24,
+      "diff": 7.52465,
+      "easel": 0.7044,
+      "hipaa-default": 0.1191,
+      "sec-default": 8.1032,
+      "telemetry": 2.10235
+    }
+  },
+  "auto": {
+    "wall_s": 18.6434,
+    "cpu_s": 48.1026,
+    "stage_ms": 0.9575,
+    "mod_wall_s": {
+      "agents-md": 0.20825,
+      "diff": 7.5988,
+      "easel": 0.29905,
+      "hipaa-default": 0.12195,
+      "sec-default": 8.3374,
+      "telemetry": 2.1523
+    }
+  },
+  "comparisons": {
+    "original": {
+      "wall_s": {
+        "wins": 6,
+        "median_saved_s": 6.36115,
+        "min_saved_s": 5.4217,
+        "median_pct": 25.57
+      },
+      "cpu_s": {
+        "wins": 6,
+        "median_saved_s": 30.00875,
+        "min_saved_s": 27.6107,
+        "median_pct": 38.55
+      }
+    },
+    "diff": {
+      "wall_s": {
+        "wins": 4,
+        "median_saved_s": 0.078,
+        "min_saved_s": -0.3207,
+        "median_pct": 0.41
+      },
+      "cpu_s": {
+        "wins": 6,
+        "median_saved_s": 0.32975,
+        "min_saved_s": 0.1196,
+        "median_pct": 0.67
+      }
+    }
+  },
+  "acquisition": {
+    "cold": {
+      "ms": 443.242,
+      "selected": "diff",
+      "wins": 6,
+      "median_saved_s": 5.91695,
+      "min_saved_s": 4.9775,
+      "median_pct": 23.79
+    },
+    "restart": {
+      "ms": 59.74,
+      "selected": "diff",
+      "wins": 6,
+      "median_saved_s": 6.30045,
+      "min_saved_s": 5.361,
+      "median_pct": 25.33
+    },
+    "warm": {
+      "ms": 60.101,
+      "selected": "diff",
+      "wins": 6,
+      "median_saved_s": 6.30009,
+      "min_saved_s": 5.36064,
+      "median_pct": 25.33
+    }
+  }
+}

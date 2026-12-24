@@ -1,0 +1,29 @@
+{
+  "sessions": 1,
+  "candidates": [
+    {
+      "name": "original",
+      "qualified": true,
+      "wall_ms": [
+        19517.2,
+        19199.3,
+        19176.0,
+        19127.0
+      ],
+      "acquire_ms": 0.0,
+      "bridge_ms": 0.0
+    },
+    {
+      "name": "wasm",
+      "qualified": true,
+      "wall_ms": [
+        20980.3,
+        20729.5,
+        20767.9,
+        20848.9
+      ],
+      "acquire_ms": 64.99892799183726,
+      "bridge_ms": 0.0
+    }
+  ]
+}

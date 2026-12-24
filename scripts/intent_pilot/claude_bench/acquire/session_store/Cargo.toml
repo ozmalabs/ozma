@@ -1,0 +1,28 @@
+[workspace]
+members = [".", "addon"]
+default-members = [".", "addon"]
+resolver = "2"
+
+[package]
+name = "session_store"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "session_store"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "session-store-build"
+path = "src/bin/session_store_build.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+debug = false
+lto = "thin"
+codegen-units = 1

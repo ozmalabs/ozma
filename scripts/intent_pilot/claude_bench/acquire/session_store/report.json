@@ -1,0 +1,160 @@
+{
+  "schema": "ozma.claude_bench.session_store.benchmark/1",
+  "host": {
+    "platform": "linux",
+    "arch": "x64",
+    "cpus": 24
+  },
+  "dataset": {
+    "turns": 650,
+    "target_message_bytes": 52000,
+    "payload_bytes": 33800000,
+    "input_bytes": 34733725,
+    "transcript_bytes": 33841664,
+    "transcript_mib": 32.274,
+    "records": 650,
+    "transcript_sha256": "580ac4a15a60ff6916db2245942793825c6b8f8b14b074c29585388ab8fa9e08"
+  },
+  "runtimes": {
+    "node": {
+      "runtime": {
+        "name": "node",
+        "version": "20.5.1"
+      },
+      "dataset": {
+        "turns": 650,
+        "target_message_bytes": 52000,
+        "payload_bytes": 33800000,
+        "input_bytes": 34733725,
+        "transcript_bytes": 33841664,
+        "transcript_mib": 32.274,
+        "records": 650,
+        "transcript_sha256": "580ac4a15a60ff6916db2245942793825c6b8f8b14b074c29585388ab8fa9e08"
+      },
+      "create": {
+        "builder": "session-store-build",
+        "wall_ms": 6409.6,
+        "append_calls": 650,
+        "bytes_written": 33841664
+      },
+      "map": {
+        "open_ms": 47.51,
+        "bytes_mapped": 33841664
+      },
+      "viewport_reads": {
+        "viewports": 12,
+        "viewport_messages": 40,
+        "messages": 480,
+        "bytes_copied": 24960000,
+        "wall_ms": 5.54,
+        "us_per_message": 11.54,
+        "checksum": 25138320
+      },
+      "memory_kb": {
+        "baseline": {
+          "pss_kb": 43932,
+          "rss_kb": 63276,
+          "pss_anon_kb": 23868,
+          "pss_file_kb": 20064,
+          "rss_hwm_kb": 63276
+        },
+        "after_map": {
+          "pss_kb": 45389,
+          "rss_kb": 64796,
+          "pss_anon_kb": 25036,
+          "pss_file_kb": 20353,
+          "rss_hwm_kb": 96616
+        },
+        "after_reads": {
+          "pss_kb": 57141,
+          "rss_kb": 76548,
+          "pss_anon_kb": 24216,
+          "pss_file_kb": 32925,
+          "rss_hwm_kb": 96616
+        },
+        "delta_map_pss_kb": 1457,
+        "delta_map_rss_kb": 1520,
+        "delta_reads_pss_kb": 11752,
+        "delta_reads_rss_kb": 11752
+      },
+      "checks": {
+        "builder_exit_zero": true,
+        "stats_ok": true,
+        "viewport_content_verified": true,
+        "transcript_sha256_matches_builder": true
+      }
+    },
+    "bun": {
+      "runtime": {
+        "name": "bun",
+        "version": "1.5.0"
+      },
+      "dataset": {
+        "turns": 650,
+        "target_message_bytes": 52000,
+        "payload_bytes": 33800000,
+        "input_bytes": 34733725,
+        "transcript_bytes": 33841664,
+        "transcript_mib": 32.274,
+        "records": 650,
+        "transcript_sha256": "580ac4a15a60ff6916db2245942793825c6b8f8b14b074c29585388ab8fa9e08"
+      },
+      "create": {
+        "builder": "session-store-build",
+        "wall_ms": 6148.82,
+        "append_calls": 650,
+        "bytes_written": 33841664
+      },
+      "map": {
+        "open_ms": 46.56,
+        "bytes_mapped": 33841664
+      },
+      "viewport_reads": {
+        "viewports": 12,
+        "viewport_messages": 40,
+        "messages": 480,
+        "bytes_copied": 24960000,
+        "wall_ms": 10.38,
+        "us_per_message": 21.63,
+        "checksum": 25138320
+      },
+      "memory_kb": {
+        "baseline": {
+          "pss_kb": 47990,
+          "rss_kb": 50388,
+          "pss_anon_kb": 23988,
+          "pss_file_kb": 24002,
+          "rss_hwm_kb": 50388
+        },
+        "after_map": {
+          "pss_kb": 48112,
+          "rss_kb": 50512,
+          "pss_anon_kb": 23140,
+          "pss_file_kb": 24972,
+          "rss_hwm_kb": 82264
+        },
+        "after_reads": {
+          "pss_kb": 74024,
+          "rss_kb": 76424,
+          "pss_anon_kb": 36352,
+          "pss_file_kb": 37672,
+          "rss_hwm_kb": 82264
+        },
+        "delta_map_pss_kb": 122,
+        "delta_map_rss_kb": 124,
+        "delta_reads_pss_kb": 25912,
+        "delta_reads_rss_kb": 25912
+      },
+      "checks": {
+        "builder_exit_zero": true,
+        "stats_ok": true,
+        "viewport_content_verified": true,
+        "transcript_sha256_matches_builder": true
+      }
+    }
+  },
+  "cross_runtime": {
+    "dataset_identical": true,
+    "transcript_sha256_match": true
+  }
+}

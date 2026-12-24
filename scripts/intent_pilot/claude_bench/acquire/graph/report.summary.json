@@ -1,0 +1,29 @@
+{
+  "schema": "claude-code-bench.hook-module-graph/1",
+  "generated_at": "2026-12-23T13:43:32+00:00",
+  "summary": {
+    "closure_files_unique": 2567,
+    "cycle_groups": 1238,
+    "effect_files": 0,
+    "eligible_entries": 4,
+    "entries_total": 7,
+    "external_edge_count": 0,
+    "files_discovered": 2890,
+    "ineligible_entries": 3,
+    "mods_with_hooks_json": 7,
+    "parse_fallback_files": 254,
+    "policy_entries": 3,
+    "resolved_edge_count": 5526,
+    "shared_file_groups": 10,
+    "shared_region_groups": 45,
+    "unresolved_edge_count": 0
+  },
+  "timing": {
+    "discovery_seconds": 0.104329,
+    "extract_seconds": 0.490377,
+    "rust_compute_seconds": 0.104200342,
+    "rust_wall_seconds": 0.178916,
+    "total_before_write_seconds": 0.823551
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

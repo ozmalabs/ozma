@@ -1,0 +1,10 @@
+[package]
+name = "ozchat-core"
+version = "0.1.0"
+edition = "2021"
+description = "Pure, std-only deterministic renderer/corpus/index core for the Ozma Discord-like channel bench (wasm32-unknown-unknown compatible; no OS APIs)."
+license = "MIT"
+
+[dependencies]
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+sha2 = { version = "=0.10.9", default-features = false, features = ["std"] }

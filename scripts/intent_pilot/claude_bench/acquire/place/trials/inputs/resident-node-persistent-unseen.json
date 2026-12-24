@@ -1,0 +1,35 @@
+{
+  "sessions": 5,
+  "candidates": [
+    {
+      "name": "original",
+      "qualified": true,
+      "wall_ms": [
+        20.775871,
+        20.550641
+      ],
+      "acquire_ms": 31.335044,
+      "bridge_ms": 0.0
+    },
+    {
+      "name": "node-native-string",
+      "qualified": true,
+      "wall_ms": [
+        11.979732,
+        10.393891
+      ],
+      "acquire_ms": 26.842374,
+      "bridge_ms": 0.0
+    },
+    {
+      "name": "node-native-shared",
+      "qualified": true,
+      "wall_ms": [
+        5.312416,
+        3.617784
+      ],
+      "acquire_ms": 28.479544,
+      "bridge_ms": 0.0
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "revision": "c0b4966359f4063b7c3fbf190e8fa3aa31c10c60",
+  "binary_sha256": "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62",
+  "pairs": [
+    {
+      "base": {
+        "passed": 402,
+        "wall_s": 13.888,
+        "cpu_s": 57.3664,
+        "minor_faults": 598415,
+        "major_faults": 0,
+        "exit": 0
+      },
+      "combined": {
+        "passed": 402,
+        "wall_s": 13.5574,
+        "cpu_s": 57.0494,
+        "minor_faults": 593505,
+        "major_faults": 2,
+        "exit": 0
+      }
+    },
+    {
+      "combined": {
+        "passed": 402,
+        "wall_s": 13.4572,
+        "cpu_s": 56.5004,
+        "minor_faults": 602221,
+        "major_faults": 0,
+        "exit": 0
+      },
+      "base": {
+        "passed": 402,
+        "wall_s": 13.527,
+        "cpu_s": 56.9009,
+        "minor_faults": 600528,
+        "major_faults": 0,
+        "exit": 0
+      }
+    },
+    {
+      "base": {
+        "passed": 402,
+        "wall_s": 13.8421,
+        "cpu_s": 57.953,
+        "minor_faults": 594077,
+        "major_faults": 0,
+        "exit": 0
+      },
+      "combined": {
+        "passed": 402,
+        "wall_s": 13.3383,
+        "cpu_s": 55.6131,
+        "minor_faults": 585903,
+        "major_faults": 0,
+        "exit": 0
+      }
+    },
+    {
+      "combined": {
+        "passed": 402,
+        "wall_s": 13.8012,
+        "cpu_s": 56.7076,
+        "minor_faults": 606680,
+        "major_faults": 0,
+        "exit": 0
+      },
+      "base": {
+        "passed": 402,
+        "wall_s": 13.8334,
+        "cpu_s": 57.0193,
+        "minor_faults": 594108,
+        "major_faults": 0,
+        "exit": 0
+      }
+    }
+  ],
+  "transform_ms": 2.1437539253383875,
+  "changed": {
+    "mods/diff/hooks/git/parse/parse-file-diffs/parse-file-diffs.ts": "3a4733ed1cef40d8681ecc65ccd0ab8901d6ce70747d4f9cd92228e464b5b852",
+    "mods/diff/hooks/views/layout/cell-width/cell-width.ts": "46b1258e9f260e542dfbb4427fbd5311cd3dedf4bcb0e6dc6461264519d21b19"
+  }
+}

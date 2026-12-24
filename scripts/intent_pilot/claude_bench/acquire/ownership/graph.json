@@ -1,0 +1,296 @@
+{
+  "alias_edges": [
+    {
+      "from": "cache.prefix.rendered",
+      "to": "cache.prefix.tokenized"
+    }
+  ],
+  "nodes": [
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "cache.prefix.rendered",
+      "kind": "shared_prefix",
+      "lifetime": "session",
+      "mutability": "immutable",
+      "owner": "host.cache",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "cache.prefix.tokenized",
+      "kind": "shared_prefix",
+      "lifetime": "session",
+      "mutability": "immutable",
+      "owner": "host.cache",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "context.compacted_summary",
+      "kind": "derived_summary",
+      "lifetime": "turn",
+      "mutability": "immutable",
+      "owner": "host.context",
+      "pending_side_effect": false,
+      "reconstructible_from": [
+        "session.transcript.messages"
+      ],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "context.token_cache.attention",
+      "kind": "derived_attention_cache",
+      "lifetime": "request",
+      "mutability": "immutable",
+      "owner": "host.context",
+      "pending_side_effect": false,
+      "reconstructible_from": [
+        "context.tokenized_prompt"
+      ],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "context.token_cache.blocks",
+      "kind": "derived_token_cache",
+      "lifetime": "request",
+      "mutability": "immutable",
+      "owner": "host.context",
+      "pending_side_effect": false,
+      "reconstructible_from": [
+        "context.tokenized_prompt"
+      ],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "context.tokenized_prompt",
+      "kind": "derived_prompt",
+      "lifetime": "turn",
+      "mutability": "immutable",
+      "owner": "host.context",
+      "pending_side_effect": false,
+      "reconstructible_from": [
+        "session.transcript.messages",
+        "host.shared.system_prompt"
+      ],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "files.snapshot.ast",
+      "kind": "derived_ast",
+      "lifetime": "turn",
+      "mutability": "immutable",
+      "owner": "host.tools",
+      "pending_side_effect": false,
+      "reconstructible_from": [
+        "files.snapshot.bytes"
+      ],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "files.snapshot.bytes",
+      "kind": "session_snapshot",
+      "lifetime": "session",
+      "mutability": "immutable",
+      "owner": "host.tools",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "host.shared.model_catalog",
+      "kind": "shared_catalog",
+      "lifetime": "process",
+      "mutability": "immutable",
+      "owner": "host.shared",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "host.shared.runtime_pages",
+      "kind": "shared_runtime_pages",
+      "lifetime": "process",
+      "mutability": "immutable",
+      "owner": "host.runtime",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "host.shared.system_prompt",
+      "kind": "shared_prompt",
+      "lifetime": "process",
+      "mutability": "immutable",
+      "owner": "host.shared",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "pending.tool_operation",
+      "kind": "pending_operation",
+      "lifetime": "operation",
+      "mutability": "mutable",
+      "owner": "host.tools",
+      "pending_side_effect": true,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": true,
+      "evictable": false,
+      "id": "session.credential_token",
+      "kind": "session_credential",
+      "lifetime": "session",
+      "mutability": "immutable",
+      "owner": "host.auth",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "session.metadata",
+      "kind": "session_metadata",
+      "lifetime": "persistent",
+      "mutability": "mutable",
+      "owner": "host.session",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "session.transcript.messages",
+      "kind": "transcript_messages",
+      "lifetime": "persistent",
+      "mutability": "append_only",
+      "owner": "host.session",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "session.transcript.tool_events",
+      "kind": "transcript_tool_events",
+      "lifetime": "persistent",
+      "mutability": "append_only",
+      "owner": "host.tools",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "terminal.line_index",
+      "kind": "derived_index",
+      "lifetime": "request",
+      "mutability": "immutable",
+      "owner": "host.terminal",
+      "pending_side_effect": false,
+      "reconstructible_from": [
+        "terminal.render.lines"
+      ],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "terminal.render.lines",
+      "kind": "derived_render",
+      "lifetime": "request",
+      "mutability": "immutable",
+      "owner": "host.terminal",
+      "pending_side_effect": false,
+      "reconstructible_from": [
+        "terminal.viewport.current"
+      ],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "terminal.scrollback.visible",
+      "kind": "visible_scrollback",
+      "lifetime": "session",
+      "mutability": "append_only",
+      "owner": "host.terminal",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": true
+    },
+    {
+      "credential": false,
+      "evictable": false,
+      "id": "terminal.viewport.current",
+      "kind": "visible_viewport",
+      "lifetime": "request",
+      "mutability": "mutable",
+      "owner": "host.terminal",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": true
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "turn.parser_scratch",
+      "kind": "private_scratch",
+      "lifetime": "turn",
+      "mutability": "mutable",
+      "owner": "host.session",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    },
+    {
+      "credential": false,
+      "evictable": true,
+      "id": "turn.working_buffer",
+      "kind": "private_scratch",
+      "lifetime": "turn",
+      "mutability": "mutable",
+      "owner": "host.session",
+      "pending_side_effect": false,
+      "reconstructible_from": [],
+      "visible_current": false
+    }
+  ],
+  "schema": "ozma.claude_bench.acquire.ownership.graph/1",
+  "session": {
+    "host": "claude-terminal-representative",
+    "id": "owned-representative-claude-650x1000",
+    "response_lines": 1000,
+    "turns": 650
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "ozma.claude_bench.memory.experiment/1",
+  "generated_at": "2026-12-23T13:41:00.632664+00:00",
+  "all_checks_ok": true,
+  "comparison": {
+    "apps": 8,
+    "expected_mapped_kib_per_app": 2768,
+    "expected_private_sum_pss_kib": 22144,
+    "expected_shared_sum_pss_kib": 2768,
+    "per_app_private_pss_kib": 2768.0,
+    "per_app_shared_pss_kib": 344.0,
+    "private_after_repeats_sum_pss_kib": 22144,
+    "private_sum_private_clean_kib": 22144,
+    "private_sum_pss_kib": 22144,
+    "private_sum_rollup_pss_after_kib": 24023,
+    "private_sum_rollup_pss_kib": 23959,
+    "private_sum_rss_kib": 22144,
+    "private_sum_shared_clean_kib": 0,
+    "private_to_shared_pss_ratio": 8.05,
+    "private_vs_shared_ratio_after_repeats": 8.05,
+    "pss_saving_kib": 19392,
+    "pss_saving_mib": 18.94,
+    "pss_saving_percent": 87.57,
+    "shared_after_repeats_sum_pss_kib": 2752,
+    "shared_sum_private_clean_kib": 0,
+    "shared_sum_pss_kib": 2752,
+    "shared_sum_rollup_pss_after_kib": 4631,
+    "shared_sum_rollup_pss_kib": 4569,
+    "shared_sum_rss_kib": 22144,
+    "shared_sum_shared_clean_kib": 22144
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

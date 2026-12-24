@@ -1,0 +1,979 @@
+{
+  "base": {
+    "changed": {},
+    "mods": {
+      "agents-md": {
+        "cpu_s": 0.3194,
+        "passed": 7,
+        "peak_tree_pss_mib": 143.19,
+        "wall_s": 0.2497
+      },
+      "diff": {
+        "cpu_s": 56.4626,
+        "passed": 402,
+        "peak_tree_pss_mib": 701.51,
+        "wall_s": 13.5785
+      },
+      "easel": {
+        "cpu_s": 1.2618,
+        "passed": 3,
+        "peak_tree_pss_mib": 200.13,
+        "wall_s": 0.6651
+      },
+      "hipaa-default": {
+        "cpu_s": 0.1216,
+        "passed": 6,
+        "peak_tree_pss_mib": 128.07,
+        "wall_s": 0.1199
+      },
+      "sec-default": {
+        "cpu_s": 15.0293,
+        "passed": 291,
+        "peak_tree_pss_mib": 459.94,
+        "wall_s": 8.0489
+      },
+      "telemetry": {
+        "cpu_s": 4.3655,
+        "passed": 63,
+        "peak_tree_pss_mib": 209.46,
+        "wall_s": 2.1572
+      },
+      "total": {
+        "cpu_s": 77.4551,
+        "passed": 772,
+        "peak_tree_pss_mib": 701.51,
+        "wall_s": 24.8144
+      }
+    },
+    "peak_processes": {
+      "agents-md": 2,
+      "diff": 21,
+      "easel": 2,
+      "hipaa-default": 2,
+      "sec-default": 17,
+      "telemetry": 4
+    },
+    "test_file_ms": {
+      "agents-md/tests/register.test.ts": 129.8,
+      "diff/tests/access.test.ts": 5172.9,
+      "diff/tests/ask/fitted-ask-text-of.test.ts": 4.04,
+      "diff/tests/backend/backend-of.test.ts": 34.36,
+      "diff/tests/backend/vcs-backend-of.test.ts": 27.71,
+      "diff/tests/classify/is-noise-file.test.ts": 9.16,
+      "diff/tests/git.test.ts": 748.46,
+      "diff/tests/git/fetch-diff.test.ts": 98.85,
+      "diff/tests/git/fetch-hunks.test.ts": 36.86,
+      "diff/tests/git/parse/parse-file-diff.test.ts": 7.54,
+      "diff/tests/git/parse/parse-file-diffs.test.ts": 78.29,
+      "diff/tests/git/parse/parse-numstat.test.ts": 6.25,
+      "diff/tests/git/parse/parse-shortstat.test.ts": 4.2,
+      "diff/tests/git/probes/branch-base-of.test.ts": 9.32,
+      "diff/tests/git/probes/datings-of.test.ts": 9.18,
+      "diff/tests/git/probes/head-key-of.test.ts": 12.52,
+      "diff/tests/git/probes/is-safe-ref-name.test.ts": 5.19,
+      "diff/tests/git/probes/kind-walk-of.test.ts": 7.07,
+      "diff/tests/git/probes/repository-of.test.ts": 4.52,
+      "diff/tests/pane-state/empty-state-of.test.ts": 5.29,
+      "diff/tests/pane-state/header-totals-of.test.ts": 6.49,
+      "diff/tests/pane-state/mode-label-of.test.ts": 6.03,
+      "diff/tests/pane-toggle/pane-toggle-of.test.ts": 8.44,
+      "diff/tests/record.test.ts": 232.76,
+      "diff/tests/refresh-rest-of.test.ts": 7.91,
+      "diff/tests/register.test.ts": 12799.96,
+      "diff/tests/roots-below-of.test.ts": 5.18,
+      "diff/tests/todos/todo-progress-of.test.ts": 4.17,
+      "diff/tests/turns/has-edited-turn.test.ts": 5.94,
+      "diff/tests/turns/turn-diffs-of.test.ts": 8.7,
+      "diff/tests/views.test.ts": 2247.84,
+      "diff/tests/views/detail/code-blocks-of.test.ts": 29.06,
+      "diff/tests/views/detail/detail-view.test.ts": 255.24,
+      "diff/tests/views/layout/truncate-start.test.ts": 8.92,
+      "diff/tests/views/layout/wrapped-lines.test.ts": 7.41,
+      "diff/tests/views/pane-view.test.ts": 2723.57,
+      "diff/tests/views/source-picker.test.ts": 1635.18,
+      "easel/tests/register.test.ts": 538.81,
+      "hipaa-default/tests/register.test.ts": 15.05,
+      "sec-default/tests/early-run/create-input-memory.test.ts": 4.41,
+      "sec-default/tests/engine-state.test.ts": 81.88,
+      "sec-default/tests/held-verdict.test.ts": 8.45,
+      "sec-default/tests/hot-reload-prompt/dev-mods-folder-of.test.ts": 5.88,
+      "sec-default/tests/listed-mods.test.ts": 162.8,
+      "sec-default/tests/policy/create-policy-memo.test.ts": 6.45,
+      "sec-default/tests/policy/deny-rules-hold.test.ts": 2.92,
+      "sec-default/tests/policy/is-hot-reload-prompt-forced.test.ts": 3.32,
+      "sec-default/tests/policy/is-managed-mods-only.test.ts": 2.99,
+      "sec-default/tests/policy/managed-tools-restored.test.ts": 16.74,
+      "sec-default/tests/policy/permission-policy-set.test.ts": 2.88,
+      "sec-default/tests/policy/policy-view.test.ts": 4.51,
+      "sec-default/tests/policy/stop.test.ts": 7.04,
+      "sec-default/tests/register.test.ts": 7798.6,
+      "sec-default/tests/session-data.test.ts": 95.56,
+      "sec-default/tests/vcs.test.ts": 272.93,
+      "telemetry/tests/entries.test.ts": 60.88,
+      "telemetry/tests/gate.test.ts": 549.39,
+      "telemetry/tests/register.test.ts": 1992.34
+    },
+    "wall_s": [
+      26.9268,
+      24.8144,
+      24.6532
+    ]
+  },
+  "bundle": {
+    "changed": {
+      "mods/diff/hooks/register.ts": "88b27371c78583f1b0142634950245f0f254c57e48ed4b6cde90f3a1e5dc3b50"
+    },
+    "mods": {
+      "agents-md": {
+        "cpu_s": 0.3257,
+        "passed": 7,
+        "peak_tree_pss_mib": 143.29,
+        "wall_s": 0.2543
+      },
+      "diff": {
+        "cpu_s": 30.3314,
+        "passed": 402,
+        "peak_tree_pss_mib": 672.44,
+        "wall_s": 8.3292
+      },
+      "easel": {
+        "cpu_s": 1.2425,
+        "passed": 3,
+        "peak_tree_pss_mib": 203.97,
+        "wall_s": 0.6615
+      },
+      "hipaa-default": {
+        "cpu_s": 0.1198,
+        "passed": 6,
+        "peak_tree_pss_mib": 126.24,
+        "wall_s": 0.1194
+      },
+      "sec-default": {
+        "cpu_s": 15.5726,
+        "passed": 291,
+        "peak_tree_pss_mib": 328.0,
+        "wall_s": 8.3238
+      },
+      "telemetry": {
+        "cpu_s": 4.3055,
+        "passed": 63,
+        "peak_tree_pss_mib": 215.19,
+        "wall_s": 2.1132
+      },
+      "total": {
+        "cpu_s": 51.9837,
+        "passed": 772,
+        "peak_tree_pss_mib": 672.44,
+        "wall_s": 19.8688
+      }
+    },
+    "peak_processes": {
+      "agents-md": 2,
+      "diff": 24,
+      "easel": 2,
+      "hipaa-default": 2,
+      "sec-default": 7,
+      "telemetry": 4
+    },
+    "test_file_ms": {
+      "agents-md/tests/register.test.ts": 131.41,
+      "diff/tests/access.test.ts": 3212.94,
+      "diff/tests/ask/fitted-ask-text-of.test.ts": 3.7,
+      "diff/tests/backend/backend-of.test.ts": 14.47,
+      "diff/tests/backend/vcs-backend-of.test.ts": 25.29,
+      "diff/tests/classify/is-noise-file.test.ts": 8.14,
+      "diff/tests/git.test.ts": 556.76,
+      "diff/tests/git/fetch-diff.test.ts": 130.26,
+      "diff/tests/git/fetch-hunks.test.ts": 43.51,
+      "diff/tests/git/parse/parse-file-diff.test.ts": 7.02,
+      "diff/tests/git/parse/parse-file-diffs.test.ts": 94.11,
+      "diff/tests/git/parse/parse-numstat.test.ts": 9.55,
+      "diff/tests/git/parse/parse-shortstat.test.ts": 3.88,
+      "diff/tests/git/probes/branch-base-of.test.ts": 8.59,
+      "diff/tests/git/probes/datings-of.test.ts": 6.87,
+      "diff/tests/git/probes/head-key-of.test.ts": 26.31,
+      "diff/tests/git/probes/is-safe-ref-name.test.ts": 5.21,
+      "diff/tests/git/probes/kind-walk-of.test.ts": 11.92,
+      "diff/tests/git/probes/repository-of.test.ts": 5.56,
+      "diff/tests/pane-state/empty-state-of.test.ts": 3.93,
+      "diff/tests/pane-state/header-totals-of.test.ts": 6.66,
+      "diff/tests/pane-state/mode-label-of.test.ts": 6.27,
+      "diff/tests/pane-toggle/pane-toggle-of.test.ts": 5.71,
+      "diff/tests/record.test.ts": 153.05,
+      "diff/tests/refresh-rest-of.test.ts": 4.1,
+      "diff/tests/register.test.ts": 7681.77,
+      "diff/tests/roots-below-of.test.ts": 5.09,
+      "diff/tests/todos/todo-progress-of.test.ts": 4.92,
+      "diff/tests/turns/has-edited-turn.test.ts": 5.21,
+      "diff/tests/turns/turn-diffs-of.test.ts": 9.54,
+      "diff/tests/views.test.ts": 1230.57,
+      "diff/tests/views/detail/code-blocks-of.test.ts": 35.52,
+      "diff/tests/views/detail/detail-view.test.ts": 169.28,
+      "diff/tests/views/layout/truncate-start.test.ts": 8.87,
+      "diff/tests/views/layout/wrapped-lines.test.ts": 10.47,
+      "diff/tests/views/pane-view.test.ts": 1388.72,
+      "diff/tests/views/source-picker.test.ts": 1024.89,
+      "easel/tests/register.test.ts": 531.74,
+      "hipaa-default/tests/register.test.ts": 14.87,
+      "sec-default/tests/early-run/create-input-memory.test.ts": 3.68,
+      "sec-default/tests/engine-state.test.ts": 88.4,
+      "sec-default/tests/held-verdict.test.ts": 8.94,
+      "sec-default/tests/hot-reload-prompt/dev-mods-folder-of.test.ts": 5.93,
+      "sec-default/tests/listed-mods.test.ts": 155.74,
+      "sec-default/tests/policy/create-policy-memo.test.ts": 5.74,
+      "sec-default/tests/policy/deny-rules-hold.test.ts": 3.08,
+      "sec-default/tests/policy/is-hot-reload-prompt-forced.test.ts": 3.24,
+      "sec-default/tests/policy/is-managed-mods-only.test.ts": 3.87,
+      "sec-default/tests/policy/managed-tools-restored.test.ts": 20.15,
+      "sec-default/tests/policy/permission-policy-set.test.ts": 3.06,
+      "sec-default/tests/policy/policy-view.test.ts": 3.79,
+      "sec-default/tests/policy/stop.test.ts": 7.76,
+      "sec-default/tests/register.test.ts": 8064.47,
+      "sec-default/tests/session-data.test.ts": 97.08,
+      "sec-default/tests/vcs.test.ts": 279.9,
+      "telemetry/tests/entries.test.ts": 61.07,
+      "telemetry/tests/gate.test.ts": 574.75,
+      "telemetry/tests/register.test.ts": 1948.04
+    },
+    "wall_s": [
+      19.5456,
+      20.502,
+      19.8688
+    ]
+  },
+  "combined": {
+    "changed": {
+      "mods/diff/hooks/git/parse/parse-file-diffs/parse-file-diffs.ts": "3a4733ed1cef40d8681ecc65ccd0ab8901d6ce70747d4f9cd92228e464b5b852",
+      "mods/diff/hooks/views/layout/cell-width/cell-width.ts": "46b1258e9f260e542dfbb4427fbd5311cd3dedf4bcb0e6dc6461264519d21b19"
+    },
+    "mods": {
+      "agents-md": {
+        "cpu_s": 0.3205,
+        "passed": 7,
+        "peak_tree_pss_mib": 142.18,
+        "wall_s": 0.2516
+      },
+      "diff": {
+        "cpu_s": 56.9722,
+        "passed": 402,
+        "peak_tree_pss_mib": 530.74,
+        "wall_s": 13.766
+      },
+      "easel": {
+        "cpu_s": 1.3786,
+        "passed": 3,
+        "peak_tree_pss_mib": 200.67,
+        "wall_s": 0.7291
+      },
+      "hipaa-default": {
+        "cpu_s": 0.1284,
+        "passed": 6,
+        "peak_tree_pss_mib": 124.07,
+        "wall_s": 0.1268
+      },
+      "sec-default": {
+        "cpu_s": 15.9708,
+        "passed": 291,
+        "peak_tree_pss_mib": 318.07,
+        "wall_s": 8.5398
+      },
+      "telemetry": {
+        "cpu_s": 4.3597,
+        "passed": 63,
+        "peak_tree_pss_mib": 214.62,
+        "wall_s": 2.1441
+      },
+      "total": {
+        "cpu_s": 80.2722,
+        "passed": 772,
+        "peak_tree_pss_mib": 530.74,
+        "wall_s": 26.6417
+      }
+    },
+    "peak_processes": {
+      "agents-md": 2,
+      "diff": 8,
+      "easel": 2,
+      "hipaa-default": 2,
+      "sec-default": 7,
+      "telemetry": 4
+    },
+    "test_file_ms": {
+      "agents-md/tests/register.test.ts": 130.1,
+      "diff/tests/access.test.ts": 5337.87,
+      "diff/tests/ask/fitted-ask-text-of.test.ts": 4.48,
+      "diff/tests/backend/backend-of.test.ts": 11.47,
+      "diff/tests/backend/vcs-backend-of.test.ts": 29.36,
+      "diff/tests/classify/is-noise-file.test.ts": 9.94,
+      "diff/tests/git.test.ts": 783.5,
+      "diff/tests/git/fetch-diff.test.ts": 128.45,
+      "diff/tests/git/fetch-hunks.test.ts": 35.99,
+      "diff/tests/git/parse/parse-file-diff.test.ts": 8.15,
+      "diff/tests/git/parse/parse-file-diffs.test.ts": 64.67,
+      "diff/tests/git/parse/parse-numstat.test.ts": 9.64,
+      "diff/tests/git/parse/parse-shortstat.test.ts": 4.77,
+      "diff/tests/git/probes/branch-base-of.test.ts": 7.33,
+      "diff/tests/git/probes/datings-of.test.ts": 6.27,
+      "diff/tests/git/probes/head-key-of.test.ts": 13.44,
+      "diff/tests/git/probes/is-safe-ref-name.test.ts": 4.76,
+      "diff/tests/git/probes/kind-walk-of.test.ts": 6.5,
+      "diff/tests/git/probes/repository-of.test.ts": 11.67,
+      "diff/tests/pane-state/empty-state-of.test.ts": 5.58,
+      "diff/tests/pane-state/header-totals-of.test.ts": 6.43,
+      "diff/tests/pane-state/mode-label-of.test.ts": 4.97,
+      "diff/tests/pane-toggle/pane-toggle-of.test.ts": 9.15,
+      "diff/tests/record.test.ts": 204.49,
+      "diff/tests/refresh-rest-of.test.ts": 15.96,
+      "diff/tests/register.test.ts": 13030.4,
+      "diff/tests/roots-below-of.test.ts": 4.86,
+      "diff/tests/todos/todo-progress-of.test.ts": 3.73,
+      "diff/tests/turns/has-edited-turn.test.ts": 4.88,
+      "diff/tests/turns/turn-diffs-of.test.ts": 9.08,
+      "diff/tests/views.test.ts": 2265.21,
+      "diff/tests/views/detail/code-blocks-of.test.ts": 31.5,
+      "diff/tests/views/detail/detail-view.test.ts": 264.22,
+      "diff/tests/views/layout/truncate-start.test.ts": 3.75,
+      "diff/tests/views/layout/wrapped-lines.test.ts": 7.36,
+      "diff/tests/views/pane-view.test.ts": 2715.95,
+      "diff/tests/views/source-picker.test.ts": 1675.27,
+      "easel/tests/register.test.ts": 594.54,
+      "hipaa-default/tests/register.test.ts": 14.24,
+      "sec-default/tests/early-run/create-input-memory.test.ts": 4.31,
+      "sec-default/tests/engine-state.test.ts": 87.01,
+      "sec-default/tests/held-verdict.test.ts": 10.7,
+      "sec-default/tests/hot-reload-prompt/dev-mods-folder-of.test.ts": 5.92,
+      "sec-default/tests/listed-mods.test.ts": 166.82,
+      "sec-default/tests/policy/create-policy-memo.test.ts": 5.64,
+      "sec-default/tests/policy/deny-rules-hold.test.ts": 3.84,
+      "sec-default/tests/policy/is-hot-reload-prompt-forced.test.ts": 2.82,
+      "sec-default/tests/policy/is-managed-mods-only.test.ts": 3.81,
+      "sec-default/tests/policy/managed-tools-restored.test.ts": 21.29,
+      "sec-default/tests/policy/permission-policy-set.test.ts": 2.91,
+      "sec-default/tests/policy/policy-view.test.ts": 4.52,
+      "sec-default/tests/policy/stop.test.ts": 8.08,
+      "sec-default/tests/register.test.ts": 8269.75,
+      "sec-default/tests/session-data.test.ts": 97.83,
+      "sec-default/tests/vcs.test.ts": 290.57,
+      "telemetry/tests/entries.test.ts": 59.51,
+      "telemetry/tests/gate.test.ts": 573.31,
+      "telemetry/tests/register.test.ts": 1983.79
+    },
+    "wall_s": [
+      26.6417,
+      27.4701,
+      24.9777
+    ]
+  },
+  "layout": {
+    "changed": {
+      "mods/diff/hooks/views/layout/cell-width/cell-width.ts": "46b1258e9f260e542dfbb4427fbd5311cd3dedf4bcb0e6dc6461264519d21b19",
+      "mods/diff/hooks/views/layout/truncate-start/truncate-start.ts": "873af96de6bb9b2d7f071f0344a23151fd7d2f704328b6b30c36776b433d13ac"
+    },
+    "mods": {
+      "agents-md": {
+        "cpu_s": 0.2979,
+        "passed": 7,
+        "peak_tree_pss_mib": 142.71,
+        "wall_s": 0.2361
+      },
+      "diff": {
+        "cpu_s": 56.5188,
+        "passed": 402,
+        "peak_tree_pss_mib": 619.68,
+        "wall_s": 13.5679
+      },
+      "easel": {
+        "cpu_s": 1.3155,
+        "passed": 3,
+        "peak_tree_pss_mib": 154.36,
+        "wall_s": 0.6972
+      },
+      "hipaa-default": {
+        "cpu_s": 0.1224,
+        "passed": 6,
+        "peak_tree_pss_mib": 83.53,
+        "wall_s": 0.1205
+      },
+      "sec-default": {
+        "cpu_s": 15.1952,
+        "passed": 291,
+        "peak_tree_pss_mib": 297.25,
+        "wall_s": 8.129
+      },
+      "telemetry": {
+        "cpu_s": 4.1793,
+        "passed": 63,
+        "peak_tree_pss_mib": 179.15,
+        "wall_s": 2.0855
+      },
+      "total": {
+        "cpu_s": 77.5125,
+        "passed": 772,
+        "peak_tree_pss_mib": 619.68,
+        "wall_s": 24.7304
+      }
+    },
+    "peak_processes": {
+      "agents-md": 2,
+      "diff": 25,
+      "easel": 2,
+      "hipaa-default": 2,
+      "sec-default": 7,
+      "telemetry": 4
+    },
+    "test_file_ms": {
+      "agents-md/tests/register.test.ts": 121.12,
+      "diff/tests/access.test.ts": 5186.26,
+      "diff/tests/ask/fitted-ask-text-of.test.ts": 3.72,
+      "diff/tests/backend/backend-of.test.ts": 11.05,
+      "diff/tests/backend/vcs-backend-of.test.ts": 28.63,
+      "diff/tests/classify/is-noise-file.test.ts": 11.14,
+      "diff/tests/git.test.ts": 812.48,
+      "diff/tests/git/fetch-diff.test.ts": 104.32,
+      "diff/tests/git/fetch-hunks.test.ts": 48.27,
+      "diff/tests/git/parse/parse-file-diff.test.ts": 16.67,
+      "diff/tests/git/parse/parse-file-diffs.test.ts": 125.38,
+      "diff/tests/git/parse/parse-numstat.test.ts": 13.13,
+      "diff/tests/git/parse/parse-shortstat.test.ts": 7.43,
+      "diff/tests/git/probes/branch-base-of.test.ts": 7.31,
+      "diff/tests/git/probes/datings-of.test.ts": 7.57,
+      "diff/tests/git/probes/head-key-of.test.ts": 14.38,
+      "diff/tests/git/probes/is-safe-ref-name.test.ts": 6.89,
+      "diff/tests/git/probes/kind-walk-of.test.ts": 6.17,
+      "diff/tests/git/probes/repository-of.test.ts": 4.57,
+      "diff/tests/pane-state/empty-state-of.test.ts": 4.7,
+      "diff/tests/pane-state/header-totals-of.test.ts": 6.17,
+      "diff/tests/pane-state/mode-label-of.test.ts": 5.56,
+      "diff/tests/pane-toggle/pane-toggle-of.test.ts": 4.39,
+      "diff/tests/record.test.ts": 250.25,
+      "diff/tests/refresh-rest-of.test.ts": 9.08,
+      "diff/tests/register.test.ts": 12812.19,
+      "diff/tests/roots-below-of.test.ts": 5.22,
+      "diff/tests/todos/todo-progress-of.test.ts": 4.51,
+      "diff/tests/turns/has-edited-turn.test.ts": 5.37,
+      "diff/tests/turns/turn-diffs-of.test.ts": 10.11,
+      "diff/tests/views.test.ts": 2169.31,
+      "diff/tests/views/detail/code-blocks-of.test.ts": 36.19,
+      "diff/tests/views/detail/detail-view.test.ts": 250.36,
+      "diff/tests/views/layout/truncate-start.test.ts": 3.91,
+      "diff/tests/views/layout/wrapped-lines.test.ts": 6.01,
+      "diff/tests/views/pane-view.test.ts": 2647.85,
+      "diff/tests/views/source-picker.test.ts": 1608.69,
+      "easel/tests/register.test.ts": 567.39,
+      "hipaa-default/tests/register.test.ts": 14.81,
+      "sec-default/tests/early-run/create-input-memory.test.ts": 3.94,
+      "sec-default/tests/engine-state.test.ts": 77.45,
+      "sec-default/tests/held-verdict.test.ts": 10.55,
+      "sec-default/tests/hot-reload-prompt/dev-mods-folder-of.test.ts": 5.26,
+      "sec-default/tests/listed-mods.test.ts": 158.56,
+      "sec-default/tests/policy/create-policy-memo.test.ts": 5.96,
+      "sec-default/tests/policy/deny-rules-hold.test.ts": 3.47,
+      "sec-default/tests/policy/is-hot-reload-prompt-forced.test.ts": 2.68,
+      "sec-default/tests/policy/is-managed-mods-only.test.ts": 3.15,
+      "sec-default/tests/policy/managed-tools-restored.test.ts": 21.32,
+      "sec-default/tests/policy/permission-policy-set.test.ts": 3.34,
+      "sec-default/tests/policy/policy-view.test.ts": 4.37,
+      "sec-default/tests/policy/stop.test.ts": 7.76,
+      "sec-default/tests/register.test.ts": 7885.75,
+      "sec-default/tests/session-data.test.ts": 97.4,
+      "sec-default/tests/vcs.test.ts": 278.39,
+      "telemetry/tests/entries.test.ts": 60.06,
+      "telemetry/tests/gate.test.ts": 543.3,
+      "telemetry/tests/register.test.ts": 1922.87
+    },
+    "wall_s": [
+      25.0647,
+      24.7304,
+      24.6478
+    ]
+  },
+  "parse": {
+    "changed": {
+      "mods/diff/hooks/git/parse/parse-file-diffs/parse-file-diffs.ts": "3a4733ed1cef40d8681ecc65ccd0ab8901d6ce70747d4f9cd92228e464b5b852"
+    },
+    "mods": {
+      "agents-md": {
+        "cpu_s": 0.2948,
+        "passed": 7,
+        "peak_tree_pss_mib": 75.35,
+        "wall_s": 0.2326
+      },
+      "diff": {
+        "cpu_s": 56.7376,
+        "passed": 402,
+        "peak_tree_pss_mib": 674.16,
+        "wall_s": 13.4767
+      },
+      "easel": {
+        "cpu_s": 1.2792,
+        "passed": 3,
+        "peak_tree_pss_mib": 155.96,
+        "wall_s": 0.6811
+      },
+      "hipaa-default": {
+        "cpu_s": 0.1163,
+        "passed": 6,
+        "peak_tree_pss_mib": 32.18,
+        "wall_s": 0.1148
+      },
+      "sec-default": {
+        "cpu_s": 15.0155,
+        "passed": 291,
+        "peak_tree_pss_mib": 451.0,
+        "wall_s": 8.0298
+      },
+      "telemetry": {
+        "cpu_s": 4.1492,
+        "passed": 63,
+        "peak_tree_pss_mib": 201.5,
+        "wall_s": 2.0601
+      },
+      "total": {
+        "cpu_s": 77.7466,
+        "passed": 772,
+        "peak_tree_pss_mib": 674.16,
+        "wall_s": 24.8208
+      }
+    },
+    "peak_processes": {
+      "agents-md": 2,
+      "diff": 22,
+      "easel": 2,
+      "hipaa-default": 1,
+      "sec-default": 17,
+      "telemetry": 4
+    },
+    "test_file_ms": {
+      "agents-md/tests/register.test.ts": 120.01,
+      "diff/tests/access.test.ts": 5074.31,
+      "diff/tests/ask/fitted-ask-text-of.test.ts": 4.11,
+      "diff/tests/backend/backend-of.test.ts": 12.86,
+      "diff/tests/backend/vcs-backend-of.test.ts": 26.31,
+      "diff/tests/classify/is-noise-file.test.ts": 5.32,
+      "diff/tests/git.test.ts": 749.12,
+      "diff/tests/git/fetch-diff.test.ts": 106.03,
+      "diff/tests/git/fetch-hunks.test.ts": 57.56,
+      "diff/tests/git/parse/parse-file-diff.test.ts": 6.96,
+      "diff/tests/git/parse/parse-file-diffs.test.ts": 84.5,
+      "diff/tests/git/parse/parse-numstat.test.ts": 5.71,
+      "diff/tests/git/parse/parse-shortstat.test.ts": 7.13,
+      "diff/tests/git/probes/branch-base-of.test.ts": 7.04,
+      "diff/tests/git/probes/datings-of.test.ts": 10.54,
+      "diff/tests/git/probes/head-key-of.test.ts": 12.03,
+      "diff/tests/git/probes/is-safe-ref-name.test.ts": 4.14,
+      "diff/tests/git/probes/kind-walk-of.test.ts": 7.03,
+      "diff/tests/git/probes/repository-of.test.ts": 4.58,
+      "diff/tests/pane-state/empty-state-of.test.ts": 4.46,
+      "diff/tests/pane-state/header-totals-of.test.ts": 6.42,
+      "diff/tests/pane-state/mode-label-of.test.ts": 5.29,
+      "diff/tests/pane-toggle/pane-toggle-of.test.ts": 3.2,
+      "diff/tests/record.test.ts": 285.96,
+      "diff/tests/refresh-rest-of.test.ts": 5.91,
+      "diff/tests/register.test.ts": 12815.84,
+      "diff/tests/roots-below-of.test.ts": 5.14,
+      "diff/tests/todos/todo-progress-of.test.ts": 3.84,
+      "diff/tests/turns/has-edited-turn.test.ts": 5.08,
+      "diff/tests/turns/turn-diffs-of.test.ts": 13.51,
+      "diff/tests/views.test.ts": 2142.08,
+      "diff/tests/views/detail/code-blocks-of.test.ts": 31.49,
+      "diff/tests/views/detail/detail-view.test.ts": 257.09,
+      "diff/tests/views/layout/truncate-start.test.ts": 7.44,
+      "diff/tests/views/layout/wrapped-lines.test.ts": 8.06,
+      "diff/tests/views/pane-view.test.ts": 2656.96,
+      "diff/tests/views/source-picker.test.ts": 1605.04,
+      "easel/tests/register.test.ts": 553.95,
+      "hipaa-default/tests/register.test.ts": 13.53,
+      "sec-default/tests/early-run/create-input-memory.test.ts": 3.85,
+      "sec-default/tests/engine-state.test.ts": 78.2,
+      "sec-default/tests/held-verdict.test.ts": 9.93,
+      "sec-default/tests/hot-reload-prompt/dev-mods-folder-of.test.ts": 4.99,
+      "sec-default/tests/listed-mods.test.ts": 158.24,
+      "sec-default/tests/policy/create-policy-memo.test.ts": 5.93,
+      "sec-default/tests/policy/deny-rules-hold.test.ts": 3.41,
+      "sec-default/tests/policy/is-hot-reload-prompt-forced.test.ts": 3.5,
+      "sec-default/tests/policy/is-managed-mods-only.test.ts": 4.01,
+      "sec-default/tests/policy/managed-tools-restored.test.ts": 17.34,
+      "sec-default/tests/policy/permission-policy-set.test.ts": 3.54,
+      "sec-default/tests/policy/policy-view.test.ts": 3.91,
+      "sec-default/tests/policy/stop.test.ts": 7.1,
+      "sec-default/tests/register.test.ts": 7786.66,
+      "sec-default/tests/session-data.test.ts": 94.74,
+      "sec-default/tests/vcs.test.ts": 273.2,
+      "telemetry/tests/entries.test.ts": 59.43,
+      "telemetry/tests/gate.test.ts": 556.13,
+      "telemetry/tests/register.test.ts": 1908.71
+    },
+    "wall_s": [
+      24.1107,
+      24.8208,
+      25.2352
+    ]
+  },
+  "tail": {
+    "changed": {
+      "mods/diff/hooks/views/layout/truncate-start/truncate-start.ts": "873af96de6bb9b2d7f071f0344a23151fd7d2f704328b6b30c36776b433d13ac"
+    },
+    "mods": {
+      "agents-md": {
+        "cpu_s": 0.3139,
+        "passed": 7,
+        "peak_tree_pss_mib": 143.05,
+        "wall_s": 0.2452
+      },
+      "diff": {
+        "cpu_s": 56.9607,
+        "passed": 402,
+        "peak_tree_pss_mib": 795.11,
+        "wall_s": 13.7597
+      },
+      "easel": {
+        "cpu_s": 1.2987,
+        "passed": 3,
+        "peak_tree_pss_mib": 199.95,
+        "wall_s": 0.688
+      },
+      "hipaa-default": {
+        "cpu_s": 0.1204,
+        "passed": 6,
+        "peak_tree_pss_mib": 128.15,
+        "wall_s": 0.1184
+      },
+      "sec-default": {
+        "cpu_s": 15.4679,
+        "passed": 291,
+        "peak_tree_pss_mib": 446.61,
+        "wall_s": 8.2695
+      },
+      "telemetry": {
+        "cpu_s": 4.2949,
+        "passed": 63,
+        "peak_tree_pss_mib": 211.87,
+        "wall_s": 2.1223
+      },
+      "total": {
+        "cpu_s": 78.5222,
+        "passed": 772,
+        "peak_tree_pss_mib": 795.11,
+        "wall_s": 25.2257
+      }
+    },
+    "peak_processes": {
+      "agents-md": 2,
+      "diff": 25,
+      "easel": 2,
+      "hipaa-default": 2,
+      "sec-default": 17,
+      "telemetry": 4
+    },
+    "test_file_ms": {
+      "agents-md/tests/register.test.ts": 121.35,
+      "diff/tests/access.test.ts": 5317.42,
+      "diff/tests/ask/fitted-ask-text-of.test.ts": 4.59,
+      "diff/tests/backend/backend-of.test.ts": 12.18,
+      "diff/tests/backend/vcs-backend-of.test.ts": 27.95,
+      "diff/tests/classify/is-noise-file.test.ts": 5.55,
+      "diff/tests/git.test.ts": 888.88,
+      "diff/tests/git/fetch-diff.test.ts": 105.79,
+      "diff/tests/git/fetch-hunks.test.ts": 48.26,
+      "diff/tests/git/parse/parse-file-diff.test.ts": 7.3,
+      "diff/tests/git/parse/parse-file-diffs.test.ts": 82.38,
+      "diff/tests/git/parse/parse-numstat.test.ts": 6.14,
+      "diff/tests/git/parse/parse-shortstat.test.ts": 3.68,
+      "diff/tests/git/probes/branch-base-of.test.ts": 7.58,
+      "diff/tests/git/probes/datings-of.test.ts": 7.71,
+      "diff/tests/git/probes/head-key-of.test.ts": 12.04,
+      "diff/tests/git/probes/is-safe-ref-name.test.ts": 21.51,
+      "diff/tests/git/probes/kind-walk-of.test.ts": 5.96,
+      "diff/tests/git/probes/repository-of.test.ts": 4.59,
+      "diff/tests/pane-state/empty-state-of.test.ts": 5.54,
+      "diff/tests/pane-state/header-totals-of.test.ts": 5.87,
+      "diff/tests/pane-state/mode-label-of.test.ts": 5.83,
+      "diff/tests/pane-toggle/pane-toggle-of.test.ts": 5.61,
+      "diff/tests/record.test.ts": 224.21,
+      "diff/tests/refresh-rest-of.test.ts": 5.5,
+      "diff/tests/register.test.ts": 13031.89,
+      "diff/tests/roots-below-of.test.ts": 5.07,
+      "diff/tests/todos/todo-progress-of.test.ts": 4.02,
+      "diff/tests/turns/has-edited-turn.test.ts": 6.23,
+      "diff/tests/turns/turn-diffs-of.test.ts": 11.06,
+      "diff/tests/views.test.ts": 2195.51,
+      "diff/tests/views/detail/code-blocks-of.test.ts": 38.36,
+      "diff/tests/views/detail/detail-view.test.ts": 265.9,
+      "diff/tests/views/layout/truncate-start.test.ts": 6.33,
+      "diff/tests/views/layout/wrapped-lines.test.ts": 9.17,
+      "diff/tests/views/pane-view.test.ts": 2724.58,
+      "diff/tests/views/source-picker.test.ts": 1622.34,
+      "easel/tests/register.test.ts": 551.94,
+      "hipaa-default/tests/register.test.ts": 14.43,
+      "sec-default/tests/early-run/create-input-memory.test.ts": 4.16,
+      "sec-default/tests/engine-state.test.ts": 75.74,
+      "sec-default/tests/held-verdict.test.ts": 9.99,
+      "sec-default/tests/hot-reload-prompt/dev-mods-folder-of.test.ts": 4.79,
+      "sec-default/tests/listed-mods.test.ts": 158.08,
+      "sec-default/tests/policy/create-policy-memo.test.ts": 6.07,
+      "sec-default/tests/policy/deny-rules-hold.test.ts": 2.78,
+      "sec-default/tests/policy/is-hot-reload-prompt-forced.test.ts": 3.54,
+      "sec-default/tests/policy/is-managed-mods-only.test.ts": 3.43,
+      "sec-default/tests/policy/managed-tools-restored.test.ts": 17.37,
+      "sec-default/tests/policy/permission-policy-set.test.ts": 3.05,
+      "sec-default/tests/policy/policy-view.test.ts": 4.17,
+      "sec-default/tests/policy/stop.test.ts": 7.87,
+      "sec-default/tests/register.test.ts": 8024.97,
+      "sec-default/tests/session-data.test.ts": 89.11,
+      "sec-default/tests/vcs.test.ts": 274.37,
+      "telemetry/tests/entries.test.ts": 59.72,
+      "telemetry/tests/gate.test.ts": 557.61,
+      "telemetry/tests/register.test.ts": 1965.05
+    },
+    "wall_s": [
+      25.2257,
+      25.4087,
+      24.5049
+    ]
+  },
+  "view": {
+    "changed": {
+      "mods/diff/hooks/views/layout/cell-width/cell-width.ts": "46b1258e9f260e542dfbb4427fbd5311cd3dedf4bcb0e6dc6461264519d21b19"
+    },
+    "mods": {
+      "agents-md": {
+        "cpu_s": 0.3061,
+        "passed": 7,
+        "peak_tree_pss_mib": 142.61,
+        "wall_s": 0.2399
+      },
+      "diff": {
+        "cpu_s": 57.3516,
+        "passed": 402,
+        "peak_tree_pss_mib": 791.74,
+        "wall_s": 13.7604
+      },
+      "easel": {
+        "cpu_s": 1.3233,
+        "passed": 3,
+        "peak_tree_pss_mib": 197.23,
+        "wall_s": 0.7148
+      },
+      "hipaa-default": {
+        "cpu_s": 0.1248,
+        "passed": 6,
+        "peak_tree_pss_mib": 124.65,
+        "wall_s": 0.1231
+      },
+      "sec-default": {
+        "cpu_s": 15.301,
+        "passed": 291,
+        "peak_tree_pss_mib": 473.77,
+        "wall_s": 8.1552
+      },
+      "telemetry": {
+        "cpu_s": 4.1586,
+        "passed": 63,
+        "peak_tree_pss_mib": 218.48,
+        "wall_s": 2.0349
+      },
+      "total": {
+        "cpu_s": 78.7329,
+        "passed": 772,
+        "peak_tree_pss_mib": 791.74,
+        "wall_s": 25.1024
+      }
+    },
+    "peak_processes": {
+      "agents-md": 2,
+      "diff": 24,
+      "easel": 2,
+      "hipaa-default": 2,
+      "sec-default": 17,
+      "telemetry": 4
+    },
+    "test_file_ms": {
+      "agents-md/tests/register.test.ts": 122.73,
+      "diff/tests/access.test.ts": 5121.76,
+      "diff/tests/ask/fitted-ask-text-of.test.ts": 3.93,
+      "diff/tests/backend/backend-of.test.ts": 13.34,
+      "diff/tests/backend/vcs-backend-of.test.ts": 24.68,
+      "diff/tests/classify/is-noise-file.test.ts": 5.81,
+      "diff/tests/git.test.ts": 766.39,
+      "diff/tests/git/fetch-diff.test.ts": 112.58,
+      "diff/tests/git/fetch-hunks.test.ts": 33.81,
+      "diff/tests/git/parse/parse-file-diff.test.ts": 8.38,
+      "diff/tests/git/parse/parse-file-diffs.test.ts": 81.94,
+      "diff/tests/git/parse/parse-numstat.test.ts": 5.42,
+      "diff/tests/git/parse/parse-shortstat.test.ts": 4.22,
+      "diff/tests/git/probes/branch-base-of.test.ts": 7.04,
+      "diff/tests/git/probes/datings-of.test.ts": 7.07,
+      "diff/tests/git/probes/head-key-of.test.ts": 13.97,
+      "diff/tests/git/probes/is-safe-ref-name.test.ts": 13.04,
+      "diff/tests/git/probes/kind-walk-of.test.ts": 7.21,
+      "diff/tests/git/probes/repository-of.test.ts": 5.76,
+      "diff/tests/pane-state/empty-state-of.test.ts": 4.86,
+      "diff/tests/pane-state/header-totals-of.test.ts": 4.99,
+      "diff/tests/pane-state/mode-label-of.test.ts": 5.08,
+      "diff/tests/pane-toggle/pane-toggle-of.test.ts": 3.68,
+      "diff/tests/record.test.ts": 263.02,
+      "diff/tests/refresh-rest-of.test.ts": 12.11,
+      "diff/tests/register.test.ts": 12986.9,
+      "diff/tests/roots-below-of.test.ts": 4.65,
+      "diff/tests/todos/todo-progress-of.test.ts": 3.77,
+      "diff/tests/turns/has-edited-turn.test.ts": 4.17,
+      "diff/tests/turns/turn-diffs-of.test.ts": 10.6,
+      "diff/tests/views.test.ts": 2173.49,
+      "diff/tests/views/detail/code-blocks-of.test.ts": 33.91,
+      "diff/tests/views/detail/detail-view.test.ts": 249.32,
+      "diff/tests/views/layout/truncate-start.test.ts": 4.11,
+      "diff/tests/views/layout/wrapped-lines.test.ts": 7.64,
+      "diff/tests/views/pane-view.test.ts": 2678.0,
+      "diff/tests/views/source-picker.test.ts": 1624.94,
+      "easel/tests/register.test.ts": 578.93,
+      "hipaa-default/tests/register.test.ts": 14.53,
+      "sec-default/tests/early-run/create-input-memory.test.ts": 3.92,
+      "sec-default/tests/engine-state.test.ts": 81.55,
+      "sec-default/tests/held-verdict.test.ts": 10.0,
+      "sec-default/tests/hot-reload-prompt/dev-mods-folder-of.test.ts": 5.47,
+      "sec-default/tests/listed-mods.test.ts": 156.41,
+      "sec-default/tests/policy/create-policy-memo.test.ts": 5.42,
+      "sec-default/tests/policy/deny-rules-hold.test.ts": 2.82,
+      "sec-default/tests/policy/is-hot-reload-prompt-forced.test.ts": 2.89,
+      "sec-default/tests/policy/is-managed-mods-only.test.ts": 3.95,
+      "sec-default/tests/policy/managed-tools-restored.test.ts": 17.36,
+      "sec-default/tests/policy/permission-policy-set.test.ts": 3.5,
+      "sec-default/tests/policy/policy-view.test.ts": 4.62,
+      "sec-default/tests/policy/stop.test.ts": 7.24,
+      "sec-default/tests/register.test.ts": 7917.77,
+      "sec-default/tests/session-data.test.ts": 100.74,
+      "sec-default/tests/vcs.test.ts": 281.75,
+      "telemetry/tests/entries.test.ts": 59.6,
+      "telemetry/tests/gate.test.ts": 558.06,
+      "telemetry/tests/register.test.ts": 1873.83
+    },
+    "wall_s": [
+      25.1556,
+      24.8122,
+      25.1024
+    ]
+  },
+  "wasm": {
+    "changed": {
+      "mods/diff/hooks/register.ts": "0bae3363a1f1771acbacc60c6f484a59c5c053cc2e74526410c30c876c0ed0bf",
+      "mods/diff/hooks/width.wasm": "cdc408b7c00c389dd0fcb663855540d73a8715d7a2e12c262594c76e2e927c25"
+    },
+    "mods": {
+      "agents-md": {
+        "cpu_s": 0.3068,
+        "passed": 7,
+        "peak_tree_pss_mib": 144.05,
+        "wall_s": 0.2422
+      },
+      "diff": {
+        "cpu_s": 34.2533,
+        "passed": 402,
+        "peak_tree_pss_mib": 641.39,
+        "wall_s": 9.8997
+      },
+      "easel": {
+        "cpu_s": 1.2704,
+        "passed": 3,
+        "peak_tree_pss_mib": 200.58,
+        "wall_s": 0.668
+      },
+      "hipaa-default": {
+        "cpu_s": 0.1228,
+        "passed": 6,
+        "peak_tree_pss_mib": 123.89,
+        "wall_s": 0.1218
+      },
+      "sec-default": {
+        "cpu_s": 15.0044,
+        "passed": 291,
+        "peak_tree_pss_mib": 464.25,
+        "wall_s": 7.9237
+      },
+      "telemetry": {
+        "cpu_s": 4.0968,
+        "passed": 63,
+        "peak_tree_pss_mib": 216.13,
+        "wall_s": 1.9963
+      },
+      "total": {
+        "cpu_s": 55.0835,
+        "passed": 772,
+        "peak_tree_pss_mib": 641.39,
+        "wall_s": 21.0398
+      }
+    },
+    "peak_processes": {
+      "agents-md": 2,
+      "diff": 25,
+      "easel": 2,
+      "hipaa-default": 2,
+      "sec-default": 17,
+      "telemetry": 4
+    },
+    "test_file_ms": {
+      "agents-md/tests/register.test.ts": 126.72,
+      "diff/tests/access.test.ts": 3693.63,
+      "diff/tests/ask/fitted-ask-text-of.test.ts": 4.85,
+      "diff/tests/backend/backend-of.test.ts": 13.11,
+      "diff/tests/backend/vcs-backend-of.test.ts": 28.85,
+      "diff/tests/classify/is-noise-file.test.ts": 8.08,
+      "diff/tests/git.test.ts": 528.58,
+      "diff/tests/git/fetch-diff.test.ts": 106.48,
+      "diff/tests/git/fetch-hunks.test.ts": 43.88,
+      "diff/tests/git/parse/parse-file-diff.test.ts": 7.49,
+      "diff/tests/git/parse/parse-file-diffs.test.ts": 83.24,
+      "diff/tests/git/parse/parse-numstat.test.ts": 14.05,
+      "diff/tests/git/parse/parse-shortstat.test.ts": 7.68,
+      "diff/tests/git/probes/branch-base-of.test.ts": 7.51,
+      "diff/tests/git/probes/datings-of.test.ts": 8.98,
+      "diff/tests/git/probes/head-key-of.test.ts": 12.56,
+      "diff/tests/git/probes/is-safe-ref-name.test.ts": 4.22,
+      "diff/tests/git/probes/kind-walk-of.test.ts": 6.78,
+      "diff/tests/git/probes/repository-of.test.ts": 4.65,
+      "diff/tests/pane-state/empty-state-of.test.ts": 4.92,
+      "diff/tests/pane-state/header-totals-of.test.ts": 6.0,
+      "diff/tests/pane-state/mode-label-of.test.ts": 5.75,
+      "diff/tests/pane-toggle/pane-toggle-of.test.ts": 3.28,
+      "diff/tests/record.test.ts": 168.32,
+      "diff/tests/refresh-rest-of.test.ts": 4.49,
+      "diff/tests/register.test.ts": 9127.34,
+      "diff/tests/roots-below-of.test.ts": 4.78,
+      "diff/tests/todos/todo-progress-of.test.ts": 4.08,
+      "diff/tests/turns/has-edited-turn.test.ts": 4.72,
+      "diff/tests/turns/turn-diffs-of.test.ts": 9.34,
+      "diff/tests/views.test.ts": 1390.95,
+      "diff/tests/views/detail/code-blocks-of.test.ts": 39.28,
+      "diff/tests/views/detail/detail-view.test.ts": 146.18,
+      "diff/tests/views/layout/truncate-start.test.ts": 5.86,
+      "diff/tests/views/layout/wrapped-lines.test.ts": 7.28,
+      "diff/tests/views/pane-view.test.ts": 1589.63,
+      "diff/tests/views/source-picker.test.ts": 1081.14,
+      "easel/tests/register.test.ts": 536.2,
+      "hipaa-default/tests/register.test.ts": 15.12,
+      "sec-default/tests/early-run/create-input-memory.test.ts": 4.05,
+      "sec-default/tests/engine-state.test.ts": 81.63,
+      "sec-default/tests/held-verdict.test.ts": 10.95,
+      "sec-default/tests/hot-reload-prompt/dev-mods-folder-of.test.ts": 4.54,
+      "sec-default/tests/listed-mods.test.ts": 154.86,
+      "sec-default/tests/policy/create-policy-memo.test.ts": 5.42,
+      "sec-default/tests/policy/deny-rules-hold.test.ts": 3.01,
+      "sec-default/tests/policy/is-hot-reload-prompt-forced.test.ts": 2.88,
+      "sec-default/tests/policy/is-managed-mods-only.test.ts": 3.45,
+      "sec-default/tests/policy/managed-tools-restored.test.ts": 18.7,
+      "sec-default/tests/policy/permission-policy-set.test.ts": 3.1,
+      "sec-default/tests/policy/policy-view.test.ts": 3.5,
+      "sec-default/tests/policy/stop.test.ts": 6.42,
+      "sec-default/tests/register.test.ts": 7663.7,
+      "sec-default/tests/session-data.test.ts": 93.21,
+      "sec-default/tests/vcs.test.ts": 264.74,
+      "telemetry/tests/entries.test.ts": 60.94,
+      "telemetry/tests/gate.test.ts": 546.94,
+      "telemetry/tests/register.test.ts": 1840.4
+    },
+    "wall_s": [
+      21.0505,
+      20.8203,
+      21.0398
+    ]
+  }
+}

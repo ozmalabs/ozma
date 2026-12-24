@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-24T09:40:39+1100",
+  "medians": {
+    "readiness_since_launch_s": 13.698,
+    "5": {
+      "runs": 3,
+      "process_count": 8,
+      "pss_kb": 698120,
+      "rss_kb": 1119524,
+      "pss_anon_kb": 417732,
+      "pss_file_kb": 264303,
+      "pss_mib": 681.76,
+      "rss_mib": 1093.29,
+      "pss_anon_mib": 407.94,
+      "pss_file_mib": 258.11
+    },
+    "10": {
+      "runs": 3,
+      "process_count": 8,
+      "pss_kb": 696434,
+      "rss_kb": 1117848,
+      "pss_anon_kb": 417580,
+      "pss_file_kb": 264196,
+      "pss_mib": 680.11,
+      "rss_mib": 1091.65,
+      "pss_anon_mib": 407.79,
+      "pss_file_mib": 258.0
+    },
+    "20": {
+      "runs": 3,
+      "process_count": 8,
+      "pss_kb": 618379,
+      "rss_kb": 1040708,
+      "pss_anon_kb": 339160,
+      "pss_file_kb": 264758,
+      "pss_mib": 603.89,
+      "rss_mib": 1016.32,
+      "pss_anon_mib": 331.21,
+      "pss_file_mib": 258.55
+    },
+    "30": {
+      "runs": 3,
+      "process_count": 8,
+      "pss_kb": 610987,
+      "rss_kb": 1031228,
+      "pss_anon_kb": 331768,
+      "pss_file_kb": 264594,
+      "pss_mib": 596.67,
+      "rss_mib": 1007.06,
+      "pss_anon_mib": 323.99,
+      "pss_file_mib": 258.39
+    }
+  },
+  "summary": {
+    "all_runs_ready": true,
+    "all_kills_clean": true,
+    "no_lingering_processes": true,
+    "median_readiness_s": 13.698,
+    "medians": {
+      "readiness_since_launch_s": 13.698,
+      "5": {
+        "runs": 3,
+        "process_count": 8,
+        "pss_kb": 698120,
+        "rss_kb": 1119524,
+        "pss_anon_kb": 417732,
+        "pss_file_kb": 264303,
+        "pss_mib": 681.76,
+        "rss_mib": 1093.29,
+        "pss_anon_mib": 407.94,
+        "pss_file_mib": 258.11
+      },
+      "10": {
+        "runs": 3,
+        "process_count": 8,
+        "pss_kb": 696434,
+        "rss_kb": 1117848,
+        "pss_anon_kb": 417580,
+        "pss_file_kb": 264196,
+        "pss_mib": 680.11,
+        "rss_mib": 1091.65,
+        "pss_anon_mib": 407.79,
+        "pss_file_mib": 258.0
+      },
+      "20": {
+        "runs": 3,
+        "process_count": 8,
+        "pss_kb": 618379,
+        "rss_kb": 1040708,
+        "pss_anon_kb": 339160,
+        "pss_file_kb": 264758,
+        "pss_mib": 603.89,
+        "rss_mib": 1016.32,
+        "pss_anon_mib": 331.21,
+        "pss_file_mib": 258.55
+      },
+      "30": {
+        "runs": 3,
+        "process_count": 8,
+        "pss_kb": 610987,
+        "rss_kb": 1031228,
+        "pss_anon_kb": 331768,
+        "pss_file_kb": 264594,
+        "pss_mib": 596.67,
+        "rss_mib": 1007.06,
+        "pss_anon_mib": 323.99,
+        "pss_file_mib": 258.39
+      }
+    },
+    "notes": [
+      "Discord already has virtualized lists in its web client; no logged-in guild view was measured.",
+      "A logged-in guild cannot be measured without credentials; no account was used.",
+      "Process tree totals are sums of PSS (proportional set size), so they avoid double counting shared pages."
+    ]
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

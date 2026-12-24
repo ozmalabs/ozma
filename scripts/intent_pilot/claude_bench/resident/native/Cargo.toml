@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "truncate_napi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "truncate_napi"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+debug = false
+lto = "thin"
+codegen-units = 1

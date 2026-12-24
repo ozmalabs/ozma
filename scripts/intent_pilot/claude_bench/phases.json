@@ -1,0 +1,3695 @@
+{
+  "revision": "c0b4966359f4063b7c3fbf190e8fa3aa31c10c60",
+  "cli": "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62",
+  "probes": {
+    "version": [
+      {
+        "wall_s": 0.010933826910331845
+      },
+      {
+        "wall_s": 0.00962109793908894
+      },
+      {
+        "wall_s": 0.00969826802611351
+      },
+      {
+        "wall_s": 0.010505833895877004
+      },
+      {
+        "wall_s": 0.010517783928662539
+      },
+      {
+        "wall_s": 0.010192132089287043
+      }
+    ],
+    "fixture": [
+      {
+        "wall_s": 0.1699,
+        "cpu_s": 0.2297,
+        "minor_faults": 17090,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            1.94
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            0.41
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            0.36
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            0.3
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            0.29
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            0.4
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            0.49
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            0.53
+          ]
+        }
+      },
+      {
+        "wall_s": 0.1576,
+        "cpu_s": 0.2122,
+        "minor_faults": 17042,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            1.95
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            0.44
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            0.38
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            0.37
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            0.33
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            0.32
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            0.3
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            0.29
+          ]
+        }
+      },
+      {
+        "wall_s": 0.1606,
+        "cpu_s": 0.2134,
+        "minor_faults": 17023,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            2.07
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            0.44
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            0.37
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            0.31
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            0.31
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            0.29
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            0.3
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            0.31
+          ]
+        }
+      },
+      {
+        "wall_s": 0.1628,
+        "cpu_s": 0.2248,
+        "minor_faults": 17081,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            2.1
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            0.44
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            0.35
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            0.33
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            0.58
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            0.69
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            0.6
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            0.59
+          ]
+        }
+      },
+      {
+        "wall_s": 0.1555,
+        "cpu_s": 0.211,
+        "minor_faults": 17014,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            1.83
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            0.38
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            0.32
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            0.28
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            0.27
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            0.27
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            0.27
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            0.29
+          ]
+        }
+      },
+      {
+        "wall_s": 0.1696,
+        "cpu_s": 0.2301,
+        "minor_faults": 17008,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            2.13
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            0.44
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            0.33
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            0.31
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            0.3
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            0.29
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            0.29
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            0.31
+          ]
+        }
+      }
+    ],
+    "empty": [
+      {
+        "wall_s": 0.2213,
+        "cpu_s": 0.2925,
+        "minor_faults": 18411,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            12.61
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            8.18
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            6.8
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            6.59
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            11.06
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            6.76
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            7.11
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            9.15
+          ]
+        }
+      },
+      {
+        "wall_s": 0.234,
+        "cpu_s": 0.2983,
+        "minor_faults": 18157,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            13.73
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            7.96
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            8.65
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            6.37
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            7.19
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            5.8
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            7.49
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            6.24
+          ]
+        }
+      },
+      {
+        "wall_s": 0.2129,
+        "cpu_s": 0.2804,
+        "minor_faults": 18369,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            12.32
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            7.6
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            6.28
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            6.03
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            8.83
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            6.79
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            5.85
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            6.99
+          ]
+        }
+      },
+      {
+        "wall_s": 0.2191,
+        "cpu_s": 0.2874,
+        "minor_faults": 18384,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            12.44
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            7.3
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            7.15
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            6.06
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            8.88
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            7.9
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            6.82
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            8.37
+          ]
+        }
+      },
+      {
+        "wall_s": 0.2148,
+        "cpu_s": 0.2816,
+        "minor_faults": 18462,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            12.79
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            7.69
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            6.68
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            6.15
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            9.31
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            6.56
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            5.76
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            7.29
+          ]
+        }
+      },
+      {
+        "wall_s": 0.215,
+        "cpu_s": 0.2777,
+        "minor_faults": 18235,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            12.18
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            6.31
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            7.36
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            6.11
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            6.87
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            5.93
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            7.53
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            7.12
+          ]
+        }
+      }
+    ],
+    "loaded": [
+      {
+        "wall_s": 0.9105,
+        "cpu_s": 1.5923,
+        "minor_faults": 26562,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            92.81
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            81.49
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            83.49
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            108.82
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            85.7
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            94.46
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            123.47
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            90.7
+          ]
+        }
+      },
+      {
+        "wall_s": 0.8947,
+        "cpu_s": 1.5504,
+        "minor_faults": 24520,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            96.74
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            86.1
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            86.16
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            86.12
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            83.17
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            87.32
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            85.32
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            113.11
+          ]
+        }
+      },
+      {
+        "wall_s": 0.8129,
+        "cpu_s": 1.4402,
+        "minor_faults": 24717,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            96.95
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            80.17
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            81.74
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            76.85
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            82.35
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            77.57
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            77.72
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            77.07
+          ]
+        }
+      },
+      {
+        "wall_s": 0.8772,
+        "cpu_s": 1.5871,
+        "minor_faults": 26666,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            111.13
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            87.49
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            85.43
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            81.09
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            85.05
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            82.79
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            85.01
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            83.21
+          ]
+        }
+      },
+      {
+        "wall_s": 0.8078,
+        "cpu_s": 1.4369,
+        "minor_faults": 26735,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            99.21
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            79.26
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            78.97
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            80.55
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            80.39
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            76.5
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            76.0
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            77.83
+          ]
+        }
+      },
+      {
+        "wall_s": 0.9171,
+        "cpu_s": 1.6006,
+        "minor_faults": 26202,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            109.03
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            97.31
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            84.19
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            83.55
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            86.56
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            102.48
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            86.51
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            83.19
+          ]
+        }
+      }
+    ],
+    "session": [
+      {
+        "wall_s": 0.9326,
+        "cpu_s": 1.6214,
+        "minor_faults": 27194,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            95.96
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            89.28
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            86.62
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            87.03
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            89.32
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            106.9
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            121.43
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            94.56
+          ]
+        }
+      },
+      {
+        "wall_s": 1.0926,
+        "cpu_s": 1.7425,
+        "minor_faults": 28770,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            106.15
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            92.94
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            109.95
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            98.63
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            194.01
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            134.48
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            99.95
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            92.12
+          ]
+        }
+      },
+      {
+        "wall_s": 0.7999,
+        "cpu_s": 1.4065,
+        "minor_faults": 27338,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            96.45
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            83.31
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            81.82
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            78.54
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            79.0
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            75.74
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            79.0
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            74.6
+          ]
+        }
+      },
+      {
+        "wall_s": 0.9485,
+        "cpu_s": 1.6905,
+        "minor_faults": 27653,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            117.45
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            95.55
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            97.37
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            87.19
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            88.51
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            89.38
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            87.3
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            92.76
+          ]
+        }
+      },
+      {
+        "wall_s": 0.8393,
+        "cpu_s": 1.4919,
+        "minor_faults": 27375,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            102.29
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            85.02
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            77.11
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            76.71
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            81.48
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            93.45
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            80.18
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            82.97
+          ]
+        }
+      },
+      {
+        "wall_s": 0.9496,
+        "cpu_s": 1.6499,
+        "minor_faults": 27797,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            101.87
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            91.27
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            86.42
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            120.53
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            118.15
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            88.61
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            84.37
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            87.24
+          ]
+        }
+      }
+    ],
+    "bundle": [
+      {
+        "wall_s": 0.5145,
+        "cpu_s": 0.6284,
+        "minor_faults": 28000,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            56.39
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            45.23
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            44.94
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            40.71
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            41.0
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            41.23
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            38.25
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            43.68
+          ]
+        }
+      },
+      {
+        "wall_s": 0.5233,
+        "cpu_s": 0.6572,
+        "minor_faults": 28367,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            61.3
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            46.59
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            41.29
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            44.24
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            39.53
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            35.14
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            39.45
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            42.82
+          ]
+        }
+      },
+      {
+        "wall_s": 0.5913,
+        "cpu_s": 0.7221,
+        "minor_faults": 27584,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            57.57
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            45.07
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            43.73
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            39.65
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            48.53
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            45.51
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            40.25
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            39.4
+          ]
+        }
+      },
+      {
+        "wall_s": 0.5498,
+        "cpu_s": 0.6778,
+        "minor_faults": 28203,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            67.61
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            53.66
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            43.8
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            49.16
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            38.24
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            41.46
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            40.07
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            41.57
+          ]
+        }
+      },
+      {
+        "wall_s": 0.5136,
+        "cpu_s": 0.6349,
+        "minor_faults": 27712,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            55.4
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            44.77
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            38.62
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            38.83
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            39.89
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            36.78
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            53.02
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            45.2
+          ]
+        }
+      },
+      {
+        "wall_s": 0.5875,
+        "cpu_s": 0.7116,
+        "minor_faults": 28687,
+        "major_faults": 0,
+        "exit": 0,
+        "cases": {
+          "tests/probe.test.ts :: case 0": [
+            "pass",
+            87.81
+          ],
+          "tests/probe.test.ts :: case 1": [
+            "pass",
+            47.36
+          ],
+          "tests/probe.test.ts :: case 2": [
+            "pass",
+            41.3
+          ],
+          "tests/probe.test.ts :: case 3": [
+            "pass",
+            46.71
+          ],
+          "tests/probe.test.ts :: case 4": [
+            "pass",
+            43.05
+          ],
+          "tests/probe.test.ts :: case 5": [
+            "pass",
+            45.32
+          ],
+          "tests/probe.test.ts :: case 6": [
+            "pass",
+            38.74
+          ],
+          "tests/probe.test.ts :: case 7": [
+            "pass",
+            42.83
+          ]
+        }
+      }
+    ]
+  },
+  "bundle": {
+    "build_ms": 213.49225495941937,
+    "inputs": 568,
+    "bytes": 194656,
+    "source_bytes": 316406,
+    "tree": "eb4f836b632f0d2fa69ab1a76dea6b278bdc9aae",
+    "esbuild": "0.25.12",
+    "entry_sha256": "88b27371c78583f1b0142634950245f0f254c57e48ed4b6cde90f3a1e5dc3b50"
+  },
+  "median_s": {
+    "version": 0.010348982992582023,
+    "fixture": 0.1617,
+    "empty": 0.21705,
+    "loaded": 0.88595,
+    "session": 0.94055,
+    "bundle": 0.53655
+  },
+  "profile": {
+    "peak_kib": {
+      "t": 0.0764,
+      "count": 25,
+      "Pss": 696387,
+      "Pss_File": 90563,
+      "Pss_Anon": 605824,
+      "Private_Dirty": 605824,
+      "Rss": 2557984
+    },
+    "observed_windows_s": [
+      [
+        0.0005,
+        13.4876
+      ],
+      [
+        0.0764,
+        5.6563
+      ],
+      [
+        0.0764,
+        0.3034
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.4724
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        1.2075
+      ],
+      [
+        0.0764,
+        0.4724
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.0764,
+        0.0764
+      ],
+      [
+        0.8788,
+        13.4876
+      ],
+      [
+        0.8788,
+        2.754
+      ],
+      [
+        0.8788,
+        0.8788
+      ],
+      [
+        0.8788,
+        3.4067
+      ],
+      [
+        0.8788,
+        2.2565
+      ]
+    ],
+    "samples": [
+      {
+        "t": 0.0005,
+        "count": 1,
+        "Pss": 70881,
+        "Pss_File": 59141,
+        "Pss_Anon": 11740,
+        "Private_Dirty": 11740,
+        "Rss": 73324
+      },
+      {
+        "t": 0.0764,
+        "count": 25,
+        "Pss": 696387,
+        "Pss_File": 90563,
+        "Pss_Anon": 605824,
+        "Private_Dirty": 605824,
+        "Rss": 2557984
+      },
+      {
+        "t": 0.8788,
+        "count": 8,
+        "Pss": 495442,
+        "Pss_File": 104854,
+        "Pss_Anon": 390588,
+        "Private_Dirty": 390588,
+        "Rss": 1124840
+      },
+      {
+        "t": 0.9922,
+        "count": 7,
+        "Pss": 502027,
+        "Pss_File": 104459,
+        "Pss_Anon": 397568,
+        "Private_Dirty": 397568,
+        "Rss": 1044512
+      },
+      {
+        "t": 1.1006,
+        "count": 7,
+        "Pss": 521489,
+        "Pss_File": 104769,
+        "Pss_Anon": 416720,
+        "Private_Dirty": 416720,
+        "Rss": 1064624
+      },
+      {
+        "t": 1.2075,
+        "count": 7,
+        "Pss": 530899,
+        "Pss_File": 105003,
+        "Pss_Anon": 425896,
+        "Private_Dirty": 425896,
+        "Rss": 1074632
+      },
+      {
+        "t": 1.3194,
+        "count": 6,
+        "Pss": 462219,
+        "Pss_File": 104803,
+        "Pss_Anon": 357416,
+        "Private_Dirty": 357416,
+        "Rss": 911216
+      },
+      {
+        "t": 1.4222,
+        "count": 6,
+        "Pss": 471323,
+        "Pss_File": 104915,
+        "Pss_Anon": 366408,
+        "Private_Dirty": 366408,
+        "Rss": 920656
+      },
+      {
+        "t": 1.5288,
+        "count": 6,
+        "Pss": 476656,
+        "Pss_File": 104916,
+        "Pss_Anon": 371740,
+        "Private_Dirty": 371740,
+        "Rss": 926064
+      },
+      {
+        "t": 1.6304,
+        "count": 6,
+        "Pss": 494903,
+        "Pss_File": 104979,
+        "Pss_Anon": 389924,
+        "Private_Dirty": 389924,
+        "Rss": 944888
+      },
+      {
+        "t": 1.7339,
+        "count": 6,
+        "Pss": 503131,
+        "Pss_File": 105043,
+        "Pss_Anon": 398088,
+        "Private_Dirty": 398088,
+        "Rss": 953756
+      },
+      {
+        "t": 1.8369,
+        "count": 6,
+        "Pss": 516119,
+        "Pss_File": 105107,
+        "Pss_Anon": 411012,
+        "Private_Dirty": 411012,
+        "Rss": 966744
+      },
+      {
+        "t": 1.9397,
+        "count": 6,
+        "Pss": 527023,
+        "Pss_File": 105107,
+        "Pss_Anon": 421916,
+        "Private_Dirty": 421916,
+        "Rss": 977712
+      },
+      {
+        "t": 2.0439,
+        "count": 6,
+        "Pss": 538735,
+        "Pss_File": 106051,
+        "Pss_Anon": 432684,
+        "Private_Dirty": 432684,
+        "Rss": 989504
+      },
+      {
+        "t": 2.1521,
+        "count": 6,
+        "Pss": 544344,
+        "Pss_File": 106100,
+        "Pss_Anon": 438244,
+        "Private_Dirty": 438244,
+        "Rss": 996024
+      },
+      {
+        "t": 2.2565,
+        "count": 6,
+        "Pss": 547616,
+        "Pss_File": 106100,
+        "Pss_Anon": 441516,
+        "Private_Dirty": 441516,
+        "Rss": 999680
+      },
+      {
+        "t": 2.359,
+        "count": 5,
+        "Pss": 465910,
+        "Pss_File": 106026,
+        "Pss_Anon": 359884,
+        "Private_Dirty": 359884,
+        "Rss": 821484
+      },
+      {
+        "t": 2.4608,
+        "count": 5,
+        "Pss": 472682,
+        "Pss_File": 106090,
+        "Pss_Anon": 366592,
+        "Private_Dirty": 366592,
+        "Rss": 828320
+      },
+      {
+        "t": 2.5584,
+        "count": 5,
+        "Pss": 480702,
+        "Pss_File": 106090,
+        "Pss_Anon": 374612,
+        "Private_Dirty": 374612,
+        "Rss": 836340
+      },
+      {
+        "t": 2.6552,
+        "count": 5,
+        "Pss": 488902,
+        "Pss_File": 106154,
+        "Pss_Anon": 382748,
+        "Private_Dirty": 382748,
+        "Rss": 844540
+      },
+      {
+        "t": 2.754,
+        "count": 5,
+        "Pss": 491674,
+        "Pss_File": 106154,
+        "Pss_Anon": 385520,
+        "Private_Dirty": 385520,
+        "Rss": 847312
+      },
+      {
+        "t": 2.9411,
+        "count": 4,
+        "Pss": 412761,
+        "Pss_File": 104941,
+        "Pss_Anon": 307820,
+        "Private_Dirty": 307820,
+        "Rss": 672344
+      },
+      {
+        "t": 3.0337,
+        "count": 4,
+        "Pss": 417889,
+        "Pss_File": 104941,
+        "Pss_Anon": 312948,
+        "Private_Dirty": 312948,
+        "Rss": 677472
+      },
+      {
+        "t": 3.1319,
+        "count": 4,
+        "Pss": 417573,
+        "Pss_File": 104941,
+        "Pss_Anon": 312632,
+        "Private_Dirty": 312632,
+        "Rss": 677156
+      },
+      {
+        "t": 3.2213,
+        "count": 4,
+        "Pss": 430642,
+        "Pss_File": 104934,
+        "Pss_Anon": 325708,
+        "Private_Dirty": 325708,
+        "Rss": 690232
+      },
+      {
+        "t": 3.3153,
+        "count": 4,
+        "Pss": 433058,
+        "Pss_File": 104930,
+        "Pss_Anon": 328128,
+        "Private_Dirty": 328128,
+        "Rss": 692652
+      },
+      {
+        "t": 3.4067,
+        "count": 4,
+        "Pss": 443903,
+        "Pss_File": 105115,
+        "Pss_Anon": 338788,
+        "Private_Dirty": 338788,
+        "Rss": 703632
+      },
+      {
+        "t": 3.5091,
+        "count": 3,
+        "Pss": 367167,
+        "Pss_File": 102123,
+        "Pss_Anon": 265044,
+        "Private_Dirty": 265044,
+        "Rss": 534740
+      },
+      {
+        "t": 3.5967,
+        "count": 3,
+        "Pss": 368760,
+        "Pss_File": 102120,
+        "Pss_Anon": 266640,
+        "Private_Dirty": 266640,
+        "Rss": 536336
+      },
+      {
+        "t": 3.6832,
+        "count": 3,
+        "Pss": 370907,
+        "Pss_File": 102119,
+        "Pss_Anon": 268788,
+        "Private_Dirty": 268788,
+        "Rss": 538484
+      },
+      {
+        "t": 3.773,
+        "count": 3,
+        "Pss": 378237,
+        "Pss_File": 102149,
+        "Pss_Anon": 276088,
+        "Private_Dirty": 276088,
+        "Rss": 545976
+      },
+      {
+        "t": 3.8651,
+        "count": 3,
+        "Pss": 386207,
+        "Pss_File": 102151,
+        "Pss_Anon": 284056,
+        "Private_Dirty": 284056,
+        "Rss": 553944
+      },
+      {
+        "t": 3.9529,
+        "count": 3,
+        "Pss": 386764,
+        "Pss_File": 102156,
+        "Pss_Anon": 284608,
+        "Private_Dirty": 284608,
+        "Rss": 554496
+      },
+      {
+        "t": 4.0434,
+        "count": 3,
+        "Pss": 383880,
+        "Pss_File": 102152,
+        "Pss_Anon": 281728,
+        "Private_Dirty": 281728,
+        "Rss": 551616
+      },
+      {
+        "t": 4.1326,
+        "count": 3,
+        "Pss": 383558,
+        "Pss_File": 102150,
+        "Pss_Anon": 281408,
+        "Private_Dirty": 281408,
+        "Rss": 551296
+      },
+      {
+        "t": 4.2312,
+        "count": 3,
+        "Pss": 385098,
+        "Pss_File": 102146,
+        "Pss_Anon": 282952,
+        "Private_Dirty": 282952,
+        "Rss": 552840
+      },
+      {
+        "t": 4.3247,
+        "count": 3,
+        "Pss": 394652,
+        "Pss_File": 102212,
+        "Pss_Anon": 292440,
+        "Private_Dirty": 292440,
+        "Rss": 562392
+      },
+      {
+        "t": 4.4181,
+        "count": 3,
+        "Pss": 389798,
+        "Pss_File": 102214,
+        "Pss_Anon": 287584,
+        "Private_Dirty": 287584,
+        "Rss": 557536
+      },
+      {
+        "t": 4.5064,
+        "count": 3,
+        "Pss": 394030,
+        "Pss_File": 102218,
+        "Pss_Anon": 291812,
+        "Private_Dirty": 291812,
+        "Rss": 561764
+      },
+      {
+        "t": 4.5944,
+        "count": 3,
+        "Pss": 395170,
+        "Pss_File": 102218,
+        "Pss_Anon": 292952,
+        "Private_Dirty": 292952,
+        "Rss": 562904
+      },
+      {
+        "t": 4.6829,
+        "count": 3,
+        "Pss": 402738,
+        "Pss_File": 102266,
+        "Pss_Anon": 300472,
+        "Private_Dirty": 300472,
+        "Rss": 570488
+      },
+      {
+        "t": 4.7707,
+        "count": 3,
+        "Pss": 409720,
+        "Pss_File": 102264,
+        "Pss_Anon": 307456,
+        "Private_Dirty": 307456,
+        "Rss": 577472
+      },
+      {
+        "t": 4.8589,
+        "count": 3,
+        "Pss": 410090,
+        "Pss_File": 102314,
+        "Pss_Anon": 307776,
+        "Private_Dirty": 307776,
+        "Rss": 577856
+      },
+      {
+        "t": 4.9503,
+        "count": 3,
+        "Pss": 410442,
+        "Pss_File": 102314,
+        "Pss_Anon": 308128,
+        "Private_Dirty": 308128,
+        "Rss": 578208
+      },
+      {
+        "t": 5.0388,
+        "count": 3,
+        "Pss": 411286,
+        "Pss_File": 102314,
+        "Pss_Anon": 308972,
+        "Private_Dirty": 308972,
+        "Rss": 579052
+      },
+      {
+        "t": 5.1254,
+        "count": 3,
+        "Pss": 412110,
+        "Pss_File": 102314,
+        "Pss_Anon": 309796,
+        "Private_Dirty": 309796,
+        "Rss": 579876
+      },
+      {
+        "t": 5.2117,
+        "count": 3,
+        "Pss": 412754,
+        "Pss_File": 102314,
+        "Pss_Anon": 310440,
+        "Private_Dirty": 310440,
+        "Rss": 580520
+      },
+      {
+        "t": 5.3006,
+        "count": 3,
+        "Pss": 413094,
+        "Pss_File": 102314,
+        "Pss_Anon": 310780,
+        "Private_Dirty": 310780,
+        "Rss": 580860
+      },
+      {
+        "t": 5.3897,
+        "count": 3,
+        "Pss": 414190,
+        "Pss_File": 102314,
+        "Pss_Anon": 311876,
+        "Private_Dirty": 311876,
+        "Rss": 581956
+      },
+      {
+        "t": 5.479,
+        "count": 3,
+        "Pss": 415658,
+        "Pss_File": 102314,
+        "Pss_Anon": 313344,
+        "Private_Dirty": 313344,
+        "Rss": 583424
+      },
+      {
+        "t": 5.5674,
+        "count": 3,
+        "Pss": 416170,
+        "Pss_File": 102314,
+        "Pss_Anon": 313856,
+        "Private_Dirty": 313856,
+        "Rss": 583936
+      },
+      {
+        "t": 5.6563,
+        "count": 3,
+        "Pss": 415470,
+        "Pss_File": 102314,
+        "Pss_Anon": 313156,
+        "Private_Dirty": 313156,
+        "Rss": 583236
+      },
+      {
+        "t": 5.746,
+        "count": 2,
+        "Pss": 283831,
+        "Pss_File": 97303,
+        "Pss_Anon": 186528,
+        "Private_Dirty": 186528,
+        "Rss": 358812
+      },
+      {
+        "t": 5.8285,
+        "count": 2,
+        "Pss": 283311,
+        "Pss_File": 97303,
+        "Pss_Anon": 186008,
+        "Private_Dirty": 186008,
+        "Rss": 358292
+      },
+      {
+        "t": 5.9103,
+        "count": 2,
+        "Pss": 283923,
+        "Pss_File": 97303,
+        "Pss_Anon": 186620,
+        "Private_Dirty": 186620,
+        "Rss": 358904
+      },
+      {
+        "t": 5.9922,
+        "count": 2,
+        "Pss": 283303,
+        "Pss_File": 97303,
+        "Pss_Anon": 186000,
+        "Private_Dirty": 186000,
+        "Rss": 358284
+      },
+      {
+        "t": 6.0761,
+        "count": 2,
+        "Pss": 283367,
+        "Pss_File": 97303,
+        "Pss_Anon": 186064,
+        "Private_Dirty": 186064,
+        "Rss": 358348
+      },
+      {
+        "t": 6.1621,
+        "count": 2,
+        "Pss": 282903,
+        "Pss_File": 97303,
+        "Pss_Anon": 185600,
+        "Private_Dirty": 185600,
+        "Rss": 357884
+      },
+      {
+        "t": 6.2457,
+        "count": 2,
+        "Pss": 283451,
+        "Pss_File": 97495,
+        "Pss_Anon": 185956,
+        "Private_Dirty": 185956,
+        "Rss": 358432
+      },
+      {
+        "t": 6.3298,
+        "count": 2,
+        "Pss": 283855,
+        "Pss_File": 97495,
+        "Pss_Anon": 186360,
+        "Private_Dirty": 186360,
+        "Rss": 358836
+      },
+      {
+        "t": 6.4104,
+        "count": 2,
+        "Pss": 283947,
+        "Pss_File": 97559,
+        "Pss_Anon": 186388,
+        "Private_Dirty": 186388,
+        "Rss": 358928
+      },
+      {
+        "t": 6.4906,
+        "count": 2,
+        "Pss": 283591,
+        "Pss_File": 97559,
+        "Pss_Anon": 186032,
+        "Private_Dirty": 186032,
+        "Rss": 358572
+      },
+      {
+        "t": 6.5709,
+        "count": 2,
+        "Pss": 283663,
+        "Pss_File": 97559,
+        "Pss_Anon": 186104,
+        "Private_Dirty": 186104,
+        "Rss": 358644
+      },
+      {
+        "t": 6.6521,
+        "count": 2,
+        "Pss": 283903,
+        "Pss_File": 97559,
+        "Pss_Anon": 186344,
+        "Private_Dirty": 186344,
+        "Rss": 358884
+      },
+      {
+        "t": 6.7333,
+        "count": 2,
+        "Pss": 283687,
+        "Pss_File": 97559,
+        "Pss_Anon": 186128,
+        "Private_Dirty": 186128,
+        "Rss": 358668
+      },
+      {
+        "t": 6.8137,
+        "count": 2,
+        "Pss": 282703,
+        "Pss_File": 97559,
+        "Pss_Anon": 185144,
+        "Private_Dirty": 185144,
+        "Rss": 357684
+      },
+      {
+        "t": 6.8978,
+        "count": 2,
+        "Pss": 273411,
+        "Pss_File": 97623,
+        "Pss_Anon": 175788,
+        "Private_Dirty": 175788,
+        "Rss": 348392
+      },
+      {
+        "t": 6.9843,
+        "count": 2,
+        "Pss": 273895,
+        "Pss_File": 97623,
+        "Pss_Anon": 176272,
+        "Private_Dirty": 176272,
+        "Rss": 348876
+      },
+      {
+        "t": 7.0668,
+        "count": 2,
+        "Pss": 273547,
+        "Pss_File": 97623,
+        "Pss_Anon": 175924,
+        "Private_Dirty": 175924,
+        "Rss": 348528
+      },
+      {
+        "t": 7.1542,
+        "count": 2,
+        "Pss": 273667,
+        "Pss_File": 97623,
+        "Pss_Anon": 176044,
+        "Private_Dirty": 176044,
+        "Rss": 348648
+      },
+      {
+        "t": 7.236,
+        "count": 2,
+        "Pss": 267267,
+        "Pss_File": 97623,
+        "Pss_Anon": 169644,
+        "Private_Dirty": 169644,
+        "Rss": 342248
+      },
+      {
+        "t": 7.3203,
+        "count": 2,
+        "Pss": 267319,
+        "Pss_File": 97623,
+        "Pss_Anon": 169696,
+        "Private_Dirty": 169696,
+        "Rss": 342300
+      },
+      {
+        "t": 7.4015,
+        "count": 2,
+        "Pss": 266911,
+        "Pss_File": 97623,
+        "Pss_Anon": 169288,
+        "Private_Dirty": 169288,
+        "Rss": 341892
+      },
+      {
+        "t": 7.4836,
+        "count": 2,
+        "Pss": 267095,
+        "Pss_File": 97687,
+        "Pss_Anon": 169408,
+        "Private_Dirty": 169408,
+        "Rss": 342076
+      },
+      {
+        "t": 7.5678,
+        "count": 2,
+        "Pss": 267247,
+        "Pss_File": 97687,
+        "Pss_Anon": 169560,
+        "Private_Dirty": 169560,
+        "Rss": 342228
+      },
+      {
+        "t": 7.6503,
+        "count": 2,
+        "Pss": 267443,
+        "Pss_File": 97687,
+        "Pss_Anon": 169756,
+        "Private_Dirty": 169756,
+        "Rss": 342424
+      },
+      {
+        "t": 7.7335,
+        "count": 2,
+        "Pss": 267335,
+        "Pss_File": 97687,
+        "Pss_Anon": 169648,
+        "Private_Dirty": 169648,
+        "Rss": 342316
+      },
+      {
+        "t": 7.816,
+        "count": 2,
+        "Pss": 267367,
+        "Pss_File": 97687,
+        "Pss_Anon": 169680,
+        "Private_Dirty": 169680,
+        "Rss": 342348
+      },
+      {
+        "t": 7.9023,
+        "count": 2,
+        "Pss": 267319,
+        "Pss_File": 97687,
+        "Pss_Anon": 169632,
+        "Private_Dirty": 169632,
+        "Rss": 342300
+      },
+      {
+        "t": 7.9878,
+        "count": 2,
+        "Pss": 266663,
+        "Pss_File": 97687,
+        "Pss_Anon": 168976,
+        "Private_Dirty": 168976,
+        "Rss": 341644
+      },
+      {
+        "t": 8.0757,
+        "count": 2,
+        "Pss": 267267,
+        "Pss_File": 97687,
+        "Pss_Anon": 169580,
+        "Private_Dirty": 169580,
+        "Rss": 342248
+      },
+      {
+        "t": 8.1571,
+        "count": 2,
+        "Pss": 255967,
+        "Pss_File": 97687,
+        "Pss_Anon": 158280,
+        "Private_Dirty": 158280,
+        "Rss": 330948
+      },
+      {
+        "t": 8.2395,
+        "count": 2,
+        "Pss": 256027,
+        "Pss_File": 97687,
+        "Pss_Anon": 158340,
+        "Private_Dirty": 158340,
+        "Rss": 331008
+      },
+      {
+        "t": 8.3218,
+        "count": 2,
+        "Pss": 255567,
+        "Pss_File": 97687,
+        "Pss_Anon": 157880,
+        "Private_Dirty": 157880,
+        "Rss": 330548
+      },
+      {
+        "t": 8.4033,
+        "count": 2,
+        "Pss": 256011,
+        "Pss_File": 97687,
+        "Pss_Anon": 158324,
+        "Private_Dirty": 158324,
+        "Rss": 330992
+      },
+      {
+        "t": 8.4843,
+        "count": 2,
+        "Pss": 247907,
+        "Pss_File": 97687,
+        "Pss_Anon": 150220,
+        "Private_Dirty": 150220,
+        "Rss": 322888
+      },
+      {
+        "t": 8.564,
+        "count": 2,
+        "Pss": 248803,
+        "Pss_File": 97687,
+        "Pss_Anon": 151116,
+        "Private_Dirty": 151116,
+        "Rss": 323784
+      },
+      {
+        "t": 8.6448,
+        "count": 2,
+        "Pss": 249075,
+        "Pss_File": 97687,
+        "Pss_Anon": 151388,
+        "Private_Dirty": 151388,
+        "Rss": 324056
+      },
+      {
+        "t": 8.7281,
+        "count": 2,
+        "Pss": 248095,
+        "Pss_File": 97687,
+        "Pss_Anon": 150408,
+        "Private_Dirty": 150408,
+        "Rss": 323076
+      },
+      {
+        "t": 8.807,
+        "count": 2,
+        "Pss": 248295,
+        "Pss_File": 97687,
+        "Pss_Anon": 150608,
+        "Private_Dirty": 150608,
+        "Rss": 323276
+      },
+      {
+        "t": 8.8885,
+        "count": 2,
+        "Pss": 248015,
+        "Pss_File": 97687,
+        "Pss_Anon": 150328,
+        "Private_Dirty": 150328,
+        "Rss": 322996
+      },
+      {
+        "t": 8.9714,
+        "count": 2,
+        "Pss": 248595,
+        "Pss_File": 97687,
+        "Pss_Anon": 150908,
+        "Private_Dirty": 150908,
+        "Rss": 323576
+      },
+      {
+        "t": 9.0525,
+        "count": 2,
+        "Pss": 248851,
+        "Pss_File": 97687,
+        "Pss_Anon": 151164,
+        "Private_Dirty": 151164,
+        "Rss": 323832
+      },
+      {
+        "t": 9.1358,
+        "count": 2,
+        "Pss": 248931,
+        "Pss_File": 97687,
+        "Pss_Anon": 151244,
+        "Private_Dirty": 151244,
+        "Rss": 323912
+      },
+      {
+        "t": 9.2173,
+        "count": 2,
+        "Pss": 249931,
+        "Pss_File": 98519,
+        "Pss_Anon": 151412,
+        "Private_Dirty": 151412,
+        "Rss": 324912
+      },
+      {
+        "t": 9.2999,
+        "count": 2,
+        "Pss": 250299,
+        "Pss_File": 98519,
+        "Pss_Anon": 151780,
+        "Private_Dirty": 151780,
+        "Rss": 325280
+      },
+      {
+        "t": 9.3842,
+        "count": 2,
+        "Pss": 250531,
+        "Pss_File": 98519,
+        "Pss_Anon": 152012,
+        "Private_Dirty": 152012,
+        "Rss": 325512
+      },
+      {
+        "t": 9.4644,
+        "count": 2,
+        "Pss": 250067,
+        "Pss_File": 98519,
+        "Pss_Anon": 151548,
+        "Private_Dirty": 151548,
+        "Rss": 325048
+      },
+      {
+        "t": 9.5457,
+        "count": 2,
+        "Pss": 249947,
+        "Pss_File": 98519,
+        "Pss_Anon": 151428,
+        "Private_Dirty": 151428,
+        "Rss": 324928
+      },
+      {
+        "t": 9.6259,
+        "count": 2,
+        "Pss": 250055,
+        "Pss_File": 98519,
+        "Pss_Anon": 151536,
+        "Private_Dirty": 151536,
+        "Rss": 325036
+      },
+      {
+        "t": 9.7077,
+        "count": 2,
+        "Pss": 250107,
+        "Pss_File": 98519,
+        "Pss_Anon": 151588,
+        "Private_Dirty": 151588,
+        "Rss": 325088
+      },
+      {
+        "t": 9.7901,
+        "count": 2,
+        "Pss": 250359,
+        "Pss_File": 98711,
+        "Pss_Anon": 151648,
+        "Private_Dirty": 151648,
+        "Rss": 325404
+      },
+      {
+        "t": 9.8709,
+        "count": 2,
+        "Pss": 250303,
+        "Pss_File": 98711,
+        "Pss_Anon": 151592,
+        "Private_Dirty": 151592,
+        "Rss": 325348
+      },
+      {
+        "t": 9.9525,
+        "count": 2,
+        "Pss": 250403,
+        "Pss_File": 98711,
+        "Pss_Anon": 151692,
+        "Private_Dirty": 151692,
+        "Rss": 325448
+      },
+      {
+        "t": 10.0351,
+        "count": 2,
+        "Pss": 250335,
+        "Pss_File": 98839,
+        "Pss_Anon": 151496,
+        "Private_Dirty": 151496,
+        "Rss": 325444
+      },
+      {
+        "t": 10.1187,
+        "count": 2,
+        "Pss": 250765,
+        "Pss_File": 98837,
+        "Pss_Anon": 151928,
+        "Private_Dirty": 151928,
+        "Rss": 325876
+      },
+      {
+        "t": 10.1993,
+        "count": 2,
+        "Pss": 252278,
+        "Pss_File": 98838,
+        "Pss_Anon": 153440,
+        "Private_Dirty": 153440,
+        "Rss": 327388
+      },
+      {
+        "t": 10.2837,
+        "count": 2,
+        "Pss": 253459,
+        "Pss_File": 99991,
+        "Pss_Anon": 153468,
+        "Private_Dirty": 153468,
+        "Rss": 328568
+      },
+      {
+        "t": 10.3683,
+        "count": 2,
+        "Pss": 253711,
+        "Pss_File": 100183,
+        "Pss_Anon": 153528,
+        "Private_Dirty": 153528,
+        "Rss": 328820
+      },
+      {
+        "t": 10.4498,
+        "count": 2,
+        "Pss": 253811,
+        "Pss_File": 100183,
+        "Pss_Anon": 153628,
+        "Private_Dirty": 153628,
+        "Rss": 328920
+      },
+      {
+        "t": 10.5327,
+        "count": 2,
+        "Pss": 254023,
+        "Pss_File": 100183,
+        "Pss_Anon": 153840,
+        "Private_Dirty": 153840,
+        "Rss": 329132
+      },
+      {
+        "t": 10.6136,
+        "count": 2,
+        "Pss": 253843,
+        "Pss_File": 100183,
+        "Pss_Anon": 153660,
+        "Private_Dirty": 153660,
+        "Rss": 328952
+      },
+      {
+        "t": 10.6958,
+        "count": 2,
+        "Pss": 253783,
+        "Pss_File": 100183,
+        "Pss_Anon": 153600,
+        "Private_Dirty": 153600,
+        "Rss": 328892
+      },
+      {
+        "t": 10.7815,
+        "count": 2,
+        "Pss": 253847,
+        "Pss_File": 100183,
+        "Pss_Anon": 153664,
+        "Private_Dirty": 153664,
+        "Rss": 328956
+      },
+      {
+        "t": 10.8643,
+        "count": 2,
+        "Pss": 253935,
+        "Pss_File": 100183,
+        "Pss_Anon": 153752,
+        "Private_Dirty": 153752,
+        "Rss": 329044
+      },
+      {
+        "t": 10.9476,
+        "count": 2,
+        "Pss": 254743,
+        "Pss_File": 100631,
+        "Pss_Anon": 154112,
+        "Private_Dirty": 154112,
+        "Rss": 329852
+      },
+      {
+        "t": 11.0286,
+        "count": 2,
+        "Pss": 254863,
+        "Pss_File": 100631,
+        "Pss_Anon": 154232,
+        "Private_Dirty": 154232,
+        "Rss": 329972
+      },
+      {
+        "t": 11.1098,
+        "count": 2,
+        "Pss": 254911,
+        "Pss_File": 100631,
+        "Pss_Anon": 154280,
+        "Private_Dirty": 154280,
+        "Rss": 330020
+      },
+      {
+        "t": 11.1919,
+        "count": 2,
+        "Pss": 256163,
+        "Pss_File": 100631,
+        "Pss_Anon": 155532,
+        "Private_Dirty": 155532,
+        "Rss": 331272
+      },
+      {
+        "t": 11.2744,
+        "count": 2,
+        "Pss": 256663,
+        "Pss_File": 100631,
+        "Pss_Anon": 156032,
+        "Private_Dirty": 156032,
+        "Rss": 331772
+      },
+      {
+        "t": 11.3562,
+        "count": 2,
+        "Pss": 255119,
+        "Pss_File": 100631,
+        "Pss_Anon": 154488,
+        "Private_Dirty": 154488,
+        "Rss": 330228
+      },
+      {
+        "t": 11.4371,
+        "count": 2,
+        "Pss": 253071,
+        "Pss_File": 100631,
+        "Pss_Anon": 152440,
+        "Private_Dirty": 152440,
+        "Rss": 328180
+      },
+      {
+        "t": 11.5202,
+        "count": 2,
+        "Pss": 249491,
+        "Pss_File": 100695,
+        "Pss_Anon": 148796,
+        "Private_Dirty": 148796,
+        "Rss": 324600
+      },
+      {
+        "t": 11.6007,
+        "count": 2,
+        "Pss": 251571,
+        "Pss_File": 100695,
+        "Pss_Anon": 150876,
+        "Private_Dirty": 150876,
+        "Rss": 326680
+      },
+      {
+        "t": 11.6799,
+        "count": 2,
+        "Pss": 251731,
+        "Pss_File": 100695,
+        "Pss_Anon": 151036,
+        "Private_Dirty": 151036,
+        "Rss": 326840
+      },
+      {
+        "t": 11.761,
+        "count": 2,
+        "Pss": 258563,
+        "Pss_File": 100695,
+        "Pss_Anon": 157868,
+        "Private_Dirty": 157868,
+        "Rss": 333672
+      },
+      {
+        "t": 11.8457,
+        "count": 2,
+        "Pss": 258763,
+        "Pss_File": 100695,
+        "Pss_Anon": 158068,
+        "Private_Dirty": 158068,
+        "Rss": 333872
+      },
+      {
+        "t": 11.9262,
+        "count": 2,
+        "Pss": 258819,
+        "Pss_File": 100695,
+        "Pss_Anon": 158124,
+        "Private_Dirty": 158124,
+        "Rss": 333928
+      },
+      {
+        "t": 12.0068,
+        "count": 2,
+        "Pss": 259051,
+        "Pss_File": 100695,
+        "Pss_Anon": 158356,
+        "Private_Dirty": 158356,
+        "Rss": 334160
+      },
+      {
+        "t": 12.0885,
+        "count": 2,
+        "Pss": 259015,
+        "Pss_File": 100695,
+        "Pss_Anon": 158320,
+        "Private_Dirty": 158320,
+        "Rss": 334124
+      },
+      {
+        "t": 12.1694,
+        "count": 2,
+        "Pss": 258407,
+        "Pss_File": 100695,
+        "Pss_Anon": 157712,
+        "Private_Dirty": 157712,
+        "Rss": 333516
+      },
+      {
+        "t": 12.254,
+        "count": 2,
+        "Pss": 260351,
+        "Pss_File": 100759,
+        "Pss_Anon": 159592,
+        "Private_Dirty": 159592,
+        "Rss": 335460
+      },
+      {
+        "t": 12.3349,
+        "count": 2,
+        "Pss": 260311,
+        "Pss_File": 100759,
+        "Pss_Anon": 159552,
+        "Private_Dirty": 159552,
+        "Rss": 335420
+      },
+      {
+        "t": 12.4182,
+        "count": 2,
+        "Pss": 260987,
+        "Pss_File": 100759,
+        "Pss_Anon": 160228,
+        "Private_Dirty": 160228,
+        "Rss": 336096
+      },
+      {
+        "t": 12.5007,
+        "count": 2,
+        "Pss": 263423,
+        "Pss_File": 100759,
+        "Pss_Anon": 162664,
+        "Private_Dirty": 162664,
+        "Rss": 338532
+      },
+      {
+        "t": 12.5817,
+        "count": 2,
+        "Pss": 263683,
+        "Pss_File": 100759,
+        "Pss_Anon": 162924,
+        "Private_Dirty": 162924,
+        "Rss": 338792
+      },
+      {
+        "t": 12.6643,
+        "count": 2,
+        "Pss": 262627,
+        "Pss_File": 100759,
+        "Pss_Anon": 161868,
+        "Private_Dirty": 161868,
+        "Rss": 337736
+      },
+      {
+        "t": 12.7538,
+        "count": 2,
+        "Pss": 260875,
+        "Pss_File": 100759,
+        "Pss_Anon": 160116,
+        "Private_Dirty": 160116,
+        "Rss": 335984
+      },
+      {
+        "t": 12.8368,
+        "count": 2,
+        "Pss": 256843,
+        "Pss_File": 100759,
+        "Pss_Anon": 156084,
+        "Private_Dirty": 156084,
+        "Rss": 331952
+      },
+      {
+        "t": 12.92,
+        "count": 2,
+        "Pss": 254559,
+        "Pss_File": 100759,
+        "Pss_Anon": 153800,
+        "Private_Dirty": 153800,
+        "Rss": 329668
+      },
+      {
+        "t": 13.0039,
+        "count": 2,
+        "Pss": 241191,
+        "Pss_File": 100759,
+        "Pss_Anon": 140432,
+        "Private_Dirty": 140432,
+        "Rss": 316300
+      },
+      {
+        "t": 13.0849,
+        "count": 2,
+        "Pss": 244635,
+        "Pss_File": 100759,
+        "Pss_Anon": 143876,
+        "Private_Dirty": 143876,
+        "Rss": 319744
+      },
+      {
+        "t": 13.1659,
+        "count": 2,
+        "Pss": 244827,
+        "Pss_File": 100759,
+        "Pss_Anon": 144068,
+        "Private_Dirty": 144068,
+        "Rss": 319936
+      },
+      {
+        "t": 13.2453,
+        "count": 2,
+        "Pss": 248119,
+        "Pss_File": 100759,
+        "Pss_Anon": 147360,
+        "Private_Dirty": 147360,
+        "Rss": 323228
+      },
+      {
+        "t": 13.3268,
+        "count": 2,
+        "Pss": 250103,
+        "Pss_File": 100759,
+        "Pss_Anon": 149344,
+        "Private_Dirty": 149344,
+        "Rss": 325212
+      },
+      {
+        "t": 13.4069,
+        "count": 2,
+        "Pss": 243875,
+        "Pss_File": 100759,
+        "Pss_Anon": 143116,
+        "Private_Dirty": 143116,
+        "Rss": 318984
+      },
+      {
+        "t": 13.4876,
+        "count": 2,
+        "Pss": 247863,
+        "Pss_File": 100759,
+        "Pss_Anon": 147104,
+        "Private_Dirty": 147104,
+        "Rss": 322972
+      }
+    ]
+  },
+  "bundle_profile": {
+    "peak_kib": {
+      "t": 0.3468,
+      "count": 24,
+      "Pss": 818884,
+      "Pss_File": 84496,
+      "Pss_Anon": 734388,
+      "Private_Dirty": 734388,
+      "Rss": 2631052
+    },
+    "observed_windows_s": [
+      [
+        0.0004,
+        8.2841
+      ],
+      [
+        0.0779,
+        3.6685
+      ],
+      [
+        0.0779,
+        0.3468
+      ],
+      [
+        0.0779,
+        0.3468
+      ],
+      [
+        0.0779,
+        0.3468
+      ],
+      [
+        0.2084,
+        1.0367
+      ],
+      [
+        0.2084,
+        0.5631
+      ],
+      [
+        0.2084,
+        0.5631
+      ],
+      [
+        0.2084,
+        0.3468
+      ],
+      [
+        0.2084,
+        0.5631
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.6975
+      ],
+      [
+        0.3468,
+        8.2841
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        0.3468
+      ],
+      [
+        0.3468,
+        1.7636
+      ],
+      [
+        0.6975,
+        0.6975
+      ],
+      [
+        0.6975,
+        0.8254
+      ],
+      [
+        0.6975,
+        0.6975
+      ],
+      [
+        0.6975,
+        0.6975
+      ],
+      [
+        0.6975,
+        2.1375
+      ],
+      [
+        0.6975,
+        1.7636
+      ]
+    ],
+    "samples": [
+      {
+        "t": 0.0004,
+        "count": 1,
+        "Pss": 70042,
+        "Pss_File": 58902,
+        "Pss_Anon": 11140,
+        "Private_Dirty": 11140,
+        "Rss": 72396
+      },
+      {
+        "t": 0.3468,
+        "count": 24,
+        "Pss": 818884,
+        "Pss_File": 84496,
+        "Pss_Anon": 734388,
+        "Private_Dirty": 734388,
+        "Rss": 2631052
+      },
+      {
+        "t": 0.6975,
+        "count": 12,
+        "Pss": 530830,
+        "Pss_File": 101750,
+        "Pss_Anon": 429080,
+        "Private_Dirty": 429080,
+        "Rss": 1430872
+      },
+      {
+        "t": 0.9324,
+        "count": 7,
+        "Pss": 479149,
+        "Pss_File": 103877,
+        "Pss_Anon": 375272,
+        "Private_Dirty": 375272,
+        "Rss": 1024840
+      },
+      {
+        "t": 1.0367,
+        "count": 7,
+        "Pss": 532502,
+        "Pss_File": 114638,
+        "Pss_Anon": 417864,
+        "Private_Dirty": 417864,
+        "Rss": 1069160
+      },
+      {
+        "t": 1.1564,
+        "count": 6,
+        "Pss": 461123,
+        "Pss_File": 104243,
+        "Pss_Anon": 356880,
+        "Private_Dirty": 356880,
+        "Rss": 911852
+      },
+      {
+        "t": 1.2619,
+        "count": 6,
+        "Pss": 455789,
+        "Pss_File": 104225,
+        "Pss_Anon": 351564,
+        "Private_Dirty": 351564,
+        "Rss": 907048
+      },
+      {
+        "t": 1.3586,
+        "count": 6,
+        "Pss": 475880,
+        "Pss_File": 104352,
+        "Pss_Anon": 371528,
+        "Private_Dirty": 371528,
+        "Rss": 927780
+      },
+      {
+        "t": 1.4626,
+        "count": 6,
+        "Pss": 494697,
+        "Pss_File": 105457,
+        "Pss_Anon": 389240,
+        "Private_Dirty": 389240,
+        "Rss": 946900
+      },
+      {
+        "t": 1.5593,
+        "count": 6,
+        "Pss": 511256,
+        "Pss_File": 105448,
+        "Pss_Anon": 405808,
+        "Private_Dirty": 405808,
+        "Rss": 964236
+      },
+      {
+        "t": 1.6633,
+        "count": 6,
+        "Pss": 507588,
+        "Pss_File": 105616,
+        "Pss_Anon": 401972,
+        "Private_Dirty": 401972,
+        "Rss": 961168
+      },
+      {
+        "t": 1.7636,
+        "count": 6,
+        "Pss": 511018,
+        "Pss_File": 105506,
+        "Pss_Anon": 405512,
+        "Private_Dirty": 405512,
+        "Rss": 964772
+      },
+      {
+        "t": 1.8672,
+        "count": 4,
+        "Pss": 358728,
+        "Pss_File": 103328,
+        "Pss_Anon": 255400,
+        "Private_Dirty": 255400,
+        "Rss": 620020
+      },
+      {
+        "t": 1.9569,
+        "count": 4,
+        "Pss": 373432,
+        "Pss_File": 103332,
+        "Pss_Anon": 270100,
+        "Private_Dirty": 270100,
+        "Rss": 634720
+      },
+      {
+        "t": 2.0485,
+        "count": 4,
+        "Pss": 366868,
+        "Pss_File": 103388,
+        "Pss_Anon": 263480,
+        "Private_Dirty": 263480,
+        "Rss": 628228
+      },
+      {
+        "t": 2.1375,
+        "count": 4,
+        "Pss": 368872,
+        "Pss_File": 103388,
+        "Pss_Anon": 265484,
+        "Private_Dirty": 265484,
+        "Rss": 630260
+      },
+      {
+        "t": 2.2276,
+        "count": 3,
+        "Pss": 283115,
+        "Pss_File": 102059,
+        "Pss_Anon": 181056,
+        "Private_Dirty": 181056,
+        "Rss": 450852
+      },
+      {
+        "t": 2.3146,
+        "count": 3,
+        "Pss": 293255,
+        "Pss_File": 102059,
+        "Pss_Anon": 191196,
+        "Private_Dirty": 191196,
+        "Rss": 460992
+      },
+      {
+        "t": 2.399,
+        "count": 3,
+        "Pss": 301583,
+        "Pss_File": 102059,
+        "Pss_Anon": 199524,
+        "Private_Dirty": 199524,
+        "Rss": 469320
+      },
+      {
+        "t": 2.481,
+        "count": 3,
+        "Pss": 306219,
+        "Pss_File": 102059,
+        "Pss_Anon": 204160,
+        "Private_Dirty": 204160,
+        "Rss": 473956
+      },
+      {
+        "t": 2.5664,
+        "count": 3,
+        "Pss": 312175,
+        "Pss_File": 102059,
+        "Pss_Anon": 210116,
+        "Private_Dirty": 210116,
+        "Rss": 479912
+      },
+      {
+        "t": 2.653,
+        "count": 3,
+        "Pss": 311249,
+        "Pss_File": 102093,
+        "Pss_Anon": 209156,
+        "Private_Dirty": 209156,
+        "Rss": 479144
+      },
+      {
+        "t": 2.7403,
+        "count": 3,
+        "Pss": 306790,
+        "Pss_File": 102090,
+        "Pss_Anon": 204700,
+        "Private_Dirty": 204700,
+        "Rss": 474688
+      },
+      {
+        "t": 2.8246,
+        "count": 3,
+        "Pss": 315610,
+        "Pss_File": 102090,
+        "Pss_Anon": 213520,
+        "Private_Dirty": 213520,
+        "Rss": 483508
+      },
+      {
+        "t": 2.9098,
+        "count": 3,
+        "Pss": 319774,
+        "Pss_File": 102090,
+        "Pss_Anon": 217684,
+        "Private_Dirty": 217684,
+        "Rss": 487672
+      },
+      {
+        "t": 2.9919,
+        "count": 3,
+        "Pss": 339842,
+        "Pss_File": 102154,
+        "Pss_Anon": 237688,
+        "Private_Dirty": 237688,
+        "Rss": 507740
+      },
+      {
+        "t": 3.0758,
+        "count": 3,
+        "Pss": 339222,
+        "Pss_File": 102154,
+        "Pss_Anon": 237068,
+        "Private_Dirty": 237068,
+        "Rss": 507120
+      },
+      {
+        "t": 3.1584,
+        "count": 3,
+        "Pss": 339106,
+        "Pss_File": 102202,
+        "Pss_Anon": 236904,
+        "Private_Dirty": 236904,
+        "Rss": 507020
+      },
+      {
+        "t": 3.2444,
+        "count": 3,
+        "Pss": 339494,
+        "Pss_File": 102250,
+        "Pss_Anon": 237244,
+        "Private_Dirty": 237244,
+        "Rss": 507424
+      },
+      {
+        "t": 3.3281,
+        "count": 3,
+        "Pss": 340850,
+        "Pss_File": 102250,
+        "Pss_Anon": 238600,
+        "Private_Dirty": 238600,
+        "Rss": 508780
+      },
+      {
+        "t": 3.4125,
+        "count": 3,
+        "Pss": 342322,
+        "Pss_File": 102250,
+        "Pss_Anon": 240072,
+        "Private_Dirty": 240072,
+        "Rss": 510252
+      },
+      {
+        "t": 3.497,
+        "count": 3,
+        "Pss": 345618,
+        "Pss_File": 102250,
+        "Pss_Anon": 243368,
+        "Private_Dirty": 243368,
+        "Rss": 513548
+      },
+      {
+        "t": 3.5817,
+        "count": 3,
+        "Pss": 350599,
+        "Pss_File": 102243,
+        "Pss_Anon": 248356,
+        "Private_Dirty": 248356,
+        "Rss": 518536
+      },
+      {
+        "t": 3.6685,
+        "count": 3,
+        "Pss": 352487,
+        "Pss_File": 102243,
+        "Pss_Anon": 250244,
+        "Private_Dirty": 250244,
+        "Rss": 520424
+      },
+      {
+        "t": 3.758,
+        "count": 2,
+        "Pss": 241860,
+        "Pss_File": 98296,
+        "Pss_Anon": 143564,
+        "Private_Dirty": 143564,
+        "Rss": 315472
+      },
+      {
+        "t": 3.8387,
+        "count": 2,
+        "Pss": 242686,
+        "Pss_File": 98298,
+        "Pss_Anon": 144388,
+        "Private_Dirty": 144388,
+        "Rss": 316296
+      },
+      {
+        "t": 3.9183,
+        "count": 2,
+        "Pss": 240838,
+        "Pss_File": 98298,
+        "Pss_Anon": 142540,
+        "Private_Dirty": 142540,
+        "Rss": 314448
+      },
+      {
+        "t": 3.9982,
+        "count": 2,
+        "Pss": 241114,
+        "Pss_File": 98426,
+        "Pss_Anon": 142688,
+        "Private_Dirty": 142688,
+        "Rss": 314788
+      },
+      {
+        "t": 4.0773,
+        "count": 2,
+        "Pss": 239458,
+        "Pss_File": 98426,
+        "Pss_Anon": 141032,
+        "Private_Dirty": 141032,
+        "Rss": 313132
+      },
+      {
+        "t": 4.1574,
+        "count": 2,
+        "Pss": 239602,
+        "Pss_File": 98426,
+        "Pss_Anon": 141176,
+        "Private_Dirty": 141176,
+        "Rss": 313276
+      },
+      {
+        "t": 4.2369,
+        "count": 2,
+        "Pss": 239214,
+        "Pss_File": 98426,
+        "Pss_Anon": 140788,
+        "Private_Dirty": 140788,
+        "Rss": 312888
+      },
+      {
+        "t": 4.3173,
+        "count": 2,
+        "Pss": 238970,
+        "Pss_File": 98490,
+        "Pss_Anon": 140480,
+        "Private_Dirty": 140480,
+        "Rss": 312644
+      },
+      {
+        "t": 4.3963,
+        "count": 2,
+        "Pss": 239122,
+        "Pss_File": 98490,
+        "Pss_Anon": 140632,
+        "Private_Dirty": 140632,
+        "Rss": 312796
+      },
+      {
+        "t": 4.4771,
+        "count": 2,
+        "Pss": 241682,
+        "Pss_File": 98490,
+        "Pss_Anon": 143192,
+        "Private_Dirty": 143192,
+        "Rss": 315356
+      },
+      {
+        "t": 4.5568,
+        "count": 2,
+        "Pss": 242614,
+        "Pss_File": 98490,
+        "Pss_Anon": 144124,
+        "Private_Dirty": 144124,
+        "Rss": 316288
+      },
+      {
+        "t": 4.6358,
+        "count": 2,
+        "Pss": 242666,
+        "Pss_File": 98490,
+        "Pss_Anon": 144176,
+        "Private_Dirty": 144176,
+        "Rss": 316340
+      },
+      {
+        "t": 4.7184,
+        "count": 2,
+        "Pss": 240642,
+        "Pss_File": 98554,
+        "Pss_Anon": 142088,
+        "Private_Dirty": 142088,
+        "Rss": 314316
+      },
+      {
+        "t": 4.7987,
+        "count": 2,
+        "Pss": 241994,
+        "Pss_File": 98554,
+        "Pss_Anon": 143440,
+        "Private_Dirty": 143440,
+        "Rss": 315668
+      },
+      {
+        "t": 4.8807,
+        "count": 2,
+        "Pss": 237242,
+        "Pss_File": 98554,
+        "Pss_Anon": 138688,
+        "Private_Dirty": 138688,
+        "Rss": 310916
+      },
+      {
+        "t": 4.9618,
+        "count": 2,
+        "Pss": 239914,
+        "Pss_File": 98554,
+        "Pss_Anon": 141360,
+        "Private_Dirty": 141360,
+        "Rss": 313588
+      },
+      {
+        "t": 5.0434,
+        "count": 2,
+        "Pss": 240914,
+        "Pss_File": 98554,
+        "Pss_Anon": 142360,
+        "Private_Dirty": 142360,
+        "Rss": 314588
+      },
+      {
+        "t": 5.1233,
+        "count": 2,
+        "Pss": 241718,
+        "Pss_File": 98554,
+        "Pss_Anon": 143164,
+        "Private_Dirty": 143164,
+        "Rss": 315392
+      },
+      {
+        "t": 5.2038,
+        "count": 2,
+        "Pss": 234510,
+        "Pss_File": 98554,
+        "Pss_Anon": 135956,
+        "Private_Dirty": 135956,
+        "Rss": 308184
+      },
+      {
+        "t": 5.2842,
+        "count": 2,
+        "Pss": 228296,
+        "Pss_File": 98552,
+        "Pss_Anon": 129744,
+        "Private_Dirty": 129744,
+        "Rss": 301972
+      },
+      {
+        "t": 5.3641,
+        "count": 2,
+        "Pss": 234026,
+        "Pss_File": 98554,
+        "Pss_Anon": 135472,
+        "Private_Dirty": 135472,
+        "Rss": 307700
+      },
+      {
+        "t": 5.4435,
+        "count": 2,
+        "Pss": 234607,
+        "Pss_File": 98551,
+        "Pss_Anon": 136056,
+        "Private_Dirty": 136056,
+        "Rss": 308284
+      },
+      {
+        "t": 5.5249,
+        "count": 2,
+        "Pss": 240483,
+        "Pss_File": 98551,
+        "Pss_Anon": 141932,
+        "Private_Dirty": 141932,
+        "Rss": 314160
+      },
+      {
+        "t": 5.6063,
+        "count": 2,
+        "Pss": 239263,
+        "Pss_File": 98551,
+        "Pss_Anon": 140712,
+        "Private_Dirty": 140712,
+        "Rss": 312940
+      },
+      {
+        "t": 5.6873,
+        "count": 2,
+        "Pss": 242407,
+        "Pss_File": 99303,
+        "Pss_Anon": 143104,
+        "Private_Dirty": 143104,
+        "Rss": 316164
+      },
+      {
+        "t": 5.7684,
+        "count": 2,
+        "Pss": 245883,
+        "Pss_File": 99303,
+        "Pss_Anon": 146580,
+        "Private_Dirty": 146580,
+        "Rss": 319640
+      },
+      {
+        "t": 5.8488,
+        "count": 2,
+        "Pss": 248505,
+        "Pss_File": 99301,
+        "Pss_Anon": 149204,
+        "Private_Dirty": 149204,
+        "Rss": 322264
+      },
+      {
+        "t": 5.9298,
+        "count": 2,
+        "Pss": 248813,
+        "Pss_File": 99493,
+        "Pss_Anon": 149320,
+        "Private_Dirty": 149320,
+        "Rss": 322636
+      },
+      {
+        "t": 6.0109,
+        "count": 2,
+        "Pss": 250378,
+        "Pss_File": 99622,
+        "Pss_Anon": 150756,
+        "Private_Dirty": 150756,
+        "Rss": 324200
+      },
+      {
+        "t": 6.0916,
+        "count": 2,
+        "Pss": 252149,
+        "Pss_File": 99621,
+        "Pss_Anon": 152528,
+        "Private_Dirty": 152528,
+        "Rss": 325972
+      },
+      {
+        "t": 6.1727,
+        "count": 2,
+        "Pss": 251157,
+        "Pss_File": 99685,
+        "Pss_Anon": 151472,
+        "Private_Dirty": 151472,
+        "Rss": 324980
+      },
+      {
+        "t": 6.2539,
+        "count": 2,
+        "Pss": 251115,
+        "Pss_File": 100983,
+        "Pss_Anon": 150132,
+        "Private_Dirty": 150132,
+        "Rss": 324984
+      },
+      {
+        "t": 6.3349,
+        "count": 2,
+        "Pss": 252988,
+        "Pss_File": 100980,
+        "Pss_Anon": 152008,
+        "Private_Dirty": 152008,
+        "Rss": 326860
+      },
+      {
+        "t": 6.4164,
+        "count": 2,
+        "Pss": 255435,
+        "Pss_File": 100983,
+        "Pss_Anon": 154452,
+        "Private_Dirty": 154452,
+        "Rss": 329304
+      },
+      {
+        "t": 6.4985,
+        "count": 2,
+        "Pss": 257156,
+        "Pss_File": 100988,
+        "Pss_Anon": 156168,
+        "Private_Dirty": 156168,
+        "Rss": 331020
+      },
+      {
+        "t": 6.5824,
+        "count": 2,
+        "Pss": 261117,
+        "Pss_File": 101369,
+        "Pss_Anon": 159748,
+        "Private_Dirty": 159748,
+        "Rss": 334984
+      },
+      {
+        "t": 6.6648,
+        "count": 2,
+        "Pss": 260777,
+        "Pss_File": 101433,
+        "Pss_Anon": 159344,
+        "Private_Dirty": 159344,
+        "Rss": 334644
+      },
+      {
+        "t": 6.746,
+        "count": 2,
+        "Pss": 261777,
+        "Pss_File": 101433,
+        "Pss_Anon": 160344,
+        "Private_Dirty": 160344,
+        "Rss": 335644
+      },
+      {
+        "t": 6.8265,
+        "count": 2,
+        "Pss": 262317,
+        "Pss_File": 101433,
+        "Pss_Anon": 160884,
+        "Private_Dirty": 160884,
+        "Rss": 336184
+      },
+      {
+        "t": 6.9079,
+        "count": 2,
+        "Pss": 261849,
+        "Pss_File": 101433,
+        "Pss_Anon": 160416,
+        "Private_Dirty": 160416,
+        "Rss": 335716
+      },
+      {
+        "t": 6.9913,
+        "count": 2,
+        "Pss": 258633,
+        "Pss_File": 101481,
+        "Pss_Anon": 157152,
+        "Private_Dirty": 157152,
+        "Rss": 332516
+      },
+      {
+        "t": 7.0722,
+        "count": 2,
+        "Pss": 258533,
+        "Pss_File": 101481,
+        "Pss_Anon": 157052,
+        "Private_Dirty": 157052,
+        "Rss": 332416
+      },
+      {
+        "t": 7.1527,
+        "count": 2,
+        "Pss": 258037,
+        "Pss_File": 101481,
+        "Pss_Anon": 156556,
+        "Private_Dirty": 156556,
+        "Rss": 331920
+      },
+      {
+        "t": 7.2324,
+        "count": 2,
+        "Pss": 257493,
+        "Pss_File": 101481,
+        "Pss_Anon": 156012,
+        "Private_Dirty": 156012,
+        "Rss": 331376
+      },
+      {
+        "t": 7.3148,
+        "count": 2,
+        "Pss": 255869,
+        "Pss_File": 101481,
+        "Pss_Anon": 154388,
+        "Private_Dirty": 154388,
+        "Rss": 329752
+      },
+      {
+        "t": 7.3945,
+        "count": 2,
+        "Pss": 253897,
+        "Pss_File": 101545,
+        "Pss_Anon": 152352,
+        "Private_Dirty": 152352,
+        "Rss": 327780
+      },
+      {
+        "t": 7.476,
+        "count": 2,
+        "Pss": 250693,
+        "Pss_File": 101545,
+        "Pss_Anon": 149148,
+        "Private_Dirty": 149148,
+        "Rss": 324576
+      },
+      {
+        "t": 7.5593,
+        "count": 2,
+        "Pss": 255543,
+        "Pss_File": 101543,
+        "Pss_Anon": 154000,
+        "Private_Dirty": 154000,
+        "Rss": 329428
+      },
+      {
+        "t": 7.6401,
+        "count": 2,
+        "Pss": 256327,
+        "Pss_File": 101543,
+        "Pss_Anon": 154784,
+        "Private_Dirty": 154784,
+        "Rss": 330212
+      },
+      {
+        "t": 7.7241,
+        "count": 2,
+        "Pss": 254229,
+        "Pss_File": 101545,
+        "Pss_Anon": 152684,
+        "Private_Dirty": 152684,
+        "Rss": 328112
+      },
+      {
+        "t": 7.8044,
+        "count": 2,
+        "Pss": 255225,
+        "Pss_File": 101545,
+        "Pss_Anon": 153680,
+        "Private_Dirty": 153680,
+        "Rss": 329108
+      },
+      {
+        "t": 7.8845,
+        "count": 2,
+        "Pss": 249117,
+        "Pss_File": 101545,
+        "Pss_Anon": 147572,
+        "Private_Dirty": 147572,
+        "Rss": 323000
+      },
+      {
+        "t": 7.964,
+        "count": 2,
+        "Pss": 241737,
+        "Pss_File": 101545,
+        "Pss_Anon": 140192,
+        "Private_Dirty": 140192,
+        "Rss": 315620
+      },
+      {
+        "t": 8.0436,
+        "count": 2,
+        "Pss": 240545,
+        "Pss_File": 101609,
+        "Pss_Anon": 138936,
+        "Private_Dirty": 138936,
+        "Rss": 314428
+      },
+      {
+        "t": 8.1242,
+        "count": 2,
+        "Pss": 223661,
+        "Pss_File": 101609,
+        "Pss_Anon": 122052,
+        "Private_Dirty": 122052,
+        "Rss": 297544
+      },
+      {
+        "t": 8.2044,
+        "count": 2,
+        "Pss": 212073,
+        "Pss_File": 101609,
+        "Pss_Anon": 110464,
+        "Private_Dirty": 110464,
+        "Rss": 285956
+      },
+      {
+        "t": 8.2841,
+        "count": 2,
+        "Pss": 216281,
+        "Pss_File": 101609,
+        "Pss_Anon": 114672,
+        "Private_Dirty": 114672,
+        "Rss": 290292
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "sessions": 1,
+  "candidates": [
+    {
+      "name": "original",
+      "qualified": true,
+      "wall_ms": [
+        24579.100000000002,
+        24923.8,
+        25010.100000000002,
+        25689.9
+      ],
+      "acquire_ms": 0.0,
+      "bridge_ms": 0.0
+    },
+    {
+      "name": "bundle",
+      "qualified": true,
+      "wall_ms": [
+        19583.300000000003,
+        19778.5,
+        20701.6,
+        19575.9
+      ],
+      "acquire_ms": 200.8323499467224,
+      "bridge_ms": 0.0
+    }
+  ]
+}

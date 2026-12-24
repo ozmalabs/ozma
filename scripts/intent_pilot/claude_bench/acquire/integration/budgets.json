@@ -1,0 +1,615 @@
+{
+  "schema": "ozma.claude_bench.acquire.integration.budgets/1",
+  "budgets": {
+    "per_session_pss_mib": 192,
+    "group_8_pss_mib": 1024
+  },
+  "arms": [
+    {
+      "runtime": "node",
+      "host": "baseline",
+      "sessions": 1,
+      "status": "ok",
+      "final_pss_kib": 2765739,
+      "final_pss_mib": 2700.917,
+      "per_session_pss_mib": 2700.917,
+      "fits_per_session": false,
+      "fits_group_8": true,
+      "wall_ms": 24551.824
+    },
+    {
+      "runtime": "node",
+      "host": "baseline",
+      "sessions": 4,
+      "status": "ok",
+      "final_pss_kib": 11177200,
+      "final_pss_mib": 10915.234,
+      "per_session_pss_mib": 2728.809,
+      "fits_per_session": false,
+      "fits_group_8": true,
+      "wall_ms": 21292.007
+    },
+    {
+      "runtime": "node",
+      "host": "baseline",
+      "sessions": 8,
+      "status": "ok",
+      "final_pss_kib": 22320071,
+      "final_pss_mib": 21796.944,
+      "per_session_pss_mib": 2724.618,
+      "fits_per_session": false,
+      "fits_group_8": false,
+      "wall_ms": 26520.032
+    },
+    {
+      "runtime": "node",
+      "host": "optimized",
+      "sessions": 1,
+      "status": "ok",
+      "final_pss_kib": 96266,
+      "final_pss_mib": 94.01,
+      "per_session_pss_mib": 94.01,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 13627.53
+    },
+    {
+      "runtime": "node",
+      "host": "optimized",
+      "sessions": 4,
+      "status": "ok",
+      "final_pss_kib": 389826,
+      "final_pss_mib": 380.689,
+      "per_session_pss_mib": 95.172,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 15340.345
+    },
+    {
+      "runtime": "node",
+      "host": "optimized",
+      "sessions": 8,
+      "status": "ok",
+      "final_pss_kib": 823153,
+      "final_pss_mib": 803.86,
+      "per_session_pss_mib": 100.483,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 18057.467
+    },
+    {
+      "runtime": "node",
+      "host": "native",
+      "sessions": 1,
+      "status": "ok",
+      "final_pss_kib": 139877,
+      "final_pss_mib": 136.599,
+      "per_session_pss_mib": 136.599,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 43992.178
+    },
+    {
+      "runtime": "node",
+      "host": "native",
+      "sessions": 4,
+      "status": "ok",
+      "final_pss_kib": 519399,
+      "final_pss_mib": 507.226,
+      "per_session_pss_mib": 126.806,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 26028.351
+    },
+    {
+      "runtime": "node",
+      "host": "native",
+      "sessions": 8,
+      "status": "ok",
+      "final_pss_kib": 1026776,
+      "final_pss_mib": 1002.711,
+      "per_session_pss_mib": 125.339,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 28685.763
+    },
+    {
+      "runtime": "bun",
+      "host": "baseline",
+      "sessions": 1,
+      "status": "ok",
+      "final_pss_kib": 4202611,
+      "final_pss_mib": 4104.112,
+      "per_session_pss_mib": 4104.112,
+      "fits_per_session": false,
+      "fits_group_8": true,
+      "wall_ms": 13566.725
+    },
+    {
+      "runtime": "bun",
+      "host": "baseline",
+      "sessions": 4,
+      "status": "ok",
+      "final_pss_kib": 17224165,
+      "final_pss_mib": 16820.474,
+      "per_session_pss_mib": 4205.118,
+      "fits_per_session": false,
+      "fits_group_8": true,
+      "wall_ms": 22082.895
+    },
+    {
+      "runtime": "bun",
+      "host": "baseline",
+      "sessions": 8,
+      "status": "skipped_resource_limit",
+      "fits_per_session": null,
+      "fits_group_8": false,
+      "reason": "resource limit"
+    },
+    {
+      "runtime": "bun",
+      "host": "optimized",
+      "sessions": 1,
+      "status": "ok",
+      "final_pss_kib": 79945,
+      "final_pss_mib": 78.071,
+      "per_session_pss_mib": 78.071,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 12672.808
+    },
+    {
+      "runtime": "bun",
+      "host": "optimized",
+      "sessions": 4,
+      "status": "ok",
+      "final_pss_kib": 222795,
+      "final_pss_mib": 217.573,
+      "per_session_pss_mib": 54.393,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 15540.487
+    },
+    {
+      "runtime": "bun",
+      "host": "optimized",
+      "sessions": 8,
+      "status": "ok",
+      "final_pss_kib": 414503,
+      "final_pss_mib": 404.788,
+      "per_session_pss_mib": 50.599,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 18855.5
+    },
+    {
+      "runtime": "bun",
+      "host": "native",
+      "sessions": 1,
+      "status": "ok",
+      "final_pss_kib": 116924,
+      "final_pss_mib": 114.184,
+      "per_session_pss_mib": 114.184,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 18610.63
+    },
+    {
+      "runtime": "bun",
+      "host": "native",
+      "sessions": 4,
+      "status": "ok",
+      "final_pss_kib": 354349,
+      "final_pss_mib": 346.044,
+      "per_session_pss_mib": 86.511,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 26947.249
+    },
+    {
+      "runtime": "bun",
+      "host": "native",
+      "sessions": 8,
+      "status": "ok",
+      "final_pss_kib": 669053,
+      "final_pss_mib": 653.372,
+      "per_session_pss_mib": 81.672,
+      "fits_per_session": true,
+      "fits_group_8": true,
+      "wall_ms": 39170.09
+    }
+  ],
+  "selections": {
+    "node": {
+      "selected": "optimized",
+      "final_pss_mib": 803.86,
+      "wall_ms": 18057.467
+    },
+    "bun": {
+      "selected": "optimized",
+      "final_pss_mib": 404.788,
+      "wall_ms": 18855.5
+    }
+  },
+  "checks": [
+    {
+      "name": "workload_650x1000",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_full_sweep_parity",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_full_sweep_parity",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_baseline_1_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_baseline_4_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_baseline_8_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_optimized_1_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_optimized_4_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_optimized_8_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_native_1_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_native_4_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_native_8_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_baseline_1_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_baseline_4_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_optimized_1_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_optimized_4_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_optimized_8_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_native_1_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_native_4_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "bun_native_8_isolation",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_optimized_1_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "node",
+        "host": "optimized",
+        "sessions": 1,
+        "status": "ok",
+        "final_pss_kib": 96266,
+        "final_pss_mib": 94.01,
+        "per_session_pss_mib": 94.01,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 13627.53
+      }
+    },
+    {
+      "name": "node_optimized_4_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "node",
+        "host": "optimized",
+        "sessions": 4,
+        "status": "ok",
+        "final_pss_kib": 389826,
+        "final_pss_mib": 380.689,
+        "per_session_pss_mib": 95.172,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 15340.345
+      }
+    },
+    {
+      "name": "node_optimized_8_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "node",
+        "host": "optimized",
+        "sessions": 8,
+        "status": "ok",
+        "final_pss_kib": 823153,
+        "final_pss_mib": 803.86,
+        "per_session_pss_mib": 100.483,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 18057.467
+      }
+    },
+    {
+      "name": "node_native_1_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "node",
+        "host": "native",
+        "sessions": 1,
+        "status": "ok",
+        "final_pss_kib": 139877,
+        "final_pss_mib": 136.599,
+        "per_session_pss_mib": 136.599,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 43992.178
+      }
+    },
+    {
+      "name": "node_native_4_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "node",
+        "host": "native",
+        "sessions": 4,
+        "status": "ok",
+        "final_pss_kib": 519399,
+        "final_pss_mib": 507.226,
+        "per_session_pss_mib": 126.806,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 26028.351
+      }
+    },
+    {
+      "name": "node_native_8_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "node",
+        "host": "native",
+        "sessions": 8,
+        "status": "ok",
+        "final_pss_kib": 1026776,
+        "final_pss_mib": 1002.711,
+        "per_session_pss_mib": 125.339,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 28685.763
+      }
+    },
+    {
+      "name": "node_baseline_1_exceeds_per_session_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "node",
+        "host": "baseline",
+        "sessions": 1,
+        "status": "ok",
+        "final_pss_kib": 2765739,
+        "final_pss_mib": 2700.917,
+        "per_session_pss_mib": 2700.917,
+        "fits_per_session": false,
+        "fits_group_8": true,
+        "wall_ms": 24551.824
+      }
+    },
+    {
+      "name": "bun_optimized_1_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "bun",
+        "host": "optimized",
+        "sessions": 1,
+        "status": "ok",
+        "final_pss_kib": 79945,
+        "final_pss_mib": 78.071,
+        "per_session_pss_mib": 78.071,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 12672.808
+      }
+    },
+    {
+      "name": "bun_optimized_4_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "bun",
+        "host": "optimized",
+        "sessions": 4,
+        "status": "ok",
+        "final_pss_kib": 222795,
+        "final_pss_mib": 217.573,
+        "per_session_pss_mib": 54.393,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 15540.487
+      }
+    },
+    {
+      "name": "bun_optimized_8_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "bun",
+        "host": "optimized",
+        "sessions": 8,
+        "status": "ok",
+        "final_pss_kib": 414503,
+        "final_pss_mib": 404.788,
+        "per_session_pss_mib": 50.599,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 18855.5
+      }
+    },
+    {
+      "name": "bun_native_1_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "bun",
+        "host": "native",
+        "sessions": 1,
+        "status": "ok",
+        "final_pss_kib": 116924,
+        "final_pss_mib": 114.184,
+        "per_session_pss_mib": 114.184,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 18610.63
+      }
+    },
+    {
+      "name": "bun_native_4_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "bun",
+        "host": "native",
+        "sessions": 4,
+        "status": "ok",
+        "final_pss_kib": 354349,
+        "final_pss_mib": 346.044,
+        "per_session_pss_mib": 86.511,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 26947.249
+      }
+    },
+    {
+      "name": "bun_native_8_passes_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "bun",
+        "host": "native",
+        "sessions": 8,
+        "status": "ok",
+        "final_pss_kib": 669053,
+        "final_pss_mib": 653.372,
+        "per_session_pss_mib": 81.672,
+        "fits_per_session": true,
+        "fits_group_8": true,
+        "wall_ms": 39170.09
+      }
+    },
+    {
+      "name": "bun_baseline_1_exceeds_per_session_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "bun",
+        "host": "baseline",
+        "sessions": 1,
+        "status": "ok",
+        "final_pss_kib": 4202611,
+        "final_pss_mib": 4104.112,
+        "per_session_pss_mib": 4104.112,
+        "fits_per_session": false,
+        "fits_group_8": true,
+        "wall_ms": 13566.725
+      }
+    },
+    {
+      "name": "node_baseline_8_exceeds_group_budget",
+      "ok": true,
+      "detail": {
+        "runtime": "node",
+        "host": "baseline",
+        "sessions": 8,
+        "status": "ok",
+        "final_pss_kib": 22320071,
+        "final_pss_mib": 21796.944,
+        "per_session_pss_mib": 2724.618,
+        "fits_per_session": false,
+        "fits_group_8": false,
+        "wall_ms": 26520.032
+      }
+    },
+    {
+      "name": "bun_baseline_8_not_run_under_resource_gate",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "node_selection_is_optimized",
+      "ok": true,
+      "detail": {
+        "selected": "optimized",
+        "final_pss_mib": 803.86,
+        "wall_ms": 18057.467
+      }
+    },
+    {
+      "name": "bun_selection_is_optimized",
+      "ok": true,
+      "detail": {
+        "selected": "optimized",
+        "final_pss_mib": 404.788,
+        "wall_ms": 18855.5
+      }
+    },
+    {
+      "name": "resume_node_lazy_and_parity",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "resume_bun_lazy_and_parity",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "integration_assertions_ok",
+      "ok": true,
+      "detail": null
+    }
+  ],
+  "all_passed": true
+}

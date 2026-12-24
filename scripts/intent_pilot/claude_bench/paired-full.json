@@ -1,0 +1,459 @@
+{
+  "revision": "c0b4966359f4063b7c3fbf190e8fa3aa31c10c60",
+  "binary_sha256": "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62",
+  "pairs": [
+    {
+      "base": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2509,
+            "cpu_s": 0.3206,
+            "minor_faults": 18836,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.7241,
+            "cpu_s": 57.8752,
+            "minor_faults": 598902,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6529,
+            "cpu_s": 1.2585,
+            "minor_faults": 33235,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1172,
+            "cpu_s": 0.1168,
+            "minor_faults": 14913,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.0887,
+            "cpu_s": 15.1035,
+            "minor_faults": 234372,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 1.9598,
+            "cpu_s": 4.0029,
+            "minor_faults": 55864,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "passed": 772,
+        "wall_s": 24.7936,
+        "cpu_s": 78.6775
+      },
+      "combined": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2232,
+            "cpu_s": 0.2861,
+            "minor_faults": 18699,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.4736,
+            "cpu_s": 56.129,
+            "minor_faults": 588744,
+            "major_faults": 1,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6592,
+            "cpu_s": 1.2626,
+            "minor_faults": 33569,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1135,
+            "cpu_s": 0.1146,
+            "minor_faults": 14974,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.0083,
+            "cpu_s": 14.96,
+            "minor_faults": 234122,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.0481,
+            "cpu_s": 4.1968,
+            "minor_faults": 55842,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "passed": 772,
+        "wall_s": 24.5259,
+        "cpu_s": 76.9491
+      }
+    },
+    {
+      "combined": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2313,
+            "cpu_s": 0.2938,
+            "minor_faults": 18699,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.5594,
+            "cpu_s": 56.1538,
+            "minor_faults": 589539,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6686,
+            "cpu_s": 1.2384,
+            "minor_faults": 35004,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1164,
+            "cpu_s": 0.1165,
+            "minor_faults": 14985,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.0991,
+            "cpu_s": 15.2334,
+            "minor_faults": 229084,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.0426,
+            "cpu_s": 4.1368,
+            "minor_faults": 56975,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "passed": 772,
+        "wall_s": 24.7174,
+        "cpu_s": 77.1727
+      },
+      "base": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2255,
+            "cpu_s": 0.2927,
+            "minor_faults": 18539,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.3697,
+            "cpu_s": 56.3167,
+            "minor_faults": 589259,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6625,
+            "cpu_s": 1.241,
+            "minor_faults": 32971,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1207,
+            "cpu_s": 0.1218,
+            "minor_faults": 14947,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.2369,
+            "cpu_s": 15.4446,
+            "minor_faults": 239827,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.115,
+            "cpu_s": 4.2851,
+            "minor_faults": 57508,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "passed": 772,
+        "wall_s": 24.7303,
+        "cpu_s": 77.7019
+      }
+    },
+    {
+      "base": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2493,
+            "cpu_s": 0.315,
+            "minor_faults": 18636,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.8974,
+            "cpu_s": 57.9955,
+            "minor_faults": 595738,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6952,
+            "cpu_s": 1.2959,
+            "minor_faults": 33830,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1293,
+            "cpu_s": 0.1309,
+            "minor_faults": 15030,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.218,
+            "cpu_s": 15.4958,
+            "minor_faults": 241163,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.1217,
+            "cpu_s": 4.339,
+            "minor_faults": 58448,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "passed": 772,
+        "wall_s": 25.3109,
+        "cpu_s": 79.5721
+      },
+      "combined": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2451,
+            "cpu_s": 0.3159,
+            "minor_faults": 18616,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 14.0553,
+            "cpu_s": 58.0443,
+            "minor_faults": 589793,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7012,
+            "cpu_s": 1.3086,
+            "minor_faults": 33418,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1242,
+            "cpu_s": 0.1245,
+            "minor_faults": 14971,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.3127,
+            "cpu_s": 15.5338,
+            "minor_faults": 246248,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.119,
+            "cpu_s": 4.2719,
+            "minor_faults": 56328,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "passed": 772,
+        "wall_s": 25.5575,
+        "cpu_s": 79.599
+      }
+    },
+    {
+      "combined": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2484,
+            "cpu_s": 0.3183,
+            "minor_faults": 18689,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 14.253,
+            "cpu_s": 59.0249,
+            "minor_faults": 599879,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7075,
+            "cpu_s": 1.3285,
+            "minor_faults": 33647,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1217,
+            "cpu_s": 0.1236,
+            "minor_faults": 14924,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.3403,
+            "cpu_s": 15.5901,
+            "minor_faults": 234118,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.1571,
+            "cpu_s": 4.3251,
+            "minor_faults": 56572,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "passed": 772,
+        "wall_s": 25.828,
+        "cpu_s": 80.7105
+      },
+      "base": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2508,
+            "cpu_s": 0.3156,
+            "minor_faults": 18810,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 14.0121,
+            "cpu_s": 58.112,
+            "minor_faults": 596492,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6952,
+            "cpu_s": 1.3037,
+            "minor_faults": 33341,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1224,
+            "cpu_s": 0.1245,
+            "minor_faults": 14952,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.2629,
+            "cpu_s": 15.4022,
+            "minor_faults": 237714,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.1439,
+            "cpu_s": 4.3158,
+            "minor_faults": 56384,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "passed": 772,
+        "wall_s": 25.4873,
+        "cpu_s": 79.5738
+      }
+    }
+  ],
+  "transform_ms": 2.4781860411167145,
+  "changed": {
+    "mods/diff/hooks/git/parse/parse-file-diffs/parse-file-diffs.ts": "3a4733ed1cef40d8681ecc65ccd0ab8901d6ce70747d4f9cd92228e464b5b852",
+    "mods/diff/hooks/views/layout/cell-width/cell-width.ts": "46b1258e9f260e542dfbb4427fbd5311cd3dedf4bcb0e6dc6461264519d21b19"
+  }
+}

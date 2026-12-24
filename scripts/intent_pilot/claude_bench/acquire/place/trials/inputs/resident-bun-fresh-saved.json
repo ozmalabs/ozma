@@ -1,0 +1,38 @@
+{
+  "sessions": 1,
+  "candidates": [
+    {
+      "name": "original",
+      "qualified": true,
+      "wall_ms": [
+        36.551998999999995,
+        29.508362,
+        32.788254
+      ],
+      "acquire_ms": 14.524679,
+      "bridge_ms": 0.0
+    },
+    {
+      "name": "bun-native-string",
+      "qualified": true,
+      "wall_ms": [
+        18.625587000000003,
+        18.633626999999997,
+        23.978092999999994
+      ],
+      "acquire_ms": 39.907293,
+      "bridge_ms": 0.0
+    },
+    {
+      "name": "bun-native-shared",
+      "qualified": true,
+      "wall_ms": [
+        14.086646000000002,
+        10.396550999999995,
+        10.671332
+      ],
+      "acquire_ms": 52.65265,
+      "bridge_ms": 0.0
+    }
+  ]
+}

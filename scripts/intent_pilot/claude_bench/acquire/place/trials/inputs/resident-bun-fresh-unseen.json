@@ -1,0 +1,35 @@
+{
+  "sessions": 1,
+  "candidates": [
+    {
+      "name": "original",
+      "qualified": true,
+      "wall_ms": [
+        35.611654,
+        32.501951
+      ],
+      "acquire_ms": 15.241345,
+      "bridge_ms": 0.0
+    },
+    {
+      "name": "bun-native-string",
+      "qualified": true,
+      "wall_ms": [
+        23.872172999999997,
+        23.484251
+      ],
+      "acquire_ms": 37.99947,
+      "bridge_ms": 0.0
+    },
+    {
+      "name": "bun-native-shared",
+      "qualified": true,
+      "wall_ms": [
+        13.857355000000005,
+        8.052975000000004
+      ],
+      "acquire_ms": 36.745531,
+      "bridge_ms": 0.0
+    }
+  ]
+}

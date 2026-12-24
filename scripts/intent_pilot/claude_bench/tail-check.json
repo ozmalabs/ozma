@@ -1,0 +1,106 @@
+{
+  "allocations": {
+    "bun": {
+      "borrowed_ops": 12928,
+      "jsc_heap_growth_bytes": 41708,
+      "malloc_count_per_op": 1.3131,
+      "malloc_count_total": 86058,
+      "malloc_requested_bytes_per_op": 216.5,
+      "malloc_requested_bytes_total": 14188224,
+      "measurement": "bun:jsc heapStats mimalloc counters, single full pass; process-level proxy including JSC internals",
+      "object_count_growth": 505,
+      "owned_ops": 52608
+    },
+    "reduction": {
+      "allocated_bytes_factor": 6.85,
+      "allocation_calls_factor": 1.64
+    },
+    "rust": {
+      "alloc_bytes_total": 2070912,
+      "alloc_count_total": 52608,
+      "allocated_bytes_per_op": 31.6,
+      "allocs_per_op": 0.8027,
+      "borrowed_ops": 12928,
+      "borrowed_ratio": 0.1973,
+      "measurement": "exact global allocator wrapper, single full pass",
+      "owned_ops": 52608
+    }
+  },
+  "copies": {
+    "bun_malloc_requested_bytes_proxy_per_op": 216.5,
+    "result_identity": "fits return Cow::Borrowed(input) in Rust and the input string in TS; truncated outputs allocate a new string",
+    "returned_bytes_per_op": 44.99,
+    "rust_allocated_bytes_proxy_per_op": 31.6,
+    "rust_candidate_sha256": "2910981361c6774c2c0c7ca56cb37c8d35b574d1a7c3b28069e85a3c68a9f248"
+  },
+  "correctness": {
+    "bun_dump_sha256": "99cdcb303b5d461928380d76d8970a36050b974c2f6ff3dfef0637878b5fc132",
+    "candidate": "generated native Rust",
+    "compared_outputs": 512,
+    "dump_format": "CBKLOUT1: u32 count; repeated (u32 byte_len, UTF-8 bytes)",
+    "exact_match": true,
+    "oracle": "unmodified upstream TypeScript via Bun",
+    "rust_dump_sha256": "99cdcb303b5d461928380d76d8970a36050b974c2f6ff3dfef0637878b5fc132"
+  },
+  "date_utc": "2026-12-23T13:02:20+00:00",
+  "host": {
+    "bun": "1.5.0",
+    "machine": "x86_64",
+    "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "python": "3.12.3",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "schema": "claude-bench-kernel.benchmark.v1",
+  "source": {
+    "entry": "mods/diff/hooks/views/layout/truncate-start/truncate-start.ts",
+    "entry_sha256": "873af96de6bb9b2d7f071f0344a23151fd7d2f704328b6b30c36776b433d13ac",
+    "generated_sha256": "2910981361c6774c2c0c7ca56cb37c8d35b574d1a7c3b28069e85a3c68a9f248",
+    "graph_digest_sha256": "d0bda45b30689dd90e62c68d2c6b3ad6fbadf9d92bd3e4045fe5c255f19f9fd2",
+    "upstream_revision": "c0b4966359f4063b7c3fbf190e8fa3aa31c10c60"
+  },
+  "timing": {
+    "bun": {
+      "max_ns_per_op": 1534.33,
+      "median_ns_per_op": 1525.1,
+      "median_ops_per_sec": 655695,
+      "min_ns_per_op": 1510.06,
+      "pass_ms": [
+        99.9489,
+        100.5539,
+        98.963,
+        99.2985,
+        100.0384
+      ],
+      "process_wall_s": 0.681
+    },
+    "median_speedup": 18.62,
+    "rust": {
+      "max_ns_per_op": 84.39,
+      "median_ns_per_op": 81.9,
+      "median_ops_per_sec": 12209610,
+      "min_ns_per_op": 79.33,
+      "pass_ms": [
+        5.5305,
+        5.25,
+        5.5108,
+        5.3676,
+        5.1993
+      ],
+      "process_wall_s": 0.0412
+    },
+    "scope": "in-process compute passes; process_wall_s includes startup, workload load, and allocation pass"
+  },
+  "workload": {
+    "borrowed_cases": 101,
+    "cases": 512,
+    "input_bytes_per_case_sum": 40769,
+    "ops_per_pass": 65536,
+    "output_bytes_per_case_sum": 23035,
+    "owned_cases": 411,
+    "passes": 5,
+    "repeat": 128,
+    "returned_bytes_per_op": 44.990234375,
+    "seed": "0x5c6",
+    "workload_sha256": "2086a1f443348e52eb35b796ed42db556a6e1565772c78ed56544873ac94b40a"
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "ozchat-host"
+version = "0.1.0"
+edition = "2021"
+description = "Native Linux host binary for the Ozma Discord-like channel bench (mmap transcripts, benchmarks, controls, concurrency)."
+license = "MIT"
+build = "build.rs"
+
+[[bin]]
+name = "ozchat"
+path = "src/main.rs"
+
+[dependencies]
+ozchat-core = { path = "../ozchat-core" }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+memmap2 = "=0.9.12"

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-24T09:42:45+1100",
+  "assets": {
+    "js_files_total": 312,
+    "js_bytes_total": 18714127,
+    "parsed_ok": 312,
+    "parse_failures": 0,
+    "parse_failure_files": [],
+    "trees_with_error_nodes": 5,
+    "files_with_error_nodes": [
+      "177099.ca54d75352ec61eb.js",
+      "263884.93302bf38e0dc10f.js",
+      "274388.c42b14434a93c69a.js",
+      "646811.494a3d0d06c729bf.js",
+      "web.c1abb343fd4e9e5d.js"
+    ],
+    "error_nodes_total": 706,
+    "missing_nodes_total": 6,
+    "nodes_total": 10072948,
+    "named_nodes_total": 5767375
+  },
+  "regions": {
+    "total": 98867,
+    "function_regions": 96743,
+    "class_regions": 2124,
+    "by_kind": {
+      "class": 2124,
+      "function": 96743
+    },
+    "by_type": {
+      "arrow_function": 34911,
+      "class": 265,
+      "class_declaration": 1859,
+      "function_declaration": 12394,
+      "function_expression": 22906,
+      "generator_function": 11,
+      "generator_function_declaration": 1,
+      "method_definition": 26520
+    }
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

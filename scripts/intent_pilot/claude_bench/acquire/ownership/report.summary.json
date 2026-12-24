@@ -1,0 +1,147 @@
+{
+  "schema": "ozma.claude_bench.acquire.ownership.report/1",
+  "all_passed": true,
+  "classification": {
+    "command": "ownership classify --graph graph.json",
+    "exit_code": 0,
+    "graph_sha256": "27b6f97e5ebe43881ad5e43e9453296c6a2398deed28752245f79d7b7f8443ac",
+    "node_classes": {
+      "cache.prefix.rendered": {
+        "class": "shared",
+        "evictable": false,
+        "protected": false
+      },
+      "cache.prefix.tokenized": {
+        "class": "shared",
+        "evictable": false,
+        "protected": false
+      },
+      "context.compacted_summary": {
+        "class": "reconstructible",
+        "evictable": true,
+        "protected": false
+      },
+      "context.token_cache.attention": {
+        "class": "reconstructible",
+        "evictable": true,
+        "protected": false
+      },
+      "context.token_cache.blocks": {
+        "class": "reconstructible",
+        "evictable": true,
+        "protected": false
+      },
+      "context.tokenized_prompt": {
+        "class": "reconstructible",
+        "evictable": true,
+        "protected": false
+      },
+      "files.snapshot.ast": {
+        "class": "reconstructible",
+        "evictable": true,
+        "protected": false
+      },
+      "files.snapshot.bytes": {
+        "class": "resident",
+        "evictable": false,
+        "protected": false
+      },
+      "host.shared.model_catalog": {
+        "class": "shared",
+        "evictable": false,
+        "protected": false
+      },
+      "host.shared.runtime_pages": {
+        "class": "shared",
+        "evictable": false,
+        "protected": false
+      },
+      "host.shared.system_prompt": {
+        "class": "shared",
+        "evictable": false,
+        "protected": false
+      },
+      "pending.tool_operation": {
+        "class": "resident",
+        "evictable": false,
+        "protected": true
+      },
+      "session.credential_token": {
+        "class": "resident",
+        "evictable": false,
+        "protected": true
+      },
+      "session.metadata": {
+        "class": "durable",
+        "evictable": false,
+        "protected": true
+      },
+      "session.transcript.messages": {
+        "class": "durable",
+        "evictable": false,
+        "protected": true
+      },
+      "session.transcript.tool_events": {
+        "class": "durable",
+        "evictable": false,
+        "protected": true
+      },
+      "terminal.line_index": {
+        "class": "reconstructible",
+        "evictable": true,
+        "protected": false
+      },
+      "terminal.render.lines": {
+        "class": "reconstructible",
+        "evictable": true,
+        "protected": false
+      },
+      "terminal.scrollback.visible": {
+        "class": "visible",
+        "evictable": false,
+        "protected": true
+      },
+      "terminal.viewport.current": {
+        "class": "visible",
+        "evictable": false,
+        "protected": true
+      },
+      "turn.parser_scratch": {
+        "class": "private",
+        "evictable": false,
+        "protected": false
+      },
+      "turn.working_buffer": {
+        "class": "private",
+        "evictable": false,
+        "protected": false
+      }
+    },
+    "session": {
+      "host": "claude-terminal-representative",
+      "id": "owned-representative-claude-650x1000",
+      "response_lines": 1000,
+      "turns": 650
+    },
+    "summary": {
+      "alias_edges": 1,
+      "class_counts": {
+        "durable": 3,
+        "private": 2,
+        "reconstructible": 7,
+        "resident": 3,
+        "shared": 5,
+        "visible": 2
+      },
+      "evictable_nodes": 7,
+      "protected_nodes": 7,
+      "reconstructibility_edges": 8,
+      "reconstructible_nodes": 7,
+      "shared_alias_components": 1,
+      "shared_nodes": 5,
+      "total_nodes": 22,
+      "validation": "passed"
+    }
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

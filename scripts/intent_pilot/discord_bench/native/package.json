@@ -1,0 +1,6 @@
+{
+  "name": "ozma-discord-native-tools",
+  "private": true,
+  "type": "module",
+  "description": "Verification/report tooling only (never loaded by measured native processes)"
+}

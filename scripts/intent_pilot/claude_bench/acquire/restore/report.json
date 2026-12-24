@@ -1,0 +1,62 @@
+{
+  "all_passed": true,
+  "categories": {
+    "adversarial_snapshot": {
+      "fail": 0,
+      "pass": 56,
+      "scenarios": 56
+    },
+    "atomic_snapshot": {
+      "fail": 0,
+      "pass": 2,
+      "scenarios": 2
+    },
+    "crash_point_matrix": {
+      "fail": 0,
+      "pass": 51,
+      "scenarios": 51
+    },
+    "epoch_safety": {
+      "fail": 0,
+      "pass": 3,
+      "scenarios": 3
+    },
+    "idempotency": {
+      "fail": 0,
+      "pass": 1,
+      "scenarios": 1
+    },
+    "prepared_authorization": {
+      "fail": 0,
+      "pass": 1,
+      "scenarios": 1
+    },
+    "reconciliation": {
+      "fail": 0,
+      "pass": 2,
+      "scenarios": 2
+    },
+    "secret_hygiene": {
+      "fail": 0,
+      "pass": 2,
+      "scenarios": 2
+    },
+    "subcommands": {
+      "fail": 0,
+      "pass": 1,
+      "scenarios": 1
+    }
+  },
+  "counts": {
+    "audit_lines_checked": 169,
+    "checks": 1225,
+    "responses_compared": 2676,
+    "scenarios": 119,
+    "secret_scans": 2862,
+    "snapshots_compared": 224
+  },
+  "fail_count": 0,
+  "failures": [],
+  "pass_count": 119,
+  "suite": "F9 semantically safe session checkpoint/restore"
+}

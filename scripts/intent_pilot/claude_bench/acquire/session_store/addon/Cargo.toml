@@ -1,0 +1,12 @@
+[package]
+name = "session_store_napi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "session_store_napi"
+crate-type = ["cdylib"]
+
+[dependencies]
+session_store = { path = ".." }

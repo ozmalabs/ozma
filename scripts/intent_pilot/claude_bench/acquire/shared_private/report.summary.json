@@ -1,0 +1,102 @@
+{
+  "schema": "ozma.claude_bench.acquire.shared_private/1",
+  "created_at": "2026-12-23T21:36:19.391194+00:00",
+  "all_ok": true,
+  "sharing": {
+    "node": {
+      "1": {
+        "shared_sum_mapping_pss_kib": 16384.0,
+        "private_sum_mapping_pss_kib": 16384.0,
+        "ratio_private_over_shared": 1.0,
+        "saving_kib": 0.0,
+        "saving_percent": 0.0,
+        "shared_median_mapping_pss_kib": 16384.0,
+        "private_median_mapping_pss_kib": 16384.0,
+        "shared_sum_mapping_rss_kib": 16384.0,
+        "private_sum_mapping_rss_kib": 16384.0,
+        "shared_median_anonymous_pss_kib": 24720.0,
+        "private_median_anonymous_pss_kib": 24704.0,
+        "shared_median_rollup_rss_kib": 77452.0,
+        "private_median_rollup_rss_kib": 77388.0
+      },
+      "4": {
+        "shared_sum_mapping_pss_kib": 16384.0,
+        "private_sum_mapping_pss_kib": 65536.0,
+        "ratio_private_over_shared": 4.0,
+        "saving_kib": 49152.0,
+        "saving_percent": 75.0,
+        "shared_median_mapping_pss_kib": 4096.0,
+        "private_median_mapping_pss_kib": 16384.0,
+        "shared_sum_mapping_rss_kib": 65536.0,
+        "private_sum_mapping_rss_kib": 65536.0,
+        "shared_median_anonymous_pss_kib": 24710.0,
+        "private_median_anonymous_pss_kib": 24713.0,
+        "shared_median_rollup_rss_kib": 77434.0,
+        "private_median_rollup_rss_kib": 77437.0
+      },
+      "8": {
+        "shared_sum_mapping_pss_kib": 16384.0,
+        "private_sum_mapping_pss_kib": 131072.0,
+        "ratio_private_over_shared": 8.0,
+        "saving_kib": 114688.0,
+        "saving_percent": 87.5,
+        "shared_median_mapping_pss_kib": 2048.0,
+        "private_median_mapping_pss_kib": 16384.0,
+        "shared_sum_mapping_rss_kib": 131072.0,
+        "private_sum_mapping_rss_kib": 131072.0,
+        "shared_median_anonymous_pss_kib": 24706.0,
+        "private_median_anonymous_pss_kib": 24704.0,
+        "shared_median_rollup_rss_kib": 77437.0,
+        "private_median_rollup_rss_kib": 77402.0
+      }
+    },
+    "bun": {
+      "1": {
+        "shared_sum_mapping_pss_kib": 16384.0,
+        "private_sum_mapping_pss_kib": 16384.0,
+        "ratio_private_over_shared": 1.0,
+        "saving_kib": 0.0,
+        "saving_percent": 0.0,
+        "shared_median_mapping_pss_kib": 16384.0,
+        "private_median_mapping_pss_kib": 16384.0,
+        "shared_sum_mapping_rss_kib": 16384.0,
+        "private_sum_mapping_rss_kib": 16384.0,
+        "shared_median_anonymous_pss_kib": 29094.0,
+        "private_median_anonymous_pss_kib": 29072.0,
+        "shared_median_rollup_rss_kib": 64986.0,
+        "private_median_rollup_rss_kib": 64988.0
+      },
+      "4": {
+        "shared_sum_mapping_pss_kib": 16384.0,
+        "private_sum_mapping_pss_kib": 65536.0,
+        "ratio_private_over_shared": 4.0,
+        "saving_kib": 49152.0,
+        "saving_percent": 75.0,
+        "shared_median_mapping_pss_kib": 4096.0,
+        "private_median_mapping_pss_kib": 16384.0,
+        "shared_sum_mapping_rss_kib": 65536.0,
+        "private_sum_mapping_rss_kib": 65536.0,
+        "shared_median_anonymous_pss_kib": 29097.0,
+        "private_median_anonymous_pss_kib": 29106.0,
+        "shared_median_rollup_rss_kib": 64982.0,
+        "private_median_rollup_rss_kib": 64916.0
+      },
+      "8": {
+        "shared_sum_mapping_pss_kib": 16384.0,
+        "private_sum_mapping_pss_kib": 131072.0,
+        "ratio_private_over_shared": 8.0,
+        "saving_kib": 114688.0,
+        "saving_percent": 87.5,
+        "shared_median_mapping_pss_kib": 2048.0,
+        "private_median_mapping_pss_kib": 16384.0,
+        "shared_sum_mapping_rss_kib": 131072.0,
+        "private_sum_mapping_rss_kib": 131072.0,
+        "shared_median_anonymous_pss_kib": 29101.0,
+        "private_median_anonymous_pss_kib": 29104.0,
+        "shared_median_rollup_rss_kib": 64982.0,
+        "private_median_rollup_rss_kib": 64996.0
+      }
+    }
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

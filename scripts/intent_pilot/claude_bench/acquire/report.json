@@ -1,0 +1,1232 @@
+{
+  "revision": "c0b4966359f4063b7c3fbf190e8fa3aa31c10c60",
+  "binary_sha256": "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62",
+  "identity_sha256": "e615a398abd3a6acfd46e7e772144b8bc9cd4b99bad8f1271b9655b5923f1315",
+  "graph": "ac8b81ef9ec45ceac77986c1488ab2def8c5f90979a0ec731f2859e729cfe808",
+  "builds": {
+    "agents-md": {
+      "backend_files": 50,
+      "bytes": 17187,
+      "graph_files": 50,
+      "mod": "agents-md",
+      "sha256": "e2def5c8420c6b22038995b997a54938e4b2acdbfada3f7221f43585473b4789"
+    },
+    "diff": {
+      "backend_files": 568,
+      "bytes": 194656,
+      "graph_files": 568,
+      "mod": "diff",
+      "sha256": "88b27371c78583f1b0142634950245f0f254c57e48ed4b6cde90f3a1e5dc3b50"
+    },
+    "easel": {
+      "backend_files": 1611,
+      "bytes": 314415,
+      "graph_files": 1611,
+      "mod": "easel",
+      "sha256": "8dca00ff4ac17fe185ee8dfa047b99445cd9eedb69e95b6a1194b3f70eda04e8"
+    }
+  },
+  "cold_ms": 443.242,
+  "restart_ms": 59.74,
+  "warm_ms": [
+    58.572,
+    58.434,
+    60.284,
+    60.871,
+    60.101
+  ],
+  "diff_cost_ms": {
+    "cold": 131.699,
+    "restart": 21.355,
+    "warm": 20.05
+  },
+  "pairs": [
+    {
+      "original": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2324,
+            "cpu_s": 0.2983,
+            "minor_faults": 18589,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.5773,
+            "cpu_s": 56.5058,
+            "minor_faults": 605625,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7526,
+            "cpu_s": 1.4082,
+            "minor_faults": 33522,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1209,
+            "cpu_s": 0.1212,
+            "minor_faults": 14963,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.2648,
+            "cpu_s": 15.4385,
+            "minor_faults": 238564,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.129,
+            "cpu_s": 4.3443,
+            "minor_faults": 55877,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.53,
+        "passed": 772,
+        "cpu_s": 78.1163,
+        "wall_s": 25.077
+      },
+      "diff": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2468,
+            "cpu_s": 0.3136,
+            "minor_faults": 18630,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.393,
+            "cpu_s": 27.4664,
+            "minor_faults": 553515,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7056,
+            "cpu_s": 1.2954,
+            "minor_faults": 35085,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1299,
+            "cpu_s": 0.1299,
+            "minor_faults": 14964,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 7.8752,
+            "cpu_s": 15.0696,
+            "minor_faults": 231344,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.0023,
+            "cpu_s": 4.048,
+            "minor_faults": 56033,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.601,
+        "passed": 772,
+        "cpu_s": 48.3229,
+        "wall_s": 18.3528
+      },
+      "auto": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.1958,
+            "cpu_s": 0.2245,
+            "minor_faults": 18230,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.5801,
+            "cpu_s": 27.4719,
+            "minor_faults": 557905,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.3061,
+            "cpu_s": 0.3392,
+            "minor_faults": 23552,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1239,
+            "cpu_s": 0.1233,
+            "minor_faults": 14999,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.3098,
+            "cpu_s": 15.5176,
+            "minor_faults": 237031,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.1578,
+            "cpu_s": 4.3337,
+            "minor_faults": 59419,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.968,
+        "passed": 772,
+        "cpu_s": 48.0102,
+        "wall_s": 18.6735
+      }
+    },
+    {
+      "auto": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2076,
+            "cpu_s": 0.2354,
+            "minor_faults": 18349,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.6187,
+            "cpu_s": 27.9753,
+            "minor_faults": 549528,
+            "major_faults": 1,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.301,
+            "cpu_s": 0.3356,
+            "minor_faults": 23072,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1215,
+            "cpu_s": 0.1232,
+            "minor_faults": 14993,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.365,
+            "cpu_s": 15.7644,
+            "minor_faults": 238512,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.08,
+            "cpu_s": 4.1817,
+            "minor_faults": 56086,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 1.141,
+        "passed": 772,
+        "cpu_s": 48.6156,
+        "wall_s": 18.6938
+      },
+      "diff": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2421,
+            "cpu_s": 0.3091,
+            "minor_faults": 18661,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.4997,
+            "cpu_s": 27.4926,
+            "minor_faults": 549997,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6957,
+            "cpu_s": 1.3001,
+            "minor_faults": 33740,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1155,
+            "cpu_s": 0.1165,
+            "minor_faults": 14971,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.1412,
+            "cpu_s": 15.2196,
+            "minor_faults": 234767,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.1313,
+            "cpu_s": 4.2973,
+            "minor_faults": 57298,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.772,
+        "passed": 772,
+        "cpu_s": 48.7352,
+        "wall_s": 18.8255
+      },
+      "original": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2334,
+            "cpu_s": 0.295,
+            "minor_faults": 18818,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.6619,
+            "cpu_s": 57.1515,
+            "minor_faults": 596161,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6724,
+            "cpu_s": 1.2582,
+            "minor_faults": 33301,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1187,
+            "cpu_s": 0.12,
+            "minor_faults": 14952,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.0151,
+            "cpu_s": 14.8133,
+            "minor_faults": 238188,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 1.9968,
+            "cpu_s": 4.0527,
+            "minor_faults": 56716,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.468,
+        "passed": 772,
+        "cpu_s": 77.6907,
+        "wall_s": 24.6983
+      }
+    },
+    {
+      "diff": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2227,
+            "cpu_s": 0.2774,
+            "minor_faults": 18722,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.4165,
+            "cpu_s": 27.44,
+            "minor_faults": 548575,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7032,
+            "cpu_s": 1.3118,
+            "minor_faults": 33534,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1152,
+            "cpu_s": 0.1165,
+            "minor_faults": 14972,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.0361,
+            "cpu_s": 15.1313,
+            "minor_faults": 233393,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.0734,
+            "cpu_s": 4.1495,
+            "minor_faults": 56332,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.57,
+        "passed": 772,
+        "cpu_s": 48.4265,
+        "wall_s": 18.5671
+      },
+      "auto": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2089,
+            "cpu_s": 0.2341,
+            "minor_faults": 18297,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.4979,
+            "cpu_s": 27.7841,
+            "minor_faults": 548745,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.281,
+            "cpu_s": 0.3084,
+            "minor_faults": 23551,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1262,
+            "cpu_s": 0.1282,
+            "minor_faults": 14983,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.428,
+            "cpu_s": 15.5445,
+            "minor_faults": 243664,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.0713,
+            "cpu_s": 4.1957,
+            "minor_faults": 58787,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.947,
+        "passed": 772,
+        "cpu_s": 48.195,
+        "wall_s": 18.6133
+      },
+      "original": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.25,
+            "cpu_s": 0.3198,
+            "minor_faults": 18583,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.5609,
+            "cpu_s": 57.2522,
+            "minor_faults": 590628,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7205,
+            "cpu_s": 1.3408,
+            "minor_faults": 35171,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1174,
+            "cpu_s": 0.1189,
+            "minor_faults": 14955,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.5139,
+            "cpu_s": 15.7482,
+            "minor_faults": 236783,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.2099,
+            "cpu_s": 4.4292,
+            "minor_faults": 57963,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.7,
+        "passed": 772,
+        "cpu_s": 79.2091,
+        "wall_s": 25.3726
+      }
+    },
+    {
+      "original": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2518,
+            "cpu_s": 0.319,
+            "minor_faults": 18640,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.5292,
+            "cpu_s": 56.5186,
+            "minor_faults": 599814,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7072,
+            "cpu_s": 1.3243,
+            "minor_faults": 33704,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1246,
+            "cpu_s": 0.1256,
+            "minor_faults": 14932,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.0202,
+            "cpu_s": 15.1643,
+            "minor_faults": 231564,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.041,
+            "cpu_s": 4.1241,
+            "minor_faults": 56504,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.414,
+        "passed": 772,
+        "cpu_s": 77.5759,
+        "wall_s": 24.674
+      },
+      "auto": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2044,
+            "cpu_s": 0.2323,
+            "minor_faults": 18429,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.6175,
+            "cpu_s": 27.6621,
+            "minor_faults": 553230,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.2905,
+            "cpu_s": 0.3223,
+            "minor_faults": 23726,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1209,
+            "cpu_s": 0.1226,
+            "minor_faults": 14983,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 7.9648,
+            "cpu_s": 15.0309,
+            "minor_faults": 240393,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.1571,
+            "cpu_s": 4.2943,
+            "minor_faults": 57855,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.804,
+        "passed": 772,
+        "cpu_s": 47.6645,
+        "wall_s": 18.3552
+      },
+      "diff": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2531,
+            "cpu_s": 0.3126,
+            "minor_faults": 18409,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.5496,
+            "cpu_s": 27.8196,
+            "minor_faults": 555712,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.685,
+            "cpu_s": 1.2988,
+            "minor_faults": 33699,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.125,
+            "cpu_s": 0.126,
+            "minor_faults": 14981,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.0652,
+            "cpu_s": 15.1647,
+            "minor_faults": 236056,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.0214,
+            "cpu_s": 4.1183,
+            "minor_faults": 57469,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 1.15,
+        "passed": 772,
+        "cpu_s": 48.84,
+        "wall_s": 18.6993
+      }
+    },
+    {
+      "auto": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2205,
+            "cpu_s": 0.2512,
+            "minor_faults": 18282,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.3898,
+            "cpu_s": 27.4701,
+            "minor_faults": 544757,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.2971,
+            "cpu_s": 0.328,
+            "minor_faults": 24041,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1127,
+            "cpu_s": 0.1129,
+            "minor_faults": 14971,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.1326,
+            "cpu_s": 15.2798,
+            "minor_faults": 237375,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.1475,
+            "cpu_s": 4.2236,
+            "minor_faults": 56148,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.987,
+        "passed": 772,
+        "cpu_s": 47.6656,
+        "wall_s": 18.3002
+      },
+      "original": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2437,
+            "cpu_s": 0.3101,
+            "minor_faults": 18597,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.7908,
+            "cpu_s": 57.5031,
+            "minor_faults": 611370,
+            "major_faults": 2,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.715,
+            "cpu_s": 1.3176,
+            "minor_faults": 34280,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1326,
+            "cpu_s": 0.1336,
+            "minor_faults": 15026,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.4398,
+            "cpu_s": 15.779,
+            "minor_faults": 238706,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.0881,
+            "cpu_s": 4.2447,
+            "minor_faults": 56332,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.574,
+        "passed": 772,
+        "cpu_s": 79.2881,
+        "wall_s": 25.41
+      },
+      "diff": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2325,
+            "cpu_s": 0.29,
+            "minor_faults": 18520,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.6966,
+            "cpu_s": 28.4068,
+            "minor_faults": 554582,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7212,
+            "cpu_s": 1.3376,
+            "minor_faults": 34112,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1203,
+            "cpu_s": 0.1202,
+            "minor_faults": 14951,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.6045,
+            "cpu_s": 15.9647,
+            "minor_faults": 237994,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.3284,
+            "cpu_s": 4.7653,
+            "minor_faults": 55931,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.588,
+        "passed": 772,
+        "cpu_s": 50.8846,
+        "wall_s": 19.7035
+      }
+    },
+    {
+      "diff": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2379,
+            "cpu_s": 0.3031,
+            "minor_faults": 18631,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.843,
+            "cpu_s": 28.5153,
+            "minor_faults": 548263,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.7113,
+            "cpu_s": 1.3316,
+            "minor_faults": 33592,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1179,
+            "cpu_s": 0.1193,
+            "minor_faults": 15014,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.4488,
+            "cpu_s": 15.7672,
+            "minor_faults": 233977,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.158,
+            "cpu_s": 4.3938,
+            "minor_faults": 57729,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.85,
+        "passed": 772,
+        "cpu_s": 50.4303,
+        "wall_s": 19.5169
+      },
+      "original": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.242,
+            "cpu_s": 0.312,
+            "minor_faults": 18647,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 13.5996,
+            "cpu_s": 56.4664,
+            "minor_faults": 594637,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.6946,
+            "cpu_s": 1.2853,
+            "minor_faults": 33346,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1203,
+            "cpu_s": 0.1217,
+            "minor_faults": 14976,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.1243,
+            "cpu_s": 15.217,
+            "minor_faults": 236525,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.1335,
+            "cpu_s": 4.2918,
+            "minor_faults": 56958,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.502,
+        "passed": 772,
+        "cpu_s": 77.6942,
+        "wall_s": 24.9143
+      },
+      "auto": {
+        "mods": {
+          "agents-md": {
+            "passed": 7,
+            "wall_s": 0.2135,
+            "cpu_s": 0.2447,
+            "minor_faults": 18375,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "diff": {
+            "passed": 402,
+            "wall_s": 7.9062,
+            "cpu_s": 28.682,
+            "minor_faults": 550956,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "easel": {
+            "passed": 3,
+            "wall_s": 0.3284,
+            "cpu_s": 0.3713,
+            "minor_faults": 24186,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "hipaa-default": {
+            "passed": 6,
+            "wall_s": 0.1224,
+            "cpu_s": 0.1236,
+            "minor_faults": 15001,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "sec-default": {
+            "passed": 291,
+            "wall_s": 8.6126,
+            "cpu_s": 15.9437,
+            "minor_faults": 239259,
+            "major_faults": 0,
+            "exit": 0
+          },
+          "telemetry": {
+            "passed": 63,
+            "wall_s": 2.3095,
+            "cpu_s": 4.7182,
+            "minor_faults": 56185,
+            "major_faults": 0,
+            "exit": 0
+          }
+        },
+        "stage_ms": 0.841,
+        "passed": 772,
+        "cpu_s": 50.0835,
+        "wall_s": 19.4926
+      }
+    }
+  ],
+  "selection": {
+    "cold": {
+      "selected": "diff",
+      "baseline": "original",
+      "sessions": 1,
+      "advisory_only": true,
+      "reason": "conservative paired advantage",
+      "selected_median_ms": 18894.785499999998,
+      "candidates": [
+        {
+          "name": "original",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": false,
+          "selected": false,
+          "amortized_acquire_ms": 0.0,
+          "bridge_ms": 0.516,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 24996.165999999997,
+          "median_pair_saving_ms": 0.0,
+          "conservative_pair_saving_ms": 0.0,
+          "conservative_pair_saving_pct": 0.0,
+          "reason": "baseline"
+        },
+        {
+          "name": "diff",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": true,
+          "selected": true,
+          "amortized_acquire_ms": 131.699,
+          "bridge_ms": 0.6865,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 18894.785499999998,
+          "median_pair_saving_ms": 5791.880499999999,
+          "conservative_pair_saving_ms": 5265.530499999997,
+          "conservative_pair_saving_pct": 21.13413360146829,
+          "reason": "conservative paired advantage"
+        },
+        {
+          "name": "auto",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": true,
+          "selected": false,
+          "amortized_acquire_ms": 443.242,
+          "bridge_ms": 0.9575,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 19087.599499999997,
+          "median_pair_saving_ms": 5917.4665,
+          "conservative_pair_saving_ms": 4978.0165000000015,
+          "conservative_pair_saving_pct": 19.980145548736953,
+          "reason": "conservative paired advantage"
+        }
+      ]
+    },
+    "restart": {
+      "selected": "diff",
+      "baseline": "original",
+      "sessions": 1,
+      "advisory_only": true,
+      "reason": "conservative paired advantage",
+      "selected_median_ms": 18784.4415,
+      "candidates": [
+        {
+          "name": "original",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": false,
+          "selected": false,
+          "amortized_acquire_ms": 0.0,
+          "bridge_ms": 0.516,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 24996.165999999997,
+          "median_pair_saving_ms": 0.0,
+          "conservative_pair_saving_ms": 0.0,
+          "conservative_pair_saving_pct": 0.0,
+          "reason": "baseline"
+        },
+        {
+          "name": "diff",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": true,
+          "selected": true,
+          "amortized_acquire_ms": 21.355,
+          "bridge_ms": 0.6865,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 18784.4415,
+          "median_pair_saving_ms": 5902.2245,
+          "conservative_pair_saving_ms": 5375.874499999998,
+          "conservative_pair_saving_pct": 21.57701867033655,
+          "reason": "conservative paired advantage"
+        },
+        {
+          "name": "auto",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": true,
+          "selected": false,
+          "amortized_acquire_ms": 59.74,
+          "bridge_ms": 0.9575,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 18704.097500000003,
+          "median_pair_saving_ms": 6300.968499999997,
+          "conservative_pair_saving_ms": 5361.518499999998,
+          "conservative_pair_saving_pct": 21.519398337117956,
+          "reason": "conservative paired advantage"
+        }
+      ]
+    },
+    "warm": {
+      "selected": "diff",
+      "baseline": "original",
+      "sessions": 1,
+      "advisory_only": true,
+      "reason": "conservative paired advantage",
+      "selected_median_ms": 18783.1365,
+      "candidates": [
+        {
+          "name": "original",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": false,
+          "selected": false,
+          "amortized_acquire_ms": 0.0,
+          "bridge_ms": 0.516,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 24996.165999999997,
+          "median_pair_saving_ms": 0.0,
+          "conservative_pair_saving_ms": 0.0,
+          "conservative_pair_saving_pct": 0.0,
+          "reason": "baseline"
+        },
+        {
+          "name": "diff",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": true,
+          "selected": true,
+          "amortized_acquire_ms": 20.05,
+          "bridge_ms": 0.6865,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 18783.1365,
+          "median_pair_saving_ms": 5903.529500000001,
+          "conservative_pair_saving_ms": 5377.179499999998,
+          "conservative_pair_saving_pct": 21.582256517567693,
+          "reason": "conservative paired advantage"
+        },
+        {
+          "name": "auto",
+          "qualified": true,
+          "pairs": 6,
+          "eligible": true,
+          "selected": false,
+          "amortized_acquire_ms": 60.101,
+          "bridge_ms": 0.9575,
+          "baseline_median_ms": 24996.165999999997,
+          "candidate_median_ms": 18704.4585,
+          "median_pair_saving_ms": 6300.6075,
+          "conservative_pair_saving_ms": 5361.157500000001,
+          "conservative_pair_saving_pct": 21.51794940006782,
+          "reason": "conservative paired advantage"
+        }
+      ]
+    }
+  }
+}

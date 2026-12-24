@@ -1,0 +1,814 @@
+{
+  "schema": "ozma-discord-channel-bench/report/1",
+  "corpus": {
+    "messages": 6000,
+    "messagesBytes": 1993908,
+    "sha256": "e93640df78b6a351178fbb5329568bdd3d5289b8e8525455f51174aebf894dd2",
+    "channelsSha256": {
+      "general": "0fb8cf4209081d6c27bc225830aab02a2443b76eb5ba9b30ac6594cdbee16044",
+      "dev": "5f4c0cbdfc834ce61676e35b3fe53a14c724b77d582bac7cc577f080b4c0b861",
+      "unicode-zoo": "6ffdb0436b02a8c69ac1ca7f468db7bd4607791489d1d3d5ffe7ea1d3dfcbc30",
+      "media": "04a10ce5a3870c3316397aa25e33fe05d85444fd9d17ca766c287b8273a6b699",
+      "random": "b94d2ece5a45eab766830a740dec8773306f8971d5077697c9278bc3f5025e77",
+      "announcements": "f819618089a59068c82062ea3dbc85b491c7ad3da8ea259c3c46b6f3cbc4954c"
+    },
+    "channels": [
+      {
+        "id": "general",
+        "messages": 2000,
+        "bytes": 602711
+      },
+      {
+        "id": "dev",
+        "messages": 1500,
+        "bytes": 520008
+      },
+      {
+        "id": "unicode-zoo",
+        "messages": 1000,
+        "bytes": 387778
+      },
+      {
+        "id": "media",
+        "messages": 700,
+        "bytes": 228129
+      },
+      {
+        "id": "random",
+        "messages": 500,
+        "bytes": 148983
+      },
+      {
+        "id": "announcements",
+        "messages": 300,
+        "bytes": 106299
+      }
+    ],
+    "seed": {
+      "decimal": 1592598566,
+      "hex": "0x5eed2026"
+    },
+    "kinds": {
+      "plain": 1938,
+      "markdown": 1624,
+      "code": 891,
+      "embed": 782,
+      "attachment": 765
+    },
+    "features": {
+      "withReply": 1141,
+      "withReactions": 2150,
+      "withEmbed": 782,
+      "withAttachments": 765,
+      "withCode": 891,
+      "withMention": 682,
+      "withChannelRef": 705,
+      "withUnicodeNonAscii": 1150,
+      "withWideChars": 1145,
+      "withLongMessageOver512": 85,
+      "multiLineText": 770,
+      "editedFlags": 378,
+      "pinnedFlags": 127
+    },
+    "totalRows": 39264
+  },
+  "memoryBudget": {
+    "rules": [
+      "final PSS after ingest <= 70 MiB (all hosts)",
+      "load-phase incremental PSS (final PSS - PSS after host creation) <= 32 MiB (all hosts)",
+      "optimized final PSS >= 35% lower than baseline final PSS per runtime",
+      "baseline load-phase incremental PSS >= 2.0x optimized load-phase incremental PSS per runtime",
+      "optimized cold-open steady-state PSS (after all expected cases rendered) <= 40 MiB absolute",
+      "optimized cold-open parses <= 250 of 6000 messages",
+      "all 5 caches stay within byte/entry caps with zero budget violations and each records evictions > 0",
+      "max messages parsed per viewport <= 40",
+      "scroll median <= 2.0 ms; channel switch median <= 2.0 ms",
+      "viewport parity & correctness 100%; all negative/corruption controls pass"
+    ],
+    "criteria": [
+      {
+        "name": "viewport_parity",
+        "requirement": "Host viewport text and metrics match the independent reference for every expected case; oracle parity report allEqual",
+        "appliesTo": "all",
+        "variants": {
+          "node-baseline": {
+            "actual": "140/140 expected cases, cold-open 140/140; oracle cases=9378 allEqual=true",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "140/140 expected cases, cold-open 140/140; oracle cases=9378 allEqual=true",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "140/140 expected cases, cold-open 140/140; oracle cases=9378 allEqual=true",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "140/140 expected cases, cold-open 140/140; oracle cases=9378 allEqual=true",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "negative_and_corruption_controls",
+        "requirement": "All argument, atomic-ingest, channel-switch and corruption controls pass (optimized detects tampered transcript/index/manifest with typed codes)",
+        "appliesTo": "all",
+        "variants": {
+          "node-baseline": {
+            "actual": true,
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": true,
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": true,
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": true,
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "final_pss_le_70MiB",
+        "requirement": "Final PSS after ingest/finalize <= 70 MiB",
+        "appliesTo": "all",
+        "variants": {
+          "node-baseline": {
+            "actual": "96.836 MiB",
+            "pass": false
+          },
+          "node-optimized": {
+            "actual": "58.954 MiB",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "87.187 MiB",
+            "pass": false
+          },
+          "bun-optimized": {
+            "actual": "53.187 MiB",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "load_phase_incremental_pss_le_32MiB",
+        "requirement": "Final PSS minus PSS right after host creation <= 32 MiB (harness+corpus read overhead excluded)",
+        "appliesTo": "all",
+        "variants": {
+          "node-baseline": {
+            "actual": "50.441 MiB",
+            "pass": false
+          },
+          "node-optimized": {
+            "actual": "12.52 MiB",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "60.618 MiB",
+            "pass": false
+          },
+          "bun-optimized": {
+            "actual": "26.688 MiB",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "final_pss_reduction_vs_baseline_node",
+        "requirement": "Optimized final PSS is at least 35% lower than baseline final PSS on the same runtime",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "96.836 MiB (baseline reference)",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "58.954 MiB (39.12% lower)",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "load_incremental_pss_factor_node",
+        "requirement": "Baseline load-phase incremental PSS is at least 2.0x optimized load-phase incremental PSS on the same runtime",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "50.441 MiB",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "12.52 MiB (4.029x lower)",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "cold_open_steady_pss_le_40MiB_node",
+        "requirement": "Optimized cold-open steady-state PSS (after rendering all expected cases) <= 40 MiB absolute",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "81.57 MiB (re-ingest)",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "31.459 MiB (open)",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "final_pss_reduction_vs_baseline_bun",
+        "requirement": "Optimized final PSS is at least 35% lower than baseline final PSS on the same runtime",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "87.187 MiB (baseline reference)",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "53.187 MiB (38.997% lower)",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "load_incremental_pss_factor_bun",
+        "requirement": "Baseline load-phase incremental PSS is at least 2.0x optimized load-phase incremental PSS on the same runtime",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "60.618 MiB",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "26.688 MiB (2.271x lower)",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "cold_open_steady_pss_le_40MiB_bun",
+        "requirement": "Optimized cold-open steady-state PSS (after rendering all expected cases) <= 40 MiB absolute",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "82.632 MiB (re-ingest)",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "29.76 MiB (open)",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "cold_open_parsed_messages_le_250",
+        "requirement": "Cold-open optimized host parses <= 250 of 6000 messages to render all expected cases (lazy + read-ahead bounded)",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "n/a (baseline parses all at ingest)",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "128 messages parsed",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "n/a (baseline parses all at ingest)",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "128 messages parsed",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "cache_byte_cap_invariant",
+        "requirement": "All 5 byte-capped LRU caches stay within maxBytes/maxEntries at every point; zero budgetViolations",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "n/a",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "violations=0, peaksOk=true",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "n/a",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "violations=0, peaksOk=true",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "cache_evictions_exercised",
+        "requirement": "Every one of the 5 LRU caches (messages/tokens/rows/embeds/replies) records evictions > 0 during the scroll/switch workload",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "n/a",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "messages:15431 tokens:12255 rows:11247 embeds:1539 replies:1563",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "n/a",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "messages:15431 tokens:12255 rows:11247 embeds:1539 replies:1563",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "max_messages_parsed_per_viewport_le_40",
+        "requirement": "At most 40 messages parsed for any single viewport (visible + READ_AHEAD=4)",
+        "appliesTo": "optimized",
+        "variants": {
+          "node-baseline": {
+            "actual": "n/a",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "19 (cold-open max 13)",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "n/a",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "19 (cold-open max 13)",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "scroll_median_le_2ms",
+        "requirement": "Overall scroll render median (p50) <= 2.0 ms",
+        "appliesTo": "all",
+        "variants": {
+          "node-baseline": {
+            "actual": "0.036 ms",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "0.283 ms",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "0.037 ms",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "0.243 ms",
+            "pass": true
+          }
+        }
+      },
+      {
+        "name": "channel_switch_p50_le_2ms",
+        "requirement": "Channel switch median (p50) <= 2.0 ms",
+        "appliesTo": "all",
+        "variants": {
+          "node-baseline": {
+            "actual": "0 ms",
+            "pass": true
+          },
+          "node-optimized": {
+            "actual": "0.097 ms",
+            "pass": true
+          },
+          "bun-baseline": {
+            "actual": "0 ms",
+            "pass": true
+          },
+          "bun-optimized": {
+            "actual": "0.134 ms",
+            "pass": true
+          }
+        }
+      }
+    ],
+    "variants": {
+      "node-baseline": {
+        "passed": false,
+        "failed": [
+          "final_pss_le_70MiB",
+          "load_phase_incremental_pss_le_32MiB"
+        ],
+        "criteria": [
+          {
+            "name": "viewport_parity",
+            "requirement": "Host viewport text and metrics match the independent reference for every expected case; oracle parity report allEqual",
+            "actual": "140/140 expected cases, cold-open 140/140; oracle cases=9378 allEqual=true",
+            "pass": true
+          },
+          {
+            "name": "negative_and_corruption_controls",
+            "requirement": "All argument, atomic-ingest, channel-switch and corruption controls pass (optimized detects tampered transcript/index/manifest with typed codes)",
+            "actual": true,
+            "pass": true
+          },
+          {
+            "name": "final_pss_le_70MiB",
+            "requirement": "Final PSS after ingest/finalize <= 70 MiB",
+            "actual": "96.836 MiB",
+            "pass": false
+          },
+          {
+            "name": "load_phase_incremental_pss_le_32MiB",
+            "requirement": "Final PSS minus PSS right after host creation <= 32 MiB (harness+corpus read overhead excluded)",
+            "actual": "50.441 MiB",
+            "pass": false
+          },
+          {
+            "name": "scroll_median_le_2ms",
+            "requirement": "Overall scroll render median (p50) <= 2.0 ms",
+            "actual": "0.036 ms",
+            "pass": true
+          },
+          {
+            "name": "channel_switch_p50_le_2ms",
+            "requirement": "Channel switch median (p50) <= 2.0 ms",
+            "actual": "0 ms",
+            "pass": true
+          }
+        ]
+      },
+      "node-optimized": {
+        "passed": true,
+        "failed": [],
+        "criteria": [
+          {
+            "name": "viewport_parity",
+            "requirement": "Host viewport text and metrics match the independent reference for every expected case; oracle parity report allEqual",
+            "actual": "140/140 expected cases, cold-open 140/140; oracle cases=9378 allEqual=true",
+            "pass": true
+          },
+          {
+            "name": "negative_and_corruption_controls",
+            "requirement": "All argument, atomic-ingest, channel-switch and corruption controls pass (optimized detects tampered transcript/index/manifest with typed codes)",
+            "actual": true,
+            "pass": true
+          },
+          {
+            "name": "final_pss_le_70MiB",
+            "requirement": "Final PSS after ingest/finalize <= 70 MiB",
+            "actual": "58.954 MiB",
+            "pass": true
+          },
+          {
+            "name": "load_phase_incremental_pss_le_32MiB",
+            "requirement": "Final PSS minus PSS right after host creation <= 32 MiB (harness+corpus read overhead excluded)",
+            "actual": "12.52 MiB",
+            "pass": true
+          },
+          {
+            "name": "final_pss_reduction_vs_baseline_node",
+            "requirement": "Optimized final PSS is at least 35% lower than baseline final PSS on the same runtime",
+            "actual": "58.954 MiB (39.12% lower)",
+            "pass": true
+          },
+          {
+            "name": "load_incremental_pss_factor_node",
+            "requirement": "Baseline load-phase incremental PSS is at least 2.0x optimized load-phase incremental PSS on the same runtime",
+            "actual": "12.52 MiB (4.029x lower)",
+            "pass": true
+          },
+          {
+            "name": "cold_open_steady_pss_le_40MiB_node",
+            "requirement": "Optimized cold-open steady-state PSS (after rendering all expected cases) <= 40 MiB absolute",
+            "actual": "31.459 MiB (open)",
+            "pass": true
+          },
+          {
+            "name": "final_pss_reduction_vs_baseline_bun",
+            "requirement": "Optimized final PSS is at least 35% lower than baseline final PSS on the same runtime",
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          {
+            "name": "load_incremental_pss_factor_bun",
+            "requirement": "Baseline load-phase incremental PSS is at least 2.0x optimized load-phase incremental PSS on the same runtime",
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          {
+            "name": "cold_open_steady_pss_le_40MiB_bun",
+            "requirement": "Optimized cold-open steady-state PSS (after rendering all expected cases) <= 40 MiB absolute",
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          {
+            "name": "cold_open_parsed_messages_le_250",
+            "requirement": "Cold-open optimized host parses <= 250 of 6000 messages to render all expected cases (lazy + read-ahead bounded)",
+            "actual": "128 messages parsed",
+            "pass": true
+          },
+          {
+            "name": "cache_byte_cap_invariant",
+            "requirement": "All 5 byte-capped LRU caches stay within maxBytes/maxEntries at every point; zero budgetViolations",
+            "actual": "violations=0, peaksOk=true",
+            "pass": true
+          },
+          {
+            "name": "cache_evictions_exercised",
+            "requirement": "Every one of the 5 LRU caches (messages/tokens/rows/embeds/replies) records evictions > 0 during the scroll/switch workload",
+            "actual": "messages:15431 tokens:12255 rows:11247 embeds:1539 replies:1563",
+            "pass": true
+          },
+          {
+            "name": "max_messages_parsed_per_viewport_le_40",
+            "requirement": "At most 40 messages parsed for any single viewport (visible + READ_AHEAD=4)",
+            "actual": "19 (cold-open max 13)",
+            "pass": true
+          },
+          {
+            "name": "scroll_median_le_2ms",
+            "requirement": "Overall scroll render median (p50) <= 2.0 ms",
+            "actual": "0.283 ms",
+            "pass": true
+          },
+          {
+            "name": "channel_switch_p50_le_2ms",
+            "requirement": "Channel switch median (p50) <= 2.0 ms",
+            "actual": "0.097 ms",
+            "pass": true
+          }
+        ]
+      },
+      "bun-baseline": {
+        "passed": false,
+        "failed": [
+          "final_pss_le_70MiB",
+          "load_phase_incremental_pss_le_32MiB"
+        ],
+        "criteria": [
+          {
+            "name": "viewport_parity",
+            "requirement": "Host viewport text and metrics match the independent reference for every expected case; oracle parity report allEqual",
+            "actual": "140/140 expected cases, cold-open 140/140; oracle cases=9378 allEqual=true",
+            "pass": true
+          },
+          {
+            "name": "negative_and_corruption_controls",
+            "requirement": "All argument, atomic-ingest, channel-switch and corruption controls pass (optimized detects tampered transcript/index/manifest with typed codes)",
+            "actual": true,
+            "pass": true
+          },
+          {
+            "name": "final_pss_le_70MiB",
+            "requirement": "Final PSS after ingest/finalize <= 70 MiB",
+            "actual": "87.187 MiB",
+            "pass": false
+          },
+          {
+            "name": "load_phase_incremental_pss_le_32MiB",
+            "requirement": "Final PSS minus PSS right after host creation <= 32 MiB (harness+corpus read overhead excluded)",
+            "actual": "60.618 MiB",
+            "pass": false
+          },
+          {
+            "name": "scroll_median_le_2ms",
+            "requirement": "Overall scroll render median (p50) <= 2.0 ms",
+            "actual": "0.037 ms",
+            "pass": true
+          },
+          {
+            "name": "channel_switch_p50_le_2ms",
+            "requirement": "Channel switch median (p50) <= 2.0 ms",
+            "actual": "0 ms",
+            "pass": true
+          }
+        ]
+      },
+      "bun-optimized": {
+        "passed": true,
+        "failed": [],
+        "criteria": [
+          {
+            "name": "viewport_parity",
+            "requirement": "Host viewport text and metrics match the independent reference for every expected case; oracle parity report allEqual",
+            "actual": "140/140 expected cases, cold-open 140/140; oracle cases=9378 allEqual=true",
+            "pass": true
+          },
+          {
+            "name": "negative_and_corruption_controls",
+            "requirement": "All argument, atomic-ingest, channel-switch and corruption controls pass (optimized detects tampered transcript/index/manifest with typed codes)",
+            "actual": true,
+            "pass": true
+          },
+          {
+            "name": "final_pss_le_70MiB",
+            "requirement": "Final PSS after ingest/finalize <= 70 MiB",
+            "actual": "53.187 MiB",
+            "pass": true
+          },
+          {
+            "name": "load_phase_incremental_pss_le_32MiB",
+            "requirement": "Final PSS minus PSS right after host creation <= 32 MiB (harness+corpus read overhead excluded)",
+            "actual": "26.688 MiB",
+            "pass": true
+          },
+          {
+            "name": "final_pss_reduction_vs_baseline_node",
+            "requirement": "Optimized final PSS is at least 35% lower than baseline final PSS on the same runtime",
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          {
+            "name": "load_incremental_pss_factor_node",
+            "requirement": "Baseline load-phase incremental PSS is at least 2.0x optimized load-phase incremental PSS on the same runtime",
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          {
+            "name": "cold_open_steady_pss_le_40MiB_node",
+            "requirement": "Optimized cold-open steady-state PSS (after rendering all expected cases) <= 40 MiB absolute",
+            "actual": "n/a (not applicable to this variant)",
+            "pass": true
+          },
+          {
+            "name": "final_pss_reduction_vs_baseline_bun",
+            "requirement": "Optimized final PSS is at least 35% lower than baseline final PSS on the same runtime",
+            "actual": "53.187 MiB (38.997% lower)",
+            "pass": true
+          },
+          {
+            "name": "load_incremental_pss_factor_bun",
+            "requirement": "Baseline load-phase incremental PSS is at least 2.0x optimized load-phase incremental PSS on the same runtime",
+            "actual": "26.688 MiB (2.271x lower)",
+            "pass": true
+          },
+          {
+            "name": "cold_open_steady_pss_le_40MiB_bun",
+            "requirement": "Optimized cold-open steady-state PSS (after rendering all expected cases) <= 40 MiB absolute",
+            "actual": "29.76 MiB (open)",
+            "pass": true
+          },
+          {
+            "name": "cold_open_parsed_messages_le_250",
+            "requirement": "Cold-open optimized host parses <= 250 of 6000 messages to render all expected cases (lazy + read-ahead bounded)",
+            "actual": "128 messages parsed",
+            "pass": true
+          },
+          {
+            "name": "cache_byte_cap_invariant",
+            "requirement": "All 5 byte-capped LRU caches stay within maxBytes/maxEntries at every point; zero budgetViolations",
+            "actual": "violations=0, peaksOk=true",
+            "pass": true
+          },
+          {
+            "name": "cache_evictions_exercised",
+            "requirement": "Every one of the 5 LRU caches (messages/tokens/rows/embeds/replies) records evictions > 0 during the scroll/switch workload",
+            "actual": "messages:15431 tokens:12255 rows:11247 embeds:1539 replies:1563",
+            "pass": true
+          },
+          {
+            "name": "max_messages_parsed_per_viewport_le_40",
+            "requirement": "At most 40 messages parsed for any single viewport (visible + READ_AHEAD=4)",
+            "actual": "19 (cold-open max 13)",
+            "pass": true
+          },
+          {
+            "name": "scroll_median_le_2ms",
+            "requirement": "Overall scroll render median (p50) <= 2.0 ms",
+            "actual": "0.243 ms",
+            "pass": true
+          },
+          {
+            "name": "channel_switch_p50_le_2ms",
+            "requirement": "Channel switch median (p50) <= 2.0 ms",
+            "actual": "0.134 ms",
+            "pass": true
+          }
+        ]
+      }
+    },
+    "passed": [
+      "node-optimized",
+      "bun-optimized"
+    ],
+    "anyPassed": true
+  },
+  "selection": {
+    "selectedVariant": "node-optimized",
+    "selectedHost": "optimized",
+    "selectedRuntime": "node",
+    "eligible": [
+      "node-optimized",
+      "bun-optimized"
+    ],
+    "ranking": [
+      {
+        "variant": "node-optimized",
+        "loadPhaseDeltaPssMiB": 12.52,
+        "coldOpenDeltaAfterOpenPssMiB": 1.275,
+        "coldOpenDeltaSteadyPssMiB": 4.606,
+        "coldOpenSteadyPssMiB": 31.459,
+        "scrollP50Ms": 0.283,
+        "switchP50Ms": 0.097,
+        "ingestMs": 274.777
+      },
+      {
+        "variant": "bun-optimized",
+        "loadPhaseDeltaPssMiB": 26.688,
+        "coldOpenDeltaAfterOpenPssMiB": 6.109,
+        "coldOpenDeltaSteadyPssMiB": 14.836,
+        "coldOpenSteadyPssMiB": 29.76,
+        "scrollP50Ms": 0.243,
+        "switchP50Ms": 0.134,
+        "ingestMs": 197.546
+      }
+    ],
+    "rankingRule": "Among budget-passing variants: lowest load-phase incremental PSS (final - afterCreate), then lowest cold-open steady-state PSS delta, then lowest scroll median, then lowest ingest time.",
+    "reason": "node-optimized passes all budget criteria and ranks first: load-phase incremental PSS 12.52 MiB, cold-open PSS delta 4.606 MiB (steady 31.459 MiB), scroll p50 0.283 ms.",
+    "alternate": {
+      "variant": "bun-optimized",
+      "note": "Runner-up: scroll p50 0.243 ms and ingest 197.546 ms, but load-phase incremental PSS 26.688 MiB and cold-open delta 14.836 MiB."
+    },
+    "rejected": [
+      {
+        "variant": "node-baseline",
+        "failedCriteria": [
+          "final_pss_le_70MiB",
+          "load_phase_incremental_pss_le_32MiB"
+        ]
+      },
+      {
+        "variant": "bun-baseline",
+        "failedCriteria": [
+          "final_pss_le_70MiB",
+          "load_phase_incremental_pss_le_32MiB"
+        ]
+      }
+    ]
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

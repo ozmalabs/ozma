@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "shared_private_napi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "shared_private_napi"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+debug = false
+lto = "thin"
+codegen-units = 1

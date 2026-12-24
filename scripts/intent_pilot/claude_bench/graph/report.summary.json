@@ -1,0 +1,150 @@
+{
+  "schema": "claude-code-bench.graph-census/1",
+  "schema_version": 1,
+  "generated_at": "2026-12-23T13:16:35+00:00",
+  "coverage": {
+    "attempted_files": 2890,
+    "by_mod": {
+      "agents-md": {
+        "bytes_discovered": 34518,
+        "bytes_parse_failed": 0,
+        "bytes_parsed": 34518,
+        "bytes_skipped": 0,
+        "files_attempted": 56,
+        "files_discovered": 56,
+        "files_parsed": 56,
+        "functions": 65,
+        "inventory_only": false,
+        "parse_failures": 0,
+        "policy_read_only": false,
+        "skipped_files": 0
+      },
+      "diff": {
+        "bytes_discovered": 351943,
+        "bytes_parse_failed": 0,
+        "bytes_parsed": 351943,
+        "bytes_skipped": 0,
+        "files_attempted": 645,
+        "files_discovered": 645,
+        "files_parsed": 645,
+        "functions": 678,
+        "inventory_only": false,
+        "parse_failures": 0,
+        "policy_read_only": false,
+        "skipped_files": 0
+      },
+      "easel": {
+        "bytes_discovered": 608980,
+        "bytes_parse_failed": 0,
+        "bytes_parsed": 608980,
+        "bytes_skipped": 0,
+        "files_attempted": 1814,
+        "files_discovered": 1814,
+        "files_parsed": 1814,
+        "functions": 974,
+        "inventory_only": false,
+        "parse_failures": 0,
+        "policy_read_only": false,
+        "skipped_files": 0
+      },
+      "hipaa-default": {
+        "bytes_discovered": 4274,
+        "bytes_parse_failed": 0,
+        "bytes_parsed": 4274,
+        "bytes_skipped": 0,
+        "files_attempted": 6,
+        "files_discovered": 6,
+        "files_parsed": 6,
+        "functions": 12,
+        "inventory_only": true,
+        "parse_failures": 0,
+        "policy_read_only": true,
+        "skipped_files": 0
+      },
+      "privacy": {
+        "bytes_discovered": 27942,
+        "bytes_parse_failed": 0,
+        "bytes_parsed": 27942,
+        "bytes_skipped": 0,
+        "files_attempted": 10,
+        "files_discovered": 10,
+        "files_parsed": 10,
+        "functions": 56,
+        "inventory_only": true,
+        "parse_failures": 0,
+        "policy_read_only": true,
+        "skipped_files": 0
+      },
+      "sec-default": {
+        "bytes_discovered": 164586,
+        "bytes_parse_failed": 0,
+        "bytes_parsed": 164586,
+        "bytes_skipped": 0,
+        "files_attempted": 150,
+        "files_discovered": 150,
+        "files_parsed": 150,
+        "functions": 472,
+        "inventory_only": true,
+        "parse_failures": 0,
+        "policy_read_only": true,
+        "skipped_files": 0
+      },
+      "telemetry": {
+        "bytes_discovered": 106441,
+        "bytes_parse_failed": 0,
+        "bytes_parsed": 106441,
+        "bytes_skipped": 0,
+        "files_attempted": 209,
+        "files_discovered": 209,
+        "files_parsed": 209,
+        "functions": 141,
+        "inventory_only": false,
+        "parse_failures": 0,
+        "policy_read_only": false,
+        "skipped_files": 0
+      }
+    },
+    "bytes_discovered": 1298684,
+    "bytes_parse_failed": 0,
+    "bytes_parsed": 1298684,
+    "bytes_skipped": 0,
+    "discovered_files": 2890,
+    "functions": 2398,
+    "functions_by_kind": {
+      "arrow_function": 1818,
+      "function_declaration": 570,
+      "function_expression": 1,
+      "generator_function_declaration": 1,
+      "method_definition": 8
+    },
+    "parse_failed_files": 0,
+    "parse_success_fraction_of_attempted": 1.0,
+    "parsed_by_parser": {
+      "tree-sitter": 2636,
+      "typescript-compiler-fallback": 254
+    },
+    "parsed_files": 2890,
+    "parsed_fraction_of_discovered": 1.0,
+    "policy_mods": [
+      "hipaa-default",
+      "privacy",
+      "sec-default"
+    ],
+    "scope": "mods/*/hooks/**/*.ts(x)",
+    "skipped_files": 0
+  },
+  "timing": {
+    "discovery_seconds": 0.117836,
+    "extract_wall_seconds": 0.928976,
+    "fallback_parse_seconds": 0.21385,
+    "parse_extract_seconds": 0.81114,
+    "rust_compute_seconds": 0.015277,
+    "rust_coverage_and_checksum_seconds": 0.002266,
+    "rust_grouping_seconds": 0.000914,
+    "rust_hashing_seconds": 0.007906,
+    "rust_opportunity_seconds": 0.000148,
+    "rust_invocation_wall_seconds": 0.048617,
+    "total_before_write_seconds": 1.021696
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

@@ -1,0 +1,19 @@
+[package]
+name = "claude_bench_graph"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+name = "claude_bench_graph"
+path = "src/lib.rs"
+
+[[bin]]
+name = "claude_bench_graph"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"

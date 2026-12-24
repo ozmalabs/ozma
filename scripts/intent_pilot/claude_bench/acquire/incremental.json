@@ -1,0 +1,51 @@
+{
+  "revision": "c0b4966359f4063b7c3fbf190e8fa3aa31c10c60",
+  "version": "0.25.12",
+  "leaf": "mods/diff/hooks/views/layout/cell-width/first-wide-point/first-wide-point.ts",
+  "cold": {
+    "ms": 242.97179698944092,
+    "outputs": {
+      "agents-md": "b71a5fb2eff752a5abcf623bff5b356106f285b2da2c516670604366ec2c0477",
+      "diff": "a8aa84642f6429b02a1cd5b6b8be6f97a7663caf1d4e7dda8bebd2ffe3031a93",
+      "easel": "9325c699b21ccdae74d4ae4225d7b673a178ac01b5c074b2f7e40ed73192d8df"
+    }
+  },
+  "trials": [
+    {
+      "all_ms": 217.4414930343628,
+      "one_ms": 62.03661799430847,
+      "incremental_ms": 63.502508878707886,
+      "diff": "eb779292b2385c7262e478d5aaa48a4c0210ad4e77aedd4d3942fa19fbda9de2"
+    },
+    {
+      "all_ms": 200.26039791107178,
+      "one_ms": 54.79417681694031,
+      "incremental_ms": 57.78091812133789,
+      "diff": "a8aa84642f6429b02a1cd5b6b8be6f97a7663caf1d4e7dda8bebd2ffe3031a93"
+    },
+    {
+      "all_ms": 208.32766699790955,
+      "one_ms": 60.538968086242676,
+      "incremental_ms": 54.51474404335022,
+      "diff": "eb779292b2385c7262e478d5aaa48a4c0210ad4e77aedd4d3942fa19fbda9de2"
+    },
+    {
+      "all_ms": 212.8801999092102,
+      "one_ms": 58.623713970184326,
+      "incremental_ms": 54.18381214141846,
+      "diff": "a8aa84642f6429b02a1cd5b6b8be6f97a7663caf1d4e7dda8bebd2ffe3031a93"
+    },
+    {
+      "all_ms": 202.58862495422363,
+      "one_ms": 59.3699791431427,
+      "incremental_ms": 53.255215883255005,
+      "diff": "eb779292b2385c7262e478d5aaa48a4c0210ad4e77aedd4d3942fa19fbda9de2"
+    },
+    {
+      "all_ms": 212.2961552143097,
+      "one_ms": 57.34289503097534,
+      "incremental_ms": 58.182400941848755,
+      "diff": "a8aa84642f6429b02a1cd5b6b8be6f97a7663caf1d4e7dda8bebd2ffe3031a93"
+    }
+  ]
+}

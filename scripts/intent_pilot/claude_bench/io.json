@@ -1,0 +1,36 @@
+{
+  "control": {
+    "cases": 402,
+    "io": {
+      "rchar": 80818913,
+      "wchar": 14299643,
+      "syscr": 307011,
+      "syscw": 1759976,
+      "read_bytes": 0,
+      "write_bytes": 2740224,
+      "cancelled_write_bytes": 2740224
+    },
+    "wall_s": 15.6232,
+    "cpu_s": 60.382,
+    "minor_faults": 618619,
+    "major_faults": 0,
+    "exit": 0
+  },
+  "combined": {
+    "cases": 402,
+    "io": {
+      "rchar": 80984662,
+      "wchar": 14320582,
+      "syscr": 306992,
+      "syscw": 1762593,
+      "read_bytes": 0,
+      "write_bytes": 2740224,
+      "cancelled_write_bytes": 2740224
+    },
+    "wall_s": 14.7648,
+    "cpu_s": 59.4639,
+    "minor_faults": 597336,
+    "major_faults": 0,
+    "exit": 0
+  }
+}

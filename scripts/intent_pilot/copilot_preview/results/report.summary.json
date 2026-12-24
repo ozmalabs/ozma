@@ -1,0 +1,223 @@
+{
+  "analysis": {
+    "continuity": {
+      "all_end_markers_matched": true,
+      "end_markers_per_trial": 41,
+      "first_end_marker": "ENDREPLY0000",
+      "last_end_marker": "ENDREPLY0040",
+      "request_marker_counts": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41
+      ],
+      "request_marker_counts_equal_across_all_trials": true,
+      "response_sizes_equal_across_all_trials": true
+    },
+    "medians": {
+      "policy": {
+        "idle_10s": {
+          "Pss": 414288,
+          "Pss_Anon": 226582,
+          "Pss_File": 187706,
+          "Rss": 418474
+        },
+        "peak": {
+          "Pss": 494262,
+          "Pss_Anon": 306532,
+          "Pss_File": 187780,
+          "Rss": 498424
+        },
+        "wall_s": 64.508
+      },
+      "stock": {
+        "idle_10s": {
+          "Pss": 428981,
+          "Pss_Anon": 241268,
+          "Pss_File": 187713,
+          "Rss": 433126
+        },
+        "peak": {
+          "Pss": 508077,
+          "Pss_Anon": 320338,
+          "Pss_File": 187807,
+          "Rss": 512196
+        },
+        "wall_s": 62.294
+      }
+    },
+    "pairs": [
+      {
+        "idle_10s": {
+          "Pss": {
+            "delta": -16038,
+            "pct": -3.71,
+            "policy": 416267,
+            "stock": 432305
+          },
+          "Pss_Anon": {
+            "delta": -16048,
+            "pct": -6.56,
+            "policy": 228568,
+            "stock": 244616
+          },
+          "Pss_File": {
+            "delta": 10,
+            "pct": 0.01,
+            "policy": 187699,
+            "stock": 187689
+          },
+          "Rss": {
+            "delta": -15980,
+            "pct": -3.66,
+            "policy": 420436,
+            "stock": 436416
+          }
+        },
+        "marker_counts_equal": true,
+        "order": "AB",
+        "pair": 1,
+        "peak": {
+          "Pss": {
+            "delta": -14743,
+            "pct": -2.92,
+            "policy": 489296,
+            "stock": 504039
+          },
+          "Pss_Anon": {
+            "delta": -14736,
+            "pct": -4.66,
+            "policy": 301564,
+            "stock": 316300
+          },
+          "Pss_File": {
+            "delta": -19,
+            "pct": -0.01,
+            "policy": 187776,
+            "stock": 187795
+          },
+          "Rss": {
+            "delta": -14668,
+            "pct": -2.89,
+            "policy": 493432,
+            "stock": 508100
+          }
+        },
+        "response_sizes_equal": true,
+        "wall_s": {
+          "delta": 4.216000000000001,
+          "pct": 6.9,
+          "policy": 65.286,
+          "stock": 61.07
+        }
+      },
+      {
+        "idle_10s": {
+          "Pss": {
+            "delta": -13349,
+            "pct": -3.14,
+            "policy": 412309,
+            "stock": 425658
+          },
+          "Pss_Anon": {
+            "delta": -13324,
+            "pct": -5.6,
+            "policy": 224596,
+            "stock": 237920
+          },
+          "Pss_File": {
+            "delta": -25,
+            "pct": -0.01,
+            "policy": 187713,
+            "stock": 187738
+          },
+          "Rss": {
+            "delta": -13324,
+            "pct": -3.1,
+            "policy": 416512,
+            "stock": 429836
+          }
+        },
+        "marker_counts_equal": true,
+        "order": "BA",
+        "pair": 2,
+        "peak": {
+          "Pss": {
+            "delta": -12887,
+            "pct": -2.52,
+            "policy": 499229,
+            "stock": 512116
+          },
+          "Pss_Anon": {
+            "delta": -12876,
+            "pct": -3.97,
+            "policy": 311500,
+            "stock": 324376
+          },
+          "Pss_File": {
+            "delta": -36,
+            "pct": -0.02,
+            "policy": 187784,
+            "stock": 187820
+          },
+          "Rss": {
+            "delta": -12876,
+            "pct": -2.49,
+            "policy": 503416,
+            "stock": 516292
+          }
+        },
+        "response_sizes_equal": true,
+        "wall_s": {
+          "delta": 0.21399999999999864,
+          "pct": 0.34,
+          "policy": 63.731,
+          "stock": 63.517
+        }
+      }
+    ]
+  },
+  "binary_sha256": "d1eadd609a339dfd7131a677b375885dee1eeedf27fffe93c06a40d1db0a5bb3",
+  "generated_at": "2026-12-23T23:41:38+00:00",
+  "launcher_sha256": "36282347e6dd470d316b2b45264c802417b91165102e32f5b15456e3f912b1a7",
+  "scope": "disposable local PTY feasibility only; no production benefit claim",
+  "version": "1.0.129",
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

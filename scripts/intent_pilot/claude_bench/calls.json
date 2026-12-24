@@ -1,0 +1,36 @@
+{
+  "revision": "c0b4966359f4063b7c3fbf190e8fa3aa31c10c60",
+  "wasm": {
+    "sha256": "cdc408b7c00c389dd0fcb663855540d73a8715d7a2e12c262594c76e2e927c25",
+    "bytes": 1142,
+    "build_ms": 66.2870469968766
+  },
+  "sessions": 2,
+  "columns": [
+    "cell",
+    "charged",
+    "units"
+  ],
+  "before_render": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      2,
+      3,
+      40
+    ],
+    [
+      4,
+      6,
+      80
+    ],
+    [
+      6,
+      9,
+      120
+    ]
+  ]
+}

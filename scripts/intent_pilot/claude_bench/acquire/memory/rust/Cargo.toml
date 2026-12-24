@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "claude-bench-memory-worker"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "claude-bench-memory-worker"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+debug = false
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,468 @@
+{
+  "schema": "ozma-discord-channel-bench/native/report/1",
+  "candidate": "full-native Rust optimized host (ozchat release binary, zero JavaScript runtime in measured processes)",
+  "corpus": {
+    "messages": 6000,
+    "messagesBytes": 1993908,
+    "sha256": "e93640df78b6a351178fbb5329568bdd3d5289b8e8525455f51174aebf894dd2",
+    "totalRows": 39264,
+    "channels": [
+      {
+        "id": "general",
+        "messages": 2000,
+        "rows": 11478
+      },
+      {
+        "id": "dev",
+        "messages": 1500,
+        "rows": 12533
+      },
+      {
+        "id": "unicode-zoo",
+        "messages": 1000,
+        "rows": 6489
+      },
+      {
+        "id": "media",
+        "messages": 700,
+        "rows": 4213
+      },
+      {
+        "id": "random",
+        "messages": 500,
+        "rows": 2773
+      },
+      {
+        "id": "announcements",
+        "messages": 300,
+        "rows": 1778
+      }
+    ],
+    "kinds": {
+      "plain": 1938,
+      "markdown": 1624,
+      "code": 891,
+      "embed": 782,
+      "attachment": 765
+    },
+    "features": {
+      "withReply": 1141,
+      "withReactions": 2150,
+      "withEmbed": 782,
+      "withAttachments": 765,
+      "withCode": 891,
+      "withMention": 682,
+      "withChannelRef": 705,
+      "withUnicodeNonAscii": 1150,
+      "withWideChars": 1145,
+      "withLongMessageOver512": 85,
+      "multiLineText": 770,
+      "editedFlags": 378,
+      "pinnedFlags": 127
+    }
+  },
+  "nativeParity": {
+    "oracle": "independent JS reference ../channel/src/reference.mjs via tools/gen_parity_cases.mjs (verification tooling only; never loaded by measured Rust processes)",
+    "cases": 9378,
+    "textMatched": 9378,
+    "metricsMatched": 9378,
+    "allEqual": true,
+    "compare": "sha256 of viewport text bytes AND sha256 of canonical compact metrics JSON string; exact equality",
+    "byChannel": {
+      "announcements": {
+        "cases": 201,
+        "matched": 201
+      },
+      "dev": {
+        "cases": 834,
+        "matched": 834
+      },
+      "general": {
+        "cases": 772,
+        "matched": 772
+      },
+      "media": {
+        "cases": 344,
+        "matched": 344
+      },
+      "random": {
+        "cases": 260,
+        "matched": 260
+      },
+      "unicode-zoo": {
+        "cases": 6967,
+        "matched": 6967
+      }
+    },
+    "tags": {
+      "grid-fixed": {
+        "cases": 432,
+        "matched": 432
+      },
+      "grid-random": {
+        "cases": 144,
+        "matched": 144
+      },
+      "stride17": {
+        "cases": 2313,
+        "matched": 2313
+      },
+      "unicode-exhaustive": {
+        "cases": 6489,
+        "matched": 6489
+      }
+    },
+    "exhaustiveUnicodeSweep": {
+      "cases": 6489,
+      "channel": "unicode-zoo",
+      "cols": 48,
+      "everyScrollLine": true,
+      "matched": 6489,
+      "rows": 24
+    },
+    "hostCounters": {
+      "diskBytesRead": 2852031,
+      "diskReads": 8386,
+      "maxMessagesParsedPerViewport": 17,
+      "totalMessagesParsed": 8386,
+      "viewportCalls": 9378
+    },
+    "expectedJson": {
+      "cases": 140,
+      "matched": 140,
+      "failed": 0,
+      "coldOpenMatched": 140,
+      "eagerMatched": 140,
+      "eagerColdMatched": 140
+    },
+    "unsupportedDivergences": [],
+    "scrollDigestCrossCheck": {
+      "nativeOptimized": "7913e68cc08f4d663e03aadb01ac223e04ba37ccfd2b100bb7bcd6d4eb753ef1",
+      "nativeEager": "7913e68cc08f4d663e03aadb01ac223e04ba37ccfd2b100bb7bcd6d4eb753ef1",
+      "channelNodeOptimized": "7913e68cc08f4d663e03aadb01ac223e04ba37ccfd2b100bb7bcd6d4eb753ef1",
+      "allFourMatch": true,
+      "note": "Same 1,695 generated scroll viewports (seed 0x5c2011 warmup 48 + 480 random + sequential paging + 120 narrow), same RNG sequence and digest accumulation as channel/src/run_host.mjs; equality proves identical viewport stream and rendering."
+    }
+  },
+  "memoryBudget": {
+    "rules": [
+      "Optimized native final PSS after ingest/finalize <= 8 MiB (measured from /proc/self/smaps_rollup in a separate Rust process)",
+      "Optimized native final heap-allocated bytes (counting global allocator) <= 2 MiB",
+      "Optimized final PSS <= 0.25x native eager baseline final PSS",
+      "Optimized load-phase PSS growth (final - afterCreate) <= 4 MiB; eager baseline grows >= 10 MiB and >= 4x optimized growth",
+      "Cold reopen (open mode, no re-ingest, separate process): open <= 25 ms, steady-state PSS <= 8 MiB after all 140 expected cases, 140/140 matched; eager cold path is full re-ingest",
+      "Optimized cold reopen open time >= 50x faster than eager re-ingest cold path",
+      "Max messages parsed per viewport <= 40; transcript mmap byte reads <= 4x corpus bytes (8 MiB) across 1,695 benchmark viewports",
+      "All 5 byte-capped LRUs stay within numeric byte/entry caps with zero budget violations and each records evictions > 0",
+      "Scroll p50 <= 0.5 ms, p95 <= 1.0 ms, p99 <= 1.5 ms over the same 1,695 benchmark viewports; channel switch p50 <= 0.5 ms",
+      "Ingest <= 500 ms and finalize <= 100 ms for the full 6,000-message corpus",
+      "All 9,378 JS reference cases byte-identical (viewport text + metrics sha256), including exhaustive 6,489-case unicode-zoo sweep; 140/140 expected.json; 100% controls pass",
+      "1/4/8 concurrent isolated native optimized processes: distinct PIDs, single-thread, own data-dir mapping, no JS runtime maps, unique exe, all worker digests identical and equal to single-process and JS optimized scroll digest, n=8 aggregate PSS <= 8x single and wall <= 2x single",
+      "Core crate compiles for wasm32-unknown-unknown with no OS APIs; measured binary links no JS runtime; cargo fmt --check, clippy -D warnings, and tests pass"
+    ],
+    "criteria": [
+      {
+        "name": "native_optimized_final_pss_le_8MiB",
+        "requirement": "Optimized native final PSS after ingest/finalize <= 8 MiB (measured from /proc/self/smaps_rollup in a separate Rust process)",
+        "actual": "2.502 MiB (RSS 4.012 MiB)",
+        "pass": true
+      },
+      {
+        "name": "native_optimized_final_heap_le_2MiB",
+        "requirement": "Optimized native final heap-allocated bytes (counting global allocator) <= 2 MiB",
+        "actual": "0.056 MiB (eager 17.69 MiB)",
+        "pass": true
+      },
+      {
+        "name": "native_optimized_4x_lower_pss_than_eager",
+        "requirement": "Optimized final PSS <= 0.25x native eager baseline final PSS",
+        "actual": "2.502 MiB vs eager 23.686 MiB (ratio 0.106)",
+        "pass": true
+      },
+      {
+        "name": "native_optimized_load_phase_pss_growth_le_4MiB",
+        "requirement": "Optimized load-phase PSS growth (final - afterCreate) <= 4 MiB; eager baseline grows >= 10 MiB and >= 4x optimized growth",
+        "actual": "optimized -0.812 MiB, eager 20.387 MiB",
+        "pass": true
+      },
+      {
+        "name": "native_cold_reopen_budget",
+        "requirement": "Cold reopen (open mode, no re-ingest, separate process): open <= 25 ms, steady-state PSS <= 8 MiB after all 140 expected cases, 140/140 matched; eager cold path is full re-ingest",
+        "actual": "open 0.117 ms, afterOpen PSS 1.046 MiB, steady PSS 1.897 MiB, cold 140/140",
+        "pass": true
+      },
+      {
+        "name": "native_cold_open_speed_vs_eager_reingest",
+        "requirement": "Optimized cold reopen open time >= 50x faster than eager re-ingest cold path",
+        "actual": "optimized open 0.117 ms vs eager reingest 85.435 ms (730.214x)",
+        "pass": true
+      },
+      {
+        "name": "native_lazy_decode_and_byte_reads_bounded",
+        "requirement": "Max messages parsed per viewport <= 40; transcript mmap byte reads <= 4x corpus bytes (8 MiB) across 1,695 benchmark viewports",
+        "actual": "maxParsedPerViewport 19, diskBytesRead 5309579 bytes (corpus 1993908 bytes), diskReads 15583",
+        "pass": true
+      },
+      {
+        "name": "native_caches_capped_and_evicting",
+        "requirement": "All 5 byte-capped LRUs stay within numeric byte/entry caps with zero budget violations and each records evictions > 0",
+        "actual": "embeds: evictions=1587 peakBytes=32768 bytes=32482, messages: evictions=15431 peakBytes=65536 bytes=64839, replies: evictions=1563 peakBytes=21696 bytes=20876, rows: evictions=11247 peakBytes=130890 bytes=128912, tokens: evictions=12250 peakBytes=65536 bytes=64523; violations=0",
+        "pass": true
+      },
+      {
+        "name": "native_scroll_and_switch_latency",
+        "requirement": "Scroll p50 <= 0.5 ms, p95 <= 1.0 ms, p99 <= 1.5 ms over the same 1,695 benchmark viewports; channel switch p50 <= 0.5 ms",
+        "actual": "scroll p50 0.092 ms, p95 0.275 ms, p99 0.313 ms, max 0.421 ms; switch p50 0.074 ms, p95 0.163 ms",
+        "pass": true
+      },
+      {
+        "name": "native_ingest_finalize_budget",
+        "requirement": "Ingest <= 500 ms and finalize <= 100 ms for the full 6,000-message corpus",
+        "actual": "ingest 106.4 ms, finalize 28.521 ms, total load 135.971 ms",
+        "pass": true
+      },
+      {
+        "name": "native_reference_parity",
+        "requirement": "All 9,378 JS reference cases byte-identical (viewport text + metrics sha256), including exhaustive 6,489-case unicode-zoo sweep; 140/140 expected.json; 100% controls pass",
+        "actual": "parity 9378/9378 text, 9378/9378 metrics, allEqual=True; unicode sweep 6489/6489; expected 140/140=True; controls opt=True eager=True",
+        "pass": true
+      },
+      {
+        "name": "native_concurrency_isolation_and_scaling",
+        "requirement": "1/4/8 concurrent isolated native optimized processes: distinct PIDs, single-thread, own data-dir mapping, no JS runtime maps, unique exe, all worker digests identical and equal to single-process and JS optimized scroll digest, n=8 aggregate PSS <= 8x single and wall <= 2x single",
+        "actual": "isolation=True, digestConsistent=True, digestMatchesJs=True, scaling=n=1 pss=2.253MiB ratio=1.0x wall=232.121ms, n=4 pss=7.238MiB ratio=3.213x wall=234.037ms, n=8 pss=13.535MiB ratio=6.008x wall=246.469ms",
+        "pass": true
+      },
+      {
+        "name": "native_build_quality_wasm_and_no_js",
+        "requirement": "Core crate compiles for wasm32-unknown-unknown with no OS APIs; measured binary links no JS runtime; cargo fmt --check, clippy -D warnings, and tests pass",
+        "actual": "wasm=True, noJsLinked=True, fmt=True, clippy=True, tests=True, lintAll=True",
+        "pass": true
+      }
+    ],
+    "allPass": true
+  },
+  "selection": {
+    "selectedVariant": "native-optimized",
+    "reason": "native-optimized passes 13/13 budget criteria: final PSS 2.502 MiB vs eager 23.686 MiB, cold reopen in 0.117 ms at 1.897 MiB steady PSS, scroll p50 0.092 ms / p99 0.313 ms, switch p50 0.074 ms, 19 max messages parsed per viewport, 9,378/9,378 reference parity.",
+    "rejected": [
+      {
+        "variant": "native-eager",
+        "reason": "eager baseline retains all derived rows/objects: final PSS 23.686 MiB, heap 17.69 MiB, cold reopen requires full re-ingest (85.435 ms); kept as the eager control baseline."
+      }
+    ]
+  },
+  "performance": {
+    "benchmarkViewports": 1695,
+    "scroll": {
+      "native-eager": {
+        "count": 1695,
+        "maxMs": 0.042,
+        "meanMs": 0.015,
+        "minMs": 0.001,
+        "p50Ms": 0.015,
+        "p95Ms": 0.02,
+        "p99Ms": 0.024,
+        "totalMs": 25.44
+      },
+      "native-optimized": {
+        "count": 1695,
+        "maxMs": 0.421,
+        "meanMs": 0.124,
+        "minMs": 0.001,
+        "p50Ms": 0.092,
+        "p95Ms": 0.275,
+        "p99Ms": 0.313,
+        "totalMs": 209.627
+      },
+      "native-optimized-byPhase": {
+        "narrow": {
+          "count": 120,
+          "maxMs": 0.368,
+          "meanMs": 0.191,
+          "minMs": 0.026,
+          "p50Ms": 0.188,
+          "p95Ms": 0.289,
+          "p99Ms": 0.309,
+          "totalMs": 22.871
+        },
+        "random": {
+          "count": 480,
+          "maxMs": 0.421,
+          "meanMs": 0.198,
+          "minMs": 0.024,
+          "p50Ms": 0.193,
+          "p95Ms": 0.303,
+          "p99Ms": 0.36,
+          "totalMs": 95.204
+        },
+        "sequential": {
+          "count": 1095,
+          "maxMs": 0.28,
+          "meanMs": 0.084,
+          "minMs": 0.001,
+          "p50Ms": 0.082,
+          "p95Ms": 0.112,
+          "p99Ms": 0.181,
+          "totalMs": 91.552
+        }
+      }
+    },
+    "switches": {
+      "native-eager": {
+        "count": 240,
+        "maxMs": 0.0,
+        "meanMs": 0.0,
+        "minMs": 0.0,
+        "p50Ms": 0.0,
+        "p95Ms": 0.0,
+        "p99Ms": 0.0,
+        "totalMs": 0.016
+      },
+      "native-optimized": {
+        "count": 240,
+        "maxMs": 0.182,
+        "meanMs": 0.079,
+        "minMs": 0.0,
+        "p50Ms": 0.074,
+        "p95Ms": 0.163,
+        "p99Ms": 0.176,
+        "totalMs": 19.043
+      }
+    },
+    "load": {
+      "native-eager": {
+        "createMs": 0.062,
+        "ingestMs": 85.73,
+        "finalizeMs": 0.007,
+        "totalLoadMs": 85.799
+      },
+      "native-optimized": {
+        "createMs": 1.049,
+        "ingestMs": 106.4,
+        "finalizeMs": 28.521,
+        "totalLoadMs": 135.971
+      }
+    },
+    "coldReopen": {
+      "native-optimized": {
+        "mode": "open",
+        "openMs": 0.117,
+        "firstSwitchMs": 0.293,
+        "firstViewportMs": 0.147,
+        "steadyStatePssMiB": 1.897
+      },
+      "native-eager": {
+        "mode": "reingest",
+        "openMs": 85.435,
+        "steadyStatePssMiB": 25.342
+      }
+    },
+    "lazyCounters": {
+      "maxMessagesParsedPerViewport": 19,
+      "diskReads": 15583,
+      "diskBytesRead": 5309579,
+      "cacheEvictionsTotal": 42078,
+      "finalCacheStats": {
+        "embeds": {
+          "budgetViolations": 0,
+          "bytes": 32482,
+          "entries": 60,
+          "evictions": 1587,
+          "hits": 34,
+          "maxBytes": 32768,
+          "maxEntries": 128,
+          "misses": 1647,
+          "name": "embeds",
+          "oversizeSkips": 0,
+          "peakBytes": 32768,
+          "peakEntries": 68,
+          "puts": 1647
+        },
+        "messages": {
+          "budgetViolations": 0,
+          "bytes": 64839,
+          "entries": 152,
+          "evictions": 15431,
+          "hits": 20016,
+          "maxBytes": 65536,
+          "maxEntries": 256,
+          "misses": 15583,
+          "name": "messages",
+          "oversizeSkips": 0,
+          "peakBytes": 65536,
+          "peakEntries": 204,
+          "puts": 15583
+        },
+        "replies": {
+          "budgetViolations": 0,
+          "bytes": 20876,
+          "entries": 256,
+          "evictions": 1563,
+          "hits": 473,
+          "maxBytes": 32768,
+          "maxEntries": 256,
+          "misses": 1819,
+          "name": "replies",
+          "oversizeSkips": 0,
+          "peakBytes": 21696,
+          "peakEntries": 256,
+          "puts": 1819
+        },
+        "rows": {
+          "budgetViolations": 0,
+          "bytes": 128912,
+          "entries": 256,
+          "evictions": 11247,
+          "hits": 2008,
+          "maxBytes": 131072,
+          "maxEntries": 256,
+          "misses": 11503,
+          "name": "rows",
+          "oversizeSkips": 0,
+          "peakBytes": 130890,
+          "peakEntries": 256,
+          "puts": 11503
+        },
+        "tokens": {
+          "budgetViolations": 0,
+          "bytes": 64523,
+          "entries": 63,
+          "evictions": 12250,
+          "hits": 1009,
+          "maxBytes": 65536,
+          "maxEntries": 512,
+          "misses": 12313,
+          "name": "tokens",
+          "oversizeSkips": 0,
+          "peakBytes": 65536,
+          "peakEntries": 247,
+          "puts": 12313
+        }
+      },
+      "cachePeaks": {
+        "embeds": {
+          "peakBytes": 32768,
+          "peakEntries": 68
+        },
+        "messages": {
+          "peakBytes": 65536,
+          "peakEntries": 204
+        },
+        "replies": {
+          "peakBytes": 21696,
+          "peakEntries": 256
+        },
+        "rows": {
+          "peakBytes": 130890,
+          "peakEntries": 256
+        },
+        "tokens": {
+          "peakBytes": 65536,
+          "peakEntries": 247
+        }
+      }
+    }
+  },
+  "_publication": "Selected aggregate fields only; regenerate full report for validation."
+}

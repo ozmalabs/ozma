@@ -1,0 +1,211 @@
+{
+  "graph_sha256": "27b6f97e5ebe43881ad5e43e9453296c6a2398deed28752245f79d7b7f8443ac",
+  "measured_turn": 650,
+  "nodes": [
+    {
+      "alternatives": [],
+      "id": "cache.prefix.rendered",
+      "latency_ms": 33.937,
+      "pss_bytes": 5322770,
+      "resident_bytes": 5322770
+    },
+    {
+      "alternatives": [],
+      "id": "cache.prefix.tokenized",
+      "latency_ms": 33.937,
+      "pss_bytes": 5322770,
+      "resident_bytes": 5322770
+    },
+    {
+      "alternatives": [],
+      "id": "context.compacted_summary",
+      "latency_ms": 30.743,
+      "pss_bytes": 4790493,
+      "resident_bytes": 4790493
+    },
+    {
+      "alternatives": [],
+      "id": "context.token_cache.attention",
+      "latency_ms": 40.324,
+      "pss_bytes": 6387324,
+      "resident_bytes": 6387324
+    },
+    {
+      "alternatives": [],
+      "id": "context.token_cache.blocks",
+      "latency_ms": 72.261,
+      "pss_bytes": 11710094,
+      "resident_bytes": 11710094
+    },
+    {
+      "alternatives": [],
+      "id": "context.tokenized_prompt",
+      "latency_ms": 129.746,
+      "pss_bytes": 21291081,
+      "resident_bytes": 21291081
+    },
+    {
+      "alternatives": [],
+      "id": "files.snapshot.ast",
+      "latency_ms": 40.324,
+      "pss_bytes": 6387324,
+      "resident_bytes": 6387324
+    },
+    {
+      "alternatives": [
+        {
+          "kind": "mapped",
+          "latency_ms": 15.0,
+          "pss_bytes": 1862970,
+          "resident_bytes": 1862970
+        }
+      ],
+      "id": "files.snapshot.bytes",
+      "latency_ms": 46.711,
+      "pss_bytes": 7451878,
+      "resident_bytes": 7451878
+    },
+    {
+      "alternatives": [],
+      "id": "host.shared.model_catalog",
+      "latency_ms": 5.194,
+      "pss_bytes": 532277,
+      "resident_bytes": 532277
+    },
+    {
+      "alternatives": [],
+      "id": "host.shared.runtime_pages",
+      "latency_ms": 792.948,
+      "pss_bytes": 131824640,
+      "resident_bytes": 131824640
+    },
+    {
+      "alternatives": [],
+      "id": "host.shared.system_prompt",
+      "latency_ms": 8.387,
+      "pss_bytes": 1064554,
+      "resident_bytes": 1064554
+    },
+    {
+      "alternatives": [],
+      "id": "pending.tool_operation",
+      "latency_ms": 14.775,
+      "pss_bytes": 2129108,
+      "resident_bytes": 2129108
+    },
+    {
+      "alternatives": [],
+      "id": "session.credential_token",
+      "latency_ms": 5.194,
+      "pss_bytes": 532277,
+      "resident_bytes": 532277
+    },
+    {
+      "alternatives": [],
+      "id": "session.metadata",
+      "latency_ms": 3.597,
+      "pss_bytes": 266139,
+      "resident_bytes": 266139
+    },
+    {
+      "alternatives": [
+        {
+          "kind": "compressed",
+          "latency_ms": 92.457,
+          "pss_bytes": 11804940,
+          "resident_bytes": 11804940
+        }
+      ],
+      "id": "session.transcript.messages",
+      "latency_ms": 204.37,
+      "pss_bytes": 33728400,
+      "resident_bytes": 33728400
+    },
+    {
+      "alternatives": [
+        {
+          "kind": "compressed",
+          "latency_ms": 39.162,
+          "pss_bytes": 3832394,
+          "resident_bytes": 3832394
+        }
+      ],
+      "id": "session.transcript.tool_events",
+      "latency_ms": 59.486,
+      "pss_bytes": 9580986,
+      "resident_bytes": 9580986
+    },
+    {
+      "alternatives": [],
+      "id": "terminal.line_index",
+      "latency_ms": 21.162,
+      "pss_bytes": 3193662,
+      "resident_bytes": 3193662
+    },
+    {
+      "alternatives": [],
+      "id": "terminal.render.lines",
+      "latency_ms": 91.423,
+      "pss_bytes": 14903757,
+      "resident_bytes": 14903757
+    },
+    {
+      "alternatives": [
+        {
+          "kind": "compressed",
+          "latency_ms": 59.518,
+          "pss_bytes": 5535681,
+          "resident_bytes": 5535681
+        }
+      ],
+      "id": "terminal.scrollback.visible",
+      "latency_ms": 85.035,
+      "pss_bytes": 13839202,
+      "resident_bytes": 13839202
+    },
+    {
+      "alternatives": [
+        {
+          "kind": "compressed",
+          "latency_ms": 12.0,
+          "pss_bytes": 1916197,
+          "resident_bytes": 1916197
+        }
+      ],
+      "id": "terminal.viewport.current",
+      "latency_ms": 27.549,
+      "pss_bytes": 4258216,
+      "resident_bytes": 4258216
+    },
+    {
+      "alternatives": [
+        {
+          "kind": "compressed",
+          "latency_ms": 2.5,
+          "pss_bytes": 1330692,
+          "resident_bytes": 1330692
+        }
+      ],
+      "id": "turn.parser_scratch",
+      "latency_ms": 17.968,
+      "pss_bytes": 2661385,
+      "resident_bytes": 2661385
+    },
+    {
+      "alternatives": [
+        {
+          "kind": "compressed",
+          "latency_ms": 2.0,
+          "pss_bytes": 798416,
+          "resident_bytes": 798416
+        }
+      ],
+      "id": "turn.working_buffer",
+      "latency_ms": 11.581,
+      "pss_bytes": 1596831,
+      "resident_bytes": 1596831
+    }
+  ],
+  "schema": "ozma.claude_bench.acquire.ownership.measurements/1",
+  "stale": false
+}

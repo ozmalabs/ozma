@@ -1,0 +1,22 @@
+{
+  "name": "ozma-discord-channel-bench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "R4-R9 owned-host experiments: deterministic synthetic Discord-like corpus + baseline vs optimized ES-module hosts on Node 20.5.1 and Bun 1.5.0",
+  "engines": {
+    "node": ">=20.5.1"
+  },
+  "scripts": {
+    "corpus": "node src/corpus/gen_corpus.mjs",
+    "verify": "node src/verify.mjs",
+    "run:node:baseline": "node --expose-gc src/run_host.mjs --host baseline --runtime node",
+    "run:node:optimized": "node --expose-gc src/run_host.mjs --host optimized --runtime node",
+    "run:bun:baseline": "/tmp/opencode/ozma-bun/node_modules/@oven/bun-linux-x64/bin/bun --expose-gc src/run_host.mjs --host baseline --runtime bun",
+    "run:bun:optimized": "/tmp/opencode/ozma-bun/node_modules/@oven/bun-linux-x64/bin/bun --expose-gc src/run_host.mjs --host optimized --runtime bun",
+    "report": "node src/make_report.mjs",
+    "test": "node tests/run_tests.mjs",
+    "lint": "node tools/lint.mjs",
+    "repro": "bash repro.sh"
+  }
+}
