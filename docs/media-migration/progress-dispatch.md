@@ -115,9 +115,11 @@ The edge rejects anonymous and write-only requests. The worker requires the
 bound viewer's JWT identity and checks the ready session, expiry, package path,
 original offer payload, catalog revision and exact playback grant. It walks
 the three allowed asset paths from the verified `hls-packages` grant using
-directory descriptors and `O_NOFOLLOW`. Each response must match the SHA-256
-digest recorded during private fixture setup. The worker checks authorization
-and storage evidence again after reading, before releasing any bytes.
+directory descriptors and `O_NOFOLLOW`. Each 16 KiB block (including a shorter
+final block) must match its SHA-256 digest from private fixture setup. The
+worker checks file identity, authorization and all four storage grants before
+and after each read. The worker checks that the JWT header, cookie and forged
+carrier were stripped. The client checks for credentials in headers and bytes.
 
 The retired generation returns 503. The replacement serves the same package
 with the original viewer JWT. Restoring the previous HLS epoch causes 503;
@@ -125,10 +127,29 @@ revoking the grant causes 404 on all three assets. The test also denies a
 different viewer, an expired session, unexpected paths and a same-length
 segment substitution. Repairing the fixture restores delivery.
 
-This test buffers one asset at a time, capped at 32 KiB. It does not cover
-large or multi-block streaming, revocation after response transmission starts,
-range requests, arbitrary packages or source provenance. The compatibility
-stream routes and production registration are unchanged.
+FFmpeg generates a TS segment spanning at least five blocks. Playlists fit in
+one block. The segment uses `ResponseBody::Stream` across the actual Unix
+transport with a one-block producer channel and a two-frame Host window.
+The producer reserves capacity before reading the next block. The first block
+is checked before returning 200. The client buffers the complete success case
+for byte comparison; the worker never loads the entire segment.
+
+`revoke_and_disconnect_after_first_block` uses a private Unix socket to hold
+the producer until the TCP client has received exactly the first block. After
+grant revocation the stream ends short of its declared length with no second
+block, and a new GET returns 404. The test separately disconnects the TCP
+consumer, checks that the producer finishes within the deadline and verifies a
+fresh transfer. The Host can acknowledge discarded frames, so a TCP disconnect
+may still drain the bounded segment. A separate channel test drops the response
+receiver while the producer is backpressured and checks that no further read
+occurs. During retirement the worker explicitly signals and joins its producers
+before returning from drain. The test requires a shutdown acknowledgement over
+the private socket and a truncated TCP response, followed by a 503 on the old
+generation.
+
+The fixture caps segments at 1 MiB. Range requests, arbitrary packages and
+source provenance remain outside this test. The compatibility stream routes
+and production registration are unchanged.
 
 ## Playback owner sessions across the same handoff
 

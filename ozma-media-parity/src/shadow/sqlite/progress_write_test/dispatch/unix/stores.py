@@ -26,7 +26,7 @@ package = root / 'hls' / session
 variant = package / '240p'
 variant.mkdir(parents=True)
 subprocess.run([
-    'ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=size=320x240:rate=10',
+    'ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30',
     '-t', '1', '-threads', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-f', 'hls',
     '-hls_playlist_type', 'vod', '-hls_flags', 'independent_segments',
     '-hls_segment_filename', 'segment_%05d.ts', 'index.m3u8',
@@ -34,10 +34,16 @@ subprocess.run([
 (package / 'master.m3u8').write_text('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000\n240p/index.m3u8\n')
 size = sum(p.stat().st_size for p in package.rglob('*') if p.is_file())
 assert len(inspect_published_hls_vod(package, expected_total_bytes=size)) == 1
-(root / 'private/hls-digests.json').write_text(json.dumps({
-    p.relative_to(package).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-    for p in package.rglob('*') if p.is_file()
-}))
+block = 16 * 1024
+assert 4 * block < (variant / 'segment_00000.ts').stat().st_size <= 1024 * 1024
+pins = {}
+for path in package.rglob('*'):
+    if path.is_file():
+        with path.open('rb') as asset:
+            pins[path.relative_to(package).as_posix()] = [
+                hashlib.sha256(chunk).hexdigest() for chunk in iter(lambda: asset.read(block), b'')
+            ]
+(root / 'private/hls-digests.json').write_text(json.dumps(pins))
 with sqlite3.connect('file:index/native.sqlite?mode=rw', uri=True) as db:
     updated = db.execute("UPDATE media_hls_sessions SET package_root=?,total_bytes=?,reserved_bytes=? "
                          "WHERE session_id=? AND state='ready'", (str(package), size, size, session))

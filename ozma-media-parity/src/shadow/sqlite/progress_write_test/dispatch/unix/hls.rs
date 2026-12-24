@@ -5,7 +5,11 @@ use super::{
     *,
 };
 use crate::shadow::{grant_allows_playback, placement_source_grant_is_active, ShadowViewerBinding};
+use axum::body::Bytes;
+use ozma_capability::capability::ResponseBody;
 use rusqlite::OptionalExtension;
+use tokio::sync::mpsc;
+mod streaming;
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -21,6 +25,53 @@ const ASSET: &str = "HLS asset is unavailable";
 const MISSING: &str = "HLS session is unavailable";
 const GRANT: &str = "HLS playback grant is unavailable";
 const STORAGE: &str = "storage unavailable";
+const BLOCK: usize = 16 * 1024;
+
+#[derive(Clone, Default)]
+pub(super) struct Streams {
+    stopping: tokio::sync::watch::Sender<bool>,
+    tasks: Arc<Mutex<tokio::task::JoinSet<()>>>,
+}
+
+impl Streams {
+    pub(super) async fn stop(&self) {
+        self.stopping.send_replace(true);
+        let mut tasks = std::mem::take(&mut *self.tasks.lock().unwrap());
+        while let Some(result) = tasks.join_next().await {
+            result.unwrap();
+        }
+    }
+
+    fn start(&self, transfer: Transfer, tx: mpsc::Sender<Bytes>) {
+        let mut tasks = self.tasks.lock().unwrap();
+        while let Some(result) = tasks.try_join_next() {
+            result.unwrap();
+        }
+        if !*self.stopping.borrow() {
+            tasks.spawn(transfer.pump(tx, self.stopping.subscribe()));
+        }
+    }
+}
+
+pub(super) fn contained(bytes: &[u8], token: Option<&str>) {
+    for secret in [
+        "forged-carrier",
+        "Bearer ",
+        "private-cookie",
+        "lease_token",
+        "token_digest",
+    ]
+    .into_iter()
+    .chain(token)
+    {
+        assert!(
+            !bytes
+                .windows(secret.len())
+                .any(|part| part == secret.as_bytes()),
+            "credential in HLS response"
+        );
+    }
+}
 
 fn authorize(root: &Path) -> rusqlite::Result<Result<(), &'static str>> {
     let mut db = stores::read(&root.join("index/native.sqlite"))?;
@@ -79,7 +130,7 @@ fn authorize(root: &Path) -> rusqlite::Result<Result<(), &'static str>> {
 
 // Open each allowlisted component relative to the preceding directory fd.
 // The Unix harness already requires Linux /proc for the registry boot ID.
-fn asset_bytes(root: &Path, cx: &Cx, asset: &str) -> Option<Vec<u8>> {
+fn open_asset(cx: &Cx, asset: &str) -> Option<File> {
     let leased = cx
         .core
         .leases()
@@ -107,19 +158,117 @@ fn asset_bytes(root: &Path, cx: &Cx, asset: &str) -> Option<Vec<u8>> {
         }
     }
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.nlink() != 1 || !(1..=32768).contains(&meta.len()) {
+    if !meta.is_file() || meta.nlink() != 1 || !(1..=1024 * 1024).contains(&meta.len()) {
         return None;
     }
-    let mut bytes = Vec::new();
-    file.take(meta.len() + 1).read_to_end(&mut bytes).ok()?;
-    let pins: Value =
-        serde_json::from_slice(&fs::read(root.join("private/hls-digests.json")).ok()?).ok()?;
-    (bytes.len() as u64 == meta.len() && pins[asset] == format!("{:x}", Sha256::digest(&bytes)))
-        .then_some(bytes)
+    Some(file)
+}
+
+struct Transfer {
+    worker: Writer,
+    cx: Cx,
+    asset: String,
+    file: File,
+    stamp: fs::Metadata,
+    pins: Vec<String>,
+    offset: usize,
+}
+
+impl Transfer {
+    fn open(worker: &Writer, cx: &Cx, asset: &str) -> Option<Self> {
+        let file = open_asset(cx, asset)?;
+        let stamp = file.metadata().ok()?;
+        let mut all: Value =
+            serde_json::from_slice(&fs::read(worker.root.join("private/hls-digests.json")).ok()?)
+                .ok()?;
+        let pins: Vec<String> = serde_json::from_value(all[asset].take()).ok()?;
+        if pins.len() != (stamp.len() as usize).div_ceil(BLOCK) {
+            return None;
+        }
+        Some(Self {
+            worker: worker.clone(),
+            cx: cx.clone(),
+            asset: asset.into(),
+            file,
+            stamp,
+            pins,
+            offset: 0,
+        })
+    }
+
+    fn check(&self) -> Result<(), &'static str> {
+        self.worker.verified(&self.cx).map_err(|_| STORAGE)?;
+        authorize(&self.worker.root).map_err(|_| STORAGE)??;
+        let current = open_asset(&self.cx, &self.asset)
+            .ok_or(ASSET)?
+            .metadata()
+            .map_err(|_| ASSET)?;
+        let stamp = |m: &fs::Metadata| (m.dev(), m.ino(), m.len(), m.ctime(), m.ctime_nsec());
+        if stamp(&current) != stamp(&self.stamp) {
+            return Err(ASSET);
+        }
+        Ok(())
+    }
+
+    fn next(&mut self) -> Result<Bytes, &'static str> {
+        self.check()?;
+        let mut block = vec![0; BLOCK.min(self.stamp.len() as usize - self.offset)];
+        self.file.read_exact(&mut block).map_err(|_| ASSET)?;
+        if self.pins[self.offset / BLOCK] != format!("{:x}", Sha256::digest(&block)) {
+            return Err(ASSET);
+        }
+        self.check()?;
+        self.offset += block.len();
+        Ok(block.into())
+    }
+
+    async fn pump(mut self, tx: mpsc::Sender<Bytes>, mut stop: tokio::sync::watch::Receiver<bool>) {
+        let mut barrier = streaming::barrier(&self.worker.root).await;
+        let outcome = tokio::select! {
+            biased;
+            _ = stop.changed() => b's',
+            _ = tx.closed() => b'c',
+            result = async {
+                if let Some(socket) = &mut barrier {
+                    use tokio::io::AsyncReadExt;
+                    assert_eq!(timeout(LIMIT, socket.read_u8()).await.unwrap().unwrap(), 1);
+                }
+                pump_blocks(&tx, || {
+                    if self.offset == self.stamp.len() as usize { return Ok(None); }
+                    self.next().map(Some)
+                }).await
+            } => result,
+        };
+        drop(tx);
+        drop(self);
+        if let Some(socket) = barrier.as_mut() {
+            use tokio::io::AsyncWriteExt;
+            socket.write_u8(outcome).await.unwrap();
+        }
+    }
+}
+
+async fn pump_blocks(
+    tx: &mpsc::Sender<Bytes>,
+    mut next: impl FnMut() -> Result<Option<Bytes>, &'static str>,
+) -> u8 {
+    while let Ok(permit) = tx.reserve().await {
+        match next() {
+            Ok(Some(block)) => permit.send(block),
+            Ok(None) => return b'd',
+            Err(_) => return b'r',
+        }
+    }
+    b'c'
 }
 
 pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResponse {
     let auth = authenticated(&request);
+    assert!(request.header("cookie").is_none());
+    assert!(request
+        .headers
+        .iter()
+        .all(|(_, v)| !v.contains("Bearer ") && !v.contains("forged-carrier")));
     let error = |status, message: &str| HttpResponse::json(status, &json!({"detail":message}));
     if auth.auth_method != "jwt"
         || auth.principal_kind != "user"
@@ -144,27 +293,28 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     if !ASSETS.contains(&asset) {
         return error(404, ASSET);
     }
-    let check = || {
-        worker.verified(cx).map_err(|_| STORAGE)?;
-        authorize(&worker.root).map_err(|_| STORAGE)?
-    };
-    let denied = |detail| error(if detail == STORAGE { 503 } else { 404 }, detail);
-    if let Err(detail) = check() {
-        return denied(detail);
-    }
-    let Some(bytes) = asset_bytes(&worker.root, cx, asset) else {
+    let Some(mut transfer) = Transfer::open(worker, cx, asset) else {
         return error(404, ASSET);
     };
-    if let Err(detail) = check() {
-        return denied(detail);
-    }
-    let mime = if asset.ends_with(".ts") {
-        "video/mp2t"
-    } else {
-        "application/vnd.apple.mpegurl"
+    let length = transfer.stamp.len() as usize;
+    let first = match transfer.next() {
+        Ok(bytes) => bytes,
+        Err(detail) => return error(if detail == STORAGE { 503 } else { 404 }, detail),
     };
-    HttpResponse::new(200, bytes)
-        .header("content-type", mime)
+    let response = if asset.ends_with(".ts") {
+        let (tx, rx) = mpsc::channel(1);
+        tx.try_send(first).unwrap();
+        let mut reply = HttpResponse::new(200, Bytes::new()).header("content-type", "video/mp2t");
+        reply.body = ResponseBody::Stream(rx);
+        worker.streams.start(transfer, tx);
+        reply
+    } else if first.len() == length {
+        HttpResponse::new(200, first).header("content-type", "application/vnd.apple.mpegurl")
+    } else {
+        return error(404, ASSET);
+    };
+    response
+        .header("content-length", &length.to_string())
         .header("cache-control", "private, no-store")
         .header("x-content-type-options", "nosniff")
 }

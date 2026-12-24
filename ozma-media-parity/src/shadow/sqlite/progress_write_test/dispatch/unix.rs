@@ -77,8 +77,10 @@ async fn exchange(
         let request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Ozma-Legacy-Credential-Authorization: Bearer forged-carrier\r\n{auth}Content-Length: {}\r\n\r\n{raw}",router.addr,raw.len());
         socket.write_all(request.as_bytes()).await.unwrap();
         let mut bytes = Vec::new();
-        socket.take(65537).read_to_end(&mut bytes).await.unwrap();
-        assert!(bytes.len() <= 65536);
+        let limit = if path.starts_with(HLS) { 1024*1024 + 8192 } else { 65536 };
+        socket.take(limit+1).read_to_end(&mut bytes).await.unwrap();
+        assert!(bytes.len() as u64 <= limit);
+        if path.starts_with(HLS) { hls::contained(&bytes, token); }
         let end = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
         let headers = std::str::from_utf8(&bytes[..end]).unwrap();
         let status = headers.split_whitespace().nth(1).unwrap().parse::<u16>().unwrap();
@@ -116,7 +118,9 @@ fn evidence(root: &Path) -> StorageEvidence {
     .unwrap()
 }
 
+#[derive(Clone)]
 struct Writer {
+    streams: hls::Streams,
     registry: std::sync::OnceLock<crate::playback_writer::Writer>,
     root: PathBuf,
     manifest: Arc<Manifest>,
@@ -159,6 +163,9 @@ impl Writer {
 #[async_trait]
 impl Capability for Writer {
     async fn lifecycle(&self, phase: Phase, cx: &Cx) -> Result<Option<String>, HandlerError> {
+        if matches!(phase, Phase::Drain | Phase::Unregister) {
+            self.streams.stop().await;
+        }
         if matches!(phase, Phase::Register | Phase::Health | Phase::Serve) {
             self.verified(cx)?;
         }
@@ -230,6 +237,7 @@ async fn worker() {
     let generation = generation.parse().unwrap();
     let manifest = Arc::new(signed(true).0.manifest);
     let writer = Arc::new(Writer {
+        streams: hls::Streams::default(),
         registry: std::sync::OnceLock::new(),
         root: env::current_dir().unwrap(),
         manifest: manifest.clone(),
@@ -417,6 +425,7 @@ impl Generation {
         let table = LeaseTable::new();
         let mut config = HostConfig::new(legacy::media_abi16_descriptor());
         config.connect_timeout = LIMIT;
+        config.stream_window = 2;
         config.leases = Arc::new(DurableStorageLeases::new(
             table.clone(),
             evidence(root),
