@@ -73,12 +73,21 @@ fn config(minor: u32) -> HostConfig {
     c
 }
 
-fn call(method: Method, path: &str, query: &str, headers: &[(&str, &str)], request_id: Option<&str>) -> HttpCall {
+fn call(
+    method: Method,
+    path: &str,
+    query: &str,
+    headers: &[(&str, &str)],
+    request_id: Option<&str>,
+) -> HttpCall {
     HttpCall {
         method,
         path: path.into(),
         query: query.into(),
-        headers: headers.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect(),
+        headers: headers
+            .iter()
+            .map(|(n, v)| (n.to_string(), v.to_string()))
+            .collect(),
         body: CallBody::Empty,
         content_length: None,
         auth: None,
@@ -136,7 +145,10 @@ async fn in_process_host_worker_roundtrip_ordered_credentials() {
     let cap = Arc::new(Echo::default());
     host.attach_in_process(&ticket, cap.clone());
     host.activate(&ticket).await.unwrap();
-    assert_eq!(host.negotiated_minor("jellyfin", ticket.generation), Some(6));
+    assert_eq!(
+        host.negotiated_minor("jellyfin", ticket.generation),
+        Some(6)
+    );
 
     let outcome = host
         .http(call(
@@ -209,7 +221,10 @@ async fn older_abi_stays_wire_identical_with_first_alias_only() {
     let ticket = host.admit(&signed(jellyfin_manifest(2))).unwrap();
     host.attach_in_process(&ticket, Arc::new(Echo::default()));
     host.activate(&ticket).await.unwrap();
-    assert_eq!(host.negotiated_minor("jellyfin", ticket.generation), Some(5));
+    assert_eq!(
+        host.negotiated_minor("jellyfin", ticket.generation),
+        Some(5)
+    );
 
     let v = body_json(
         host.http(call(
@@ -252,14 +267,20 @@ async fn older_abi_stays_wire_identical_with_first_alias_only() {
     // (core minor, peer offer cap, expect credentials array): ABI 1.5 wire
     // behavior is unchanged both on a 1.5 core and against a 1.5 peer of a
     // 1.6 core; only a 1.6 core with a 1.6 peer negotiates 1.6.
-    for (core_minor, peer_minor, expect_array) in [(5u32, 5u32, false), (6u32, 5u32, false), (6u32, 6u32, true)] {
+    for (core_minor, peer_minor, expect_array) in
+        [(5u32, 5u32, false), (6u32, 5u32, false), (6u32, 6u32, true)]
+    {
         let mut c = HostConfig::new(core_at(core_minor));
         c.route_policy = pol.clone();
         let host = host_with(c, Arc::new(ozma_capability::host::NoCoreService));
         let t = host.admit(&signed(m.clone())).unwrap();
         host.attach_in_process_at(&t, Arc::new(Echo::default()), peer_minor);
         host.activate(&t).await.unwrap();
-        assert_eq!(host.negotiated_minor("single", t.generation), Some(peer_minor), "core {core_minor} peer {peer_minor}");
+        assert_eq!(
+            host.negotiated_minor("single", t.generation),
+            Some(peer_minor),
+            "core {core_minor} peer {peer_minor}"
+        );
         let v = body_json(
             host.http(call(
                 Method::Post,
@@ -272,11 +293,18 @@ async fn older_abi_stays_wire_identical_with_first_alias_only() {
         )
         .await;
         assert_eq!(v["context"]["credential"]["value"], "otp-1");
-        assert_eq!(v["context"].get("credentials").is_some(), expect_array, "{v}");
+        assert_eq!(
+            v["context"].get("credentials").is_some(),
+            expect_array,
+            "{v}"
+        );
         if expect_array {
             assert_eq!(v["context"]["credentials"][0], v["context"]["credential"]);
         }
-        assert_eq!(v["context"]["credentials"].as_array().map(Vec::len), expect_array.then_some(1));
+        assert_eq!(
+            v["context"]["credentials"].as_array().map(Vec::len),
+            expect_array.then_some(1)
+        );
     }
 }
 
@@ -304,15 +332,29 @@ fn edge_credentials_strips_all_sources_and_handles_malformed() {
         ("Authorization".into(), "Basic not-bearer".into()),
         ("x-unrelated".into(), "kept".into()),
     ];
-    let (creds, out_headers, out_query) = edge_credentials(&route, &headers, "api_key=&x=1&fallback=%E2%9C%93");
+    let (creds, out_headers, out_query) =
+        edge_credentials(&route, &headers, "api_key=&x=1&fallback=%E2%9C%93");
     assert_eq!(
         creds,
         vec![
-            Credential { kind: "jellyfin_stream".into(), in_: CredentialIn::Header, name: "x-emby-token".into(), value: "valid-header".into() },
-            Credential { kind: "jellyfin_stream".into(), in_: CredentialIn::Query, name: "fallback".into(), value: "✓".into() }
+            Credential {
+                kind: "jellyfin_stream".into(),
+                in_: CredentialIn::Header,
+                name: "x-emby-token".into(),
+                value: "valid-header".into()
+            },
+            Credential {
+                kind: "jellyfin_stream".into(),
+                in_: CredentialIn::Query,
+                name: "fallback".into(),
+                value: "✓".into()
+            }
         ]
     );
-    assert_eq!(out_headers, vec![("x-unrelated".to_string(), "kept".to_string())]);
+    assert_eq!(
+        out_headers,
+        vec![("x-unrelated".to_string(), "kept".to_string())]
+    );
     assert_eq!(out_query, "x=1");
 
     // Repeated values for one source contribute only the first matching
@@ -332,7 +374,11 @@ fn parse_route_manifest() -> ozma_capability::manifest::Manifest {
     signed(jellyfin_manifest(6)).manifest
 }
 
-fn inbound_label(manifest: &ozma_capability::manifest::Manifest, context: Value, minor: u32) -> String {
+fn inbound_label(
+    manifest: &ozma_capability::manifest::Manifest,
+    context: Value,
+    minor: u32,
+) -> String {
     let env = json!({
         "protocol_version": 1,
         "request_id": "http-r9",
@@ -347,9 +393,16 @@ fn inbound_label(manifest: &ozma_capability::manifest::Manifest, context: Value,
             "context": context
         }
     });
-    match check_core_request(env.to_string().as_bytes(), manifest, &Rules::default(), minor) {
+    match check_core_request(
+        env.to_string().as_bytes(),
+        manifest,
+        &Rules::default(),
+        minor,
+    ) {
         Ok(_) => "ok".into(),
-        Err(CapabilityFrameError::Refuse(_, f)) => ozma_capability::fault::fault_name(f.fault).into(),
+        Err(CapabilityFrameError::Refuse(_, f)) => {
+            ozma_capability::fault::fault_name(f.fault).into()
+        }
         Err(CapabilityFrameError::Close(m)) => panic!("closed: {m}"),
         Err(CapabilityFrameError::NotARequest) => panic!("not a request"),
     }
@@ -366,10 +419,16 @@ fn strict_credential_list_recheck() {
     // Without the plural list, a multi-source route is invalid on 1.6 but
     // keeps its ABI 1.2 behavior below 1.6.
     let singular = json!({"credential": expected_credentials()[0]});
-    assert_eq!(inbound_label(&manifest, singular.clone(), 6), "invalid_request");
+    assert_eq!(
+        inbound_label(&manifest, singular.clone(), 6),
+        "invalid_request"
+    );
     assert_eq!(inbound_label(&manifest, singular, 5), "ok");
     // A 1.6 list never travels on an older connection.
-    assert_eq!(inbound_label(&manifest, valid.clone(), 5), "invalid_request");
+    assert_eq!(
+        inbound_label(&manifest, valid.clone(), 5),
+        "invalid_request"
+    );
 
     let entries = expected_credentials();
     // Draft reference explicitly accepts a singular-only context on ABI 1.6
@@ -389,10 +448,17 @@ fn strict_credential_list_recheck() {
         "draft reference permits singular-only context for a single-source route on ABI 1.6"
     );
     assert_eq!(
-        inbound_label(&single, json!({"credential": entries[0], "credentials": [entries[0]]}), 6),
+        inbound_label(
+            &single,
+            json!({"credential": entries[0], "credentials": [entries[0]]}),
+            6
+        ),
         "ok"
     );
-    assert_eq!(inbound_label(&single, json!({"credentials": [entries[0]]}), 6), "invalid_request");
+    assert_eq!(
+        inbound_label(&single, json!({"credentials": [entries[0]]}), 6),
+        "invalid_request"
+    );
     let invalid = vec![
         json!({"credential": entries[0], "credentials": [entries[2], entries[0]]}),
         json!({"credential": entries[0], "credentials": [entries[0], entries[0]]}),
@@ -411,10 +477,14 @@ fn strict_credential_list_recheck() {
         json!({"credential": entries[0], "credentials": [
             entries[0].clone(),
             {"kind": "jellyfin_stream", "in": "header", "name": "x-emby-token", "value": "valid-header", "extra": true}
-        ]})
+        ]}),
     ];
     for ctx in invalid {
-        assert_eq!(inbound_label(&manifest, ctx.clone(), 6), "invalid_request", "{ctx}");
+        assert_eq!(
+            inbound_label(&manifest, ctx.clone(), 6),
+            "invalid_request",
+            "{ctx}"
+        );
     }
 
     // Credential fields on a route that declares none.
@@ -455,32 +525,84 @@ fn manifest_source_validation_is_strict() {
             "manifest": m,
             "signatures": [{"algorithm": "ed25519", "key_id": "k", "signature": "00"}]
         }))
-        .and_then(|d| ozma_capability::manifest::validate_rules(&d.manifest, &ozma_capability::routes::TemplateMatcher).map(|_| d))
+        .and_then(|d| {
+            ozma_capability::manifest::validate_rules(
+                &d.manifest,
+                &ozma_capability::routes::TemplateMatcher,
+            )
+            .map(|_| d)
+        })
         .unwrap_err();
         assert_eq!(err.is_schema(), schema, "{err}");
         assert!(err.to_string().contains(reason), "{err} vs {reason}");
     }
-    rejected(route(json!({"kind": "jellyfin_stream", "sources": []})), true, "credential sources");
-    rejected(route(json!({"kind": "jellyfin_stream", "sources": [
-        {"in": "header", "name": "a"}, {"in": "header", "name": "b"},
-        {"in": "header", "name": "c"}, {"in": "header", "name": "d"}, {"in": "header", "name": "e"}
-    ]})), true, "credential sources");
-    rejected(route(json!({"kind": "jellyfin_stream", "sources": [{"in": "query", "name": "api_key", "scheme": "bearer"}]})), true, "scheme is for header sources");
-    rejected(route(json!({"kind": "jellyfin_stream", "sources": [
-        {"in": "header", "name": "x-token"}, {"in": "header", "name": "x-token"}
-    ]})), false, "is repeated");
-    rejected(route(json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "X-Token"}]})), false, "must be lowercase");
-    rejected(route(json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "cookie"}]})), false, "is not a credential source");
-    rejected(route(json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "ozma-token"}]})), false, "is not a credential source");
-    rejected(route(json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "bad name"}]})), true, "credential source name");
-    rejected(route(json!({"kind": "Bad", "sources": [{"in": "header", "name": "x-token"}]})), true, "credential kind");
+    rejected(
+        route(json!({"kind": "jellyfin_stream", "sources": []})),
+        true,
+        "credential sources",
+    );
+    rejected(
+        route(json!({"kind": "jellyfin_stream", "sources": [
+            {"in": "header", "name": "a"}, {"in": "header", "name": "b"},
+            {"in": "header", "name": "c"}, {"in": "header", "name": "d"}, {"in": "header", "name": "e"}
+        ]})),
+        true,
+        "credential sources",
+    );
+    rejected(
+        route(
+            json!({"kind": "jellyfin_stream", "sources": [{"in": "query", "name": "api_key", "scheme": "bearer"}]}),
+        ),
+        true,
+        "scheme is for header sources",
+    );
+    rejected(
+        route(json!({"kind": "jellyfin_stream", "sources": [
+            {"in": "header", "name": "x-token"}, {"in": "header", "name": "x-token"}
+        ]})),
+        false,
+        "is repeated",
+    );
+    rejected(
+        route(json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "X-Token"}]})),
+        false,
+        "must be lowercase",
+    );
+    rejected(
+        route(json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "cookie"}]})),
+        false,
+        "is not a credential source",
+    );
+    rejected(
+        route(
+            json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "ozma-token"}]}),
+        ),
+        false,
+        "is not a credential source",
+    );
+    rejected(
+        route(
+            json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "bad name"}]}),
+        ),
+        true,
+        "credential source name",
+    );
+    rejected(
+        route(json!({"kind": "Bad", "sources": [{"in": "header", "name": "x-token"}]})),
+        true,
+        "credential kind",
+    );
     let ok = ozma_capability::manifest::ManifestDocument::from_value(json!({
         "schema": "org.ozma.controller-capability/1",
         "manifest": route(json!({"kind": "jellyfin_stream", "sources": [{"in": "header", "name": "x-ok"}]})),
         "signatures": [{"algorithm": "ed25519", "key_id": "k", "signature": "00"}]
     }))
     .unwrap();
-    ozma_capability::manifest::validate_rules(&ok.manifest, &ozma_capability::routes::TemplateMatcher).unwrap();
+    ozma_capability::manifest::validate_rules(
+        &ok.manifest,
+        &ozma_capability::routes::TemplateMatcher,
+    )
+    .unwrap();
 
     // `authorization` and the WebSocket `token` query are only credential
     // sources on auth-none routes.
@@ -493,8 +615,14 @@ fn manifest_source_validation_is_strict() {
     let err = ozma_capability::manifest::ManifestDocument::from_value(json!({
         "schema": "org.ozma.controller-capability/1", "manifest": auth_route,
         "signatures": [{"algorithm": "ed25519", "key_id": "k", "signature": "00"}]
-    })).unwrap();
-    let r = ozma_capability::manifest::validate_rules(&err.manifest, &ozma_capability::routes::TemplateMatcher).unwrap_err().to_string();
+    }))
+    .unwrap();
+    let r = ozma_capability::manifest::validate_rules(
+        &err.manifest,
+        &ozma_capability::routes::TemplateMatcher,
+    )
+    .unwrap_err()
+    .to_string();
     assert!(r.contains("only an auth none route"), "{r}");
     let mut ws = minimal("ws");
     ws["contract"] = json!({"major": 1, "minor": 2});
@@ -505,9 +633,15 @@ fn manifest_source_validation_is_strict() {
     let err = ozma_capability::manifest::ManifestDocument::from_value(json!({
         "schema": "org.ozma.controller-capability/1", "manifest": ws,
         "signatures": [{"algorithm": "ed25519", "key_id": "k", "signature": "00"}]
-    })).unwrap();
-    assert!(ozma_capability::manifest::validate_rules(&err.manifest, &ozma_capability::routes::TemplateMatcher)
-        .unwrap_err().to_string().contains("?token="));
+    }))
+    .unwrap();
+    assert!(ozma_capability::manifest::validate_rules(
+        &err.manifest,
+        &ozma_capability::routes::TemplateMatcher
+    )
+    .unwrap_err()
+    .to_string()
+    .contains("?token="));
 }
 
 #[test]
@@ -516,17 +650,34 @@ fn redaction_covers_credentials_and_malformed_frames() {
     let frame: Value = serde_json::from_str(text).unwrap();
     let view = log_view(&frame);
     assert_eq!(view["payload"]["context"]["credential"]["value"], REDACTED);
-    for c in view["payload"]["context"]["credentials"].as_array().unwrap() {
+    for c in view["payload"]["context"]["credentials"]
+        .as_array()
+        .unwrap()
+    {
         assert_eq!(c["value"], REDACTED);
     }
-    assert_eq!(view["payload"]["context"]["credential"]["kind"], "jellyfin_stream");
-    assert_eq!(view["payload"]["context"]["credentials"][1]["name"], "x-emby-token");
+    assert_eq!(
+        view["payload"]["context"]["credential"]["kind"],
+        "jellyfin_stream"
+    );
+    assert_eq!(
+        view["payload"]["context"]["credentials"][1]["name"],
+        "x-emby-token"
+    );
     let shown = view.to_string();
     for secret in ["invalid-ticket", "valid-header", "valid-auth"] {
         assert!(!shown.contains(secret), "{shown}");
     }
-    let env = wire::parse_request(&json!(1), "http-r9".into(), Operation::Http, frame["payload"].clone()).unwrap();
-    let Request::Http(p) = &env.request else { panic!() };
+    let env = wire::parse_request(
+        &json!(1),
+        "http-r9".into(),
+        Operation::Http,
+        frame["payload"].clone(),
+    )
+    .unwrap();
+    let Request::Http(p) = &env.request else {
+        panic!()
+    };
     assert_eq!(p.context.credentials.as_ref().unwrap().len(), 3);
     let debug = format!("{:?}", p.context);
     for secret in ["invalid-ticket", "valid-header", "valid-auth"] {
@@ -580,7 +731,13 @@ fn receipt_digest_covers_full_credentials_and_replays_exactly() {
                    "headers": [], "timeout_ms": 30000, "context": ctx})
         };
         let env = json!({"protocol_version": 1, "request_id": "receipt-1", "operation": "http", "payload": payload});
-        wire::parse_request(&json!(1), "receipt-1".into(), Operation::Http, env["payload"].clone()).unwrap()
+        wire::parse_request(
+            &json!(1),
+            "receipt-1".into(),
+            Operation::Http,
+            env["payload"].clone(),
+        )
+        .unwrap()
     };
     let a = frame("valid-auth", false);
     let a_reordered = frame("valid-auth", true);
@@ -588,22 +745,42 @@ fn receipt_digest_covers_full_credentials_and_replays_exactly() {
     assert_eq!(a.digest().v2, a_reordered.digest().v2);
     assert_ne!(a.digest().v2, b.digest().v2);
     // Redaction must not be what the digest hashes.
-    let before = wire::parse_request(&json!(1), "receipt-1".into(), Operation::Http, a.payload.clone()).unwrap();
+    let before = wire::parse_request(
+        &json!(1),
+        "receipt-1".into(),
+        Operation::Http,
+        a.payload.clone(),
+    )
+    .unwrap();
     let mut redacted_payload = a.payload.clone();
     redacted_payload["context"]["credential"]["value"] = json!(REDACTED);
-    for c in redacted_payload["context"]["credentials"].as_array_mut().unwrap() {
+    for c in redacted_payload["context"]["credentials"]
+        .as_array_mut()
+        .unwrap()
+    {
         c["value"] = json!(REDACTED);
     }
-    let redacted_env = wire::parse_request(&json!(1), "receipt-1".into(), Operation::Http, redacted_payload).unwrap();
+    let redacted_env = wire::parse_request(
+        &json!(1),
+        "receipt-1".into(),
+        Operation::Http,
+        redacted_payload,
+    )
+    .unwrap();
     assert_ne!(before.digest().v2, redacted_env.digest().v2);
 
     // Receipts conflict on changed later credential, replay on exact retry.
     let scope = ReceiptScope::Instance("jellyfin".into());
     let mut receipts = Receipts::new(60_000);
-    assert!(matches!(receipts.begin(&scope, "receipt-1", a.digest(), 0), Begin::Run));
+    assert!(matches!(
+        receipts.begin(&scope, "receipt-1", a.digest(), 0),
+        Begin::Run
+    ));
     let result = Ok(json!({"status": 200, "headers": []}));
     receipts.commit(&scope, "receipt-1", a.digest(), result.clone(), 0);
-    assert!(matches!(receipts.begin(&scope, "receipt-1", a_reordered.digest(), 1), Begin::Replay(r) if r == result));
+    assert!(
+        matches!(receipts.begin(&scope, "receipt-1", a_reordered.digest(), 1), Begin::Replay(r) if r == result)
+    );
     assert!(matches!(
         receipts.begin(&scope, "receipt-1", b.digest(), 1),
         Begin::Replay(Err(ref f)) if f.fault == Fault::Conflict
@@ -627,13 +804,15 @@ async fn receipt_replay_and_conflict_end_to_end() {
     host.attach_in_process(&ticket, cap.clone());
     host.activate(&ticket).await.unwrap();
 
-    let retry = || call(
-        Method::Post,
-        "/api/v1/jellyfin/verify",
-        "api_key=invalid-ticket",
-        &[("x-emby-token", "valid-header")],
-        Some("jellyfin-req-1"),
-    );
+    let retry = || {
+        call(
+            Method::Post,
+            "/api/v1/jellyfin/verify",
+            "api_key=invalid-ticket",
+            &[("x-emby-token", "valid-header")],
+            Some("jellyfin-req-1"),
+        )
+    };
     let first = body_json(host.http(retry()).await).await;
     assert_eq!(first["context"]["credentials"].as_array().unwrap().len(), 2);
     assert_eq!(cap.calls.load(Ordering::SeqCst), 1);
@@ -663,9 +842,18 @@ async fn receipt_replay_and_conflict_end_to_end() {
 async fn abi_1_6_negotiation_and_version_gates() {
     assert_eq!(wire::ABI, Abi { major: 1, minor: 6 });
     assert_eq!(ozma_capability::client::CLIENT_MINOR, 6);
-    assert!(ozma_capability::protocol::negotiate(Abi { major: 1, minor: 6 }, Abi { major: 1, minor: 6 }).is_ok());
+    assert!(ozma_capability::protocol::negotiate(
+        Abi { major: 1, minor: 6 },
+        Abi { major: 1, minor: 6 }
+    )
+    .is_ok());
     assert_eq!(
-        ozma_capability::protocol::negotiate(Abi { major: 1, minor: 5 }, Abi { major: 1, minor: 6 }).unwrap_err().fault,
+        ozma_capability::protocol::negotiate(
+            Abi { major: 1, minor: 5 },
+            Abi { major: 1, minor: 6 }
+        )
+        .unwrap_err()
+        .fault,
         Fault::Unsupported
     );
 
@@ -685,7 +873,10 @@ async fn abi_1_6_negotiation_and_version_gates() {
     struct Gate(Arc<Manifest>);
     impl HelloGate for Gate {
         fn binding(&self, handle: &str) -> Option<Binding> {
-            (handle == "lh-audio-7f3a9c2e").then(|| Binding { capability: "jellyfin".into(), generation: 1 })
+            (handle == "lh-audio-7f3a9c2e").then(|| Binding {
+                capability: "jellyfin".into(),
+                generation: 1,
+            })
         }
         fn manifest(&self, _: &Binding) -> Option<Arc<Manifest>> {
             Some(self.0.clone())
@@ -754,7 +945,10 @@ async fn abi_1_6_negotiation_and_version_gates() {
         timeout_ms: 30_000,
         context: context.clone(),
     });
-    assert_eq!(wire::check_abi(&request, 5).unwrap_err().fault, Fault::InvalidRequest);
+    assert_eq!(
+        wire::check_abi(&request, 5).unwrap_err().fault,
+        Fault::InvalidRequest
+    );
     wire::check_abi(&request, 6).unwrap();
     assert!(context.clone().for_minor(5).credentials.is_none());
     assert!(context.clone().for_minor(5).credential.is_some());
@@ -768,11 +962,22 @@ async fn abi_1_6_negotiation_and_version_gates() {
         name: "api_key".into(),
         value: "invalid-ticket".into(),
     });
-    assert!(check_context_at(&route, &ctx, ozma_capability::scopes::ScopeRule::Hierarchy, Some(5)).is_ok());
+    assert!(check_context_at(
+        &route,
+        &ctx,
+        ozma_capability::scopes::ScopeRule::Hierarchy,
+        Some(5)
+    )
+    .is_ok());
     assert_eq!(
-        check_context_at(&route, &ctx, ozma_capability::scopes::ScopeRule::Hierarchy, Some(6))
-            .unwrap_err()
-            .fault,
+        check_context_at(
+            &route,
+            &ctx,
+            ozma_capability::scopes::ScopeRule::Hierarchy,
+            Some(6)
+        )
+        .unwrap_err()
+        .fault,
         Fault::InvalidRequest
     );
 }

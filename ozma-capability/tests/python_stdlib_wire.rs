@@ -14,14 +14,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ozma_capability::context::REDACTED;
-use ozma_capability::host::{CallBody, HostConfig, HttpCall, HttpOutcome, NoCoreService, ReplyBody};
+use ozma_capability::host::{
+    CallBody, HostConfig, HttpCall, HttpOutcome, NoCoreService, ReplyBody,
+};
 use ozma_capability::manifest::Method;
 use ozma_capability::set::{CoreDescriptor, RoutePolicy};
 use serde_json::{json, Value};
 
 use common::{host_with, init_tracing, minimal, signed};
 
-const WORKER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/python_stdlib_wire_worker.py");
+const WORKER: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/python_stdlib_wire_worker.py"
+);
 const STREAM_PATH: &str = "/Videos/00000000-0000-4000-8000-000000000001/stream";
 
 fn core_at(minor: u32) -> CoreDescriptor {
@@ -69,7 +74,11 @@ fn call() -> HttpCall {
     }
 }
 
-async fn run_python_worker(core_minor: u32, offered_minor: u32, manifest_minor: u32) -> (u32, Value) {
+async fn run_python_worker(
+    core_minor: u32,
+    offered_minor: u32,
+    manifest_minor: u32,
+) -> (u32, Value) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("wire-smoke.sock");
     let mut config = HostConfig::new(core_at(core_minor));
@@ -119,7 +128,10 @@ async fn run_python_worker(core_minor: u32, offered_minor: u32, manifest_minor: 
 
 fn sha256_hex(text: &str) -> String {
     use sha2::Digest;
-    sha2::Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    sha2::Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 #[tokio::test]
@@ -133,7 +145,10 @@ async fn python_stdlib_worker_abi_1_6_ordered_credentials_and_redaction() {
     assert_eq!(context["credential"]["in"], "query");
     assert_eq!(context["credential"]["name"], "api_key");
     assert_eq!(context["credential"]["value"], REDACTED);
-    assert_eq!(context["credential"]["value_sha256"], sha256_hex("invalid-ticket"));
+    assert_eq!(
+        context["credential"]["value_sha256"],
+        sha256_hex("invalid-ticket")
+    );
     let credentials = context["credentials"].as_array().unwrap();
     assert_eq!(credentials.len(), 3);
     for (entry, (location, name, secret)) in credentials.iter().zip([
@@ -147,12 +162,21 @@ async fn python_stdlib_worker_abi_1_6_ordered_credentials_and_redaction() {
         assert_eq!(entry["value"], REDACTED);
         assert_eq!(entry["value_sha256"], sha256_hex(secret));
     }
-    assert_eq!(context["credential"]["value_sha256"], credentials[0]["value_sha256"]);
-    assert_eq!(body["forwarded_headers"], json!([["accept", "application/json"]]));
+    assert_eq!(
+        context["credential"]["value_sha256"],
+        credentials[0]["value_sha256"]
+    );
+    assert_eq!(
+        body["forwarded_headers"],
+        json!([["accept", "application/json"]])
+    );
     assert_eq!(body["forwarded_query"], "mediaSourceId=source-1");
     let serialized = body.to_string();
     for secret in ["invalid-ticket", "valid-header", "valid-auth"] {
-        assert!(!serialized.contains(secret), "python response leaked raw synthetic token: {serialized}");
+        assert!(
+            !serialized.contains(secret),
+            "python response leaked raw synthetic token: {serialized}"
+        );
     }
 }
 
@@ -167,12 +191,24 @@ async fn python_stdlib_worker_abi_1_5_wire_behavior_unchanged() {
     assert_eq!(context["credential"]["in"], "query");
     assert_eq!(context["credential"]["name"], "api_key");
     assert_eq!(context["credential"]["value"], REDACTED);
-    assert_eq!(context["credential"]["value_sha256"], sha256_hex("invalid-ticket"));
-    assert!(context.get("credentials").is_none(), "ABI 1.5 must not carry credentials: {body}");
-    assert_eq!(body["forwarded_headers"], json!([["accept", "application/json"]]));
+    assert_eq!(
+        context["credential"]["value_sha256"],
+        sha256_hex("invalid-ticket")
+    );
+    assert!(
+        context.get("credentials").is_none(),
+        "ABI 1.5 must not carry credentials: {body}"
+    );
+    assert_eq!(
+        body["forwarded_headers"],
+        json!([["accept", "application/json"]])
+    );
     assert_eq!(body["forwarded_query"], "mediaSourceId=source-1");
     let serialized = body.to_string();
     for secret in ["invalid-ticket", "valid-header", "valid-auth"] {
-        assert!(!serialized.contains(secret), "python response leaked raw synthetic token: {serialized}");
+        assert!(
+            !serialized.contains(secret),
+            "python response leaked raw synthetic token: {serialized}"
+        );
     }
 }

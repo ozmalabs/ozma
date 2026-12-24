@@ -30,8 +30,10 @@ fn fixture_path() -> PathBuf {
 
 fn fixture() -> Value {
     let path = fixture_path();
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read vendored fixture {}: {e}", path.display()));
-    serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("parse vendored fixture {}: {e}", path.display()))
+    let bytes = std::fs::read(&path)
+        .unwrap_or_else(|e| panic!("read vendored fixture {}: {e}", path.display()));
+    serde_json::from_slice(&bytes)
+        .unwrap_or_else(|e| panic!("parse vendored fixture {}: {e}", path.display()))
 }
 
 fn env_revision9() -> Option<Value> {
@@ -51,13 +53,19 @@ fn vendored_fixture_attribution_and_optional_env_parity() {
     assert_eq!(attr["spec_sha256"], SPEC_SHA256);
     assert_eq!(attr["pinned_gitlink"], PINNED_GITLINK);
     assert_eq!(attr["vector_section"], "revision_9.credential_context");
-    assert_eq!(doc["revision_9"]["credential_context"]["route"]["id"], "jellyfin-stream");
+    assert_eq!(
+        doc["revision_9"]["credential_context"]["route"]["id"],
+        "jellyfin-stream"
+    );
 
     // Optional parity: an environment pointing at the newer SDK vectors
     // must agree with the vendored sanitized subset. An older checkout
     // without revision_9 is not an error: the vendored fixture still ran.
     if let Some(env_section) = env_revision9() {
-        assert_eq!(env_section, doc["revision_9"]["credential_context"], "OZMA_CAPABILITY_VECTORS revision_9 parity");
+        assert_eq!(
+            env_section, doc["revision_9"]["credential_context"],
+            "OZMA_CAPABILITY_VECTORS revision_9 parity"
+        );
     }
 }
 
@@ -85,7 +93,9 @@ fn inbound_label(
         minor,
     ) {
         Ok(_) => "ok".into(),
-        Err(CapabilityFrameError::Refuse(_, f)) => ozma_capability::fault::fault_name(f.fault).into(),
+        Err(CapabilityFrameError::Refuse(_, f)) => {
+            ozma_capability::fault::fault_name(f.fault).into()
+        }
         Err(CapabilityFrameError::Close(m)) => panic!("closed: {m}"),
         Err(CapabilityFrameError::NotARequest) => panic!("not a request"),
     }
@@ -105,15 +115,38 @@ fn credential_context_r9() {
 
     let mut ran = 0;
     for case in spec["cases"].as_array().unwrap() {
-        let headers: Vec<(String, String)> = serde_json::from_value(case["headers"].clone()).unwrap();
+        let headers: Vec<(String, String)> =
+            serde_json::from_value(case["headers"].clone()).unwrap();
         let (creds, out_headers, out_query) =
             edge_credentials(&route, &headers, case["query"].as_str().unwrap());
         assert_eq!(json!(creds), case["expect_credentials"], "{}", case["name"]);
-        assert_eq!(json!(out_headers), case["expect_headers"], "{}", case["name"]);
-        assert_eq!(out_query, case["expect_query"].as_str().unwrap(), "{}", case["name"]);
+        assert_eq!(
+            json!(out_headers),
+            case["expect_headers"],
+            "{}",
+            case["name"]
+        );
+        assert_eq!(
+            out_query,
+            case["expect_query"].as_str().unwrap(),
+            "{}",
+            case["name"]
+        );
         // The ABI 1.2 compatibility view stays the first entry.
-        let (first, h2, q2) = ozma_capability::edge_rules::edge_credential(&route, &headers, case["query"].as_str().unwrap());
-        assert_eq!(json!(first), case["expect_credentials"].as_array().unwrap().first().cloned().unwrap_or(Value::Null));
+        let (first, h2, q2) = ozma_capability::edge_rules::edge_credential(
+            &route,
+            &headers,
+            case["query"].as_str().unwrap(),
+        );
+        assert_eq!(
+            json!(first),
+            case["expect_credentials"]
+                .as_array()
+                .unwrap()
+                .first()
+                .cloned()
+                .unwrap_or(Value::Null)
+        );
         assert_eq!(json!(h2), case["expect_headers"]);
         assert_eq!(q2, case["expect_query"].as_str().unwrap());
         ran += 1;
@@ -123,7 +156,8 @@ fn credential_context_r9() {
     let valid: HttpContext = serde_json::from_value(spec["valid_context"].clone()).unwrap();
     assert!(valid.well_formed());
     assert!(check_context_at(&route, &valid, ScopeRule::Hierarchy, Some(6)).is_ok());
-    let singular: HttpContext = serde_json::from_value(json!({"credential": spec["valid_context"]["credential"]})).unwrap();
+    let singular: HttpContext =
+        serde_json::from_value(json!({"credential": spec["valid_context"]["credential"]})).unwrap();
     assert!(check_context_at(&route, &singular, ScopeRule::Hierarchy, Some(5)).is_ok());
     assert!(check_context_at(&route, &singular, ScopeRule::Hierarchy, Some(6)).is_err());
 
@@ -144,35 +178,98 @@ fn credential_context_r9() {
     let single_context: HttpContext = serde_json::from_value(single_value.clone()).unwrap();
     assert!(single_context.well_formed());
     assert!(
-        check_context_at(&single_route, &single_context, ScopeRule::Hierarchy, Some(6)).is_ok(),
+        check_context_at(
+            &single_route,
+            &single_context,
+            ScopeRule::Hierarchy,
+            Some(6)
+        )
+        .is_ok(),
         "draft reference permits singular-only context for a single-source route on ABI 1.6"
     );
-    assert_eq!(inbound_label(&single_manifest, "jellyfin-stream", path, single_value.clone(), 6), "ok");
+    assert_eq!(
+        inbound_label(
+            &single_manifest,
+            "jellyfin-stream",
+            path,
+            single_value.clone(),
+            6
+        ),
+        "ok"
+    );
     let entry = spec["valid_context"]["credential"].clone();
     assert_eq!(
-        inbound_label(&single_manifest, "jellyfin-stream", path, json!({"credential": entry, "credentials": [entry]}), 6),
+        inbound_label(
+            &single_manifest,
+            "jellyfin-stream",
+            path,
+            json!({"credential": entry, "credentials": [entry]}),
+            6
+        ),
         "ok"
     );
     assert_eq!(
-        inbound_label(&single_manifest, "jellyfin-stream", path, json!({"credentials": [entry]}), 6),
+        inbound_label(
+            &single_manifest,
+            "jellyfin-stream",
+            path,
+            json!({"credentials": [entry]}),
+            6
+        ),
         "invalid_request",
         "a credentials list must still match the singular first alias"
     );
 
-    assert_eq!(inbound_label(&manifest, "jellyfin-stream", path, spec["valid_context"].clone(), 6), "ok");
-    assert_eq!(inbound_label(&manifest, "jellyfin-stream", path, spec["valid_context"].clone(), 5), "invalid_request");
     assert_eq!(
-        inbound_label(&manifest, "jellyfin-stream", path, json!({"credential": spec["valid_context"]["credential"]}), 5),
+        inbound_label(
+            &manifest,
+            "jellyfin-stream",
+            path,
+            spec["valid_context"].clone(),
+            6
+        ),
         "ok"
     );
     assert_eq!(
-        inbound_label(&manifest, "jellyfin-stream", path, json!({"credential": spec["valid_context"]["credential"]}), 6),
+        inbound_label(
+            &manifest,
+            "jellyfin-stream",
+            path,
+            spec["valid_context"].clone(),
+            5
+        ),
+        "invalid_request"
+    );
+    assert_eq!(
+        inbound_label(
+            &manifest,
+            "jellyfin-stream",
+            path,
+            json!({"credential": spec["valid_context"]["credential"]}),
+            5
+        ),
+        "ok"
+    );
+    assert_eq!(
+        inbound_label(
+            &manifest,
+            "jellyfin-stream",
+            path,
+            json!({"credential": spec["valid_context"]["credential"]}),
+            6
+        ),
         "invalid_request",
         "a multi-source route needs the full credentials list on ABI 1.6"
     );
     for case in spec["invalid_contexts"].as_array().unwrap() {
         assert_eq!(
-            inbound_label(&manifest, "jellyfin-stream", path, case["context"].clone(), 6),
+            inbound_label(
+                &manifest,
+                "jellyfin-stream",
+                path,
+                case["context"].clone(),
+                6
+            ),
             "invalid_request",
             "{}",
             case["name"]
@@ -183,7 +280,10 @@ fn credential_context_r9() {
     let frame: Value = serde_json::from_str(log["text"].as_str().unwrap()).unwrap();
     let view = log_view(&frame);
     assert_eq!(view["payload"]["context"]["credential"]["value"], REDACTED);
-    for c in view["payload"]["context"]["credentials"].as_array().unwrap() {
+    for c in view["payload"]["context"]["credentials"]
+        .as_array()
+        .unwrap()
+    {
         assert_eq!(c["value"], REDACTED);
     }
     let shown = view.to_string();
@@ -191,8 +291,16 @@ fn credential_context_r9() {
         let secret = secret.as_str().unwrap();
         assert!(!shown.contains(secret), "{secret} leaked in {shown}");
     }
-    let env = wire::parse_request(&json!(1), "http-r9".into(), Operation::Http, frame["payload"].clone()).unwrap();
-    let wire::Request::Http(p) = &env.request else { panic!() };
+    let env = wire::parse_request(
+        &json!(1),
+        "http-r9".into(),
+        Operation::Http,
+        frame["payload"].clone(),
+    )
+    .unwrap();
+    let wire::Request::Http(p) = &env.request else {
+        panic!()
+    };
     for secret in log["secrets"].as_array().unwrap() {
         let secret = secret.as_str().unwrap();
         assert!(!format!("{:?}", p.context).contains(secret));
