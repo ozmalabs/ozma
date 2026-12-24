@@ -59,17 +59,19 @@ own journal, WAL and shared-memory sidecars there. The same process must get
 `EACCES` for writable open, creation, path truncation and unlink in **each**
 of the control root and `foreign/`, using disposable sentinels.
 
-Rust probes the actual `state/jellyfin-compat.sqlite`, `state/controller-jwt.key`,
+Rust probes the actual `state/media-playback.sqlite`, `state/jellyfin-compat.sqlite`, `state/controller-jwt.key`,
 `state/controller-master.key`, `state/media-ticket.key` and every file in the single `hls/` package,
 including the master, variant playlists and segments. For each file it requires
 a successful write-only open before confinement, closes that handle immediately,
 then requires `EACCES` for the same open under Landlock. These opens never
-create, truncate or write. Only then can Rust open the index and report all
-six denial groups with the expected transaction phase. After SIGKILL Python
+create, truncate or write. The registry's WAL, shared-memory and rollback
+journal paths must also deny creation or writable open if present.
+Only then can Rust open the index and report all
+seven denial groups with the expected transaction phase. After SIGKILL Python
 checks the protected files and sentinels for unchanged identity, change time
 and contents and verifies neither attempted creation succeeded. Each passing case
 reports `landlock_denials_verified` and `inherited_fd_refused` as true and
-lists `control`, `foreign`, `compat`, `keys`, `ticket` and `hls` in `landlock_denial_groups`.
+lists `control`, `foreign`, `compat`, `keys`, `ticket`, `hls` and `registry` in `landlock_denial_groups`.
 
 The boundary covers Landlock ABI 3 filesystem write rights for the Rust turn.
 It leaves reads, metadata operations such as chmod, networking and the Python
@@ -78,6 +80,28 @@ all tables in the index, including HLS session metadata. The existing SQL
 and compatibility audits still apply.
 The policy persists until process death; the lock and confirmed SIGKILL
 remain necessary for handoff.
+
+## Shared playback across handoff
+
+Both commands enable the packaged service's optional `--shared-playback` setting
+and verify `OZMA_MEDIA_PLAYBACK_DB` points to `state/media-playback.sqlite`.
+One HTTP client retains the original bearer and lease in memory across the two
+Python processes. It reconnects over loopback without logging in again. Rust
+does no registry SQL. Python checks integrity, exact session rows including the
+token digest and a logical dump across the Rust turn and successor startup.
+
+Service restart preserves a live lease within its 60-second TTL. The successor
+must observe `playing` at sequence 1 and 650 ms, refuse a competing open and a
+duplicate-sequence close with HTTP 409, then accept pause and close at sequences
+2 and 3. Only after close does the client reopen the same owner slot, receiving
+a new session and token and the next generation. A fresh sequence on the old
+session, a close using the old generation on the new session, and a read of the
+old session must all return 409. The replacement stays at sequence 1 and 1000 ms
+with an unchanged registry dump. After its own close, SQLite must show two
+inactive, unexpired sessions: the invalidated original at 900 ms and its
+successor at 1100 ms. These events leave native progress at 1750 ms after
+commit or 500 ms before commit. Each case reports `shared_lease_recovered`,
+`stale_commands_refused` and `replacement_closed`.
 
 ## Transfer and recovery checks
 
@@ -143,7 +167,7 @@ same-user code or hostile mounts. Advisory locks require cooperative owners.
 This checks process death with an open transaction and after SQLite closes.
 SQLite may keep dirty pages in memory; the drill does not force a disk spill,
 compare raw database bytes, or exercise power loss, distributed fencing,
-concurrent writers, sustained traffic, playback leases, multiple real users,
+concurrent writers, sustained traffic, lease expiry, multiple real users,
 full media decoding or a Rust service implementation. Compatibility auditing
 starts after seed shutdown; it counts committed changes to the four tables
 only. Native progress checks use final state and the constrained Rust update.

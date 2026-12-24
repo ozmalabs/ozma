@@ -89,6 +89,7 @@ mod fixture {
             state.join("controller-master.key"),
             state.join("controller-jwt.key"),
             state.join("media-ticket.key"),
+            state.join("media-playback.sqlite"),
         ];
         for path in &paths {
             private(path, false)?;
@@ -191,6 +192,17 @@ mod fixture {
         for path in protected {
             denied(File::options().write(true).open(path))?;
         }
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let path = root.join(format!("state/media-playback.sqlite{suffix}"));
+            match path.symlink_metadata() {
+                Ok(_) => {
+                    private(&path, false)?;
+                    denied(File::options().write(true).open(path))?;
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => denied(File::create_new(path))?,
+                Err(e) => return Err(e.into()),
+            }
+        }
         for dir in [root.to_owned(), root.join("foreign")] {
             private(&dir, true)?;
             let target = dir.join("sentinel");
@@ -265,7 +277,7 @@ mod fixture {
                     == 1,
             )?;
             confine(&root, &index_dir)?;
-            "landlock-denied:control+foreign+compat+keys+ticket+hls "
+            "landlock-denied:control+foreign+compat+keys+ticket+hls+registry "
         } else {
             ""
         };

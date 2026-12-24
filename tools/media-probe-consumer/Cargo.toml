@@ -1,0 +1,15 @@
+[package]
+name = "media-probe-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+ozma-media-probe = { path = "../../ozma-media-probe" }
+chrono = "0.4"
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"

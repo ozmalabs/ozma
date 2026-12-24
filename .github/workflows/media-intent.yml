@@ -6,6 +6,7 @@ name: Media intent
 on:
   pull_request:
     paths:
+      - 'tests/unit/test_media_plan.py'
       - 'scripts/qualify_media_cookie_boundary.py'
       - 'tests/unit/test_media_ticket_authority.py'
       - 'tests/unit/controller/test_media_delivery_listener.py'
@@ -15,6 +16,7 @@ on:
       - 'tests/unit/test_prepare_media_contract.py'
       - 'ozma-controller/src/legacy.rs'
       - 'ozma-controller/tests/media_descriptor.rs'
+      - 'ozma-controller/tests/media_candidate_admission.rs'
       - 'scripts/check_media_cutover.py'
       - 'tests/unit/test_media_cutover.py'
       - 'scripts/qualify_media_cross_owner.py'
@@ -25,6 +27,7 @@ on:
       - 'scripts/review_media_inventory.py'
       - 'tests/unit/test_review_media_inventory.py'
       - 'ozma-media-probe/**'
+      - 'tools/media-probe-consumer/**'
       - 'controller/routing/probe.py'
       - 'controller/routing/ffmpeg_provider.py'
       - 'controller/routing/formats.py'
@@ -66,6 +69,7 @@ on:
   push:
     branches: [main, 'release/**']
     paths:
+      - 'tests/unit/test_media_plan.py'
       - 'scripts/qualify_media_cookie_boundary.py'
       - 'tests/unit/test_media_ticket_authority.py'
       - 'tests/unit/controller/test_media_delivery_listener.py'
@@ -75,6 +79,7 @@ on:
       - 'tests/unit/test_prepare_media_contract.py'
       - 'ozma-controller/src/legacy.rs'
       - 'ozma-controller/tests/media_descriptor.rs'
+      - 'ozma-controller/tests/media_candidate_admission.rs'
       - 'scripts/check_media_cutover.py'
       - 'tests/unit/test_media_cutover.py'
       - 'scripts/qualify_media_cross_owner.py'
@@ -85,6 +90,7 @@ on:
       - 'scripts/review_media_inventory.py'
       - 'tests/unit/test_review_media_inventory.py'
       - 'ozma-media-probe/**'
+      - 'tools/media-probe-consumer/**'
       - 'controller/routing/probe.py'
       - 'controller/routing/ffmpeg_provider.py'
       - 'controller/routing/formats.py'
@@ -175,6 +181,7 @@ jobs:
             . -> target
             ozma-media-parity -> target
             ozma-media-probe -> target
+            tools/media-probe-consumer -> target
             ozma-media-intent/qualification -> target
             ozma-media-intent -> target
             ozma-media-native -> target
@@ -202,6 +209,7 @@ jobs:
       - name: Compare media probe output and run synthetic FFmpeg checks
         run: |
           cargo test --locked --manifest-path ozma-media-probe/Cargo.toml
+          cargo test --locked --manifest-path tools/media-probe-consumer/Cargo.toml
           # Always compare the complete installed inventory against Python.
           # The separate frozen M0 inventory also requires its exact distro build.
           if ffmpeg -version | grep -q '^ffmpeg version 6\.1\.1-3ubuntu5 '; then
@@ -250,6 +258,7 @@ jobs:
           cargo test --locked -p ozma-controller-auth --lib
           cargo test --locked -p ozma-controller --lib
           cargo test --locked -p ozma-controller --test media_descriptor
+          cargo test --locked -p ozma-controller --test media_candidate_admission
           cargo test --locked -p ozma-controller --test media_credential_edge
           cargo test --locked -p ozma-controller --test media_credential_edge -- \
             --ignored --exact live_jellyfin_stream_credentials_through_controller_edge
@@ -263,6 +272,7 @@ jobs:
             tests/unit/test_prepare_media_contract.py \
             tests/unit/controller/test_media_delivery_listener.py \
             tests/unit/test_media_cutover.py \
+            tests/unit/test_media_plan.py \
             tests/unit/test_review_media_inventory.py \
             tests/unit/test_media_loaded_rollback.py \
             tests/unit/test_packaged_media_owner.py \

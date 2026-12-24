@@ -24,7 +24,8 @@ from urllib.parse import parse_qs, urlsplit
 DEFAULT_HELPER = (Path(__file__).resolve().parents[1] /
                   'ozma-media-parity/target/debug/cross_owner_fixture')
 COMMITTED_AT = '2030-01-02T03:04:05+00:00'
-DENIAL_GROUPS = ('control', 'foreign', 'compat', 'keys', 'ticket', 'hls')
+DENIAL_GROUPS = ('control', 'foreign', 'compat', 'keys', 'ticket', 'hls', 'registry')
+PLAYBACK = '/api/v1/media/playback'
 
 
 class RehearsalError(RuntimeError):
@@ -235,10 +236,72 @@ def verify_content_cookie(client, url, cookie, digest):
           'Original media cookie failed')
 
 
+def registry_snapshot(path, *sessions):
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+        check(db.execute('PRAGMA integrity_check').fetchall() == [('ok',)] and
+              not db.execute('PRAGMA foreign_key_check').fetchall(), 'Registry integrity failure')
+        rows = db.execute('''SELECT session_id,generation,token_digest,state,last_sequence,position_ms,
+                            active,expired,invalidated FROM playback_owner_sessions ORDER BY generation''').fetchall()
+        expected = [(lease['session_id'], lease['generation'], hashlib.sha256(lease['lease_token'].encode()).digest(),
+                     state, sequence, position, state != 'closed', 0, invalidated)
+                    for lease, state, sequence, position, invalidated in sessions]
+        check(rows == expected, 'Registry lease drift')
+        return logical_digest(db)
+
+
+def lease_event(client, lease, sequence, event, position, *, stale=False):
+    command = {key: lease[key] for key in ('session_id', 'generation', 'lease_token')}
+    response = client.post(PLAYBACK + '/event', json=dict(command, sequence=sequence, event=event,
+                                                         position_ms=position))
+    check(response.status_code == (409 if stale else 200) and lease['lease_token'] not in response.text,
+          'Unexpected playback event response')
+    if not stale:
+        check(response.json() == dict(state=event, generation=lease['generation'], sequence=sequence),
+              'Unexpected playback acknowledgement')
+
+
+def observe(client, request, lease, state, sequence, position):
+    response = client.get(PLAYBACK, params={'session_id': lease['session_id']})
+    expected = dict(request, session_id=lease['session_id'], generation=lease['generation'], state=state,
+                    sequence=sequence, position_ms=position, active=state != 'closed', expired=False)
+    check(response.status_code == 200 and response.json() == expected, 'Playback observation drift')
+
+
+def takeover(client, request, lease, registry, snapshot):
+    observe(client, request, lease, 'playing', 1, 650)
+    check(client.post(PLAYBACK + '/open', json=request).status_code == 409, 'Live lease displaced')
+    lease_event(client, lease, 1, 'closed', 0, stale=True)
+    check(registry_snapshot(registry, (lease, 'playing', 1, 650, False)) == snapshot,
+          'Restart or stale command mutated registry')
+    lease_event(client, lease, 2, 'paused', 800)
+    observe(client, request, lease, 'paused', 2, 800)
+    lease_event(client, lease, 3, 'closed', 900)
+    observe(client, request, lease, 'closed', 3, 900)
+    opened = client.post(PLAYBACK + '/open', json=request)
+    check(opened.status_code == 200, 'Replacement refused')
+    replacement = opened.json()
+    check(replacement['generation'] == lease['generation'] + 1 and
+          all(replacement[k] != lease[k] for k in ('session_id', 'lease_token')), 'Lease not rotated')
+    lease_event(client, replacement, 1, 'playing', 1000)
+    old = (lease, 'closed', 3, 900, True)
+    active = (replacement, 'playing', 1, 1000, False)
+    current = registry_snapshot(registry, old, active)
+    lease_event(client, lease, 4, 'playing', 0, stale=True)
+    lease_event(client, dict(replacement, generation=lease['generation']), 2, 'closed', 0, stale=True)
+    check(client.get(PLAYBACK, params={'session_id': lease['session_id']}).status_code == 409,
+          'Stale lease readable')
+    observe(client, request, replacement, 'playing', 1, 1000)
+    check(registry_snapshot(registry, old, active) == current, 'Stale command mutated replacement')
+    lease_event(client, replacement, 2, 'closed', 1100)
+    return old, (replacement, 'closed', 2, 1100, False)
+
+
 def protected_snapshot(root):
     paths = [root / 'state' / name for name in (
-        'jellyfin-compat.sqlite', 'controller-master.key', 'controller-jwt.key', 'media-ticket.key')]
+        'jellyfin-compat.sqlite', 'controller-master.key', 'controller-jwt.key', 'media-ticket.key',
+        'media-playback.sqlite')]
     paths.extend(path for path in (root / 'hls').rglob('*') if path.is_file())
+    paths.extend((root / 'state').glob('media-playback.sqlite-*'))
     result = {}
     for path in paths:
         stat = path.lstat()
@@ -285,23 +348,27 @@ def loaded_reads(fetch, expected):
 
 
 def run_case(helper, *, committed, confined=False):
+    import httpx
     if __package__:
         from .qualify_media_loaded_rollback import base, body, owner
     else:
         from qualify_media_loaded_rollback import base, body, owner
 
     check(helper.is_file(), 'Build cross_owner_fixture first')
-    with disposable() as (root, nonce):
+    with disposable() as (root, nonce), httpx.Client(trust_env=False, timeout=5) as survivor:
         base.validate_isolated_directory(root)
         port = base._free_loopback_port()
         origin = f'http://127.0.0.1:{port}'
-        base._run_service(['setup', '--host', '127.0.0.1', '--port', str(port), '--jellyfin-compat'],
+        survivor.base_url = origin
+        base._run_service(['setup', '--host', '127.0.0.1', '--port', str(port), '--jellyfin-compat', '--shared-playback'],
                           root=root, timeout=20)
         settings = base._read_private_env(root / 'media.env')
         index = root / 'state/media-index.sqlite'
         compat = root / 'state/jellyfin-compat.sqlite'
+        registry = root / 'state/media-playback.sqlite'
         hls_root = root / 'hls'
         check(settings['OZMA_MEDIA_INDEX_PATH'] == str(index)
+              and settings['OZMA_MEDIA_PLAYBACK_DB'] == str(registry)
               and json.loads(settings['OZMA_MEDIA_SOURCE_ROOTS']) == [str(root / 'media')]
               and settings['OZMA_API_HOST'] == '127.0.0.1' and int(settings['OZMA_API_PORT']) == port
               and settings['OZMA_MEDIA_HLS_ROOT'] == str(hls_root)
@@ -355,6 +422,11 @@ def run_case(helper, *, committed, confined=False):
             state = prepare(client, credentials, user, hls_root)
             headers, event, master, package, _ = state
             assets = playback(client, *state, user)
+            survivor.headers['Authorization'] = f'Bearer {token}'
+            request = dict(offer_id=offer, owner_id='survivor', encoder_id='libx264', destination_id='local')
+            lease = body(survivor.post(PLAYBACK + '/open', json=request))
+            lease_event(survivor, lease, 1, 'playing', 650)
+            observe(survivor, request, lease, 'playing', 1, 650)
             stat = base._require_private_file(index, 'index')
             marker = dict(disposable_cross_owner_v1=nonce, device=stat.st_dev, inode=stat.st_ino,
                           digest=digest, item=item, updated_at=seed['updated_at'],
@@ -370,6 +442,9 @@ def run_case(helper, *, committed, confined=False):
         finally:
             marker_path.chmod(0o600)
         base._require_private_file(compat, 'compatibility database')
+        base._require_private_file(registry, 'playback registry')
+        initial = (lease, 'playing', 1, 650, False)
+        registry_seed = registry_snapshot(registry, initial)
         audit_compat(compat)
         snapshot = inspect_compat(compat, state, user)
         before = inspect(index, original, clean_seed=True, package=package)
@@ -385,6 +460,7 @@ def run_case(helper, *, committed, confined=False):
         after = inspect(index, expected, package=package)
         check(before[0] == after[0] and (before != after) == committed, 'Unexpected committed index changes')
         check(inspect_compat(compat, state, user) == snapshot, 'Compatibility transfer drift')
+        check(registry_snapshot(registry, initial) == registry_seed, 'Registry transfer drift')
         with owner(python, env, origin) as (last, client):
             if confined:
                 verify_content_cookie(client, content_url, cookie, digest)
@@ -396,6 +472,8 @@ def run_case(helper, *, committed, confined=False):
                 return body(base._get_progress(client, token, work, edition))['progress']
 
             reads = loaded_reads(fetch, expected)
+            closed = takeover(survivor, request, lease, registry, registry_seed)
+            exact(fetch(), expected)
             invalid_access(client, event, master)
             check(playback(client, *state, user) == assets, 'HLS content changed')
             check(inspect_compat(compat, state, user) == snapshot and
@@ -412,10 +490,12 @@ def run_case(helper, *, committed, confined=False):
             exact(fetch(), expected)
             check(last.poll() is None, 'Successor exited early')
         inspect_compat(compat, state, user, stopped=True)
+        registry_snapshot(registry, *closed)
         check(inspect(index, expected, package=package, stopped=True)[1] == after[1], 'Cleanup index drift')
     result = dict(rust_contender_refused=True, python_contender_refused=True,
                 landlock_denials_verified=confined, inherited_fd_refused=confined,
                 rust_commits=int(before != after), rust_sigkill=True,
+                shared_lease_recovered=True, stale_commands_refused=True, replacement_closed=True,
                 compat_user_recovered=True, existing_hls_recovered=True, invalid_credentials_denied=True,
                 missing_package_checked=committed, hls_cleaned=True, duplicate_compat_mutations=False,
                 successor_gets=reads, position_ms=expected['position_ms'], sqlite_integrity=True)

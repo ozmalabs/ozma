@@ -311,10 +311,11 @@ async fn sqlite_local_library() {
             405
         );
     }
+    let long = format!("{browse}?cursor={}", "x".repeat(8193));
+    assert_eq!(send(&router, "GET", &long, Some(&admin)).await.status, 414);
     check_dispatches(&process, 0);
     let unsupported = [
-        "cursor=bad",
-        "limit=1",
+        "cursor=bad&mode=search",
         "provider=other",
         "media_type=series",
         "grant=fake",
@@ -323,11 +324,7 @@ async fn sqlite_local_library() {
         let before = contents();
         let actual = send(&router, "GET", &format!("{browse}?{query}"), Some(&admin)).await;
         assert_eq!(actual.status, 422, "{query}");
-        let detail = if query == "limit=1" {
-            "Shadow catalog pagination is unsupported"
-        } else {
-            "Unsupported shadow catalog query"
-        };
+        let detail = "Unsupported shadow catalog query";
         assert_eq!(actual.body, json!({"detail":detail}));
         assert!(before == contents());
     }
@@ -339,6 +336,19 @@ async fn sqlite_local_library() {
         ("browse-limit", 422),
         ("browse-int", 422),
         ("browse-bool", 422),
+        ("page-first", 200),
+        ("page-python", 200),
+        ("page-rust", 200),
+        ("page-denied", 403),
+        ("page-scope", 400),
+        ("page-limit", 400),
+        ("page-provider", 400),
+        ("page-media_type", 400),
+        ("page-include_stale", 400),
+        ("page-empty", 400),
+        ("page-malformed", 400),
+        ("page-signature", 400),
+        ("page-json", 400),
         ("mixed", 200),
         ("native", 200),
         ("local", 200),
@@ -355,6 +365,11 @@ async fn sqlite_local_library() {
         ("rescanned", 200),
         ("same-asset", 200),
         ("browse-rescan", 200),
+        ("page-rescan", 409),
+        ("page-before-sync", 200),
+        ("page-changed", 409),
+        ("page-with-stale", 200),
+        ("page-stale-end", 200),
         ("browse-fresh", 200),
         ("browse-empty", 200),
         ("browse-stale", 200),
@@ -367,9 +382,15 @@ async fn sqlite_local_library() {
         ("identity-list", 503),
         ("kind", 503),
         ("kind-list", 503),
+        ("tie-a", 200),
+        ("tie-b", 200),
+        ("tie-local", 200),
+        ("tie-filter", 200),
+        ("tie-end", 200),
         ("wrong-root", 503),
         ("wrong-root-list", 503),
         ("wrong-root-browse", 503),
+        ("bad-key-browse", 503),
     ];
     for (expected, status) in cases {
         let (label, uri, user): (String, String, String) =
@@ -380,7 +401,11 @@ async fn sqlite_local_library() {
         let actual = send(&router, "GET", &uri, Some(&jwt)).await;
         assert!(before == contents(), "worker wrote to storage: {label}");
         assert_eq!(actual.status, status, "{label}: {}", actual.body);
-        input.write_all(b"read\n").await.unwrap();
+        let ack = match actual.body["next_cursor"].as_str() {
+            Some(cursor) => format!("read {cursor}\n"),
+            None => "read\n".to_owned(),
+        };
+        input.write_all(ack.as_bytes()).await.unwrap();
         if status == 503 {
             let detail = if label.ends_with("-browse") {
                 "Media catalog is unavailable"
@@ -405,6 +430,12 @@ async fn sqlite_local_library() {
                 assert!(!actual.body.to_string().contains("Other viewer"));
             }
             "browse-empty" => assert_eq!(actual.body["items"], json!([])),
+            "tie-a" | "tie-filter" => {
+                assert_eq!(actual.body["items"][0]["provider_item_id"], "tie-a")
+            }
+            "tie-b" | "tie-end" => assert_eq!(actual.body["items"][0]["provider_item_id"], "tie-b"),
+            "tie-local" => assert_eq!(actual.body["items"][0]["provider"], "ozma-local"),
+            "page-stale-end" => assert_eq!(actual.body["items"][0]["freshness"], "stale"),
             "mixed" | "rescanned" => {
                 assert_eq!(actual.body["items"][0]["provider"], "ozma-local");
                 assert_eq!(actual.body["items"][1]["provider"], "jellyfin");

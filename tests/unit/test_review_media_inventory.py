@@ -11,6 +11,17 @@ import pytest
 from scripts import review_media_inventory as review
 
 
+def test_extra_policy_grant_requires_review(tmp_path, monkeypatch):
+    path = tmp_path / 'capabilities/local-policy.json'
+    path.parent.mkdir()
+    path.write_text('{"credential_routes":{"media":["stream"]}}')
+    monkeypatch.setattr(review, 'CANDIDATE_POLICY', review.digest(path))
+    review.verify_candidate_policy(tmp_path, 'default')
+    path.write_text('{"credential_routes":{"media":["stream"],"other":["stream"]}}')
+    with pytest.raises(ValueError, match='unreviewed candidate policy'):
+        review.verify_candidate_policy(tmp_path, 'opt-in')
+
+
 @pytest.fixture
 def candidate_outputs(tmp_path):
     hashes = {}

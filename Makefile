@@ -42,6 +42,7 @@ help:
 	@echo "  make media-confined-owner-test  repeat transfer with Linux filesystem confinement"
 	@echo "  make media-parity-test  compare Rust with the Python media reference"
 	@echo "  make media-contract-review  generate and verify both isolated ABI 1.6 candidates"
+	@echo "  make media-admission-test OZMA_MEDIA_REVIEW_DIR=...  check both provisional candidate manifests"
 	@echo "  make media-storage-isolation-test  check Linux Landlock writer confinement"
 
 build:
@@ -90,6 +91,12 @@ media-storage-isolation-test:
 	timeout 90s $(CARGO) test --locked -p ozma-capability --test media_storage_isolation -- --ignored --exact private_root_handoff > "$$log" || { cat "$$log"; exit 1; }; \
 	cat "$$log"; grep -q 'test result: ok. 1 passed; 0 failed;' "$$log"
 
+.PHONY: media-admission-test
+media-admission-test:
+	@test -n "$(OZMA_MEDIA_REVIEW_DIR)" || { echo 'Set OZMA_MEDIA_REVIEW_DIR to the output of make media-contract-review' >&2; exit 1; }
+	$(PYTHON) -B scripts/review_media_inventory.py "$(OZMA_MEDIA_REVIEW_DIR)" > /dev/null
+	OZMA_MEDIA_REVIEW_DIR="$$(realpath "$(OZMA_MEDIA_REVIEW_DIR)")" $(CARGO) test --locked -p ozma-controller --test media_candidate_admission -- --include-ignored --nocapture
+
 # The review date is part of the pinned inventory, independent of the run date.
 media-contract-review:
 	@set -eu; \
@@ -121,7 +128,7 @@ media-test:
 		tests/unit/controller/test_continue_watching.py \
 		tests/unit/test_ozma_media_service.py tests/unit/test_packaged_media_owner.py \
 		tests/unit/test_media_ticket_authority.py \
-		tests/unit/test_media_cutover.py tests/unit/test_review_media_inventory.py \
+		tests/unit/test_media_cutover.py tests/unit/test_media_plan.py tests/unit/test_review_media_inventory.py \
 		tests/unit/test_manifest_gen_guard_scope.py
 
 media-desktop-test:
@@ -142,6 +149,8 @@ media-owner-test: media-client media-cross-owner-test
 	$(PYTHON) scripts/qualify_media_rollback.py
 
 media-parity-test:
+	$(CARGO) test --locked -p ozma-controller --test media_candidate_admission
+	$(CARGO) test --locked --manifest-path tools/media-probe-consumer/Cargo.toml
 	$(CARGO) test --locked -p ozma-controller --test media_descriptor
 	$(CARGO) test --locked -p ozma-controller --test media_credential_edge
 	PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" $(CARGO) test --locked -p ozma-controller --test media_credential_edge -- \

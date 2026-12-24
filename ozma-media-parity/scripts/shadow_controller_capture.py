@@ -1638,10 +1638,16 @@ def qualify_local_index() -> None:
                 params.extend([("work_id", work), ("edition_id", edition)])
             endpoint = f"/api/v1/media/{route}"
             print(json.dumps([label, endpoint + "?" + urlencode(params), user]), flush=True)
-            assert sys.stdin.readline().strip() == "read"
+            ack = sys.stdin.readline().strip()
+            assert ack == "read" or ack.startswith("read ")
             if not unsupported:
                 obs = harness.observe(label, "GET", endpoint, auth=harness.auth(user_id=user), params=params)
                 print(json.dumps(obs["response"]), flush=True)
+                if ack.startswith("read "):
+                    rust_cursor = ack.split()[1]
+                    python_cursor = obs["response"]["body"]["next_cursor"]
+                    assert rust_cursor == python_cursor
+                    return python_cursor, rust_cursor
 
         with closing(sqlite3.connect(path)) as writer, closing(sqlite3.connect(harness.db_path)) as media:
             for db in (writer, media):
@@ -1657,6 +1663,22 @@ def qualify_local_index() -> None:
             compare("browse-limit", browse, filters=[("limit", "101")])
             compare("browse-int", browse, filters=[("limit", "abc")])
             compare("browse-bool", browse, filters=[("include_stale", "1")])
+            one = [("limit", "1")]
+            py, rust = compare("page-first", browse, filters=one)
+            resume = [*one, ("cursor", py)]
+            compare("page-python", browse, filters=resume)
+            compare("page-rust", browse, filters=[*one, ("cursor", "bad"), ("cursor", rust)])
+            compare("page-denied", browse, user=OTHER_USER_ID, filters=resume)
+            foreign = index.browse_page(OTHER_SCOPE, limit=1).next_cursor
+            assert foreign
+            compare("page-scope", browse, filters=[*one, ("cursor", foreign)])
+            for name, value in [("limit", "2"), ("provider", PROVIDER), ("media_type", "movie"),
+                                ("include_stale", "true")]:
+                compare("page-" + name, browse, filters=[*resume, (name, value)])
+            body, tag = py.split(".")
+            bad = body + "." + ("A" if tag[0] != "A" else "B") + tag[1:]
+            for name, value in [("empty", ""), ("malformed", "bad"), ("signature", bad), ("json", "eA.eA")]:
+                compare("page-" + name, browse, filters=[*one, ("cursor", value)])
             compare("mixed", "continue-watching")
             compare("native", "progress")
             compare("local", "playback", first)
@@ -1677,7 +1699,13 @@ def qualify_local_index() -> None:
             compare("rescanned", "continue-watching")
             compare("same-asset", "progress")
             compare("browse-rescan", browse)
+            compare("page-rescan", browse, filters=resume)
+            stale_filters = [*one, ("include_stale", "TrUe"), ("media_type", "movie")]
+            before, _ = compare("page-before-sync", browse, filters=stale_filters)
             index.sync(PROVIDER, SCOPE, [], cursor=None, completed=True, full_scan=True)
+            compare("page-changed", browse, filters=[*stale_filters, ("cursor", before)])
+            _, after = compare("page-with-stale", browse, filters=stale_filters)
+            compare("page-stale-end", browse, filters=[*stale_filters, ("cursor", after)])
             compare("browse-fresh", browse)
             compare("browse-empty", browse, filters=[("provider", PROVIDER)])
             compare("browse-stale", browse, filters=[("include_stale", "TrUe")])
@@ -1707,6 +1735,15 @@ def qualify_local_index() -> None:
                                   (json.dumps(invalid), *key))
                 compare(label, "playback", current, unsupported=True)
                 compare(label + "-list", "continue-watching", unsupported=True)
+            title = index.browse_page(SCOPE, provider="ozma-local").items[0]["title"]
+            index.sync(PROVIDER, SCOPE, [_item("tie-b", title, "3012"), _item("tie-a", title, "3011")],
+                       cursor=None, completed=True, full_scan=True)
+            a, _ = compare("tie-a", browse, filters=one)
+            _, b = compare("tie-b", browse, filters=[*one, ("cursor", a)])
+            compare("tie-local", browse, filters=[*one, ("cursor", b)])
+            selected = [*one, ("provider", PROVIDER)]
+            _, filtered = compare("tie-filter", browse, filters=selected)
+            compare("tie-end", browse, filters=[*selected, ("cursor", filtered)])
             with media:
                 media.execute("UPDATE media_delivery_offers SET payload=? WHERE principal_scope=? AND offer_id=?",
                               (payload, *key))
@@ -1717,6 +1754,9 @@ def qualify_local_index() -> None:
             compare("wrong-root", "playback", current, unsupported=True)
             compare("wrong-root-list", "continue-watching", unsupported=True)
             compare("wrong-root-browse", browse, unsupported=True)
+            with media:
+                media.execute("UPDATE media_index_meta SET value='invalid' WHERE key='cursor_secret'")
+            compare("bad-key-browse", browse, filters=selected, unsupported=True)
             assert sys.stdin.readline().strip() == "done"
 
 

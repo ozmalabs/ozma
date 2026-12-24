@@ -71,7 +71,8 @@ def test_runs_both_once(monkeypatch, confined):
                                    b'landlock-denied:control+foreign+compat+hls ',
                                    b'landlock-denied:control+foreign+keys+hls ',
                                    b'landlock-denied:control+foreign+compat+keys+hls ',
-                                   b'landlock-denied:control+foreign+compat+keys+ticket+hls '])
+                                   b'landlock-denied:control+foreign+compat+keys+ticket+hls ',
+                                   b'landlock-denied:control+foreign+compat+keys+ticket+hls+registry '])
 def test_confined_requires_all_denials_with_phase(monkeypatch, committed, proof):
     child = Mock()
     child.stdout.read1.return_value = proof + (b'committed\n' if committed else b'updated-uncommitted\n')
@@ -82,7 +83,7 @@ def test_confined_requires_all_denials_with_phase(monkeypatch, committed, proof)
     monkeypatch.setattr(drill.select, 'select', Mock(return_value=([child.stdout], [], [])))
     contender = Mock()
     monkeypatch.setattr(drill, 'refusal', contender)
-    if proof == b'landlock-denied:control+foreign+compat+keys+ticket+hls ':
+    if proof == b'landlock-denied:control+foreign+compat+keys+ticket+hls+registry ':
         drill.rust_turn([], [], {}, committed=committed, confined=True)
         contender.assert_called_once()
     else:
@@ -95,13 +96,14 @@ def test_confined_requires_all_denials_with_phase(monkeypatch, committed, proof)
     child.wait.assert_called_once_with(timeout=5)
 
 
-@pytest.mark.parametrize('changed', ['state/jellyfin-compat.sqlite', 'state/controller-master.key',
+@pytest.mark.parametrize('changed', ['state/jellyfin-compat.sqlite', 'state/media-playback.sqlite', 'state/controller-master.key',
                                      'state/controller-jwt.key', 'state/media-ticket.key', 'hls/package/master.m3u8',
                                      'hls/package/360p/index.m3u8', 'hls/package/360p/segment_00000.ts'])
 def test_confined_snapshot_detects_even_identical_replacement(tmp_path, changed):
     (tmp_path / 'state').mkdir()
     (tmp_path / 'hls/package/360p').mkdir(parents=True)
-    for name in ('jellyfin-compat.sqlite', 'controller-master.key', 'controller-jwt.key', 'media-ticket.key'):
+    for name in ('jellyfin-compat.sqlite', 'controller-master.key', 'controller-jwt.key', 'media-ticket.key',
+                 'media-playback.sqlite'):
         (tmp_path / 'state' / name).touch()
     target = tmp_path / changed
     target.touch()
@@ -196,6 +198,39 @@ def test_loaded_gets_reject_even_one_wrong_response():
         replies = iter([expected] * 19 + [{**expected, key: value}])
         with pytest.raises(drill.RehearsalError, match='mismatch'):
             drill.loaded_reads(lambda: next(replies), expected)
+
+
+@pytest.mark.parametrize('column', ['session_id', 'generation', 'token_digest', 'state', 'last_sequence',
+                                    'position_ms', 'active', 'expired', 'invalidated'])
+def test_registry_requires_exact_surviving_lease(tmp_path, column):
+    path = tmp_path / 'registry.sqlite'
+    lease = dict(session_id='session', generation=1, lease_token='private')
+    session = (lease, 'playing', 1, 650, False)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute('''CREATE TABLE playback_owner_sessions(session_id,generation,token_digest,state,
+                      last_sequence,position_ms,active,expired,invalidated)''')
+        db.execute("INSERT INTO playback_owner_sessions VALUES ('session',1,?,'playing',1,650,1,0,0)",
+                   (drill.hashlib.sha256(b'private').digest(),))
+        db.commit()
+        before = drill.registry_snapshot(path, session)
+        db.execute('CREATE TABLE other(value)')
+        assert drill.registry_snapshot(path, session) != before
+        db.execute(f'UPDATE playback_owner_sessions SET {column}=NULL')
+        db.commit()
+        with pytest.raises(drill.RehearsalError, match='Registry lease drift'):
+            drill.registry_snapshot(path, session)
+
+
+@pytest.mark.parametrize('status,text', [(200, ''), (401, ''), (422, ''), (409, 'private')])
+def test_stale_command_requires_conflict_without_token(status, text):
+    client = Mock()
+    client.post.return_value = Mock(status_code=status, text=text)
+    lease = dict(session_id='session', generation=1, lease_token='private')
+    with pytest.raises(drill.RehearsalError) as error:
+        drill.lease_event(client, lease, 4, 'playing', 0, stale=True)
+    assert 'private' not in str(error.value)
+    client.post.assert_called_once_with('/api/v1/media/playback/event',
+                                        json=dict(lease, sequence=4, event='playing', position_ms=0))
 
 
 def test_index_requires_exactly_one_expected_row(tmp_path):

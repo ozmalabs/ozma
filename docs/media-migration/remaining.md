@@ -5,6 +5,20 @@ has five sign-off findings and four manual gates: B1 handoff, G-core, Rust
 parity and single-owner rollback. Twelve media issues feed the sign-off
 decision. These counts describe different checks and must not be added.
 
+## Decision log — 2026-12-24 · A · Deferred
+
+At the project owner's direction, continue reversible implementation and
+qualification without waiting for owner approval. Use both isolated ABI 1.6
+variants described in the [inventory review](inventory-review.md) as working
+inputs. Retain the deployed descriptor, Python writer, signed artifacts and
+authoritative replay baseline. Record mismatches against the inputs tested.
+
+Revisit the [decision matrix](owner-decisions.md) when the release inputs are
+selected, before promoting contracts, replacing the baseline or changing
+production ownership. If an owner chooses different inputs, regenerate the
+affected variants and repeat the dependent checks. Record acceptance against
+those revisions. This deferral gives no sign-off and has no expiry by silence.
+
 An arrow means the source must finish before the destination can close.
 Every incoming arrow is required. The graph shows remaining work for media,
 using the [migration plan](../controller-capability-migration-plan.md) and
@@ -12,8 +26,10 @@ its completed P1 pilot as inputs. [Editable draw.io graph](remaining.drawio) · 
 
 ```mermaid
 flowchart LR
-  K["K · Contract decisions"] --> B["B · B1 handoff"]
-  K --> L["L · Probe acceptance"]
+  K["K · Candidate inputs"] --> B["B · Host admission"]
+  K --> L["L · Probe linkage"]
+  B --> A["A · Deferred review"]
+  L --> A
   B --> I["I · Isolated Rust parity"]
   R["R · Rust shadow reads"] --> I
   T["T · Ticket rotation"] --> I
@@ -23,7 +39,7 @@ flowchart LR
   P["P · Replay provenance"] --> G["G · G-core verdict"]
   B --> G
   G --> C["C · Production cutover"]
-  L --> C
+  A --> C
   W --> C
   D --> C
 ```
@@ -32,27 +48,32 @@ flowchart LR
 
 | ID | Assignment and result | Exit condition |
 |---|---|---|
-| K | Contract owners: [decision matrix](owner-decisions.md) prepared for both variants. | Select the variant, resolve the 12 issues and five sign-off findings, and record approvals against matching A3, A4, K-core, K-video-streams and M0 inputs. Rebuild both variants on input changes. |
-| R | Media: [shadow worker](../../ozma-media-parity/README.md) exercises SQLite-backed reads through the HTTP edge. | Compare supported browse, playback, progress and Continue Watching results, permission failures and state changes with Python. Carry unsupported cases into I. |
+| K | Contract owners: both candidate inventories verified. | Pin both variants and their A3, A4, K-core, K-video-streams and M0 inputs. Rebuild on input changes. |
+| R | Media: [shadow worker](../../ozma-media-parity/README.md) exchanges pagination cursors with Python in both directions. The 35 browse comparisons include filters, ties and revision changes. | Compare supported browse, playback, progress and Continue Watching results, permission failures and state changes with Python. Carry unsupported cases into I. |
 | T | Service: [rotation](../../deploy/media/README.md) exercised with a dedicated signer and the previous public key. | Accept both cookies during overlap; remove the old verifier, restart, and require old/new status 401/200 with uninterrupted login validity. Passed on loopback. |
 | S | Host: [four-store tests](multi-store.md) passed with disposable bindings. | Reject service on one missing, corrupt or stale binding; require complete retirement and explicit repair before readmission. Verify real filesystem enforcement separately in W. |
-| P | Replay: [inventory check](replay-provenance.md) reports stale baseline keys despite matching harness and scenario hashes. | Core owners align A3 and controller inputs, recapture Python and provenance together and review the replacement baseline. Preserve the prior evidence. |
+| P | Replay: the [provisional capture](provisional-replay.md) reproduced all 16 Python records and 307 steps. The [inventory check](replay-provenance.md) identifies two stale baseline keys. | Review the aligned provenance and Python capture together before replacing any authoritative evidence. |
 
 ## Wave 2 — owner decisions and integration
 
 1. **B after K — host and media owners.** Pin the [handoff](b1-review.md),
-   resolve the [38 extra reservations and topic differences](descriptor.md),
-   prove ABI negotiation against the agreed runtime and record recipient
-   acceptance. Keep the deployed 1.5 default until accepted.
+   test admission against the served descriptor and track the [38 extra
+   reservations and topic differences](descriptor.md) separately. Keep the
+   deployed 1.5 default until accepted. Both manifests [passed provisional
+   admission](provisional-handoff.md) on ABI 1.6. Before serving, configure
+   all five network profiles, authorize the ticket name and enforce the
+   exact offer path. The name allowance alone also accepts `Path=/`.
 2. **L after K — media and video-streams.** Review the [18 probe exports](probe-qualification.md),
    link both consumers and compare the approved FFmpeg and format fixtures.
-3. **G after P and B — core owners.** Replay the accepted host revision
-   against the new baseline. Resolve the [17 disputed proxy steps](core-replay.md),
+   The [consumer harness](probe-consumer.md) matched Python decisions on one
+   shared file. A Rust video-streams consumer is still absent.
+3. **G after P and B — core owners.** Replay the candidate host revision
+   against a disposable baseline. Resolve the [17 disputed proxy steps](core-replay.md),
    WebSocket rejection semantics, integrated focus recorder and outstanding
    state ownership checks. Require an accepted judge result. B here pins the
    host under test; baseline preparation can proceed independently of K.
 4. **I after B, R and T — media implementers.** Build the isolated capability
-   against the accepted manifest. Cover remaining read filters, identities and
+   against the provisional manifest. Cover remaining read filters, identities and
    provider cases, then progress writes, playback leases, HLS jobs, delivery,
    Jellyfin compatibility, receiver commands and events. Compare scopes, faults
    and observable state per operation. Shadow only reads. Use separate disposable
@@ -60,7 +81,9 @@ flowchart LR
 
 ## Wave 3 — release rehearsal and decision
 
-* **W after I and S — storage and operations.** Repeat the [crash matrix](cross-owner.md)
+* **W after I and S — storage and operations.** The disposable writer rehearsal
+  recovered the original client lease in both crash cases. A replacement
+  generation rejected stale commands with 409. Repeat the [crash matrix](cross-owner.md)
   with the actual worker, all four stores and surviving clients. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
@@ -69,7 +92,10 @@ flowchart LR
   physical Kodi across expiry, HTTPS redirects, audio/display removal, sustained
   hardware HLS and controlled Jellyfin failure and recovery. Capture latency,
   cleanup and credential containment. Recheck [browser cookie boundaries](browser-cookie.md).
-* **C after G, L, W and D — release owners.** Check the pilot still applies,
+* **A after B and L — deferred owner review.** Select the release variant,
+  resolve the 12 issues and five sign-off findings, then record K-media,
+  B1 and consumer acceptance. The provisional branches can run in parallel.
+* **C after A, G, W and D — release owners.** Check the pilot still applies,
   confirm all nine findings closed for the exact release inputs and obtain
   deployment authorization. Stop Python writes before granting Rust ownership.
   On scope drift, duplicate effects or recovery failure, halt admission and
@@ -83,6 +109,8 @@ should currently return 1; it must never rewrite the baseline.
 
 ```sh
 make media-contract-review
+# Use the absolute output directory printed above for this check:
+make media-admission-test OZMA_MEDIA_REVIEW_DIR="$OUT"
 python -m unittest discover -s ozma-controller/gate/int1 -p 'test_*.py'
 python -m pytest -q tests/unit/test_media_ticket_authority.py
 make media-parity-test

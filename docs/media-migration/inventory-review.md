@@ -15,8 +15,9 @@ The reviewer reads `report.json`, `candidate/`, `candidate/opt-in/` and both
 `candidate/recaptured-m0/` trees. `verify_outputs` requires the exact 16 paths
 per variant and rehashes every file, including the Markdown maps. The reviewer
 also compares controller and fixture inventories, capture inputs, core/media ABI
-and actual route rows. It
-checks policy membership separately because the report omits local-policy digests.
+and actual route rows. The report omits local-policy digests, so the reviewer
+checks membership and pins the full candidate policy separately. Both variants
+use SHA-256 `4466bdf758d0abfc92f819382cc563f3a957067ede6c6c99775ea82555a14784`.
 It requires both OpenAPI generation and post-checks to exit 0 in both variants,
 compares the OpenAPI files with the report, A3 and inventory digests, and rejects
 snapshots from a different shared generator or working-tree wrapper.

@@ -21,6 +21,9 @@ MEDIA = Path('capabilities/media')
 INVENTORY = '347d84d1fcb8550812efa90cd06bbecd45fd7f64dfd4d764fbb92c28c7cd7a05'
 SIGNOFF = 'e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980'
 ABI = {'major': 1, 'minor': 6}
+# The generator omits the policy from candidate_output_hashes. Pin the entire
+# reviewed file, including grants outside the media-specific membership checks.
+CANDIDATE_POLICY = '4466bdf758d0abfc92f819382cc563f3a957067ede6c6c99775ea82555a14784'
 # Recorded inputs of snapshot_repo for this pinned review. Keep optional
 # documents mandatory here: deleting one must not shrink the expected set.
 FIXED_INPUTS = (
@@ -235,6 +238,11 @@ def verify_outputs(root, hashes, label):
                 f'{label}: digest mismatch: {rel}')
 
 
+def verify_candidate_policy(root, label):
+    policy = checked_source(root, 'capabilities/local-policy.json')
+    require(digest(policy) == CANDIDATE_POLICY, f'{label}: unreviewed candidate policy')
+
+
 def verify_variant(out, report, label):
     base = out / 'candidate'
     root = base if label == 'default' else base / 'opt-in'
@@ -245,6 +253,7 @@ def verify_variant(out, report, label):
             and rec['status'] == 'recaptured', f'{label}: unverified recapture')
     hashes = meta['candidate_output_hashes']
     verify_outputs(root, hashes, label)
+    verify_candidate_policy(root, label)
     capture = base / 'recaptured-m0' / label
     capmap_inventory = verify_revisions(root, capture, report['snapshot'], hashes, label)
     manifest = load(root / MEDIA / 'manifest.json')['manifest']
