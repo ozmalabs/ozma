@@ -57,6 +57,8 @@ Useful options:
   `h264_nvenc` probe;
 - `--hls-encoder libx264|h264_nvenc` (default explicit CPU fallback
   `libx264`);
+- `--hls-start-trials` (1–10, default 1): additional fresh-client HLS
+  start/stop/package-cleanup trials before the sustained HLS session;
 - `--max-wall-seconds`, `--mpv`, `--native-bin`.
 
 The disposable root must be created outside live/production locations and the
@@ -75,8 +77,10 @@ Focused tests:
 They cover option bounds, private-directory guards, secret redaction, native
 line parsing, sustained/short heartbeat invariants, service environment
 isolation (shared playback required, provider keys refused), child env
-sanitization, inventory/GPU-probe command safety, native process cleanup,
-shared playback SQLite inspection, and fast CLI validation/help behavior.
+sanitization, inventory/GPU-probe command safety (including mocked
+`nvidia-smi` discovery on CPU-only hosts), native process cleanup, shared
+playback SQLite inspection, repeated HLS start option validation, and fast CLI
+validation/help behavior.
 
 ## Final local run
 
@@ -129,6 +133,55 @@ Observed during the final run:
 All temporary GPU-probe and HLS files were confined to the private root and
 removed with it.
 
+## Transient HLS startup investigation (2026-12-24)
+
+The two earlier failed development invocations before the final default run
+were re-investigated without controller edits, GPU/device use or live
+providers. The first failure was a wait for the native `playing` line that hit
+the script's 180 s startup timeout; the second reported a native startup error
+before the `playing` line about 17 s after HLS start. The pre-fix script did
+not retain the matched error line from the second run, so its exact message is
+unavailable.
+
+Short repeated synthetic loopback HLS trials used the existing release binary
+(SHA-256 `73259bc0b298157b03ba40232f9f89b5b823eed10e362f576955400a090d9279`),
+the packaged service, a fresh native client/package per trial, 180 s clip and
+`--hls-encoder libx264`. With normal host load, 12 trials passed (cold
+packaging 12.3–14.3 s, mpv startup 0.5–1.3 s) and 40 trials using a 30 s clip
+also passed. Under 32-way synthetic CPU contention (`stress --cpu 32`), the
+old binary reproduced the startup failure in 4 of 9 trials:
+
+```text
+error: controller request failed: timed out waiting for HLS job
+```
+
+Each failure occurred at ~30.0 s after `play --hls`; the controller's async
+HLS job continued and completed, and one package became ready about 41 s after
+the native client had already abandoned the job. Cause: the native client's
+default async HLS job deadline was 30 s (`DEFAULT_HLS_JOB_TIMEOUT` in
+`ozma-media-native/src/api.rs`), shorter than legitimate cold HLS packaging
+under contention.
+
+Fix: raised the native default HLS job timeout to 120 s and added the Rust
+regression test `default_hls_job_timeout_covers_slow_cold_packaging` in
+`ozma-media-native/tests/hls_async.rs`. Rebuilt release binary SHA-256
+`09b507a5b081db979b9ea5b9d09674d2eec4f4bf5724fb8ae81e23a7a9d52e7d`. Four
+repeated contention trials with the rebuilt binary all passed, including a
+60.6 s cold packaging trial that the old binary would have timed out.
+
+`scripts/qualify_media_sustained.py` now also supports
+`--hls-start-trials N` (1–10) to run extra fresh-client HLS
+start/stop/package-cleanup trials before the sustained HLS session. Verified
+with `--direct-seconds 125 --hls-seconds 25 --hls-start-trials 2`: PASS, total
+wall time 193.1 s, repeated trial startup 12.863 s, 93-file package cleaned,
+closed HLS HTTP 404, all session rows closed; temporary report at
+`/tmp/opencode/sustained-repeated-start-report.json`.
+
+The failure was a native startup wait bound, not controller/package corruption.
+No controller files were changed. Severe contention can still legitimately
+fail HLS packaging or exceed the remaining wait bounds; those failures are now
+visible as sanitized native error lines rather than an unexplained wait.
+
 ## Resource bounds
 
 - Wall budget: default `max(300, direct + hls + 240)` = 415 s; final run 206.72 s.
@@ -158,11 +211,14 @@ removed with it.
   or GPU decode. `--hls-encoder h264_nvenc` exists as an explicit opt-in and was
   not exercised in the final run.
 - Two earlier development invocations before the final run did not complete
-  HLS startup (one timed out waiting for the playing line; one later reported a
+  HLS startup (one timed out waiting for the playing line; one reported a
   native HLS startup error before the playing line). Their temporary state was
   cleaned. The final default run passed, and the script now fails fast on
-  native error lines; the transient cause was not isolated and
-  HLS packaging startup under host contention remains unqualified.
+  native error lines. Repeated contention trials later reproduced a concrete
+  native failure (`timed out waiting for HLS job`) caused by the 30 s default
+  HLS job timeout; that default is now 120 s and is covered by a native
+  regression test and `--hls-start-trials`. See the transient HLS startup
+  investigation section above.
 - The shared SQLite registry is local-disk single-host coordination. Closed
   rows can later acquire the registry's lazy `expired=1` sweep flag while the
   service stays up; closure is asserted from the immediate API closed

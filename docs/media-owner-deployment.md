@@ -132,8 +132,11 @@ on reopen. It covers the player registry only.
 The [sustained playback run](media-migration/sustained.md) used the SQLite
 registry and headless mpv. Direct playback lasted 130 seconds with six
 heartbeats. CPU-encoded HLS ran for 45 seconds with two heartbeats. All four
-sessions closed, and fresh clients resumed from controller progress. Two
-earlier HLS starts failed; repeatability under contention remains open.
+sessions closed, and fresh clients resumed from controller progress. Under
+CPU contention, the original 30-second native deadline expired in four of
+nine trials. With the same 120-second deadline as the browser, all four
+follow-up starts succeeded, including a 60.6-second cold start. One earlier
+failure lacked a captured error and remains unexplained.
 The separate one-second NVENC check establishes basic encoder availability
 only. Audio and video went to null outputs.
 

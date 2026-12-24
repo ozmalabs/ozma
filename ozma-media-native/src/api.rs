@@ -22,7 +22,10 @@ const USER_AGENT_VALUE: &str = "ozma-media-native/0.1";
 const CONTENT_PREFIX: &str = "/api/v1/media/offers/";
 const HLS_PREFIX: &str = "/api/v1/media/hls/";
 const HLS_JOBS_PREFIX: &str = "/api/v1/media/hls-jobs/";
-const DEFAULT_HLS_JOB_TIMEOUT: Duration = Duration::from_secs(30);
+/// Cold HLS packaging can legitimately exceed 30s under host contention, so
+/// the default async job wait covers a bounded transcode budget while staying
+/// below the sustained qualification script's startup window.
+pub const DEFAULT_HLS_JOB_TIMEOUT: Duration = Duration::from_secs(120);
 const HLS_POLL_INITIAL_DELAY: Duration = Duration::from_millis(50);
 const HLS_POLL_MAX_DELAY: Duration = Duration::from_secs(1);
 

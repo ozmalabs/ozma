@@ -4,7 +4,7 @@
 mod common;
 
 use common::{generate_clip, generate_hls, FakeController, TempDir, OFFER_ID, TOKEN};
-use ozma_media_native::api::{ApiClient, ApiError};
+use ozma_media_native::api::{ApiClient, ApiError, DEFAULT_HLS_JOB_TIMEOUT};
 use ozma_media_native::util::Secret;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -147,6 +147,18 @@ fn async_hls_rejects_unsafe_status_urls_without_polling_or_auth_leak() {
             "client polled unsafe status_url {bad}"
         );
     }
+}
+
+#[test]
+fn default_hls_job_timeout_covers_slow_cold_packaging() {
+    assert!(
+        DEFAULT_HLS_JOB_TIMEOUT >= Duration::from_secs(120),
+        "default HLS job timeout must tolerate slow cold packaging: {DEFAULT_HLS_JOB_TIMEOUT:?}"
+    );
+    assert!(
+        DEFAULT_HLS_JOB_TIMEOUT < Duration::from_secs(180),
+        "default HLS job timeout must stay below the qualification startup window"
+    );
 }
 
 #[test]

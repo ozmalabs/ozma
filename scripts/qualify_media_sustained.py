@@ -11,7 +11,8 @@ HTTP paths:
   TTLs, with automatic client heartbeats, pause, seek, resume and stop;
 * a new client process resuming from controller-persisted progress;
 * an HLS playback session through the controller's HLS packager and proxy,
-  with heartbeats, pause, seek, resume and stop;
+  with heartbeats, pause, seek, resume and stop, optionally preceded by
+  repeated fresh-client HLS start/stop/cleanup trials (`--hls-start-trials`);
 * a final resume after the HLS stop.
 
 It also records a read-only inventory of FFmpeg, mpv, GPU and physical-output
@@ -106,6 +107,7 @@ class RunOptions:
     probe_gpu_encode: bool = False
     gpu_index: int = 0
     hls_encoder: str = "libx264"
+    hls_start_trials: int = 1
     mpv: str | None = None
     native_bin: str | None = None
     max_wall_seconds: float | None = None
@@ -180,6 +182,12 @@ def validate_options(options: RunOptions) -> RunOptions:
         )
     if options.hls_encoder not in {"libx264", "h264_nvenc"}:
         raise SustainedQualificationError("hls_encoder must be libx264 or h264_nvenc.")
+    if (
+        isinstance(options.hls_start_trials, bool)
+        or not isinstance(options.hls_start_trials, int)
+        or not 1 <= options.hls_start_trials <= 10
+    ):
+        raise SustainedQualificationError("hls_start_trials must be an integer from 1 to 10.")
     if (
         isinstance(options.gpu_index, bool)
         or not isinstance(options.gpu_index, int)
@@ -2584,6 +2592,105 @@ def run_qualification(options: RunOptions) -> dict[str, Any]:
 
             # HLS path
             hls_root = service_root / "hls"
+            extra_hls_start_trials: list[dict[str, Any]] = []
+            for trial_index in range(1, resolved.hls_start_trials):
+                label = f"hls_start_trial_{trial_index}"
+                trial_started = time.monotonic()
+                trial_state_dir = temp_root / f"native-state-{label}"
+                trial_client = make_client(
+                    trial_state_dir, home_name=f"native-home-{label}",
+                )
+                trial_play = _form_command_for_play(
+                    trial_client,
+                    work_id=work_id,
+                    edition_id=edition_id,
+                    hls=True,
+                    resume=False,
+                    timeout=35.0,
+                    hls_timeout=180.0,
+                )
+                trial_startup_wall = round(time.monotonic() - trial_started, 3)
+                _require(
+                    trial_play["offer_id"] == offer["offer_id"],
+                    f"{label} bound an unexpected offer.",
+                )
+                _require(
+                    trial_play["selected_offer_id"] == offer["offer_id"],
+                    f"{label} selection returned an unexpected offer.",
+                )
+                trial_hls_id = trial_play["hls_session_id"]
+                _require(bool(trial_hls_id), f"{label} did not report an HLS session.")
+                trial_lease_session = trial_play["lease_session_id"]
+                state["session_records"].append((
+                    label, trial_lease_session, trial_play["lease_generation"],
+                ))
+                trial_mpv_pid = trial_play["mpv_pid"]
+                state["mpv_pids"].add(trial_mpv_pid)
+                _inspect_mpv(trial_mpv_pid, state["known_secrets"])
+                trial_package = _inspect_hls_package(hls_root, trial_hls_id)
+                trial_master = _api_request(
+                    api, "GET", f"/api/v1/media/hls/{trial_hls_id}/master.m3u8",
+                    token=token,
+                )
+                _require(
+                    trial_master.status_code == 200
+                    and trial_master.text.startswith("#EXTM3U"),
+                    f"{label} master playlist was not served.",
+                )
+                trial_stop = _stop_and_verify_session(
+                    trial_client,
+                    api,
+                    token,
+                    session_id=trial_lease_session,
+                    offer=offer,
+                    label=label,
+                    mpv_pid=trial_mpv_pid,
+                    clip_duration_ms=clip_duration_ms,
+                )
+                trial_closed_status = _api_request(
+                    api, "GET", f"/api/v1/media/hls/{trial_hls_id}/master.m3u8",
+                    token=token,
+                ).status_code
+                _require(
+                    trial_closed_status in {403, 404},
+                    f"{label} closed HLS session was still served.",
+                )
+                _require(
+                    not (hls_root / trial_hls_id).exists(),
+                    f"{label} package directory was not removed after stop.",
+                )
+                trial_state_final = _inspect_native_state(
+                    trial_state_dir,
+                    tokens=[token],
+                    expected_position_ms=trial_stop["stopped_position_ms"],
+                )
+                _require(
+                    trial_state_final["local_progress_matches_stop"],
+                    f"{label} local progress did not match stop.",
+                )
+                trial_exit_code = trial_client.close()
+                _require(trial_exit_code == 0, f"{label} native client did not exit cleanly.")
+                _require(token not in trial_client.all_text(), f"{label} output contained a credential.")
+                _require(
+                    "lease_token" not in trial_client.all_text(),
+                    f"{label} output contained a lease secret field.",
+                )
+                trial_report = {
+                    "trial": trial_index,
+                    "startup_wall_seconds": trial_startup_wall,
+                    "package_files": trial_package["package_files"],
+                    "package_bytes": trial_package["package_bytes"],
+                    "master_playlist_http_status": trial_master.status_code,
+                    "closed_hls_http_status": trial_closed_status,
+                    "package_cleaned_after_stop": True,
+                    "native_exit_code": trial_exit_code,
+                }
+                extra_hls_start_trials.append(trial_report)
+                _log(
+                    f"HLS repeated start trial {trial_index}/{resolved.hls_start_trials - 1} "
+                    f"qualified in {trial_startup_wall:.1f}s"
+                )
+
             hls_state_dir = temp_root / "native-state-hls"
             hls_client = make_client(hls_state_dir, home_name="native-home-hls")
             _log("starting HLS playback (controller packaging + headless mpv through loopback proxy)")
@@ -2763,6 +2870,7 @@ def run_qualification(options: RunOptions) -> dict[str, Any]:
                     "fps": resolved.fps,
                     "seek_seconds": resolved.seek_seconds,
                     "hls_encoder": resolved.hls_encoder,
+                    "hls_start_trials": resolved.hls_start_trials,
                     "gpu_index": resolved.gpu_index,
                     "probe_gpu_encode": resolved.probe_gpu_encode,
                     "max_wall_seconds": resolved.max_wall_seconds,
@@ -2846,6 +2954,12 @@ def run_qualification(options: RunOptions) -> dict[str, Any]:
                     "mpv": {**hls_mpv_check, "mpv_exited_after_stop": hls_stop["mpv_exited_after_stop"]},
                     "native_exit_code": hls_exit_code,
                 },
+                "hls_repeated_starts": {
+                    "requested_trials": resolved.hls_start_trials,
+                    "additional_trials": len(extra_hls_start_trials),
+                    "trials": extra_hls_start_trials,
+                    "all_cleaned": True,
+                },
                 "post_hls_resume": post_hls_resume,
                 "shared_playback": {
                     "enabled": True,
@@ -2898,6 +3012,7 @@ def run_qualification(options: RunOptions) -> dict[str, Any]:
                     "direct_stop_progress_saved": True,
                     "stop_resume_from_controller_progress": True,
                     "hls_packaged_played_and_cleaned": True,
+                    "hls_repeated_start_trials_clean": True,
                     "hls_pause_seek_resume": True,
                     "hls_stop_progress_saved": True,
                     "shared_sqlite_registry_verified": True,
@@ -3106,6 +3221,10 @@ def parse_args(argv: Sequence[str] | None = None) -> RunOptions:
     )
     parser.add_argument("--gpu-index", type=int, default=0)
     parser.add_argument("--hls-encoder", choices=("libx264", "h264_nvenc"), default="libx264")
+    parser.add_argument(
+        "--hls-start-trials", type=int, default=1,
+        help="fresh-client HLS start/stop/package-cleanup trials before the sustained HLS session (1-10, default 1)",
+    )
     parser.add_argument("--mpv", default=None, help="mpv executable path (default: PATH lookup)")
     parser.add_argument("--native-bin", default=None, help="native CLI binary path")
     parser.add_argument("--max-wall-seconds", type=float, default=None)
@@ -3122,6 +3241,7 @@ def parse_args(argv: Sequence[str] | None = None) -> RunOptions:
         probe_gpu_encode=args.probe_gpu_encode,
         gpu_index=args.gpu_index,
         hls_encoder=args.hls_encoder,
+        hls_start_trials=args.hls_start_trials,
         mpv=args.mpv,
         native_bin=args.native_bin,
         max_wall_seconds=args.max_wall_seconds,

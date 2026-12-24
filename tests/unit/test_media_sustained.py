@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
@@ -47,6 +48,7 @@ def test_options_validation_bounds_and_clip_derivation(tmp_path):
     assert default.direct_seconds == 130.0
     assert default.hls_seconds == 45.0
     assert default.clip_seconds == 180.0
+    assert default.hls_start_trials == 1
     assert default.max_wall_seconds == 415.0
 
     configured = sustained.validate_options(sustained.RunOptions(
@@ -54,9 +56,11 @@ def test_options_validation_bounds_and_clip_derivation(tmp_path):
         hls_seconds=130.0,
         clip_seconds=240.0,
         seek_seconds=30.0,
+        hls_start_trials=4,
         max_wall_seconds=500.0,
     ))
     assert configured.clip_seconds == 240.0
+    assert configured.hls_start_trials == 4
     assert configured.max_wall_seconds == 500.0
 
     for overrides, message in (
@@ -72,6 +76,9 @@ def test_options_validation_bounds_and_clip_derivation(tmp_path):
         ({"seek_seconds": 121}, "seek_seconds"),
         ({"clip_seconds": 130}, "clip_seconds"),
         ({"hls_encoder": "hevc_nvenc"}, "hls_encoder"),
+        ({"hls_start_trials": 0}, "hls_start_trials"),
+        ({"hls_start_trials": 11}, "hls_start_trials"),
+        ({"hls_start_trials": True}, "hls_start_trials"),
         ({"gpu_index": -1}, "gpu_index"),
         ({"max_wall_seconds": 100.0}, "max_wall_seconds"),
         ({"direct_seconds": float("nan")}, "finite"),
@@ -352,6 +359,15 @@ def test_inventory_parser_and_optional_gpu_probe_command_are_bounded(tmp_path, m
         raise AssertionError(command)
 
     monkeypatch.setattr(sustained, "_run_readonly_command", fake_run)
+    real_which = shutil.which
+    monkeypatch.setattr(
+        sustained.shutil,
+        "which",
+        lambda name, *args, **kwargs: (
+            "/usr/bin/nvidia-smi" if name == "nvidia-smi"
+            else real_which(name, *args, **kwargs)
+        ),
+    )
     inventory = sustained.collect_inventory(
         ffmpeg="ffmpeg", ffprobe="ffprobe", mpv="mpv",
     )
@@ -562,6 +578,7 @@ def test_cli_help_and_validation_failure_are_fast_and_secret_free(tmp_path):
     )
     assert completed.returncode == 0, completed.stderr
     assert "sustained" in completed.stdout.lower()
+    assert "--hls-start-trials" in completed.stdout
     for forbidden in ("--password", "--token ", "--token-file", "--lease-token"):
         assert forbidden not in completed.stdout
 
