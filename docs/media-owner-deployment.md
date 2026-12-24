@@ -33,6 +33,15 @@ still recognize the live lease. Do not back up and restore active leases.
 Never switch registry mode while a writer may still be active. Stop the
 players and drain the old workers before changing configuration.
 
+Initialization and runtime transactions take the same advisory lock on the
+registry file. A transaction holds it until SQLite closes the connection and
+finishes any final WAL checkpoint. This prevents startup validation from
+reading generation metadata and session rows from different commits. All
+participating processes must use the same locking protocol. A competing
+writer gets a conflict (409); a store that cannot be locked within the
+bounded wait remains unavailable. Do not delete the WAL or lock files to
+resolve contention.
+
 This design does not support placing the database on a network filesystem,
 running independent registries on multiple hosts or electing a controller
 during a network partition. A remote player may reach one controller over

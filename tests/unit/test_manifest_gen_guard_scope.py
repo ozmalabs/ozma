@@ -346,6 +346,10 @@ def test_media_abi16_candidate_fails_closed_without_multi_source_declarations(tm
         manifest_gen.build_capability(inputs, "grid", tmp_path, media_abi16_candidate=True)
 
 
+# This integration test generates both contracts from the full controller tree.
+# Hosted runners have exceeded the 30-second unit-test budget during generation.
+@pytest.mark.slow
+@pytest.mark.timeout(120)
 def test_media_abi16_candidate_generates_isolated_media_and_core_abi16(tmp_path):
     out = tmp_path / "media-abi16-candidate"
     media_manifest_before = (manifest_gen.CAPS_DIR / "media" / "manifest.json").read_bytes()
