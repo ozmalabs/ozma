@@ -1,4 +1,4 @@
-//! Synthetic loopback peers. Only a decision bit leaves the authority.
+//! Synthetic loopback peers. Distinct operation and snapshot trials.
 #![forbid(unsafe_code)]
 use mesh_vault_policy::{fixture::Scenario, Operation};
 use rustls::{
@@ -43,9 +43,9 @@ pub enum Case {
     WrongAuthority,
     WrongName,
 }
-/// Test harness only. The hook runs on the authority, never on the client.
-/// The two policy checks model admission and a later dispatch boundary.
-pub fn trial(case: Case, dispatch: impl FnOnce(&Scenario) -> bool + Send + 'static) -> bool {
+type Sender = StreamOwned<ServerConnection, TcpStream>;
+type Receiver = StreamOwned<ClientConnection, TcpStream>;
+fn endpoints(case: Case) -> (Sender, Receiver, CertificateDer<'static>) {
     let authority = identity("localhost");
     let device = identity("device.example");
     let other = identity("device.example");
@@ -81,14 +81,32 @@ pub fn trial(case: Case, dispatch: impl FnOnce(&Scenario) -> bool + Send + 'stat
         limits(TcpStream::connect_timeout(&address, Duration::from_secs(4)).unwrap()).unwrap();
     let (accepted, _) = listener.accept().unwrap();
     drop(listener);
-    let serving = thread::spawn(move || -> io::Result<bool> {
-        let mut io = StreamOwned::new(
+    let name = if case == Case::WrongName {
+        "different.example"
+    } else {
+        "localhost"
+    };
+    (
+        StreamOwned::new(
             ServerConnection::new(Arc::new(server)).unwrap(),
-            limits(accepted)?,
-        );
+            limits(accepted).unwrap(),
+        ),
+        StreamOwned::new(
+            ClientConnection::new(Arc::new(config), name.try_into().unwrap()).unwrap(),
+            client,
+        ),
+        device.0,
+    )
+}
+
+/// Test harness only. The hook runs on the authority, never on the client.
+/// The two policy checks model admission and a later dispatch boundary.
+pub fn trial(case: Case, dispatch: impl FnOnce(&Scenario) -> bool + Send + 'static) -> bool {
+    let (mut io, mut client, device) = endpoints(case);
+    let serving = thread::spawn(move || -> io::Result<bool> {
         let mut request = [0; 4];
         io.read_exact(&mut request)?;
-        if io.conn.peer_certificates() != Some(&[device.0][..]) || &request != b"use1" {
+        if io.conn.peer_certificates() != Some(&[device][..]) || &request != b"use1" {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         // Only the enrolled certificate maps to this preconfigured device. The
@@ -108,20 +126,11 @@ pub fn trial(case: Case, dispatch: impl FnOnce(&Scenario) -> bool + Send + 'stat
         io.flush()?;
         Ok(ok)
     });
-    let name = if case == Case::WrongName {
-        "different.example"
-    } else {
-        "localhost"
-    };
-    let mut io = StreamOwned::new(
-        ClientConnection::new(Arc::new(config), name.try_into().unwrap()).unwrap(),
-        client,
-    );
     let mut result = [0; 1];
-    let outcome = io
+    let outcome = client
         .write_all(b"use1")
-        .and_then(|_| io.read_exact(&mut result));
-    drop(io);
+        .and_then(|_| client.read_exact(&mut result));
+    drop(client);
     let decision = serving.join().unwrap();
     match case {
         Case::Allowed | Case::NoGrant | Case::Revoked | Case::RevokedBeforeDispatch => {
@@ -147,6 +156,91 @@ pub fn trial(case: Case, dispatch: impl FnOnce(&Scenario) -> bool + Send + 'stat
             false
         }
     }
+}
+
+const MAX_IMAGE: u64 = 4 * 1024 * 1024;
+
+fn receive(mut input: impl Read, mut output: impl Write) -> io::Result<u64> {
+    let mut header = [0; 8];
+    input.read_exact(&mut header)?;
+    let length = u64::from_be_bytes(header);
+    if !(1..=MAX_IMAGE).contains(&length) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    if io::copy(&mut input.take(length), &mut output)? != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    output.flush()?;
+    Ok(length)
+}
+
+/// Disposable encrypted snapshot trial for the fixed personal vault and device 2.
+/// The trusted harness owns both files. Discard destination on any error.
+pub fn snapshot_trial(
+    case: Case,
+    mut source: std::fs::File,
+    target: std::fs::File,
+) -> io::Result<u64> {
+    use mesh_vault_policy::Replica;
+    let (mut server, mut client, peer) = endpoints(case);
+    let serving = thread::spawn(move || -> io::Result<u64> {
+        let mut request = [0; 4];
+        server.read_exact(&mut request)?;
+        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+        if request != *b"rep1" || server.conn.peer_certificates() != Some(&[peer][..]) {
+            return Err(denied());
+        }
+        let mut s = Scenario::personal();
+        if case != Case::NoGrant {
+            s.policy.approve_replica(2).map_err(|_| denied())?;
+        }
+        if case == Case::Revoked {
+            s.policy.revoke(2).map_err(|_| denied())?;
+        }
+        let r = Replica::provision(&s.policy, s.context, 2).map_err(|_| denied())?;
+        let length = source.metadata()?.len();
+        if !(1..=MAX_IMAGE).contains(&length) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if case == Case::RevokedBeforeDispatch {
+            s.policy.revoke(2).map_err(|_| denied())?;
+        }
+        Replica::restore(&s.policy, s.context, r.snapshot(), Some(&r.checkpoint()))
+            .map_err(|_| denied())?;
+        server.write_all(&length.to_be_bytes())?;
+        let sent = io::copy(&mut (&mut source).take(length), &mut server)?;
+        server.flush()?;
+        Ok(sent)
+    });
+    let result = client
+        .write_all(b"rep1")
+        .and_then(|_| receive(&mut client, &target));
+    drop(client);
+    let sent = serving.join().map_err(|_| io::ErrorKind::Other)??;
+    let received = result?;
+    if sent != received {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    target.sync_all()?;
+    Ok(received)
+}
+
+#[test]
+fn bounded_snapshot_frames() {
+    for len in [0, MAX_IMAGE + 1, u64::MAX] {
+        assert_eq!(
+            receive(&len.to_be_bytes()[..], io::sink())
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+    assert_eq!(
+        receive(&10u64.to_be_bytes()[..], io::sink())
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::UnexpectedEof
+    );
 }
 #[test]
 fn authenticated_peer_still_requires_policy() {

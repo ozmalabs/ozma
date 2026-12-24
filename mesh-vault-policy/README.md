@@ -69,6 +69,12 @@ let mut w = nodes.open_trusted(&trusted).unwrap();
 let (head, replica) = nodes.restart(&s.policy, s.context, &w).unwrap();
 assert_eq!((head, replica.sequence()), (1, 0));
 assert_eq!(nodes.replicate_next(&s.policy, s.context, &mut w), Ok(Some(1)));
+let deletion = s.commit(1, Change::Delete(9));
+assert_eq!(nodes.deletion_acknowledged(&s.policy, s.context, deletion, &w), Ok(false));
+nodes.acknowledge_deletion(&s.policy, s.context, deletion, &mut w).unwrap();
+drop(w);
+let w = nodes.open_trusted(&trusted).unwrap();
+assert_eq!(nodes.deletion_acknowledged(&s.policy, s.context, deletion, &w), Ok(true));
 ```
 
 `open_trusted` checks witness format, markers and canonical path bindings.
@@ -77,6 +83,30 @@ handle and both node files against its full journal and replica snapshot. Never
 derive the trusted path from node data or retry failed recovery with bootstrap.
 The original `Witness::default()` and `Nodes::provision` remain memory-only;
 losing that controller requires external recovery.
+
+### Explicit deletion acknowledgement
+
+`provision_trusted` pins the destination's full identity (mesh, tenant, device,
+principal and generation) in the witnessed writer journal. Delete delivery on
+these deployments requires that identity. Memory-only and older journals without
+a pinned identity cannot record or report acknowledgements (`RecoveryRequired`).
+There is no automatic migration or identity rebinding.
+
+Delivery alone never acknowledges a deletion. Both acknowledgement calls reopen
+both nodes against the durable witness and require current replica approval,
+the pinned identity, live authority, and the exact current-epoch `Delete` commit
+at its original journal sequence. An undelivered delete returns `Gap`. The
+replica must retain the item's tombstone at that sequence, even if unrelated
+commits have advanced its head. `deletion_acknowledged` returns `Ok(false)` for
+a verified tombstone awaiting acknowledgement. `acknowledge_deletion` records
+its sequence in the writer journal and durable witness (`Applied`); a verified
+retry returns `Duplicate`. Neither operation advances the replication sequence.
+Epoch changes invalidate old acknowledgements for current decisions. Never
+relabel a deletion or treat an error as confirmation.
+
+This records only the controller's observation of local replica metadata.
+It retains the tombstone and history indefinitely, triggers no purge, and
+provides no evidence of remote erasure, backup expiry or upstream rotation.
 
 ### Crash and recovery contract
 
@@ -132,8 +162,8 @@ losing that controller requires external recovery.
   metadata while locked. No leases, operational audit or real provider adapter.
 - Sequence starts at one. Only the latest exact duplicate is idempotent.
   A tombstone permanently reserves its ID, even for an unseen item. A successful
-  apply models local acceptance only; no deletion acknowledgement protocol,
-  guaranteed remote wipe, purge, backup expiry or upstream rotation is modeled.
+  apply models local acceptance only. Acknowledgement requires the separate
+  durable controller operation described above.
 - For direct in-memory `Replica` use, retain the latest `Checkpoint`
   independently before treating the change as durable. It copies the full
   metadata state for equality checks, with memory proportional to item count.

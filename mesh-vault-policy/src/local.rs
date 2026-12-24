@@ -15,6 +15,12 @@ const UNCERTAIN: &str = "uncertain";
 struct Journal {
     commits: Vec<Commit>,
     latest: Snapshot,
+    // Preserve canonical bytes for older journals without a pinned identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    destination_identity: Option<Identity>,
+    // Each sequence identifies one immutable commit in this destination's journal.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    acknowledged_deletes: BTreeSet<u64>,
 }
 
 /// Mock protected storage owned by the harness, never recovered from either node.
@@ -211,6 +217,8 @@ impl Nodes {
         let journal = Journal {
             commits: vec![],
             latest: replica.snapshot(),
+            destination_identity: witness.1.as_ref().and(context.identity),
+            acknowledged_deletes: BTreeSet::new(),
         };
         witness.commit(self, journal, replica, |journal, snapshot| {
             for dir in [&self.writer, &self.replica] {
@@ -304,11 +312,86 @@ impl Nodes {
         let Some(&commit) = journal.commits.get(replica.sequence() as usize) else {
             return Ok(None);
         };
+        if matches!(commit.change, Change::Delete(_))
+            && journal.destination_identity.is_some()
+            && journal.destination_identity != context.identity
+        {
+            return Err(Error::Denied);
+        }
         replica.apply(policy, context, commit)?;
         witness.commit(self, journal, replica, |_, target| {
             publish(&self.replica, target)
         })?;
         Ok(Some(commit.sequence))
+    }
+
+    fn verified_deletion(
+        &self,
+        policy: &Policy,
+        context: Context,
+        deletion: Commit,
+        witness: &Witness,
+    ) -> Result<(Journal, Replica)> {
+        if witness.1.is_none() {
+            return Err(Error::RecoveryRequired);
+        }
+        let (journal, replica) = self.open(policy, context, witness)?;
+        let identity = journal
+            .destination_identity
+            .ok_or(Error::RecoveryRequired)?;
+        if identity != policy.identify(context)? || deletion.scope != replica.0.scope {
+            return Err(Error::Denied);
+        }
+        if deletion.epoch != policy.epoch() {
+            return Err(Error::StaleEpoch);
+        }
+        let Change::Delete(item) = deletion.change else {
+            return Err(Error::Conflict);
+        };
+        let index = usize::try_from(deletion.sequence)
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .ok_or(Error::Conflict)?;
+        if journal.commits.get(index) != Some(&deletion) {
+            return Err(Error::Conflict);
+        }
+        if replica.sequence() < deletion.sequence {
+            return Err(Error::Gap);
+        }
+        if replica.0.items.get(&item) != Some(&(deletion.sequence, true)) {
+            return Err(Error::Conflict);
+        }
+        Ok((journal, replica))
+    }
+
+    /// Explicitly record a witnessed metadata tombstone. No data is purged.
+    pub fn acknowledge_deletion(
+        &self,
+        policy: &Policy,
+        context: Context,
+        deletion: Commit,
+        witness: &mut Witness,
+    ) -> Result<Outcome> {
+        let (mut journal, replica) = self.verified_deletion(policy, context, deletion, witness)?;
+        if !journal.acknowledged_deletes.insert(deletion.sequence) {
+            return Ok(Outcome::Duplicate);
+        }
+        witness.commit(self, journal, replica, |source, _| {
+            publish(&self.writer, source)
+        })?;
+        Ok(Outcome::Applied)
+    }
+
+    /// Revalidate a delivered deletion and check for an explicit acknowledgement.
+    pub fn deletion_acknowledged(
+        &self,
+        policy: &Policy,
+        context: Context,
+        deletion: Commit,
+        witness: &Witness,
+    ) -> Result<bool> {
+        let (journal, _) = self.verified_deletion(policy, context, deletion, witness)?;
+        Ok(journal.acknowledged_deletes.contains(&deletion.sequence))
     }
 }
 
@@ -376,9 +459,21 @@ mod process_tests {
                 assert_eq!((head, replica.sequence()), (1, 0));
                 assert_eq!(nodes.replicate_next(p, c, &mut w), Ok(Some(1)));
             }
+            "ack" => {
+                let delete = s.commit(1, Change::Delete(9));
+                assert_eq!(nodes.deletion_acknowledged(p, c, delete, &w), Ok(false));
+                assert_eq!(
+                    nodes.acknowledge_deletion(p, c, delete, &mut w),
+                    Ok(Outcome::Applied)
+                );
+            }
             "crash" => {
                 assert_eq!((head, replica.sequence()), (1, 1));
                 assert!(replica.tombstoned(9));
+                assert_eq!(
+                    nodes.deletion_acknowledged(p, c, s.commit(1, Change::Delete(9)), &w),
+                    Ok(true)
+                );
                 let (journal, replica) = nodes.open(p, c, &w).unwrap();
                 // Exit after node sync while all three metadata files still agree.
                 w.commit(&nodes, journal, replica, |_, target| {
@@ -425,6 +520,7 @@ mod process_tests {
         run("blocked");
         fs::remove_file(dir.join(PENDING)).unwrap();
         run("deliver");
+        run("ack");
         run("crash");
         assert!(dir.join(UNCERTAIN).exists());
         run("blocked");
