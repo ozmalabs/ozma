@@ -4,6 +4,8 @@
 passed the three-tab Linux host exercise at 512–4096 MiB with swap disabled.
 Forced Home churn preserved forms and one POST. Signed staging and private
 cgroup cleanup passed; production display admission and device tests remain open.
+The matched loopback DOM/Promise exercise completed in Ozma, Firefox and
+Google Chrome for Testing. One run per engine; no device or performance ranking.
 
 [Browser wave 2](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#wave-2-results)
 qualified the owned memory formatter and optional pristine Home suspension
