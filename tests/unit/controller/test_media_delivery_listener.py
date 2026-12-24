@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from dataclasses import replace
+import fcntl
 import re
 import socket
 from threading import Thread
@@ -148,10 +149,60 @@ def test_listener_bytes_and_validators(delivery):
         assert bad.headers['content-range'] == f'bytes */{len(data)}'
     for headers in (
         {'Range': 'bytes=2-5', 'If-Range': '"stale"'},
-        {'If-None-Match': etag}, {'If-Match': '"stale"'},
+        {'Range': 'bytes=2-5', 'If-Range': 'W/' + etag},
+        {'If-None-Match': '"stale"', 'If-Match': '*'},
     ):
         result = env.http.get(url, headers=headers)
         assert result.status_code == 200 and result.content == data
+
+
+def test_listener_preconditions_before_range(delivery):
+    env = delivery
+    _issue(env)
+    url = env.first.url
+    etag = f'"{env.first.offer.source_revision}"'
+    for method in ('GET', 'HEAD'):
+        for conditions, status in (
+            ({'If-Match': '"stale"'}, 412),
+            ({'If-Match': 'W/' + etag, 'If-None-Match': '*'}, 412),
+            ({'If-None-Match': etag}, 304),
+            ({'If-Match': etag, 'If-None-Match': '*'}, 304),
+            ({'If-None-Match': f'"old,tag", W/{etag}'}, 304),
+        ):
+            result = env.http.request(method, url, headers={
+                **conditions, 'Range': 'bytes=4-2', 'If-Range': etag,
+            })
+            assert result.status_code == status and result.content == b''
+            assert result.headers['etag'] == etag
+            assert result.headers['cache-control'] == 'private, no-store'
+            assert 'content-range' not in result.headers
+            assert result.headers.get('content-length') == ('0' if status == 412 else None)
+            with (env.root / env.first.filename).open('rb') as file:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    part = env.http.get(url, headers=[
+        ('If-Match', '"old,tag"'), ('If-Match', etag), ('If-None-Match', '"other"'),
+        ('Range', 'bytes=2-5'), ('If-Range', etag),
+    ])
+    assert part.status_code == 206 and part.content == env.first.content[2:6]
+
+
+def test_listener_denials_precede_preconditions(delivery):
+    env = delivery
+    path = env.root / env.first.filename
+
+    def denied(status):
+        for headers in ({'If-None-Match': '*'}, {'If-Match': '"stale"'}):
+            result = env.http.get(env.first.url, headers=headers)
+            assert result.status_code == status and 'etag' not in result.headers
+
+    denied(401)
+    _issue(env)
+    path.write_bytes(b'x' * len(env.first.content))
+    denied(404)
+    path.write_bytes(env.first.content)
+    assert env.index.revoke_offer_grant(SCOPE, env.first.grant.grant_id)
+    denied(404)
 
 
 def test_listener_credentials_and_cookie_scope(delivery):

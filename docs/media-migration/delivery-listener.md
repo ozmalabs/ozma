@@ -40,7 +40,17 @@ controller bearers on its own content endpoint.
 | Closed, open-ended or suffix range with matching If-Range | 206, exact slice, length and Content-Range |
 | Out-of-bounds start, reversed or multiple ranges | 416, `Content-Range: bytes */<size>` |
 | Stale If-Range with Range | 200, full file |
-| Matching If-None-Match or stale If-Match | 200, full file; these preconditions do not produce 304 or 412 |
+| GET or HEAD with stale or weak-only If-Match | 412, current ETag, `private, no-store`, no body or Content-Range |
+| GET or HEAD with matching If-None-Match (strong, weak or `*`) | 304, current ETag, `private, no-store`, no body or Content-Range |
+
+The handler checks credentials, grant and file integrity before evaluating
+If-Match (strong comparison), then If-None-Match (weak comparison), then Range
+and If-Range. Each precondition accepts `*` for the verified file or a list of
+tags, including repeated field lines and commas inside quoted tags. A failed
+If-Match takes precedence over a matching If-None-Match. Both early responses
+release the verified file lock, even with an unsatisfiable range. Missing
+credentials, revoked grants and changed bytes still yield their normal denials
+without an ETag.
 
 Missing credentials, a controller-signed cookie and an explicitly replayed
 cookie for a different available offer get 401. A media ticket cannot issue

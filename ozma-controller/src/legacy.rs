@@ -254,6 +254,17 @@ pub fn reserved_routes() -> Vec<Value> {
 /// older minor negotiates it per connection), the core contract name, the topics the
 /// core publishes (users, nodes, focus, seats) and [`reserved_routes`].
 pub fn core_descriptor() -> CoreDescriptor {
+    served_descriptor(5)
+}
+
+/// Explicit media opt-in. Advertise transport ABI 1.6 with exactly the
+/// reservations, topics and service contract of [`core_descriptor`].
+/// Generated migration tables are not a source of runtime reservations.
+pub fn media_abi16_descriptor() -> CoreDescriptor {
+    served_descriptor(6)
+}
+
+fn served_descriptor(transport_minor: u32) -> CoreDescriptor {
     let mut topics: Vec<&str> = CORE_USER_TOPICS.to_vec();
     topics.extend(crate::core_nodes::published_topics());
     topics.extend([
@@ -263,7 +274,7 @@ pub fn core_descriptor() -> CoreDescriptor {
         crate::core_mdns::TOPIC_MDNS_SERVICE_CHANGED,
     ]);
     CoreDescriptor::from_value(&json!({
-        "contract": {"major": 1, "minor": 5},
+        "contract": {"major": 1, "minor": transport_minor},
         "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": crate::contract::CORE_MINOR}],
         "topics": topics.iter().map(|t| json!({"topic": t, "major": 1})).collect::<Vec<_>>(),
         "reserved_routes": reserved_routes()

@@ -2867,7 +2867,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             from .media_catalog_runtime import catalog_user_is_bound
             from .media_delivery import (
                 InvalidByteRange, configured_source_roots, media_descriptor_is_stable,
-                open_verified_media_file, parse_single_byte_range,
+                media_precondition_status, open_verified_media_file, parse_single_byte_range,
             )
             from .media_index import CatalogError
             from .jellyfin_catalog import JellyfinCatalogError
@@ -2875,7 +2875,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             from media_catalog_runtime import catalog_user_is_bound
             from media_delivery import (
                 InvalidByteRange, configured_source_roots, media_descriptor_is_stable,
-                open_verified_media_file, parse_single_byte_range,
+                media_precondition_status, open_verified_media_file, parse_single_byte_range,
             )
             from media_index import CatalogError
             from jellyfin_catalog import JellyfinCatalogError
@@ -2946,6 +2946,15 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(404, "Media offer bytes are unavailable") from exc
 
         etag = f'"{content_sha256}"'
+        validators = {"ETag": etag, "Cache-Control": "private, no-store"}
+        condition = media_precondition_status(
+            etag, if_match=request.headers.getlist("if-match"),
+            if_none_match=request.headers.getlist("if-none-match"),
+        )
+        if condition is not None:
+            os.close(fd)
+            return Response(status_code=condition, headers=validators)
+
         range_value = request.headers.get("range") if request.method == "GET" else None
         if range_value and request.headers.get("if-range") not in (None, etag):
             range_value = None
@@ -2967,7 +2976,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         import mimetypes
         headers = {
             "Accept-Ranges": "bytes", "Content-Length": str(length),
-            "ETag": etag, "Cache-Control": "private, no-store",
+            **validators,
             "X-Content-Type-Options": "nosniff",
         }
         if content_range:

@@ -72,7 +72,8 @@ and ETag with the direct response, and pins the expected statuses and byte range
 | Valid MediaBrowser login with `bytes=32-` | 416, `bytes */16` |
 
 **Deployment gap:** `legacy::core_descriptor()` advertises ABI 1.5, which cannot
-admit this 1.6 probe. Both tests select A4 and set ABI minor 6 only on a private
+admit this 1.6 probe. Both tests select A4 and use the explicit
+`legacy::media_abi16_descriptor()` on a private
 Host. The default legacy split path checks controller authentication before
 dispatch. The live test buffers a small response in a test worker. It does not
 exercise production worker routing, provider connectivity, mid-stream revocation

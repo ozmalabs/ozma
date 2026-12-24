@@ -162,9 +162,7 @@ fn credential_cases() -> Value {
 
 async fn probe_router(worker: Arc<dyn Capability>, dir: &std::path::Path) -> axum::Router {
     let (doc, verifier) = signed_probe(&credential_cases()["source_order"]);
-    let mut config = HostConfig::new(ozma_controller::legacy::core_descriptor());
-    // The controller descriptor currently offers 1.5. Opt in only on this isolated Host.
-    config.core.contract.minor = 6;
+    let mut config = HostConfig::new(ozma_controller::legacy::media_abi16_descriptor());
     config.route_policy = RoutePolicy::from_value(&json!({
         "unauthenticated": {"probe": {}}, "credential_routes": {"probe": ["canonical", "emby"]}
     }))

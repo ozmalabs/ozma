@@ -7,9 +7,30 @@ import os
 import pytest
 
 from controller.media_delivery import (
-    InvalidByteRange, configured_source_roots, open_verified_media_file,
+    InvalidByteRange, configured_source_roots, media_precondition_status, open_verified_media_file,
     parse_single_byte_range,
 )
+
+
+@pytest.mark.parametrize(
+    ("matches", "excludes", "status"),
+    [
+        ([], [], None),
+        ([' \t* '], ['"other"'], None),
+        (['W/"a,b"'], ['*'], 412),
+        (['"other"', ', \t"a,b",'], ['W/"a,b"'], 304),
+        (['"a,b"'], ['"a", "b"'], None),
+        (['"A,b"'], [], 412),
+        ([], ['"other"', '"a,b"'], 304),
+        (['*, "other"'], [], 412),
+        ([], ['"a,b"garbage'], None),
+        ([], ['w/"a,b"'], None),
+    ],
+)
+def test_media_precondition_status(matches, excludes, status):
+    assert media_precondition_status(
+        '"a,b"', if_match=matches, if_none_match=excludes,
+    ) == status
 
 
 @pytest.mark.parametrize(

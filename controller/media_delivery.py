@@ -13,6 +13,39 @@ import stat
 from typing import Mapping
 
 
+_TAG_MEMBER = re.compile(r'[ \t]*(?:(W/)?("[!#-~\x80-\xff]*")[ \t]*)?,')
+
+
+def _matches_entity_tag(fields: list[str], etag: str, *, weak: bool) -> bool:
+    value = ",".join(fields).strip(" \t")
+    if value == "*":
+        return True
+    # Consume whole quoted tags (commas are legal opaque data). A final comma
+    # gives every member the same delimiter, including empty list elements.
+    value += ","
+    pos = 0
+    matched = False
+    while pos < len(value):
+        member = _TAG_MEMBER.match(value, pos)
+        if member is None:
+            return False
+        if member[2] == etag and (weak or member[1] is None):
+            matched = True
+        pos = member.end()
+    return matched
+
+
+def media_precondition_status(
+    etag: str, *, if_match: list[str], if_none_match: list[str],
+) -> int | None:
+    """Evaluate GET/HEAD conditions for an existing file with a strong ETag."""
+    if if_match and not _matches_entity_tag(if_match, etag, weak=False):
+        return 412
+    if if_none_match and _matches_entity_tag(if_none_match, etag, weak=True):
+        return 304
+    return None
+
+
 class InvalidByteRange(ValueError):
     """A single HTTP byte range is malformed or unsatisfiable."""
 
