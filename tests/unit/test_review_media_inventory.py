@@ -11,6 +11,59 @@ import pytest
 from scripts import review_media_inventory as review
 
 
+@pytest.fixture
+def revision_inputs(tmp_path):
+    head = '1234567890abcdef' * 2 + '12345678'
+    capture = tmp_path / 'recaptured-m0'
+    capture.mkdir()
+    maps = tmp_path / 'docs/controller-migration'
+    maps.mkdir(parents=True)
+    hashes = {}
+    for name in ('capability-map.json', 'ownership-map.json', 'callback-graph.json'):
+        path = maps / name
+        path.write_text(json.dumps({'inventory': {'ozma_head': head}}))
+        hashes[path.relative_to(tmp_path).as_posix()] = review.digest(path)
+    (capture / 'ownership-map.json').write_bytes((maps / 'ownership-map.json').read_bytes())
+    return tmp_path, capture, {'git': {'head': head}}, hashes
+
+
+def test_revisions_use_capture_not_live_head(revision_inputs):
+    for label in ('default', 'opt-in'):
+        inventory = review.verify_revisions(*revision_inputs, label)
+        assert inventory['ozma_head'] == revision_inputs[2]['git']['head']
+
+
+@pytest.mark.parametrize('git', [None, {}, {'head': 123}, {'head': '0' * 40},
+                                 {'head': 'g' * 40}, {'head': '123456789'}])
+def test_invalid_snapshot_revision(revision_inputs, git):
+    revision_inputs[2]['git'] = git
+    with pytest.raises(ValueError, match='invalid snapshot.git.head'):
+        review.verify_revisions(*revision_inputs, 'default')
+
+
+@pytest.mark.parametrize('label', ['default', 'opt-in'])
+@pytest.mark.parametrize('name', ['capability-map.json', 'ownership-map.json', 'callback-graph.json'])
+@pytest.mark.parametrize('head', [None, '123456789', 'bad', 'a' * 40])
+def test_reject_missing_bad_or_mixed_map_revision(revision_inputs, label, name, head):
+    root, capture, _, hashes = revision_inputs
+    rel = f'docs/controller-migration/{name}'
+    path = root / rel
+    path.write_text(json.dumps({'inventory': {} if head is None else {'ozma_head': head}}))
+    # Even a digest-consistent artifact may have been generated after a commit.
+    hashes[rel] = review.digest(path)
+    if name == 'ownership-map.json':
+        (capture / name).write_bytes(path.read_bytes())
+    with pytest.raises(ValueError, match=f'{label}: {name} ozma_head .*snapshot.git.head'):
+        review.verify_revisions(*revision_inputs, label)
+
+
+def test_reject_mixed_recaptured_ownership(revision_inputs):
+    (revision_inputs[1] / 'ownership-map.json').write_text(
+        json.dumps({'inventory': {'ozma_head': 'a' * 40}}))
+    with pytest.raises(ValueError, match='opt-in: recaptured ownership-map.json'):
+        review.verify_revisions(*revision_inputs, 'opt-in')
+
+
 @pytest.mark.parametrize('variant', ['commands', 'commands_opt_in'])
 @pytest.mark.parametrize('rc', [1, None, False])
 def test_reject_failed_openapi_postcheck(tmp_path, variant, rc):

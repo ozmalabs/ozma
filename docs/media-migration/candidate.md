@@ -9,7 +9,7 @@ only under a fresh temporary output directory.
 ## Reproducible command
 
 ```sh
-OUT="$(mktemp -d "${TMPDIR:-/tmp}/media-contract-candidate.XXXXXX")"
+OUT="$(mktemp -d /tmp/opencode/media-review.XXXXXXXX)"
 ../ozma/.venv/bin/python scripts/prepare_media_contract.py \
   --out "$OUT" \
   --as-of 2026-12-24 \
@@ -42,13 +42,14 @@ Outputs below `$OUT`: `report.json` / `report.md`, `candidate/` (default),
 
 ## Verified snapshot and source hashes
 
-Verified run generated at `2026-12-24T07:21:57.866405+00:00` (as-of
+Verified run generated at `2026-12-24T07:50:47.559749+00:00` (as-of
 `2026-12-24`). The snapshot was pinned at run start; a 379-file controller
 inventory hash was computed from those exact bytes:
 
 | Item | Observed value |
 |---|---|
-| Git HEAD | `e3dc226916e30f81e8c2687bb3c9a8d6ad327624` |
+| Git HEAD | `51f91dc12e489d5c6861909148614be54343baf8` |
+| Source `scripts/check_media_cutover.py` | `5f18396b1e0b065558196e3ef6cb35b123c14a41c47ad729460cf97e2812ced3` |
 | Controller inventory (`controller/**/*.py`, 379 files) | `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f` |
 | Default candidate A3 inventory | `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f` |
 | Opt-in candidate A3 inventory | `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f` |
@@ -161,18 +162,18 @@ Candidate output hashes from this run:
 | Candidate output | Default | Opt-in |
 |---|---|---|
 | `docs/controller-migration/openapi-working-tree.json` | `8badfd43a82740a4b2d872d1f56708dd95517f106834176fe83271d168164a82` | `acf82ad110f1bd18989814e8c45e072336a7303f9f98b1effd43436b4c46d20c` |
-| `docs/controller-migration/ownership-map.json` | `d905097197c37ca606d19c678c5a54396b2807c3a978f4c62df7b441f61a66bf` | `fc266c0058975aa75ad4106c5926f2c2cabda97e621e1399c17992ecaf9be144` |
-| `docs/controller-migration/ownership-map.md` | `1ff16d9329e1a3281b45aec811b26660428d5e71454fb8c571d3269a441486c5` | `0830e3e7fe545ff707cbac0ec7714154fc10b23077dbe94e85409104a09f290d` |
-| `docs/controller-migration/capability-map.json` | `2be511e2970e3e5f07e0514e83d1bafb71a21dfc0adb1d35abd4c5aeb38b8393` | `41b572fccfd687621c2aecc0a420e99626ec9326818f3549128d7f733645ac88` |
-| `docs/controller-migration/capability-map.md` | `df8b74853d7fb2fce3d139c7e999ad6fc7c6392e8b4c23da9d5e57a8b7fe4538` | `2cf954b109961187c72223e757e429862b161bb81dac71f516f043f38a4190f1` |
-| `docs/controller-migration/callback-graph.json` | `4bae60c0380fdecceec3abd6a69226e58f8ebd07a0f66590975932f53627a26d` | `2359776dd8413427867ea0991dbd02a5a32589d63c40528256a9b0a829b30ff4` |
+| `docs/controller-migration/ownership-map.json` | `7ae2b12409714a2787689c0ec63ba060ce5c4634be1eb55a0c9a5c5e665ded02` | `66cf5c26b9079b392d14af6639b075f5c7976208a0fda694ffbb561cd7c35e18` |
+| `docs/controller-migration/ownership-map.md` | `4ad5b40cf8d350eb65245e246a7444831d1d55a33946d959ca5583fd1c9bca58` | `1ec8d4f97d0c2afea0535cfb70d26dfaa525bf519e565cc7aea3e7d3f2014aed` |
+| `docs/controller-migration/capability-map.json` | `b6c87d2d6a3e0cad0aaa67f783630275b39045853ccb5dd95e9e08ee2cef64c1` | `09b92006c7bfc123b17b8d9ef5f26874187e43e8bb1c2c0176c3d912652b1be2` |
+| `docs/controller-migration/capability-map.md` | `568044e63a33b4e48e8899f5f520027da7d8b992f83eb5551c0cab605dca4e9e` | `2ca4a50a3fc1dc98d873f36abb88ea4f6bd611fdb33644f56455ad6c3cdb38f6` |
+| `docs/controller-migration/callback-graph.json` | `e5b61d9b3a4a68ac30f2bb83a2b7220509a8c6600d4ce0c27e498ea73f62c064` | `fcee9582da211b152d48daf917e692d76926bcbd95688e794402a45774a4dfcc` |
 | `docs/controller-migration/callback-graph.md` | `20843251463747fc794ab24ca81ff8d04ec7109eb99c4ee60aba9c7d262b56d2` | `20843251463747fc794ab24ca81ff8d04ec7109eb99c4ee60aba9c7d262b56d2` |
 | `capabilities/media/manifest.json` | `7bcbdcbcd7dc6c96bf34acae8aa8e54549bd9dfacefc909e1e905400fd9d987e` | `c9cb3b49d8bd82613fe5de99d5d09854fdb0d83d80e0055d85816a6abd26bffa` |
 | `capabilities/media/contract.md` | `db03cd65d7e49c277ea06e5ec0388893cbb9ad2d4e59c84cf2fa55f198b6f444` | `b3b1cbee14ddf776606aac62c64c179f17b0ef107bb6bc6bf5b4bc3e52657af9` |
 | `capabilities/media/contract.schema.json` | `ef1bb85bbeeb42b460d197c8afa3e99562f7de35e52da64e7e15391d20173124` | `4375d1e0a034d3dc4d181f3b4e37035de08c362ce75922536c4223bc61bfd18b` |
 | `capabilities/media/inventory.json` | `eee9b9eee3703469b477044483208f867081829f1f10dbad40c323a5c0505aca` | `bd27d289eba24166d81d7a4a57c61514b77cfcdca1f318fdd5c7a176f33b072b` |
 | `capabilities/media/fixtures/PROVENANCE.json` | `2c9f827068318f4ac9996476cb21253d54980cfa4cbb6218030259e3121b35d3` | `052b3c1ccc63ac67bae9a8b59fb6c4522eb2b0602804bf5f0aa5ef402103ab1a` |
-| `capabilities/index.json` | `912b788b7924377963f4a8d857a9ea8f9ad7fb7f4fbe566c701b750178bc49b3` | `473d4fc38bcdef2b0f2830abe7d866ac2f18b6215619ca956d759d19663f7350` |
+| `capabilities/index.json` | `b7f9925a1858b54de597a3b20d71d03fc44b0d5671261da9c50aae8f759a0727` | `42281afc5f60cb1ad8f7ebe37a5ea44b2b1c7a7dee4d59c6db053abb9daf210f` |
 | `capabilities/core/core.json` | `32213ea7f7b02b66daae5ebde22ab3f4f7823344f7be09f17859c31401e0c72b` | `32213ea7f7b02b66daae5ebde22ab3f4f7823344f7be09f17859c31401e0c72b` |
 | `capabilities/core/contract.md` | `1b957344b68ee24ee0186d3ebfbc8a201894a95a069d32fb84398bc539b022e9` | `1b957344b68ee24ee0186d3ebfbc8a201894a95a069d32fb84398bc539b022e9` |
 | `capabilities/core/contract.schema.json` | `fc933af404a35e98612d21ce32f81fd78c23ccd956d6df77cf57a0f5e79bd813` | `fc933af404a35e98612d21ce32f81fd78c23ccd956d6df77cf57a0f5e79bd813` |
@@ -349,7 +350,7 @@ and `dependency_edge` pass.
 | Finding / gate | Status | Evidence required before closure |
 |---|---|---|
 | `signoff.unchecked_items` (`capabilities/media/SIGNOFF.md`) | fail | Complete all 58 checklist items against the ABI 1.6 inventory/providers/methods/events/resources/library API/open issues. |
-| `signoff.unsigned` | fail | Named reviewer and date signed in `capabilities/media/SIGNOFF.md` (currently `media Codex` / blank date). |
+| `signoff.unsigned` | fail | The checker requires `media Codex` and a valid `YYYY-MM-DD` date in `capabilities/media/SIGNOFF.md` (currently blank date). |
 | `signoff.stale_abi` | fail | Updated sign-off reviewing ABI **1.6**, not ABI 1.4. |
 | `signoff.stale_revision` | fail | Updated sign-off reviewing A4.9 / SDK revision **9**, not A4.7 / lower revision. |
 | `signoff.credential_blocker_still_open` | fail | Record resolution of the direct-stream singular-credential blocker (ordered multi-source `context.credentials` correction with canonical and `/emby` vectors) or explicitly accepted narrower behavior. |
@@ -357,6 +358,10 @@ and `dependency_edge` pass.
 | `manual.g_core_unverified` (`g_core`) | manual_required | Differential synthetic lifecycle replay on Rust core plus legacy (register, heartbeat, focus, token rotation, restart), remaining C6/contract cutovers complete, and plan G-core recorded passed; C0 Python baseline alone is insufficient. |
 | `manual.rust_parity_required` (`rust_parity`) | manual_required | Rust media worker implementation/parity, shadow reads, and Rust native/WASM owner-trace acceptance trace; update `rust-wire-parity.json` from `acceptance-vectors-pending-rust-implementation` and accept I5 readiness vectors (currently reference-only). |
 | `manual.single_owner_rollback_required` (`single_owner_rollback`) | manual_required | Rehearsed single-owner media rollback under load (Python selectable; one owner; storage fencing and stop-then-start handoff) and a rehearsed live-Jellyfin client rollback artifact; no live calls were made by this candidate. |
+
+After the other sign-off findings clear, the checker requires the reviewed A3
+inventory SHA-256 to match the generated inventory. A matching checklist still
+requires manual owner verification (`manual.signoff_required`).
 
 ### Generator open issues (candidate-only; not promoted)
 
@@ -399,8 +404,13 @@ and `dependency_edge` pass.
 
 - `review_media_inventory.py` returned 0 for the fresh pair, with no unexpected
   inventory differences. All 379 controller and 61 other recorded input hashes
-  matched the checkout. The reviewer rejected the failed receiver post-check
-  and the superseded wrapper-based capture separately (exit 2).
+  matched the checkout. The updated reviewer verified both variants' maps and
+  recaptured ownership copies. The `2026-12-24T07:40:27.208877+00:00`
+  run passed the earlier CLI but was superseded because HEAD advanced from
+  `4a4affa03` (default) to `51f91dc12` (receiver) during generation.
+
+Earlier validation:
+
 - `../ozma/.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_review_media_inventory.py tests/unit/test_prepare_media_contract.py tests/unit/test_media_cutover.py tests/unit/test_manifest_gen_guard_scope.py` → **59 passed**.
 - `../ozma/.venv/bin/python -B -m pytest -q -p no:cacheprovider tests/unit/controller/test_playback_fencing.py tests/unit/controller/test_shared_playback_api.py` → **40 passed**; one Starlette TestClient deprecation warning.
 - Tests cover refusal to write inside the repo/non-empty output, snapshot
@@ -416,8 +426,8 @@ and `dependency_edge` pass.
 - No repository generated output, `capabilities/` file,
   `docs/controller-migration/` file, fixture copy, `PROVENANCE.json`, or
   sign-off file was overwritten; `capabilities/media/SIGNOFF.md` remains
-  untouched. This refresh changes the shared OpenAPI generator, inventory
-  reviewer and tests, this note and [inventory-review.md](inventory-review.md).
+  untouched. This refresh changes only this note and
+  [inventory-review.md](inventory-review.md).
   The verified artifacts are preserved in a unique
   `mktemp` output directory; the reusable command above always creates a new
   one.

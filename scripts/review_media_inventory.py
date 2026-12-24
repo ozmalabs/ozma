@@ -87,6 +87,28 @@ def route_review(old, new, receiver):
     return {'route_delta': diff, 'unexpected': unexpected}
 
 
+def verify_revisions(root, capture, snapshot, hashes, label):
+    # Both snapshot and map generators record the full `git rev-parse HEAD`.
+    # The checkout may have advanced since capture, including docs-only commits.
+    git = snapshot.get('git')
+    head = git.get('head') if isinstance(git, dict) else None
+    require(isinstance(head, str) and re.fullmatch(r'[0-9a-f]{40}', head) and head != '0' * 40,
+            'missing or invalid snapshot.git.head')
+    for name in ('capability-map.json', 'ownership-map.json', 'callback-graph.json'):
+        rel = f'docs/controller-migration/{name}'
+        path = root / rel
+        inventory = load(path).get('inventory')
+        recorded = inventory.get('ozma_head') if isinstance(inventory, dict) else None
+        require(recorded == head,
+                f'{label}: {name} ozma_head {recorded!r} does not match snapshot.git.head {head}')
+        require(digest(path) == hashes[rel], f'{label}: digest mismatch: {rel}')
+        if name == 'ownership-map.json':
+            require(digest(capture / name) == hashes[rel],
+                    f'{label}: recaptured ownership-map.json differs from verified revision')
+        if name == 'capability-map.json':
+            capmap = inventory
+    return capmap
+
 def verify_variant(out, report, label):
     base = out / 'candidate'
     root = base if label == 'default' else base / 'opt-in'
@@ -99,9 +121,10 @@ def verify_variant(out, report, label):
     for rel in ('capabilities/media/manifest.json', 'capabilities/media/contract.md',
                 'capabilities/media/inventory.json', 'capabilities/core/core.json',
                 'capabilities/media/fixtures/PROVENANCE.json', 'capabilities/index.json',
-                'docs/controller-migration/capability-map.json',
                 'docs/controller-migration/openapi-working-tree.json'):
         require(digest(root / rel) == hashes[rel], f'{label}: digest mismatch: {rel}')
+    capture = base / 'recaptured-m0' / label
+    capmap_inventory = verify_revisions(root, capture, report['snapshot'], hashes, label)
     manifest = load(root / MEDIA / 'manifest.json')['manifest']
     core = load(root / 'capabilities/core/core.json')
     entries = load(root / 'capabilities/index.json')['capabilities']
@@ -120,15 +143,13 @@ def verify_variant(out, report, label):
     require(manifest['id'] == 'media' and manifest['contract'] == core['contract'] == ABI,
             f'{label}: wrong capability or ABI')
     inv = load(root / MEDIA / 'inventory.json')
-    capmap = load(root / 'docs/controller-migration/capability-map.json')
     require(hashes['docs/controller-migration/openapi-working-tree.json']
-            == inv['a3_openapi_working_tree_sha256'] == capmap['inventory']['openapi_working_tree_sha256'],
+            == inv['a3_openapi_working_tree_sha256'] == capmap_inventory['openapi_working_tree_sha256'],
             f'{label}: divergent OpenAPI provenance')
     fixtures = root / MEDIA / 'fixtures'
     prov = load(fixtures / 'PROVENANCE.json')
-    capture = base / 'recaptured-m0' / label
     require(INVENTORY == meta['candidate_a3_inventory_sha256'] == rec['isolated_a3_inventory_sha256']
-            == inv['a3_controller_inventory_sha256'] == capmap['inventory']['controller_inventory_sha256']
+            == inv['a3_controller_inventory_sha256'] == capmap_inventory['controller_inventory_sha256']
             == prov['controller_inventory_sha256'], f'{label}: divergent inventory')
     require(digest(capture / 'PROVENANCE.json') == rec['candidate_provenance_sha256']
             == digest(fixtures / 'PROVENANCE.json') and prov['copied_utc_date'] == report['as_of_date'],
