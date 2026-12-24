@@ -80,6 +80,40 @@ a fresh Host owns epoch 2. It verifies that no replay occurred before issuing
 two new POSTs (replacement grant and admin reset), compares their responses
 and rows with Python, then checks the final rows after graceful unload.
 
+## Progress reads and Continue Watching across handoff
+
+`unix_progress_handoff` also sends authenticated GETs over the same TCP
+router. The signed probe copies `media.progress.read` from the media manifest
+and adds the shadow read route for `/api/v1/media/continue-watching`. Both
+use the same fixed viewer as the progress writer. Anonymous callers, revoked
+JWTs, write-only tokens and other viewers are denied. A query parameter cannot
+select another viewer's saved position. Each stale storage epoch blocks both
+reads.
+
+At Serve the worker pins the device and inode of `index/native.sqlite`. A
+Linux test-only adapter selects that fixed file for `SyntheticIndex`. The
+parent holds a connection open in WAL mode across both generations. The
+reader checks file identity and sidecars before the shared health probe can
+open SQLite. The adapter retains its ownership, link, read-only, query-only,
+schema and data-version checks. `progress_reads_require_existing_wal_and_pinned_index`
+checks that reads refuse missing sidecars without creating them, reject a
+substituted database even with live sidecars, and succeed again when the
+original file is restored. Both routes return 503 after unload.
+
+`GET /api/v1/media/progress?work_id=…&edition_id=…` returns the saved native
+row without a Cache-Control header. This fixture has no provider progress.
+Continue Watching returns `Cache-Control: no-store` and checks live grants
+and catalog revisions in its read transaction. Revoking the grant removes
+the item from the list while leaving the viewer’s saved row readable.
+Restoring the grant restores its place in the list.
+
+After the uncertain HLS update, generation 2 reads both projections before
+the next mutation. The saved row matches the Python result, including the
+watched flag, normalized position and timestamp. The watched item is absent
+from Continue Watching. The test checks the POST log and commit triggers
+again at that point to rule out automatic mutation replay. It repeats the
+reads after the replacement-grant write and admin reset.
+
 ## Compatibility and HLS storage checks
 
 The private fixture uses `JellyfinCompatibilityRuntime` to create the SQLite

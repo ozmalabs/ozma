@@ -43,6 +43,9 @@ use tower::ServiceExt;
 
 const PATH: &str = "/api/v1/media/progress";
 const ROUTE: &str = "media.progress.write";
+const PROGRESS_READ: &str = "media.progress.read";
+const CONTINUE: &str = "/api/v1/media/continue-watching";
+const CONTINUE_READ: &str = "media.shadow.continue-watching";
 const OPEN: &str = "/api/v1/media/playback/open";
 const EVENT: &str = "/api/v1/media/playback/event";
 const READ: &str = "/api/v1/media/playback";
@@ -99,7 +102,12 @@ impl Capability for Progress {
 fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
     assert_eq!(
         request.method,
-        if request.path == READ || request.route == HLS_ROUTE {
+        if request.path == READ
+            || matches!(
+                request.route.as_str(),
+                HLS_ROUTE | PROGRESS_READ | CONTINUE_READ
+            )
+        {
             Method::Get
         } else {
             Method::Post
@@ -171,6 +179,16 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
     assert_eq!(route["scope"], "write");
     let mut routes = vec![route.clone()];
     if process {
+        let progress = media["manifest"]["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == PROGRESS_READ)
+            .unwrap();
+        assert_eq!(progress["methods"], json!(["GET"]));
+        assert_eq!(progress["scope"], "read");
+        routes.push(progress.clone());
+        routes.push(json!({"id":CONTINUE_READ,"path":CONTINUE,"methods":["GET"],"scope":"read","kind":"http"}));
         for id in jellyfin_routes() {
             let route = media["manifest"]["routes"]
                 .as_array()

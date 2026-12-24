@@ -133,7 +133,10 @@ flowchart LR
    completes pending cleanup without replay or a clock tick. Playback opens
    resolve the requested offer. Reads and events recheck all eight persisted
    fields and the selected grant. Definitive denials invalidate the matching
-   lease; transient failures preserve it. Remaining work includes the other
+   lease; transient failures preserve it. The replacement worker reconciles
+   lost progress responses through authenticated progress and Continue Watching
+   reads on the shared index. Grant revocation hides the item while retaining
+   native progress. Remaining work includes provider progress and the other
    manifest operations and qualification outside the two synthetic catalogs.
 
 ## Wave 3 — release rehearsal and decision

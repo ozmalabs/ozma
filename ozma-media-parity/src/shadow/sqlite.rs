@@ -36,11 +36,28 @@ use std::{fs, os::unix::fs::MetadataExt, time::Duration};
 pub struct SyntheticIndex {
     device: u64,
     inode: u64,
+    #[cfg(all(test, target_os = "linux"))]
+    leased_progress: bool,
 }
 
 impl SyntheticIndex {
     pub fn new(device: u64, inode: u64) -> Self {
-        Self { device, inode }
+        Self {
+            device,
+            inode,
+            #[cfg(all(test, target_os = "linux"))]
+            leased_progress: false,
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    fn worker_progress() -> std::io::Result<Self> {
+        let file = fs::symlink_metadata("index/native.sqlite")?;
+        Ok(Self {
+            device: file.dev(),
+            inode: file.ino(),
+            leased_progress: true,
+        })
     }
 
     pub fn project_progress(
@@ -91,7 +108,14 @@ impl SyntheticIndex {
         &self,
         read: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
-        let mut db = self.open("progress.sqlite")?;
+        let name = "progress.sqlite";
+        #[cfg(all(test, target_os = "linux"))]
+        let name = if self.leased_progress {
+            "index/native.sqlite"
+        } else {
+            name
+        };
+        let mut db = self.open(name)?;
         let version = Self::version(&db)?;
         let tx = db.transaction()?;
         Self::check_progress_schema(&tx)?;
@@ -108,10 +132,29 @@ impl SyntheticIndex {
     }
 
     fn open(&self, db_name: &'static str) -> rusqlite::Result<Connection> {
+        self.check_files(db_name)?;
+        let db = Connection::open_with_flags(
+            db_name,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        db.busy_timeout(Duration::from_millis(100))?;
+        db.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+        db.pragma_update(None, "query_only", true)?;
+        Ok(db)
+    }
+
+    fn check_files(&self, db_name: &'static str) -> rusqlite::Result<()> {
         let invalid = || rusqlite::Error::InvalidPath(db_name.into());
         let dir = fs::metadata(".").map_err(|_| invalid())?;
         if dir.mode() & 0o777 != 0o700 {
             return Err(invalid());
+        }
+        #[cfg(all(test, target_os = "linux"))]
+        if self.leased_progress {
+            let index = fs::symlink_metadata("index").map_err(|_| invalid())?;
+            if !index.is_dir() || index.mode() & 0o777 != 0o700 || index.uid() != dir.uid() {
+                return Err(invalid());
+            }
         }
         // The Python writer holds WAL open. Refuse to bootstrap sidecars or
         // follow links, including after the fixture is removed/replaced.
@@ -129,14 +172,7 @@ impl SyntheticIndex {
                 return Err(invalid());
             }
         }
-        let db = Connection::open_with_flags(
-            db_name,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        )?;
-        db.busy_timeout(Duration::from_millis(100))?;
-        db.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
-        db.pragma_update(None, "query_only", true)?;
-        Ok(db)
+        Ok(())
     }
 
     fn check_progress_schema(tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<()> {

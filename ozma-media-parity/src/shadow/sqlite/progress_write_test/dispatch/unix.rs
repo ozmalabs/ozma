@@ -3,6 +3,7 @@
 mod direct;
 mod hls;
 mod playback;
+mod progress;
 mod schedule;
 mod stores;
 use super::*;
@@ -75,7 +76,7 @@ async fn exchange(
     timeout(LIMIT, async {
         let mut socket = tokio::net::TcpStream::connect(router.addr).await.unwrap();
         let auth = token.map(|s| format!("Authorization: Bearer {s}\r\n")).unwrap_or_default();
-        let method = if path.split('?').next() == Some(READ) || path.starts_with(HLS) { "GET" } else { "POST" };
+        let method = if matches!(path.split('?').next(), Some(READ | CONTINUE)) || path.starts_with(HLS) || path.starts_with(&format!("{PATH}?")) { "GET" } else { "POST" };
         let request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Ozma-Legacy-Credential-Authorization: Bearer forged-carrier\r\n{auth}Content-Length: {}\r\n\r\n{raw}",router.addr,raw.len());
         socket.write_all(request.as_bytes()).await.unwrap();
         let mut bytes = Vec::new();
@@ -122,6 +123,7 @@ fn evidence(root: &Path) -> StorageEvidence {
 
 #[derive(Clone)]
 struct Writer {
+    progress: Arc<std::sync::OnceLock<crate::shadow::sqlite::SyntheticIndex>>,
     direct: std::sync::OnceLock<crate::jellyfin::DirectStream>,
     streams: hls::Streams,
     registry: std::sync::OnceLock<crate::playback_writer::Writer>,
@@ -173,6 +175,11 @@ impl Capability for Writer {
             self.verified(cx)?;
         }
         if matches!(phase, Phase::Serve) {
+            let index = crate::shadow::sqlite::SyntheticIndex::worker_progress()
+                .map_err(|_| FaultError::new(Fault::Conflict, "progress index unavailable"))?;
+            self.progress
+                .set(index)
+                .map_err(|_| FaultError::new(Fault::Conflict, "progress already initialized"))?;
             let denied = || FaultError::new(Fault::Conflict, "playback registry unavailable");
             let boot =
                 fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(|_| denied())?;
@@ -197,6 +204,20 @@ impl Capability for Writer {
         if DIRECT.contains(&request.route.as_str()) {
             return Ok(direct::dispatch(self, request, &cx).await);
         }
+        // Even the shared storage health check opens SQLite. Refuse a missing
+        // WAL or changed file before that probe can bootstrap sidecars.
+        let progress_read = matches!(request.route.as_str(), PROGRESS_READ | CONTINUE_READ);
+        if progress_read
+            && !self
+                .progress
+                .get()
+                .is_some_and(|index| index.check_files("index/native.sqlite").is_ok())
+        {
+            return Ok(HttpResponse::json(
+                503,
+                &json!({"detail":"storage unavailable"}),
+            ));
+        }
         if self.verified(&cx).is_err() {
             return Ok(HttpResponse::json(
                 503,
@@ -205,6 +226,9 @@ impl Capability for Writer {
         }
         if request.route == HLS_ROUTE {
             return Ok(hls::dispatch(self, request, &cx));
+        }
+        if progress_read {
+            return Ok(progress::dispatch(self, request, &cx));
         }
         if request.route != ROUTE {
             return Ok(playback::dispatch(self, request, &cx).await);
@@ -250,6 +274,7 @@ async fn worker() {
     let generation = generation.parse().unwrap();
     let manifest = Arc::new(signed(true).0.manifest);
     let writer = Arc::new(Writer {
+        progress: Arc::default(),
         direct: std::sync::OnceLock::new(),
         streams: hls::Streams::default(),
         registry: std::sync::OnceLock::new(),
@@ -312,6 +337,9 @@ async fn unix_progress_handoff() {
     let (scratch, mut playback) = workspace(&fixture);
     let root = scratch.0.canonicalize().unwrap();
     let db = Scratch(root.join("index"));
+    // Keep the writer's WAL sidecars present for both read-only generations.
+    let wal = db.open();
+    wal.pragma_update(None, "journal_mode", "WAL").unwrap();
     let log = root.join("dispatches");
     fs::write(&log, []).unwrap();
     db.open().execute_batch("CREATE TABLE writes(at TEXT);
@@ -343,6 +371,7 @@ async fn unix_progress_handoff() {
         let auth = &worker.auth;
         let token = auth.issue("fixture-user-1", &[Scope::Write]);
         if generation == 1 {
+            progress::gates(&worker).await;
             playback.acquire(router, auth).await;
             fs::write(&clock, &insert.now).unwrap();
             let before = progress_rows(&db.open());
@@ -379,6 +408,9 @@ async fn unix_progress_handoff() {
                 (200, insert.body.clone())
             );
             assert_eq!(progress_rows(&db.open()), insert.rows);
+            progress::reconcile(&worker, &insert.body, &["fx-a", "fx-b", "fx-c"]).await;
+            progress::revoke(&worker, &wal, &insert.body).await;
+            check(&[&insert.now], STORES.len());
             fs::write(&clock, &update.now).unwrap();
             fs::write(&lose, []).unwrap();
             let reply = send(router, Some(&token), &update.raw).await;
@@ -388,6 +420,8 @@ async fn unix_progress_handoff() {
             assert_eq!(progress_rows(&db.open()), update.rows);
             check(&[&insert.now, &update.now], STORES.len());
         } else {
+            progress::reconcile(&worker, &update.body, &["fx-b", "fx-c"]).await;
+            check(&[&insert.now, &update.now], STORES.len());
             playback.resume(router, auth).await;
             assert_eq!(progress_rows(&db.open()), update.rows);
             check(&[&insert.now, &update.now], STORES.len());
@@ -397,12 +431,14 @@ async fn unix_progress_handoff() {
                 (200, replacement.body.clone())
             );
             assert_eq!(progress_rows(&db.open()), replacement.rows);
+            progress::reconcile(&worker, &replacement.body, &["fx-b", "fx-c"]).await;
             fs::write(&clock, &reset.now).unwrap();
             let admin = auth.issue("fixture-user-1", &[Scope::Admin]);
             assert_eq!(
                 send(router, Some(&admin), &reset.raw).await,
                 (200, reset.body.clone())
             );
+            progress::reconcile(&worker, &reset.body, &["fx-b", "fx-c"]).await;
             check(
                 &[&insert.now, &update.now, &replacement.now, &reset.now],
                 STORES.len(),
