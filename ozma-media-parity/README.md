@@ -240,6 +240,7 @@ Related isolated tests run with the normal crate suite:
 - [HLS jobs](../docs/media-migration/hls-jobs.md) exercise bounded preparation and recovery after publisher death. The tests admit two simultaneous FFmpeg fixtures to bound CPU demand independently of each queue's own limits.
 - [Receiver controls](../docs/media-migration/receiver-execution.md) use the synthetic registry and a loopback Kodi peer.
 - [Jellyfin delivery](../docs/media-migration/jellyfin-reads.md) checks SQLite credentials, current catalog grants and byte ranges.
+- [Provider sync](../docs/media-migration/provider-sync.md) compares full and incremental inbound catalog scans against Python on loopback. Native progress remains local.
 - [HLS delivery](../docs/media-migration/hls-delivery.md) reads a synthetic FFmpeg package and stops on revocation between blocks.
 
 ### `tests/shadow_unix_process.rs`
