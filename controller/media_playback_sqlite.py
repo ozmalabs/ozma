@@ -674,7 +674,7 @@ class SqlitePlaybackOwnerRegistry:
             )
 
     @staticmethod
-    def _acquire_init_lock(fd: int) -> None:
+    def _acquire_store_lock(fd: int) -> None:
         deadline = time.monotonic() + STORE_TIMEOUT_SECONDS
         while True:
             try:
@@ -700,6 +700,11 @@ class SqlitePlaybackOwnerRegistry:
             )
             db: sqlite3.Connection | None = None
             try:
+                # Initialization reads immutable pages outside SQLite locking.
+                # Exclude it through commit and the last-close WAL checkpoint
+                # so its metadata and session queries see the same generation.
+                self._acquire_store_lock(fd)
+                self._verify_path_identity(fd)
                 # Check sidecars before SQLite opens any descriptors.  Closing
                 # a freshly opened -shm descriptor while SQLite holds POSIX
                 # locks on that inode would release the process's locks.
@@ -922,7 +927,8 @@ class SqlitePlaybackOwnerRegistry:
         db: sqlite3.Connection | None = None
         try:
             try:
-                self._acquire_init_lock(fd)
+                self._acquire_store_lock(fd)
+                self._verify_path_identity(fd)
                 self._check_sidecars()
                 info = os.fstat(fd)
                 if info.st_size == 0:

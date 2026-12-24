@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import fcntl
 import inspect
 import json
 import os
@@ -430,6 +431,17 @@ def test_sqlite_registry_public_interface_semantics_and_token_redaction(tmp_path
     assert type(local) is PlaybackOwnerRegistry
     assert local_opened.generation == 1
 
+
+def test_runtime_writer_excludes_initialization_until_sqlite_closes(tmp_path):
+    db_path = tmp_path / "writer-lock.sqlite"
+    registry = SqlitePlaybackOwnerRegistry(db_path)
+    # A separate open file description contends just like another process's
+    # initializer. It must not inspect immutable pages during a write/checkpoint.
+    with db_path.open("rb") as probe:
+        with registry._transaction():
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 def test_independent_processes_race_same_owner_open_and_allocate_generation(tmp_path, worker_script):
     db_path = tmp_path / "race-open.sqlite"
