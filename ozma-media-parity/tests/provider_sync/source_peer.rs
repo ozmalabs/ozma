@@ -23,6 +23,7 @@ pub enum Case {
     Revision,
     Generation,
     WrongViewer,
+    Withdraw,
 }
 use Case::*;
 
@@ -157,6 +158,18 @@ impl Script {
                 )
                 .unwrap();
             self.invalid |= live != 0;
+        }
+        if n == 2 && case == Withdraw {
+            let changed = open()
+                .execute(
+                    "UPDATE media_offer_grants SET revoked_at=valid_from
+                WHERE principal_scope=?1 AND revoked_at IS NULL AND offer_id IN
+                (SELECT offer_id FROM media_delivery_offers WHERE principal_scope=?1
+                 AND json_extract(payload,'$.provider_item_id')=?2)",
+                    [self.viewer.scope(), item.clone()],
+                )
+                .unwrap();
+            self.invalid |= changed != 1;
         }
         self.count += 1;
         let path = self.root.join(match case {

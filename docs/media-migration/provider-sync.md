@@ -19,6 +19,7 @@ CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync source_dis
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync discovery_pages_resume_after_restart
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery_publication_is_fenced_across_worker_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovered_offers_authorize_tcp_playback
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_content_from_discovered_offers_over_tcp
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
@@ -263,6 +264,42 @@ a sibling remains usable. A changed catalog revision and the exact grant
 expiry boundary deny further access. The ordered peer script allows no
 additional provider requests for playback authorization. This test covers
 session authorization and state, not media transport or general source formats.
+
+### Native content over TCP (`9bda7ed91`, DAG I)
+
+`native_content_from_discovered_offers_over_tcp` includes the manifest's
+`media.offers.offer_id.content.read` route in the signed four-store test
+worker. The client sends authenticated GET and HEAD requests to
+`/api/v1/media/offers/{offer_id}/content` through the loopback controller
+edge. The test uses the URL-encoded offer ID from the leased index. No
+progress extension, content ticket, or Jellyfin compatibility route is used.
+
+The worker checks the four storage epochs and pinned index, then uses the
+discovery playback authorization reader and fixture clock. For an authorized
+offer it rechecks the viewer and item path with the scripted Jellyfin peer.
+Only the expected private movie path is accepted. The worker compares its
+canonical path hash with discovery evidence, opens a nonempty regular file
+without following a final symlink, and checks device, inode, size and mtime
+against the descriptor and path after reading. It verifies the full SHA-256
+before evaluating conditional or range headers. A second authorization
+lookup must still return the same grant, offer fingerprint, item and hashes.
+The response uses the verified buffer directly.
+
+Generation one verifies full MP4 bytes, HEAD metadata, anonymous rejection,
+read scope and viewer isolation. The replacement serves ranges from the
+persisted offer before another catalog tick. Tests cover inclusive, open,
+suffix and clipped ranges; 416 responses; strong and weak tag comparisons;
+If-Match precedence; and If-Range fallback. A last-byte change denies even
+a prefix range and a conditional request. A substituted path hash, local
+symlink, outside-root hint, provider symlink or wrong viewer denies delivery.
+The peer also withdraws a grant during path resolution. A later discovery
+refresh withdraws another grant while an independent sibling remains readable
+until its exact expiry boundary.
+
+The qualification is limited to one buffered block of at most 64 KiB from
+the synthetic FFmpeg fixture. It does not exercise large-file streaming,
+mid-transfer cancellation or ticket authentication. No live source root or
+provider configuration is consulted.
 
 ## Catalog sync loopback transport
 

@@ -201,6 +201,9 @@ impl Capability for Writer {
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
+        if request.route == CONTENT_ROUTE {
+            return Ok(provider_sync::discovery::content::serve(self, request, &cx).await);
+        }
         if jellyfin_writes().any(|id| id == request.route) {
             return Ok(direct::mutations::dispatch(self, request, &cx).await);
         }

@@ -12,6 +12,7 @@ include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/provider_sync/publisher.rs"
 ));
+pub(in super::super) mod content;
 #[path = "../../../../../../../tests/provider_sync/source_peer.rs"]
 mod source_peer;
 pub(in super::super) const ENABLED: &str = "private/discover";
@@ -151,6 +152,9 @@ async fn media(root: &Path) -> PathBuf {
     private
 }
 async fn scripted(private: PathBuf, pages: &[&str], withdraw: usize) -> source_peer::Peer {
+    source_peer::Peer::launch(private, Viewer::Alice, script(pages, withdraw), true).await
+}
+fn script(pages: &[&str], withdraw: usize) -> Vec<(usize, char, source_peer::Case)> {
     use source_peer::Case::{Link, Outside, Ready};
     let mut requests = Vec::new();
     // Full catalog, then unchanged deltas. Each failed commit stops at c.
@@ -177,7 +181,7 @@ async fn scripted(private: PathBuf, pages: &[&str], withdraw: usize) -> source_p
             }
         }
     }
-    source_peer::Peer::launch(private, Viewer::Alice, requests, true).await
+    requests
 }
 async fn tick(clock: &mut UnixStream, cmd: u8, want: u8) {
     clock.write_u8(cmd).await.unwrap();

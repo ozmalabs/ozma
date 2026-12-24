@@ -13,10 +13,14 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn local(root: &Path, movie: &Movie, hint: &Value) -> Option<PathBuf> {
+fn local(root: &Path, item: &str, hint: &Value) -> Option<PathBuf> {
+    let base = root.symlink_metadata().ok()?;
+    if !base.is_dir() || base.mode() & 0o777 != 0o700 {
+        return None;
+    }
     let media = root.join("media");
     let dir = media.symlink_metadata().ok()?;
-    let key = movie.id.chars().next()?;
+    let key = item.chars().next()?;
     let path = media.join(match key {
         'a' => "movie.mp4".into(),
         'b'..='e' => format!("{key}.mp4"),
@@ -34,25 +38,35 @@ fn local(root: &Path, movie: &Movie, hint: &Value) -> Option<PathBuf> {
 }
 
 fn stable(path: &Path) -> Option<(String, u8)> {
+    let bytes = stable_bytes(path, MIB)?;
+    Some((digest(&bytes), *bytes.first()?))
+}
+
+fn stable_bytes(path: &Path, limit: usize) -> Option<Vec<u8>> {
     let mut file = fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
         .ok()?;
     let identity = |m: fs::Metadata| (m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec());
     let before = file.metadata().ok()?;
-    if !before.is_file() || before.len() > MIB as u64 {
+    if !before.is_file() || before.nlink() != 1 || before.len() == 0 || before.len() > limit as u64
+    {
         return None;
     }
     let mut bytes = Vec::new();
     Read::by_ref(&mut file)
-        .take(MIB as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.len() as u64 != before.len() || identity(before) != identity(file.metadata().ok()?) {
+    let expected = identity(before);
+    if bytes.len() as u64 != expected.2
+        || expected != identity(file.metadata().ok()?)
+        || expected != identity(path.symlink_metadata().ok()?)
+    {
         return None;
     }
-    Some((digest(&bytes), *bytes.first()?))
+    Some(bytes)
 }
 
 struct Movie {
@@ -82,7 +96,7 @@ impl Probe<'_> {
         if first["Id"] != key_id {
             return None;
         }
-        let path = local(self.root, self.movie, &first["Path"])?;
+        let path = local(self.root, key_id, &first["Path"])?;
         let mut inspected = None;
         let mut fingerprint = None;
         for pass in 0..2 {
@@ -107,7 +121,7 @@ impl Probe<'_> {
                 || metadata["Type"] != "Movie"
                 || metadata["Name"] != self.movie.title
                 || metadata["ProductionYear"] != self.movie.year
-                || local(self.root, self.movie, &metadata["Path"])? != path
+                || local(self.root, key_id, &metadata["Path"])? != path
                 || metadata["ProviderIds"]["Tmdb"] != self.movie.tmdb
             {
                 return None;
@@ -126,7 +140,7 @@ impl Probe<'_> {
             let id = source["Id"].as_str()?;
             if id.is_empty()
                 || !id.bytes().all(|b| b.is_ascii_alphanumeric())
-                || local(self.root, self.movie, &source["Path"])? != path
+                || local(self.root, key_id, &source["Path"])? != path
             {
                 return None;
             }

@@ -161,8 +161,10 @@ flowchart LR
    storage epoch rolls back offer and grant publication. With the fixture-only
    evidence extension disabled, authenticated playback open, event and GET
    routes verify the discovered grant, preserve sessions across replacement
-   and reject expired or withdrawn grants. Remaining work includes media
-   delivery for discovered offers, deployed provider policy,
+   and reject expired or withdrawn grants. Native content GET and HEAD serve
+   discovered offers within one 64 KiB buffer, including ranges, conditional
+   requests and content verification after worker replacement. Remaining work
+   includes large native streams, content tickets, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

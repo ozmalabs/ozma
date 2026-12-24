@@ -53,6 +53,7 @@ const EVENT: &str = "/api/v1/media/playback/event";
 const READ: &str = "/api/v1/media/playback";
 const HLS: &str = "/api/v1/media/hls/";
 const HLS_ROUTE: &str = "media.hls.session_id.asset_path.read";
+const CONTENT_ROUTE: &str = "media.offers.offer_id.content.read";
 const INFO: [&str; 2] = [
     "items.item_id.playbackinfo.public",
     "emby.items.item_id.playbackinfo.public",
@@ -104,10 +105,12 @@ impl Capability for Progress {
 fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
     assert_eq!(
         request.method,
-        if request.path == READ
+        if request.route == CONTENT_ROUTE && request.method == Method::Head {
+            Method::Head
+        } else if request.path == READ
             || matches!(
                 request.route.as_str(),
-                HLS_ROUTE | PROGRESS_READ | CONTINUE_READ | BROWSE_READ
+                HLS_ROUTE | PROGRESS_READ | CONTINUE_READ | BROWSE_READ | CONTENT_ROUTE
             )
         {
             Method::Get
@@ -221,6 +224,16 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
         assert_eq!(hls["methods"], json!(["GET"]));
         assert_eq!(hls["scope"], "read");
         routes.push(hls.clone());
+        let content = media["manifest"]["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == CONTENT_ROUTE)
+            .unwrap();
+        assert_eq!(content["path"], "/api/v1/media/offers/{offer_id}/content");
+        assert_eq!(content["methods"], json!(["GET", "HEAD"]));
+        assert_eq!(content["scope"], "read");
+        routes.push(content.clone());
         routes.push(json!({"id":"media.playback.read","path":READ,"methods":["GET"],"scope":"read","kind":"http"}));
         for (id, path) in [
             ("media.playback.open", OPEN),
