@@ -109,6 +109,8 @@ media-owner-test: media-client
 	$(PYTHON) scripts/qualify_media_rollback.py
 
 media-parity-test:
+	$(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml
+	PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" $(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml -- --ignored
 	$(CARGO) test --locked -p ozma-capability --test client_negotiation --test forward_r8 --test abi16 --test vectors_r9 --test python_stdlib_wire --test media_storage_handoff
 	$(CARGO) test --locked --manifest-path ozma-media-parity/Cargo.toml
 	$(CARGO) test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml

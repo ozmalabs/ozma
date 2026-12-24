@@ -52,6 +52,11 @@ passed. The judge still rejects 13 steps where clients receive a controller
 proxy URL. Each matched the expected per-node path, but the baseline and
 approved differences have not changed. G-core remains open.
 
+The [shared probe qualification](probe-qualification.md) exercised all 18
+declared exports, including the four GPU helpers omitted from the older
+generated contract. Python and Rust agreed on the synthetic presentations
+and FFmpeg inventory. Consumer linkage and contract review remain open.
+
 ### Ownership boundaries for rollback
 
 | Boundary | Evidence | What remains to verify |

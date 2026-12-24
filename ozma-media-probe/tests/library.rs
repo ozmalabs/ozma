@@ -209,6 +209,28 @@ fn local_probe_reports_missing_and_invalid_media_without_exposing_paths() {
 }
 
 #[test]
+#[ignore = "requires the exact FFmpeg build recorded in M0"]
+fn frozen_ffmpeg_inventory() {
+    let m0: Value = serde_json::from_str(include_str!("fixtures/probe.json")).unwrap();
+    let inventory = discover_ffmpeg_build(None, None, StdDuration::from_secs(15)).unwrap();
+    let expected_inventory = &m0["ffmpeg_build_inventory"];
+    assert_eq!(inventory.version, expected_inventory["version"]);
+    assert_eq!(
+        inventory.configuration.len(),
+        expected_inventory["configuration_count"]
+    );
+    assert_eq!(
+        inventory.encoders.len(),
+        expected_inventory["encoder_count"]
+    );
+    assert_eq!(
+        inventory.decoders.len(),
+        expected_inventory["decoder_count"]
+    );
+    assert_eq!(inventory.filters.len(), expected_inventory["filter_count"]);
+}
+
+#[test]
 #[ignore = "requires local ffmpeg, ffprobe and the libaom-av1 encoder"]
 fn probes_a_real_10_bit_av1_file_and_reads_its_rfc6381_header() {
     let dir = tempfile::tempdir().unwrap();
@@ -255,29 +277,14 @@ fn probes_a_real_10_bit_av1_file_and_reads_its_rfc6381_header() {
     .to_dict();
     actual["source_revision"] = "<source-revision>".into();
     let m0: Value = serde_json::from_str(include_str!("fixtures/probe.json")).unwrap();
-    let inventory = discover_ffmpeg_build(None, None, StdDuration::from_secs(15)).unwrap();
-    let expected_inventory = &m0["ffmpeg_build_inventory"];
-    assert_eq!(inventory.version, expected_inventory["version"]);
-    assert_eq!(
-        inventory.configuration.len(),
-        expected_inventory["configuration_count"]
-    );
-    assert_eq!(
-        inventory.encoders.len(),
-        expected_inventory["encoder_count"]
-    );
-    assert_eq!(
-        inventory.decoders.len(),
-        expected_inventory["decoder_count"]
-    );
-    assert_eq!(inventory.filters.len(), expected_inventory["filter_count"]);
     assert_eq!(actual, m0["sample"]["av1_10bit_presentation"]);
     assert_eq!(actual["video"]["codec"], "av1");
     assert_eq!(actual["video"]["bit_depth"], 10);
     assert_eq!(actual["video"]["chroma_subsampling"], "4:2:0");
-    assert!(probe_av1_rfc6381_codec(&media, StdDuration::from_secs(5))
-        .unwrap()
-        .ends_with(".10"));
+    assert_eq!(
+        probe_av1_rfc6381_codec(&media, StdDuration::from_secs(5)).unwrap(),
+        m0["sample"]["av1_10bit_rfc6381_codec"]
+    );
 
     let eight_bit = dir.path().join("sample-8bit.mkv");
     let status = std::process::Command::new("ffmpeg")
