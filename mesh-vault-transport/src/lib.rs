@@ -22,9 +22,9 @@ fn identity(name: &str) -> Identity {
         PrivatePkcs8KeyDer::from(pair.key_pair.serialize_der()).into(),
     )
 }
-fn roots(id: &Identity) -> RootCertStore {
+fn roots(cert: &CertificateDer<'static>) -> RootCertStore {
     let mut roots = RootCertStore::empty();
-    roots.add(id.0.clone()).unwrap();
+    roots.add(cert.clone()).unwrap();
     roots
 }
 fn limits(s: TcpStream) -> io::Result<TcpStream> {
@@ -45,56 +45,69 @@ pub enum Case {
 }
 type Sender = StreamOwned<ServerConnection, TcpStream>;
 type Receiver = StreamOwned<ClientConnection, TcpStream>;
-fn endpoints(case: Case) -> (Sender, Receiver, CertificateDer<'static>) {
-    let authority = identity("localhost");
-    let device = identity("device.example");
-    let other = identity("device.example");
+fn server_config(authority: &Identity, device: &CertificateDer<'static>) -> ServerConfig {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let server = ServerConfig::builder_with_provider(provider.clone())
+    ServerConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
         .with_client_cert_verifier(
-            WebPkiClientVerifier::builder_with_provider(Arc::new(roots(&device)), provider.clone())
+            WebPkiClientVerifier::builder_with_provider(Arc::new(roots(device)), provider)
                 .build()
                 .unwrap(),
         )
         .with_single_cert(vec![authority.0.clone()], authority.1.clone_key())
+        .unwrap()
+}
+fn receiver(
+    client: TcpStream,
+    caller: &Identity,
+    root: &CertificateDer<'static>,
+    wrong_name: bool,
+) -> io::Result<Receiver> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_root_certificates(roots(root))
+        .with_client_auth_cert(vec![caller.0.clone()], caller.1.clone_key())
         .unwrap();
+    let name = if wrong_name {
+        "different.example"
+    } else {
+        "localhost"
+    };
+    Ok(StreamOwned::new(
+        ClientConnection::new(Arc::new(config), name.try_into().unwrap())
+            .map_err(io::Error::other)?,
+        limits(client)?,
+    ))
+}
+fn endpoints(case: Case) -> (Sender, Receiver, CertificateDer<'static>) {
+    let authority = identity("localhost");
+    let device = identity("device.example");
+    let other = identity("device.example");
+    let server = server_config(&authority, &device.0);
     let caller = if case == Case::WrongPeer {
         &other
     } else {
         &device
     };
-    let config = ClientConfig::builder_with_provider(provider)
-        .with_protocol_versions(&[&rustls::version::TLS13])
-        .unwrap()
-        .with_root_certificates(roots(if case == Case::WrongAuthority {
-            &other
-        } else {
-            &authority
-        }))
-        .with_client_auth_cert(vec![caller.0.clone()], caller.1.clone_key())
-        .unwrap();
+    let root = if case == Case::WrongAuthority {
+        &other.0
+    } else {
+        &authority.0
+    };
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
     let address = listener.local_addr().unwrap();
-    let client =
-        limits(TcpStream::connect_timeout(&address, Duration::from_secs(4)).unwrap()).unwrap();
+    let client = TcpStream::connect_timeout(&address, Duration::from_secs(4)).unwrap();
     let (accepted, _) = listener.accept().unwrap();
     drop(listener);
-    let name = if case == Case::WrongName {
-        "different.example"
-    } else {
-        "localhost"
-    };
     (
         StreamOwned::new(
             ServerConnection::new(Arc::new(server)).unwrap(),
             limits(accepted).unwrap(),
         ),
-        StreamOwned::new(
-            ClientConnection::new(Arc::new(config), name.try_into().unwrap()).unwrap(),
-            client,
-        ),
+        receiver(client, caller, root, case == Case::WrongName).unwrap(),
         device.0,
     )
 }
@@ -176,42 +189,9 @@ fn receive(mut input: impl Read, mut output: impl Write) -> io::Result<u64> {
 
 /// Disposable encrypted snapshot trial for the fixed personal vault and device 2.
 /// The trusted harness owns both files. Discard destination on any error.
-pub fn snapshot_trial(
-    case: Case,
-    mut source: std::fs::File,
-    target: std::fs::File,
-) -> io::Result<u64> {
-    use mesh_vault_policy::Replica;
-    let (mut server, mut client, peer) = endpoints(case);
-    let serving = thread::spawn(move || -> io::Result<u64> {
-        let mut request = [0; 4];
-        server.read_exact(&mut request)?;
-        let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
-        if request != *b"rep1" || server.conn.peer_certificates() != Some(&[peer][..]) {
-            return Err(denied());
-        }
-        let mut s = Scenario::personal();
-        if case != Case::NoGrant {
-            s.policy.approve_replica(2).map_err(|_| denied())?;
-        }
-        if case == Case::Revoked {
-            s.policy.revoke(2).map_err(|_| denied())?;
-        }
-        let r = Replica::provision(&s.policy, s.context, 2).map_err(|_| denied())?;
-        let length = source.metadata()?.len();
-        if !(1..=MAX_IMAGE).contains(&length) {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        if case == Case::RevokedBeforeDispatch {
-            s.policy.revoke(2).map_err(|_| denied())?;
-        }
-        Replica::restore(&s.policy, s.context, r.snapshot(), Some(&r.checkpoint()))
-            .map_err(|_| denied())?;
-        server.write_all(&length.to_be_bytes())?;
-        let sent = io::copy(&mut (&mut source).take(length), &mut server)?;
-        server.flush()?;
-        Ok(sent)
-    });
+pub fn snapshot_trial(case: Case, source: std::fs::File, target: std::fs::File) -> io::Result<u64> {
+    let (server, mut client, peer) = endpoints(case);
+    let serving = thread::spawn(move || send_snapshot(case, source, server, peer));
     let result = client
         .write_all(b"rep1")
         .and_then(|_| receive(&mut client, &target));
@@ -224,6 +204,50 @@ pub fn snapshot_trial(
     target.sync_all()?;
     Ok(received)
 }
+
+fn send_snapshot(
+    case: Case,
+    mut source: std::fs::File,
+    mut server: StreamOwned<ServerConnection, impl Read + Write>,
+    peer: CertificateDer<'static>,
+) -> io::Result<u64> {
+    use mesh_vault_policy::Replica;
+    let mut request = [0; 4];
+    server.read_exact(&mut request)?;
+    let denied = || io::Error::from(io::ErrorKind::PermissionDenied);
+    if request != *b"rep1" || server.conn.peer_certificates() != Some(&[peer][..]) {
+        return Err(denied());
+    }
+    let mut s = Scenario::personal();
+    if case != Case::NoGrant {
+        s.policy.approve_replica(2).map_err(|_| denied())?;
+    }
+    if case == Case::Revoked {
+        s.policy.revoke(2).map_err(|_| denied())?;
+    }
+    let r = Replica::provision(&s.policy, s.context, 2).map_err(|_| denied())?;
+    let length = source.metadata()?.len();
+    if !(1..=MAX_IMAGE).contains(&length) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    if case == Case::RevokedBeforeDispatch {
+        s.policy.revoke(2).map_err(|_| denied())?;
+    }
+    Replica::restore(&s.policy, s.context, r.snapshot(), Some(&r.checkpoint()))
+        .map_err(|_| denied())?;
+    server.write_all(&length.to_be_bytes())?;
+    let sent = io::copy(&mut (&mut source).take(length), &mut server)?;
+    server.flush()?;
+    if sent != length {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(sent)
+}
+
+#[cfg(unix)]
+mod process;
+#[cfg(unix)]
+pub use process::{process_snapshot_trial, snapshot_peer_main};
 
 #[test]
 fn bounded_snapshot_frames() {
