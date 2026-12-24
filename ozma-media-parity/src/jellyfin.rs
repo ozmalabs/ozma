@@ -1,4 +1,6 @@
-//! Read-only direct-stream authorization for the disposable ControllerEdge fixture.
+//! Direct-stream reads and isolated compatibility fixture mutations.
+
+pub mod mutations;
 
 use crate::shadow::{sqlite::handoff_binding_active, ShadowViewerBinding};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};

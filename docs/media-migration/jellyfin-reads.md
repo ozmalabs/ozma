@@ -1,4 +1,4 @@
-# Jellyfin direct-stream authorization and range delivery
+# Jellyfin compatibility credentials, authorization and range delivery
 
 Run in `ozma-media-parity` with the controller virtual environment on `PATH`:
 
@@ -6,6 +6,44 @@ Run in `ozma-media-parity` with the controller virtual environment on `PATH`:
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test jellyfin
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --test jellyfin -- -D warnings
 ```
+
+## Disposable credential mutations
+
+`tests/jellyfin/mutations.rs` runs `scripts/jellyfin_fixture.py mutations` in a
+separate empty private directory. Python creates two synthetic `UserManager`
+accounts, authenticates them through `JellyfinCompatibilityRuntime`, and marks
+`compat.sqlite` with a random per-run ID and the authenticated viewer's ID.
+This mode does not build a controller, read controller login keys or pass
+passwords to Rust. The peer exchanges temporary compatibility credentials over
+private child pipes. The writer is separate from the HTTP and read paths.
+
+`src/jellyfin/mutations.rs` checks the directory and existing private regular
+database file, rejects symlinks and multiple links to the file, probes the marker
+read-only and rechecks it inside each immediate write transaction. The marker
+guards against accidental writes in a trusted test workspace. The launcher and
+Python peer are trusted; anyone able to construct the fixture can set the marker.
+
+Rust draws 32 bytes per secret from `/dev/urandom`, encodes unpadded URL-safe
+Base64 and stores SHA-256 hashes. Issuance returns only after commit. Login
+lifetimes are 60 seconds to 30 days, ticket lifetimes 60 seconds to four hours.
+Cleanup and limits follow Python (64 active logins and 256 tickets per user,
+4096 tickets overall). Rust checks the parent login in the ticket transaction
+and restricts revocation to the marked viewer. Issuance accepts nonblank item,
+offer and grant IDs; delivery separately validates those bindings.
+
+Both runtimes issue tickets against the other's login. Python checks the Rust
+ticket's parent hash, viewer, item, offer and grant. Each runtime revokes the
+other's credentials and observes the committed results. Login revocation removes
+child tickets and stops active sessions. Injected SQLite failures cover login
+and ticket insertion after cleanup, the final session update during logout,
+and a deferred foreign key failure at ticket revocation commit. An independent
+connection or the Python peer verifies rollback. Limit checks use synthetic
+bulk rows. Eight independent Rust connections then race for the final ticket
+slot. Exactly one succeeds and seven hit the per-viewer limit. Another race
+issues a ticket while revoking its login. Either order must leave no child
+ticket and no usable credential. Cross-runtime writes remain sequential.
+
+## Direct comparisons
 
 `scripts/jellyfin_fixture.py` imports the [ControllerEdge fixture](../../ozma-controller/tests/fixtures/media_credential_edge.py)
 and reuses its setup and 19 cases for both `/Videos/{item_id}/stream`

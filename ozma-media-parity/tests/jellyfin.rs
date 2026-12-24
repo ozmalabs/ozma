@@ -2,6 +2,8 @@
 
 #[path = "jellyfin/loopback.rs"]
 mod loopback;
+#[path = "jellyfin/mutations.rs"]
+mod mutations;
 
 use ozma_media_parity::jellyfin::{authorize, Catalog, Decision, DirectStream};
 use rusqlite::Connection;

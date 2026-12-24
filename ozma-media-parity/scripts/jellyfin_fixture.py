@@ -9,12 +9,76 @@ import sys
 from dataclasses import replace
 
 
+def mutations(root, pipe):
+    """Only compatibility state, without building a controller or loading JWT keys."""
+    import secrets
+    import sqlite3
+    from jellyfin_compat import JellyfinCompatibilityRuntime
+    from users import UserManager
+
+    def send(**fields):
+        print(json.dumps(fields), file=pipe, flush=True)
+
+    users = UserManager(root / 'users.json')
+    password = secrets.token_urlsafe(32)
+    for name in ('viewer', 'other'):
+        users.create_user(name, name.title(), password=password)
+    db = root / 'compat.sqlite'
+    runtime = JellyfinCompatibilityRuntime(user_manager=users, database_path=db)
+    login, viewer = runtime.authenticate('viewer', password)
+    foreign, other = runtime.authenticate('other', password)
+    run = secrets.token_hex(32)
+    with sqlite3.connect(db) as conn:
+        conn.execute('CREATE TABLE ozma_parity_authenticated_fixture(run_id TEXT PRIMARY KEY,viewer TEXT NOT NULL)')
+        conn.execute('INSERT INTO ozma_parity_authenticated_fixture VALUES(?,?)', (run, viewer.id))
+    item = runtime.compat_item_id(viewer.id, 'viewer:edge', 'jellyfin', 'movie')
+    binding = (viewer.id, item, 'offer', 'grant')
+    ticket = runtime.issue_stream_ticket(login, *binding)
+    session = runtime.create_playback_session(login, *binding)
+    send(run=run, viewer=viewer.id, other=other.id, item=item, login=login,
+         ticket=ticket, foreign=foreign, session=session)
+
+    rust = json.loads(sys.stdin.readline())
+    token = rust['login']
+    assert runtime.authorize(token).id == viewer.id
+    for parent, child in ((login, rust['cross']), (token, rust['ticket'])):
+        result = runtime.authorize_stream_ticket(child, item)
+        assert result['token_hash'] == hashlib.sha256(parent.encode()).hexdigest()
+        assert (result['user_id'], result['offer_id'], result['grant_id']) == (viewer.id, 'offer', 'grant')
+        assert runtime.stream_ticket_is_active(result, item)
+        assert runtime.authorize_stream_ticket(child, 'wrong') is None
+    assert runtime.revoke_stream_ticket(rust['ticket'])
+    assert not runtime.revoke_stream_ticket(rust['ticket'])
+    assert runtime.authorize(token).id == viewer.id
+    send(cross=runtime.issue_stream_ticket(token, *binding))
+
+    assert sys.stdin.readline() == 'rollback\n'
+    assert runtime.authorize(login).id == viewer.id
+    assert runtime.authorize_stream_ticket(ticket, item) is None
+    assert runtime.authorize_stream_ticket(rust['cross'], item) is not None
+    assert runtime.playback_session(session, viewer.id, login)['state'] == 'created'
+    send(rolled_back=True)
+
+    assert sys.stdin.readline() == 'revoked\n'
+    assert runtime.authorize(login) is None
+    assert runtime.authorize_stream_ticket(rust['cross'], item) is None
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT state,stopped_at=updated_at FROM compat_sessions WHERE session_id=?",
+                            (session,)).fetchone() == ('stopped', 1)
+    assert runtime.authorize(foreign).id == other.id
+    assert runtime.revoke(token)
+    assert not runtime.revoke(token)
+    send(revoked=True)
+
+
 def capture(pipe):
     root = Path.cwd()
     assert not any(root.iterdir())
     repo = Path(__file__).resolve().parents[2]
     sys.path[:0] = [str(repo), str(repo / 'controller'),
                     str(repo / 'ozma-controller/tests/fixtures')]
+    if sys.argv[1:] == ['mutations']:
+        return mutations(root, pipe)
     from fastapi.testclient import TestClient
     from media_credential_edge import setup
     from delivery_offers import OfferGrant
