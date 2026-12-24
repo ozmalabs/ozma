@@ -59,9 +59,7 @@ def seed(path):
     return index
 
 
-def prepare_sources(root, index, paged=False):
-    sys.path.append(str(Path(__file__).resolve().parents[2] / 'controller'))
-    from controller.media_index import ProviderMediaItem
+def generate_media(root, keys):
     media = root / 'media'
     media.mkdir(mode=0o700)
     movie = media / 'movie.mp4'
@@ -69,12 +67,18 @@ def prepare_sources(root, index, paged=False):
                     'color=c=blue:s=160x90:r=5', '-f', 'lavfi', '-i', 'sine=frequency=440',
                     '-t', '1', '-threads', '1', '-c:v', 'mpeg4', '-c:a', 'aac', str(movie)],
                    timeout=10, check=True)
-    (root / 'outside.mp4').write_bytes(movie.read_bytes())
-    (media / 'link.mp4').symlink_to(root / 'outside.mp4')
-    keys = 'edcba' if paged else 'a'
     for key in keys:
         if key != 'a':
             (media / f'{key}.mp4').write_bytes(movie.read_bytes())
+
+def prepare_sources(root, index, paged=False):
+    sys.path.append(str(Path(__file__).resolve().parents[2] / 'controller'))
+    from controller.media_index import ProviderMediaItem
+    keys = 'edcba' if paged else 'a'
+    generate_media(root, keys)
+    media = root / 'media'
+    (root / 'outside.mp4').write_bytes((media / 'movie.mp4').read_bytes())
+    (media / 'link.mp4').symlink_to(root / 'outside.mp4')
     reference = MediaIndex(root / 'reference.sqlite')
     for target in (index, reference):
         for scope in ('viewer:alice', 'viewer:bob'):
@@ -215,6 +219,12 @@ async def run(root, spec):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['worker-media']:
+        root = Path.cwd()
+        assert root.stat().st_mode & 0o777 == 0o700 and not any(root.iterdir())
+        os.umask(0o077)
+        generate_media(root, 'abcd')
+        raise SystemExit
     if sys.argv[1:2] == ['resume']:
         root = Path.cwd()
         assert root.stat().st_mode & 0o777 == 0o700

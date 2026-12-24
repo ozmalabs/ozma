@@ -51,7 +51,12 @@ impl Stage<'_> {
         })
     }
 
-    pub fn push(&mut self, item: &ShadowCatalogItem, saved: Option<&str>) -> Result<()> {
+    pub fn push(
+        &mut self,
+        item: &ShadowCatalogItem,
+        saved: Option<&str>,
+        year: Option<i64>,
+    ) -> Result<()> {
         let user = item.provider_user_data.as_ref().ok_or(InvalidQuery)?;
         let ids = json!({(TMDB):item.work_id.strip_prefix("movie:tmdb:").ok_or(InvalidQuery)?});
         let mut raw = json!({"Id":item.provider_item_id,"Name":item.title,"Type":"Movie","ProviderIds":ids,
@@ -64,10 +69,10 @@ impl Stage<'_> {
             if item.principal_scope != scope { return Err(InvalidQuery); }
             tx.execute(
                 "INSERT INTO media_scan_items(provider,principal_scope,generation_id,provider_item_id,
-                 title,title_key,media_type,provider_ids,raw_reference,source_revision,observed_at)
-                 VALUES('jellyfin',?,?,?,?,?,'movie',?,?,?,?)",
+                 title,title_key,media_type,provider_ids,raw_reference,source_revision,observed_at,release_year)
+                 VALUES('jellyfin',?,?,?,?,?,'movie',?,?,?,?,?)",
                 params![scope, run, item.provider_item_id, item.title, item.title.to_ascii_lowercase(),
-                    ids.to_string(), raw.to_string(), item.source_revision, NOW],
+                    ids.to_string(), raw.to_string(), item.source_revision, NOW,year],
             )?;
             Ok(())
         })
@@ -132,17 +137,17 @@ fn publish(
             "SELECT EXISTS(SELECT 1 FROM media_scan_items s LEFT JOIN provider_media_items p
          USING(provider,principal_scope,provider_item_id)
          WHERE s.provider='jellyfin' AND s.principal_scope=? AND s.generation_id=?
-         AND (p.freshness IS NOT 'fresh' OR p.raw_reference IS NOT s.raw_reference
+         AND (p.freshness IS NOT 'fresh' OR p.release_year IS NOT s.release_year OR p.raw_reference IS NOT s.raw_reference
               OR p.source_revision IS NOT s.source_revision))",
             [scope, run],
             |r| r.get::<_, bool>(0),
         )?;
-    tx.execute("INSERT INTO provider_media_items(provider,principal_scope,provider_item_id,title,title_key,media_type,provider_ids,raw_reference,source_revision,observed_at,freshness)
-        SELECT provider,principal_scope,provider_item_id,title,title_key,media_type,provider_ids,raw_reference,source_revision,observed_at,'fresh'
+    tx.execute("INSERT INTO provider_media_items(provider,principal_scope,provider_item_id,title,title_key,media_type,provider_ids,raw_reference,source_revision,observed_at,release_year,freshness)
+        SELECT provider,principal_scope,provider_item_id,title,title_key,media_type,provider_ids,raw_reference,source_revision,observed_at,release_year,'fresh'
         FROM media_scan_items WHERE provider='jellyfin' AND principal_scope=? AND generation_id=?
         ON CONFLICT(provider,principal_scope,provider_item_id) DO UPDATE SET title=excluded.title,title_key=excluded.title_key,
         provider_ids=excluded.provider_ids,raw_reference=excluded.raw_reference,source_revision=excluded.source_revision,
-        observed_at=excluded.observed_at,freshness='fresh'",[scope,run])?;
+        observed_at=excluded.observed_at,release_year=excluded.release_year,freshness='fresh'",[scope,run])?;
     let stale = if full {
         tx.execute("UPDATE provider_media_items SET freshness='stale' WHERE provider='jellyfin'
         AND principal_scope=?1 AND freshness!='stale' AND provider_item_id NOT IN

@@ -17,6 +17,7 @@ From `ozma-media-parity` with the controller Python environment on `PATH`:
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync source_discovery_matches_python
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync discovery_pages_resume_after_restart
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery_publication_is_fenced_across_worker_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
@@ -199,6 +200,38 @@ checks that off-page siblings and the other viewer remain unchanged.
 This qualification covers a single rendition per synthetic movie. It does
 not register a production source, exercise general path mappings or restart
 the four-store Unix worker.
+
+### Discovery after Unix worker sync (Linux, `647b31d8e`)
+
+`discovery_publication_is_fenced_across_worker_replacement` opts in with
+`private/discover`. The launcher creates a separate 0700 `sources` directory
+in the disposable workspace. The Python helper generates the FFmpeg clip and
+three copies in `sources/media`. One scripted IPv4 loopback listener serves
+both catalog and discovery requests. The worker stages the catalog year with
+the movie metadata and runs one two-item discovery page only after a successful
+sync commit. The shared publisher uses the leased `index/native.sqlite` and
+the same fixed viewer as the progress reader. Its observation clock advances
+one second from the previous persisted page time.
+
+The first process syncs four movies, publishes A and B and records B as the
+last scanned ID. After retirement the launcher starts a new Unix worker on
+the same four stores. Before any tick it reads B's evidence. Empty incremental
+syncs preserve the catalog revision, so discovery resumes at C. The test
+changes each of the four lease epochs in turn **after** C's offer and grant
+SQL executes and **before** commit. The final fence rolls both back; the
+cursor and prior page survive. Each retry requires an explicit launcher tick.
+After restoring the epochs, C and D publish and the cursor wraps. An outside
+path and a symlink withdraw A and B's grants without affecting D. A failed
+catalog request then hides evidence and produces no discovery requests.
+
+Only in this fixture, a successful authenticated progress GET for the exact
+work, edition and item can include `source_evidence`. The test-only lookup
+checks the fresh revision, viewer, loopback origin and active playback grant.
+It returns the revision and hashes of content and path, excluding raw paths,
+grant identifiers and credentials. The test compares both hashes to the
+temporary media and checks 401 and 403 denials. This extension does not
+change the production response schema or qualify playback through the
+existing authorization reader, which has narrower location and track rules.
 
 ## Catalog sync loopback transport
 

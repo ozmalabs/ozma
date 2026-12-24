@@ -169,7 +169,11 @@ pub(super) async fn fetch(
                 watermark = watermark.max(saved);
             }
             stage
-                .push(&item, row["DateLastSaved"].as_str())
+                .push(
+                    &item,
+                    row["DateLastSaved"].as_str(),
+                    row["ProductionYear"].as_i64(),
+                )
                 .map_err(|_| Storage)?;
             received += 1;
         }

@@ -156,8 +156,11 @@ flowchart LR
    including range evidence, five-minute grants and rejection of a changed
    catalog revision during verification. Thirteen paginated discovery calls
    across three Python restarts cover five movies per viewer, independent
-   positions, limits and catalog changes. Remaining work includes discovery
-   through the leased worker, deployed provider policy,
+   positions, limits and catalog changes. The leased worker discovers two
+   items after a successful sync and resumes across replacement. Drift in any
+   storage epoch rolls back offer and grant publication. The test reads evidence
+   through a fixture-only extension. Remaining work includes playback through
+   the normal authorization reader, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

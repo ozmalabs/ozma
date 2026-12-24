@@ -29,12 +29,29 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
         playback_sessions: vec![],
     };
     let index = worker.progress.get().unwrap();
-    let projected = match (request.route.as_str(), request.path.as_str()) {
+    let mut projected = match (request.route.as_str(), request.path.as_str()) {
         (PROGRESS_READ, PATH) => index.project_progress(&snapshot, &auth, &request.query),
         (BROWSE_READ, BROWSE) => index.project_browse(&snapshot, &auth, &request.query),
         (CONTINUE_READ, CONTINUE) => index.project_continue_watching(&snapshot, &auth),
         _ => unreachable!(),
     };
+    if request.route == PROGRESS_READ
+        && projected.status == 200
+        && worker.root.join(provider_sync::discovery::ENABLED).exists()
+    {
+        if let Some(id) = request
+            .query
+            .strip_prefix("work_id=movie:tmdb:")
+            .and_then(|q| q.split_once("&edition_id=jellyfin:"))
+            .and_then(|(_, q)| q.split_once("&provider_item_id="))
+            .and_then(|(edition, id)| (edition == id).then_some(id))
+        {
+            match provider_sync::discovery::evidence(worker, cx, id, &request.query) {
+                Ok(value) => projected.body["source_evidence"] = value,
+                Err(_) => return HttpResponse::json(503, &json!({"detail":"storage unavailable"})),
+            }
+        }
+    }
     if worker.verified(cx).is_err() {
         return HttpResponse::json(503, &json!({"detail":"storage unavailable"}));
     }

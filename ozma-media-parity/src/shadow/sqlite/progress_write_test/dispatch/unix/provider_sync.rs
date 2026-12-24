@@ -8,6 +8,7 @@ include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/provider_sync/common.rs"
 ));
+pub(super) mod discovery;
 #[path = "../../../../../../tests/provider_sync/peer.rs"]
 mod peer;
 #[path = "../../../../../../tests/provider_sync/reader.rs"]
@@ -28,7 +29,7 @@ mod store {
     ));
     use rusqlite::OpenFlags;
 
-    fn fence(owner: &Writer, cx: &Cx) -> Result<()> {
+    pub(super) fn fence(owner: &Writer, cx: &Cx) -> Result<()> {
         owner
             .progress
             .get()
@@ -114,6 +115,9 @@ mod store {
         if periodic && revoked {
             return Ok(b'R');
         }
+        if !summary.is_null() && owner.root.join(discovery::ENABLED).exists() {
+            discovery::publish(owner, &mut db, addr, &check).await?;
+        }
         Ok(if summary.is_null() { b'E' } else { b'K' })
     }
 }
@@ -185,7 +189,7 @@ async fn read(worker: &Generation, position: Option<i64>) {
         }
     }
 }
-fn seed(root: &std::path::Path, peer: &peer::Peer) -> rusqlite::Connection {
+fn seed(root: &std::path::Path, addr: SocketAddr) -> rusqlite::Connection {
     let db = rusqlite::Connection::open(root.join(INDEX)).unwrap();
     db.pragma_update(None, "journal_mode", "WAL").unwrap();
     db.execute_batch(
@@ -194,7 +198,7 @@ fn seed(root: &std::path::Path, peer: &peer::Peer) -> rusqlite::Connection {
     .unwrap();
     db.execute(
         "INSERT INTO ozma_parity_provider_sync VALUES(?,?)",
-        rusqlite::params![ALICE_SCOPE, peer.addr.port()],
+        rusqlite::params![ALICE_SCOPE, addr.port()],
     )
     .unwrap();
     db.execute(
@@ -227,7 +231,7 @@ async fn provider_ticks_across_unix_replacement() {
     let (scratch, _trace) = workspace(&capture_fixture());
     let root = scratch.0.canonicalize().unwrap();
     let listener = UnixListener::bind(root.join(CLOCK)).unwrap();
-    let db = seed(&root, &peer);
+    let db = seed(&root, peer.addr);
     let native = progress_rows(&db);
     let state = || {
         db.query_row(
@@ -330,7 +334,7 @@ async fn default_polling_rechecks_credentials_and_recovers() {
     let peer = peer::Peer::launch(PLAN, true).await;
     let (scratch, _trace) = workspace(&capture_fixture());
     let root = scratch.0.canonicalize().unwrap();
-    let db = seed(&root, &peer);
+    let db = seed(&root, peer.addr);
     db.execute(
         "DELETE FROM media_sync_state WHERE provider='jellyfin' AND principal_scope=?",
         [ALICE_SCOPE],
@@ -380,7 +384,7 @@ async fn unattended_provider_polls_across_unix_replacement() {
     let peer = peer::Peer::launch(PLAN, true).await;
     let (scratch, _trace) = workspace(&capture_fixture());
     let root = scratch.0.canonicalize().unwrap();
-    let db = seed(&root, &peer);
+    let db = seed(&root, peer.addr);
     db.execute(
         "DELETE FROM media_sync_state WHERE provider='jellyfin' AND principal_scope=?",
         [ALICE_SCOPE],

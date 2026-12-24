@@ -165,9 +165,13 @@ async fn staged_rows_and_failed_commit_never_replace_the_live_snapshot() {
             scope: viewer.scope(),
         };
         stage.begin(2).unwrap();
-        stage.push(&movie("a", "101", 3_219_999), None).unwrap();
+        stage
+            .push(&movie("a", "101", 3_219_999), None, None)
+            .unwrap();
         assert!(stage.finish(true, Ok(NOW.into())).is_err());
-        stage.push(&movie("b", "102", 3_219_999), None).unwrap();
+        stage
+            .push(&movie("b", "102", 3_219_999), None, None)
+            .unwrap();
         stage.finish(true, Ok(NOW.into())).unwrap();
     }
     let original = store.readback().await;
@@ -189,7 +193,9 @@ async fn staged_rows_and_failed_commit_never_replace_the_live_snapshot() {
             scope: viewer.scope(),
         };
         stage.begin(1).unwrap();
-        stage.push(&movie("a", "101", 9_999_999), None).unwrap();
+        stage
+            .push(&movie("a", "101", 9_999_999), None, None)
+            .unwrap();
         let check = || {
             let reopened = store.open().unwrap();
             let actual:(String,i64,i64,i64,i64)=reopened.query_row("SELECT cursor,snapshot_revision,

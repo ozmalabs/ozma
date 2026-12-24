@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Each case runs first against Python and then against Rust on the same port.
+//! Ordered synthetic discovery peer, shared by isolated and worker tests.
 use super::*;
 use axum::{
     extract::State,
@@ -30,6 +30,7 @@ struct Script {
     root: PathBuf,
     viewer: Viewer,
     requests: Vec<(usize, char, Case)>,
+    worker: bool,
     count: usize,
     invalid: bool,
     first: u8,
@@ -48,29 +49,18 @@ impl Drop for Peer {
 }
 
 impl Peer {
-    pub async fn new(root: PathBuf, viewer: Viewer, case: Case) -> Self {
-        Self::page(root, viewer, &[('a', case)]).await
-    }
-    pub async fn page(root: PathBuf, viewer: Viewer, items: &[(char, Case)]) -> Self {
-        let mut requests = Vec::new();
-        if !items.is_empty() {
-            requests.push((0, 'a', Ready));
-        }
-        for &(key, case) in items {
-            let last = match case {
-                Outside | Link => 2,
-                WrongViewer => 3,
-                SwappedItem | SwappedFile => 7,
-                SwappedSource => 8,
-                _ => 9,
-            };
-            requests.extend((1..=last).map(|n| (n, key, case)));
-        }
+    pub(super) async fn launch(
+        root: PathBuf,
+        viewer: Viewer,
+        requests: Vec<(usize, char, Case)>,
+        worker: bool,
+    ) -> Self {
         let file = fs::read(root.join("media/movie.mp4")).unwrap();
         let script = Arc::new(Mutex::new(Script {
             root,
             viewer,
             requests,
+            worker,
             count: 0,
             invalid: false,
             first: file[0],
@@ -95,7 +85,7 @@ impl Peer {
 }
 impl Script {
     fn reply(&mut self, method: Method, uri: Uri, headers: HeaderMap) -> Response {
-        if self.count >= 2 * self.requests.len() {
+        if self.count >= (if self.worker { 1 } else { 2 }) * self.requests.len() {
             self.invalid = true;
             return StatusCode::BAD_REQUEST.into_response();
         }
@@ -103,6 +93,15 @@ impl Script {
         let item = key.to_string().repeat(32);
         let name = self.viewer.name();
         let expected = match n {
+            10..=15 => {
+                let since = if n >= 14 {
+                    "&MinDateLastSaved=2026-01-01T11:55:00%2B00:00"
+                } else {
+                    ""
+                };
+                let offset = if n >= 14 { 0 } else { n - 10 };
+                format!("/Items?UserId={name}&Recursive=true&IncludeItemTypes=Movie,Series,Episode&Fields={FIELDS}{since}&StartIndex={offset}&Limit=1")
+            }
             0 | 1 | 3 | 6 => "/Users/Me".into(),
             2 => format!("/Items/{item}?UserId={name}&Fields=Path"),
             4 | 7 => format!(
@@ -133,14 +132,16 @@ impl Script {
             self.invalid = true;
             return StatusCode::BAD_REQUEST.into_response();
         }
-        let database = if self.count < self.requests.len() {
-            "reference.sqlite"
+        let database = if self.worker {
+            self.root.parent().unwrap().join("index/native.sqlite")
+        } else if self.count < self.requests.len() {
+            self.root.join("reference.sqlite")
         } else {
-            "sync.sqlite"
+            self.root.join("sync.sqlite")
         };
         let open = || {
             Connection::open_with_flags(
-                self.root.join(database),
+                &database,
                 OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
             )
             .unwrap()
@@ -169,6 +170,18 @@ impl Script {
             std::os::unix::fs::symlink(self.root.join("outside.mp4"), &path).unwrap();
         }
         match n {
+            10..=13 => {
+                let title = if key == 'a' {
+                    "Synthetic".to_owned()
+                } else {
+                    format!("Synthetic {key}")
+                };
+                Json(json!({"TotalRecordCount":4,"Items":[{"Id":item,"Type":"Movie","Name":title,
+                    "ProductionYear":2026,"ProviderIds":{"Tmdb":(101+n-10).to_string()},
+                    "RunTimeTicks":10_000_000,"UserData":{"Played":false,"PlaybackPositionTicks":3_219_999}}]})).into_response()
+            }
+            14 => Json(json!({"Items":[],"TotalRecordCount":0})).into_response(),
+            15 => StatusCode::SERVICE_UNAVAILABLE.into_response(),
             0 | 1 | 3 | 6 => {
                 let id = if case == WrongViewer && n == 3 {
                     "bob"
