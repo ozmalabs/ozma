@@ -33,3 +33,12 @@ contained the reviewed reply format. The app bundle had four parser errors;
 raw byte checks also found no contiguous `ENDREPLY` or `const record_`.
 The provider builds the synthetic replies outside Copilot. This screen does
 not cover dynamically assembled equivalents or other potential operations.
+
+The [owned placement](placement/README.md) matched all 650 output hashes
+between default JS and opt-in Rust with V8-owned strings. The publication
+checkout reproduced the native report byte-for-byte. The selector requires
+the reviewed graph, source, executable, library, ABI and addon pins plus two
+bounded integer inputs. The fixture covers 60 boundary cases, 31 invalid
+calls and a fault after one real dispatch with no retry. It demonstrates
+selection and fallback under trusted inputs, without authorizing application
+placement or measuring speed.
