@@ -48,7 +48,7 @@ impl Streams {
         self.spawn(move |stop| transfer.pump(tx, stop));
     }
 
-    pub(super) fn spawn<F>(&self, run: impl FnOnce(tokio::sync::watch::Receiver<bool>) -> F)
+    pub(super) fn spawn<F>(&self, run: impl FnOnce(tokio::sync::watch::Receiver<bool>) -> F) -> bool
     where
         F: std::future::Future<Output = ()> + Send + 'static,
     {
@@ -56,9 +56,12 @@ impl Streams {
         while let Some(result) = tasks.try_join_next() {
             result.unwrap();
         }
-        if !*self.stopping.borrow() {
-            tasks.spawn(run(self.stopping.subscribe()));
+        let stop = self.stopping.subscribe();
+        if *stop.borrow() {
+            return false;
         }
+        tasks.spawn(run(stop));
+        true
     }
 }
 

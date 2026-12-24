@@ -10,6 +10,7 @@ use tokio::{
     sync::{oneshot, watch},
 };
 
+pub(in super::super) mod jobs;
 mod publication;
 mod tests;
 pub(in super::super) fn recover(worker: &Writer, cx: &Cx) -> Result<(), u16> {
@@ -68,9 +69,19 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
     if request.path != POST || !worker.root.join("private/hls-preparation").is_file() {
         return error(404);
     }
-    if request.header("prefer").is_some() {
-        return error(422);
-    }
+    let asynchronous = request
+        .headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("prefer"))
+        .flat_map(|(_, v)| v.split(','))
+        .any(|item| {
+            item.split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("respond-async")
+        });
+    let mut explicit_audio = false;
     use ozma_capability::capability::Body as Input;
     match request.body {
         Input::Empty => (),
@@ -88,8 +99,14 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
             }) {
                 return error(422);
             }
+            explicit_audio = options
+                .get("audio_stream_index")
+                .is_some_and(|v| !v.is_null());
         }
         _ => return error(422),
+    }
+    if asynchronous {
+        return jobs::submit(worker, cx, explicit_audio).await;
     }
     let Ok(slot) = worker.preparing.clone().try_lock_owned() else {
         return error(409);
@@ -103,7 +120,7 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
     let (mut tx, rx) = oneshot::channel();
     let owner = worker.clone();
     worker.streams.spawn(move |stop| async move {
-        let result = prepare(&owner, &cx, stop, &mut tx).await;
+        let result = prepare(&owner, &cx, stop, Consumer::Request(&mut tx)).await;
         drop(slot);
         let _ = tx.send(result.unwrap_or_else(error));
     });
@@ -281,12 +298,36 @@ fn database(root: &Path) -> Result<Connection, u16> {
     Ok(db)
 }
 
+enum Consumer<'a> {
+    Request(&'a mut oneshot::Sender<HttpResponse>),
+    Job(&'a jobs::Job),
+}
+
+impl Consumer<'_> {
+    fn stopped(&self) -> bool {
+        match self {
+            Self::Request(tx) => tx.is_closed(),
+            Self::Job(job) => job.stopped(),
+        }
+    }
+    async fn cancelled(&mut self) {
+        match self {
+            Self::Request(tx) => tx.closed().await,
+            Self::Job(job) => job.cancelled().await,
+        }
+    }
+}
+
 async fn prepare(
     worker: &Writer,
     cx: &Cx,
     mut stop: watch::Receiver<bool>,
-    reply_tx: &mut oneshot::Sender<HttpResponse>,
+    mut consumer: Consumer<'_>,
 ) -> Result<HttpResponse, u16> {
+    let job = match consumer {
+        Consumer::Job(job) => Some(job),
+        Consumer::Request(_) => None,
+    };
     fence(worker, cx)?;
     let root = &worker.root;
     let mut db = database(root)?;
@@ -294,6 +335,9 @@ async fn prepare(
     let (original, file) = {
         let tx = db.transaction().map_err(|_| 503u16)?;
         let (src, file) = source(&tx, root)?;
+        if job.is_some_and(|j| !j.matches(&src)) {
+            return Err(404);
+        }
         let ready = tx
             .query_row(
                 "SELECT session_id,expires_at,total_bytes,pins FROM media_hls_sessions
@@ -413,7 +457,7 @@ async fn prepare(
     let result = tokio::select! {
         biased;
         _=stop.changed()=>Err(503),
-        _=reply_tx.closed()=>Err(503),
+        _=consumer.cancelled()=>Err(503),
         _=tokio::time::sleep(LIMIT)=>Err(503),
         result=async {
             gate(root,RUNNING,&id,pid).await?;
@@ -473,7 +517,7 @@ async fn prepare(
         )
         .map_err(|_| 503u16)?;
         fence(worker, cx)?;
-        if *stop.borrow() || reply_tx.is_closed() {
+        if *stop.borrow() || consumer.stopped() {
             return Err(503);
         }
         publication::rename(&stage, &dest)?;
@@ -481,11 +525,15 @@ async fn prepare(
         // GET requires both the ready row and block pins. Until commit, a
         // failure rolls back the transaction and removes the renamed directory.
         fence(worker, cx)?;
-        if root.join("private/rollback-hls").exists() || *stop.borrow() || reply_tx.is_closed() {
+        if root.join("private/rollback-hls").exists() || *stop.borrow() || consumer.stopped() {
             return Err(503);
         }
+        let _commit = job.map(jobs::Job::commit_guard).transpose()?;
         publication::release(&tx, &id)?;
         tx.commit().map_err(|_| 503u16)?;
+        if let Some(mut state) = _commit {
+            *state = jobs::Phase::Published;
+        }
         publication::checkpoint(root, publication::COMMITTED, &id)?;
         Ok(reply(201, &id, &expires, &current.revision))
     };

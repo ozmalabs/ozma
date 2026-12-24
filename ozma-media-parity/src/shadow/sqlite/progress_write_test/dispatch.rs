@@ -54,6 +54,9 @@ const READ: &str = "/api/v1/media/playback";
 const HLS: &str = "/api/v1/media/hls/";
 const HLS_ROUTE: &str = "media.hls.session_id.asset_path.read";
 const HLS_POST: &str = "media.offers.offer_id.hls.write";
+const JOB_GET: &str = "media.hls-jobs.job_id.read";
+const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
+const HLS_CLOSE: &str = "media.hls.session_id.write";
 const CONTENT_ROUTE: &str = "media.offers.offer_id.content.read";
 const ISSUE_ROUTE: &str = "media.offers.offer_id.content-ticket.read";
 const INFO: [&str; 2] = [
@@ -107,12 +110,14 @@ impl Capability for Progress {
 fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
     assert_eq!(
         request.method,
-        if request.route == CONTENT_ROUTE && request.method == Method::Head {
+        if matches!(request.route.as_str(), JOB_CANCEL | HLS_CLOSE) {
+            Method::Delete
+        } else if request.route == CONTENT_ROUTE && request.method == Method::Head {
             Method::Head
         } else if request.path == READ
             || matches!(
                 request.route.as_str(),
-                HLS_ROUTE | PROGRESS_READ | CONTINUE_READ | BROWSE_READ | CONTENT_ROUTE
+                HLS_ROUTE | JOB_GET | PROGRESS_READ | CONTINUE_READ | BROWSE_READ | CONTENT_ROUTE
             )
         {
             Method::Get
@@ -265,6 +270,19 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
         assert_eq!(hls_post["methods"], json!(["POST"]));
         assert_eq!(hls_post["scope"], "write");
         routes.push(hls_post.clone());
+        let close = media["manifest"]["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == HLS_CLOSE)
+            .unwrap();
+        assert_eq!(close["methods"], json!(["DELETE"]));
+        assert_eq!(close["scope"], "write");
+        routes.push(close.clone());
+        // Python exposes status GET. Job DELETE is a fixture-only extension.
+        for (id, method, scope) in [(JOB_GET, "GET", "read"), (JOB_CANCEL, "DELETE", "write")] {
+            routes.push(json!({"id":id,"path":"/api/v1/media/hls-jobs/{job_id}","methods":[method],"scope":scope,"kind":"http"}));
+        }
         routes.push(json!({"id":"media.playback.read","path":READ,"methods":["GET"],"scope":"read","kind":"http"}));
         for (id, path) in [
             ("media.playback.open", OPEN),

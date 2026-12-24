@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
 use tokio::net::UnixListener;
+mod asynchronous;
 mod crash;
 
 fn python(root: &Path, id: Option<&str>) -> Vec<u8> {

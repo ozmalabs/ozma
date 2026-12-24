@@ -483,6 +483,55 @@ lease drift. A private socket holds the encoder before input during drain;
 the worker kills and reaps it, cleans staging and joins the task. This tests
 worker cancellation, not immediate cancellation on a client disconnect.
 
+## Asynchronous HLS preparation (`c2223dfcd`)
+
+From `ozma-media-parity`, using the same Python and FFmpeg environment:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib prepare::tests::asynchronous
+```
+
+`Prefer: respond-async` on the authenticated HLS POST selects a job owned
+by the signed four-store worker. The fixture recognizes comma-separated,
+case-insensitive preferences with parameters. Without that preference the
+synchronous path remains available. Both use the same bounded FFmpeg work,
+lease checks, source verification, publication reservation and ready reuse.
+The job table retains no request, cookie or bearer. It is local to one
+generation, with one bound viewer, one synthetic offer and fixed storage
+roots. The exact grant, offer fingerprint and explicit versus default audio
+selection distinguish submissions. Pending and live ready matches reuse the
+same job ID. The test limits admission to one active preparation shared with
+synchronous POST and four retained jobs, with 30-minute expiry checked on
+access. The 15-second encoder limit is shorter than the job lifetime.
+
+| Request or result | TCP response |
+| --- | --- |
+| Accepted or deduplicated POST | 202, `job_id`, `status_url`, matching `Location`, `Cache-Control: no-store` |
+| Active or retained capacity exhausted | 429, `Retry-After: 5` |
+| Read-scoped GET `/api/v1/media/hls-jobs/{job_id}` while pending | 202, `job_id`, `status: pending`, `Retry-After: 2` |
+| Ready GET | 200 with the Python-checked session payload |
+| Missing job or inactive grant | 404; a different viewer receives 403 |
+| Failed preparation | Failure status, `job_id`, `status: failed` and sanitized `detail` |
+| Closed ready session | 410 on the old status URL |
+
+The production manifest has no HLS job routes. The signed probe adds the
+Python status GET and a **fixture-only** write-scoped DELETE at the job URL.
+Python has no public job-cancel endpoint. The extension serializes cancellation
+with publication, waits for encoder reaping and cleanup, then returns 204;
+polling reports 503 with `HLS preparation was cancelled`. A published job
+returns 409 on cancellation. To close its session, the test uses the existing
+manifest DELETE `/api/v1/media/hls/{session_id}`. Only the synthetic prepared
+package can enter the durable cleanup path. All job status payloads for
+pending, ready and failed work use `Cache-Control: no-store`.
+
+The tests disconnect a TCP client before its 202 reply and verify that an
+explicit resubmission finds the original job. They also lose the worker after
+cancellation and before a ready status reply. Both interrupted requests return
+504 under the A4 profile. Dispatch counters check for automatic effect replay.
+Shutdown joins the encoder and clears job state. Old status URLs return 404
+after replacement, while a committed session is immediately playable with
+the original viewer JWT. A new job can reuse that same session.
+
 ## HLS publication recovery after SIGKILL (`68f719b05`)
 
 ```sh

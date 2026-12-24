@@ -182,7 +182,10 @@ flowchart LR
    lets a replacement remove the verified uncommitted package after SIGKILL
    or reuse a committed session without replaying the POST. Files left by a
    kill during encoding before reservation remain outside this check.
-   Remaining work includes asynchronous HLS submission, track selection,
+   `Prefer: respond-async` returns 202 and a status URL; polling a ready job
+   returns 200. The worker deduplicates jobs within one generation and rejects
+   excess work with 429. Published-session DELETE follows Python; pending-job
+   DELETE is a fixture-only extension. Remaining work includes track selection,
    idle senders without a pending frame, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.

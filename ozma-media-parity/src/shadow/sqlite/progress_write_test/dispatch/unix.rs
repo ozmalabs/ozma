@@ -133,6 +133,7 @@ fn evidence(root: &Path) -> StorageEvidence {
 
 #[derive(Clone)]
 struct Writer {
+    jobs: hls::prepare::jobs::Queue,
     preparing: Arc<tokio::sync::Mutex<()>>,
     issuer: Option<Arc<JwtKeyRing>>,
     discovery_port: Arc<std::sync::OnceLock<u16>>,
@@ -183,6 +184,7 @@ impl Capability for Writer {
     async fn lifecycle(&self, phase: Phase, cx: &Cx) -> Result<Option<String>, HandlerError> {
         if matches!(phase, Phase::Drain | Phase::Unregister) {
             self.streams.stop().await;
+            self.jobs.clear();
         }
         if matches!(phase, Phase::Register | Phase::Health | Phase::Serve) {
             self.verified(cx)?;
@@ -249,6 +251,9 @@ impl Capability for Writer {
                 &json!({"detail":"storage unavailable"}),
             ));
         }
+        if matches!(request.route.as_str(), JOB_GET | JOB_CANCEL | HLS_CLOSE) {
+            return Ok(hls::prepare::jobs::dispatch(self, request, &cx).await);
+        }
         if request.route == HLS_POST {
             if self.root.join(tickets::HLS_EXPERIMENT).is_file() {
                 return Ok(hls::ticket::issue(self, request, &cx));
@@ -306,6 +311,7 @@ async fn worker() {
     let root = env::current_dir().unwrap();
     let manifest = Arc::new(signed_as(true, capability(&root)).0.manifest);
     let writer = Arc::new(Writer {
+        jobs: Default::default(),
         preparing: Arc::default(),
         issuer: tickets::issuer(&root),
         discovery_port: Arc::default(),

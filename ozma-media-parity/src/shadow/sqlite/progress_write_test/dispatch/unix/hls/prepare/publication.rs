@@ -88,14 +88,7 @@ fn unused(tx: &Transaction, id: &str, dest: &Path) -> Result<(), u16> {
     Ok(())
 }
 
-pub(super) fn reserve(
-    worker: &Writer,
-    cx: &Cx,
-    db: &mut Connection,
-    id: &str,
-    stage: &Path,
-    pins: &Value,
-) -> Result<(), u16> {
+fn seal(worker: &Writer, id: &str, stage: &Path, pins: &Value) -> Result<Value, u16> {
     let mut seal = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation});
     seal[""] = identity(stage, true)?;
     seal["240p"] = identity(&stage.join("240p"), true)?;
@@ -105,6 +98,18 @@ pub(super) fn reserve(
             return Err(503);
         }
     }
+    Ok(seal)
+}
+
+pub(super) fn reserve(
+    worker: &Writer,
+    cx: &Cx,
+    db: &mut Connection,
+    id: &str,
+    stage: &Path,
+    pins: &Value,
+) -> Result<(), u16> {
+    let seal = seal(worker, id, stage, pins)?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| 503u16)?;
@@ -130,6 +135,48 @@ pub(super) fn release(tx: &Transaction, id: &str) -> Result<(), u16> {
         return Err(503);
     }
     Ok(())
+}
+
+// Transfer only a matching fixture session to the same durable cleanup
+// record used for interrupted publication. Never delete an arbitrary path.
+pub(super) fn close(worker: &Writer, cx: &Cx, id: &str) -> Result<(), u16> {
+    if !valid_id(id) || matches!(id, SESSION | ticket::SIBLING) {
+        return Err(404);
+    }
+    fence(worker, cx)?;
+    let mut db = database(&worker.root)?;
+    recover(worker, cx, &mut db)?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| 503u16)?;
+    let dir = worker.root.join("hls").join(id);
+    let row=tx.query_row("SELECT pins,total_bytes FROM fixture_hls_pins JOIN media_hls_sessions USING(session_id)
+        WHERE session_id=? AND principal_scope=? AND offer_id=? AND package_root=? AND state='ready'",
+        params![id,SCOPE,OFFER,dir.to_str()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,u64>(1)?))).optional().map_err(|_|503u16)?;
+    let Some((raw, total)) = row else {
+        return Ok(());
+    };
+    let (size, pins) = inspect(&dir).ok_or(503u16)?;
+    if size != total || pins != serde_json::from_str::<Value>(&raw).map_err(|_| 503u16)? {
+        return Err(503);
+    }
+    let seal = seal(worker, id, &dir, &pins)?;
+    tx.execute(
+        "INSERT INTO fixture_hls_reservation VALUES(1,?,?,?)",
+        params![id, worker.generation, seal.to_string()],
+    )
+    .map_err(|_| 503u16)?;
+    for sql in [
+        "DELETE FROM fixture_hls_pins WHERE session_id=?",
+        "DELETE FROM media_hls_sessions WHERE session_id=?",
+    ] {
+        if tx.execute(sql, [id]).map_err(|_| 503u16)? != 1 {
+            return Err(503);
+        }
+    }
+    fence(worker, cx)?;
+    tx.commit().map_err(|_| 503u16)?;
+    recover(worker, cx, &mut db)
 }
 
 fn present(path: &Path) -> Result<bool, u16> {
