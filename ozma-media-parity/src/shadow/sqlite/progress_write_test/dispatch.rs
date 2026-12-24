@@ -55,6 +55,9 @@ const HLS: &str = "/api/v1/media/hls/";
 const HLS_ROUTE: &str = "media.hls.session_id.asset_path.read";
 const HLS_POST: &str = "media.offers.offer_id.hls.write";
 const TRACKS: &str = "media.offers.offer_id.tracks.read";
+const SEARCH: &str = "media.catalog.search.read";
+const ITEM: &str = "media.catalog.items.provider.provider_item_id.read";
+const SELECT: &str = "media.offers.select.read";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -125,6 +128,9 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
                     | BROWSE_READ
                     | CONTENT_ROUTE
                     | TRACKS
+                    | SEARCH
+                    | ITEM
+                    | SELECT
             )
         {
             Method::Get
@@ -252,6 +258,25 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
         assert_eq!(tracks["methods"], json!(["GET"]));
         assert_eq!(tracks["scope"], "read");
         routes.push(tracks.clone());
+        for (id, path) in [
+            (SEARCH, "/api/v1/media/catalog/search"),
+            (
+                ITEM,
+                "/api/v1/media/catalog/items/{provider}/{provider_item_id}",
+            ),
+            (SELECT, "/api/v1/media/offers/select"),
+        ] {
+            let route = media["manifest"]["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap();
+            assert_eq!(route["path"], path);
+            assert_eq!(route["methods"], json!(["GET"]));
+            assert_eq!(route["scope"], "read");
+            routes.push(route.clone());
+        }
         let content = media["manifest"]["routes"]
             .as_array()
             .unwrap()

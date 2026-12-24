@@ -140,6 +140,48 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Discovery catalog and offer selection (`4d4157867`)
+
+From `ozma-media-parity` with the controller's Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery_catalog_matches_python_over_tcp
+```
+
+The signed `media` and `probe` processes clone three read-scoped manifest
+GETs: `/api/v1/media/catalog/search`, `/api/v1/media/catalog/items/{provider}/{provider_item_id}`
+and `/api/v1/media/offers/select`. Each test starts the private Jellyfin peer,
+syncs four movies and discovers ready offers for the first two. A Python
+TestClient runs the controller handlers against a SQLite backup of that
+catalog. For selection, the test supplies the discovery clock to the index's
+`select_delivery_offer` method so both runtimes evaluate the same grant window.
+The Rust worker reads the pinned index in a read-only transaction and checks
+the four leases before and after it. No request chooses the viewer scope.
+
+The comparison checks statuses and complete JSON, including metadata,
+identity, signed search cursors, offer evidence and the quoted content URL.
+The test resumes a two-item page on the replacement worker. It checks literal
+wildcards, prefix and substring matching, provider filtering, repeated query
+keys, malformed and mismatched cursors (400), a changed snapshot (409),
+invalid filters (422), missing items (404) and stale inclusion. A second
+viewer's row is outside the bound catalog. Missing and revoked JWTs get 401;
+write-only and foreign identities get 403. Stale leases, malformed stored
+offers and unsupported provider reference fields fail closed with 503.
+
+Selection checks work, edition, minimum and preferred resolution and repeated
+track requirements. The TCP client opens a playback session using the selected
+offer ID and reads the exact movie bytes from `content_url`. It resumes the
+session and fetches the same bytes after replacement. Revoking the grant
+blocks selection, content, session reads and new opens while the catalog item
+remains visible until marked stale. Python returns the synthetic loopback
+location and evidence hashes in the offer. The test excludes grant IDs,
+credentials, filesystem paths and foreign data from responses.
+
+This qualification covers the small synthetic Jellyfin movie catalog with
+ASCII title keys, unreviewed TMDB identities and the existing discovery
+profile. It does not qualify Unicode NFKC case folding, the controller's
+large-catalog substring work budget, arbitrary provider metadata or activation.
+
 ## Catalog browse across worker replacement
 
 Run `cargo test --locked --offline --lib catalog_browse_matches_python`.

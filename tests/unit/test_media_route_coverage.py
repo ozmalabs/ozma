@@ -18,9 +18,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(self.counts["manifest_operations"], 130)
         self.assertEqual(self.counts["python_operations"], 137)
         self.assertEqual(self.counts["media"], dict(
-            registered_routes=27, registered_operations=28, manifest_registered=22,
-            manifest_missing=108, python_registered_outside_manifest=5,
-            python_missing=110, fixture_only=1,
+            registered_routes=30, registered_operations=31, manifest_registered=25,
+            manifest_missing=105, python_registered_outside_manifest=5,
+            python_missing=107, fixture_only=1,
         ))
         for row in self.rows.values():
             if row["manifest"]:
@@ -32,19 +32,26 @@ class RouteCoverageTest(unittest.TestCase):
         offer = coverage.PREFIX + "offers/{offer_id}/content"
         self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
                          [("POST", offer + "-ticket")])
-        self.assertEqual(self.counts["probe"]["manifest_registered"], 21)
+        self.assertEqual(self.counts["probe"], dict(registered_routes=29, registered_operations=30,
+                         manifest_registered=24, manifest_missing=106, python_missing=108,
+                         python_registered_outside_manifest=5, fixture_only=1))
         for verb in ("GET", "HEAD"):
             self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
         for prefix in ("", "/emby"):
             self.assertTrue(self.rows["GET", prefix + "/Videos/{item_id}/stream"]["media"])
 
-    def test_track_registration(self):
-        row = self.rows["GET", coverage.PREFIX + "offers/{offer_id}/tracks"]
-        self.assertTrue(row["python"])
-        for key in ("manifest", "media", "probe"):
-            self.assertEqual(row[key], "media.offers.offer_id.tracks.read")
+    def test_discovery_registration(self):
+        for path, route in [("offers/{offer_id}/tracks", "media.offers.offer_id.tracks.read"),
+                            ("offers/select", "media.offers.select.read"),
+                            ("catalog/search", "media.catalog.search.read"),
+                            ("catalog/items/{provider}/{provider_item_id}",
+                             "media.catalog.items.provider.provider_item_id.read")]:
+            row = self.rows["GET", coverage.PREFIX + path]
+            self.assertTrue(row["python"])
+            for key in ("manifest", "media", "probe"):
+                self.assertEqual(row[key], route)
 
-    def test_baseline_predates_track_registration(self):
+    def test_baseline_predates_discovery_registration(self):
         # CI can use a shallow checkout without the historical commit.
         if subprocess.run(["git", "cat-file", "-e", coverage.BASE + "^{commit}"],
                           cwd=coverage.ROOT, capture_output=True).returncode:
@@ -53,11 +60,13 @@ class RouteCoverageTest(unittest.TestCase):
             [sys.executable, "-B", coverage.__file__, "--baseline"], cwd=coverage.ROOT))
         self.assertEqual(report["counts"]["media"]["manifest_registered"], 21)
         self.assertEqual(report["counts"]["probe"]["manifest_registered"], 20)
-        tracks = next(row for row in report["operations"] if row["method"] == "GET"
-                      and row["path"] == coverage.PREFIX + "offers/{offer_id}/tracks")
-        self.assertEqual(tracks["manifest"], "media.offers.offer_id.tracks.read")
-        self.assertIsNone(tracks["media"])
-        self.assertIsNone(tracks["probe"])
+        baseline = {(r["method"], r["path"]): r for r in report["operations"]}
+        for path in ("offers/{offer_id}/tracks", "offers/select", "catalog/search",
+                     "catalog/items/{provider}/{provider_item_id}"):
+            key = "GET", coverage.PREFIX + path
+            self.assertEqual(baseline[key]["manifest"], self.rows[key]["manifest"])
+            self.assertIsNone(baseline[key]["media"])
+            self.assertIsNone(baseline[key]["probe"])
 
     def test_outside_manifest(self):
         extra = {(verb, path.removeprefix(coverage.PREFIX)): row

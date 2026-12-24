@@ -202,10 +202,13 @@ flowchart LR
    other manifest operations and qualification outside the two synthetic
    catalogs. Authenticated track discovery matches Python for the synthetic
    H.264 MP4, and its returned indices drive HLS preparation across replacement.
-   The [route inventory](route-coverage.md) records 22 of 130 manifest
+   Catalog search, provider item lookup and offer selection match Python for
+   synthetic Jellyfin movies with ASCII title keys. Signed pagination survives
+   replacement, and withdrawing a grant blocks selection and playback.
+   The [route inventory](route-coverage.md) records 25 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   The remaining 108 comprise 33 native and 75 compatibility operations.
+   The remaining 105 comprise 30 native and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

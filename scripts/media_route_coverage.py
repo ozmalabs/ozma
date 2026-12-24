@@ -64,14 +64,14 @@ def worker_routes(source, routes, capability, *, baseline=False):
     builder = source[source.index("fn signed("):source.index("async fn router(")]
     digest = hashlib.sha256((constants + builder).encode()).hexdigest()
     expected = ("02ecbebebe1eaaa4d97d59a5f6ff586b735fbc849838fcfc85d9d1f7a8f915a6" if baseline else
-                "8ff033448dde55d482b933ac6a81826f05489c8eb98b542abe8f1c0f38f2e0c5")
+                "9ba7253503e358c6c2a1cbfeb11a393bb2e22fc66f9b910fc1deb37d44ed1736")
     if digest != expected:
         raise ValueError(f"review signed_as and route constants before updating inventory: {digest}")
     values = dict(re.findall(r'const (\w+): &str = "([^"]+)";', constants))
     names = ["ROUTE", "PROGRESS_READ", "BROWSE_READ", "HLS_ROUTE", "CONTENT_ROUTE",
              "HLS_POST", "HLS_CLOSE"]
     if not baseline:
-        names.append("TRACKS")
+        names.extend(["TRACKS", "SEARCH", "ITEM", "SELECT"])
     if capability == "media":
         names.append("ISSUE_ROUTE")
     cloned = [values[name] for name in names]

@@ -12,6 +12,7 @@ include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/provider_sync/publisher.rs"
 ));
+pub(in super::super) mod catalog;
 pub(in super::super) mod content;
 #[path = "../../../../../../../tests/provider_sync/source_peer.rs"]
 mod source_peer;
