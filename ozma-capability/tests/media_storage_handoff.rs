@@ -4,6 +4,7 @@
 //!
 //! The suite runs the same lifecycle at negotiated ABI 1.2 (legacy) and
 //! negotiated ABI 1.6 (candidate), both over the actual client/host wire.
+//! A further ABI 1.6 case kills the Host process and readmits a surviving worker.
 //! This is a synthetic media-shaped storage manifest, not the media worker or
 //! its SQLite stores. The host drives exact grants, epochs, stop-then-start
 //! hand-off and exclusive grant conflicts. `LeaseTable::write` and
@@ -29,10 +30,10 @@ use ozma_capability::context::{AuthMethod, Principal, PrincipalId, PrincipalKind
 use ozma_capability::fault::{Fault, FaultError};
 use ozma_capability::host::{
     Activation, Authenticated, CallBody, GenerationPhase, Host, HostConfig, HttpCall, HttpOutcome,
-    LeaseResolver, NoCoreService, ReplyBody, TableLeases,
+    LeaseHolder, LeaseProvider, LeaseResolver, NoCoreService, ReplyBody, TableLeases,
 };
-use ozma_capability::leases::{Holder, LeaseTable, ResourceKey, StorageMarker};
-use ozma_capability::manifest::{LeaseKind, Method};
+use ozma_capability::leases::{Grant, Holder, LeaseTable, ResourceKey, StorageMarker};
+use ozma_capability::manifest::{LeaseKind, LeaseUse, Method};
 use ozma_capability::scopes::Scope;
 use ozma_capability::set::{CoreDescriptor, RoutePolicy};
 use ozma_capability::wire::{check_lease_grants_at, LeaseGrant, Phase};
@@ -581,4 +582,344 @@ async fn restart_continues_epoch_on_disposable_storage_and_refuses_old_writer_ab
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn restart_continues_epoch_on_disposable_storage_and_refuses_old_writer_abi_1_6() {
     restart_continues_epoch_on_disposable_storage_and_refuses_old_writer_at(6).await;
+}
+
+fn recovery_records() -> Vec<(String, Grant)> {
+    [(MEDIA_INDEX, INDEX_NAME), (COMPAT_STATE, COMPAT_NAME), (HLS_PACKAGES, HLS_NAME)]
+        .into_iter()
+        .map(|(id, name)| (id.to_owned(), Grant {
+            key: key(name), holder: holder(7), use_: LeaseUse::Exclusive, epoch: 12,
+        }))
+        .collect()
+}
+
+#[test]
+fn verified_restore_requires_exact_records_and_is_atomic() {
+    let temp = tempfile::tempdir().unwrap();
+    let doc = signed(storage_manifest(CAPABILITY, "1.0.0", 6));
+    let h = LeaseHolder { capability: CAPABILITY, generation: 7, manifest: &doc.manifest, minor: 6 };
+    let table = LeaseTable::new();
+    let resolver = storage_resolver(temp.path().to_owned());
+    let provider = TableLeases::new(table.clone(), Box::new(move |m, l| {
+        let (k, mut record) = resolver(m, l)?;
+        record.epoch = Some(99); // Delivery metadata has no recovery authority.
+        Ok((k, record))
+    }));
+    provider.restore(&h).unwrap(); // Compatibility: no opt-in, no ownership.
+    assert!(table.snapshot().is_empty());
+    let records = Arc::new(Mutex::new(recovery_records()));
+    let source = records.clone();
+    let provider = provider.with_restore_source(Box::new(move |_| Ok(source.lock().unwrap().clone())));
+    let refuse = |bad| {
+        *records.lock().unwrap() = bad;
+        let before = table.snapshot();
+        let epochs = [INDEX_NAME, COMPAT_NAME, HLS_NAME].map(|name| table.epoch(&key(name)));
+        assert_eq!(provider.restore(&h).unwrap_err().fault, Fault::Conflict);
+        assert_eq!(table.snapshot(), before);
+        assert_eq!([INDEX_NAME, COMPAT_NAME, HLS_NAME].map(|name| table.epoch(&key(name))), epochs);
+    };
+    let mut missing = recovery_records();
+    missing.pop();
+    refuse(missing);
+    let mut duplicate = recovery_records();
+    duplicate.push(duplicate[0].clone());
+    refuse(duplicate);
+    let mut extra = recovery_records();
+    extra.push(("extra".into(), extra[0].1.clone()));
+    refuse(extra);
+    for case in 0..7 {
+        let mut bad = recovery_records();
+        let g = &mut bad[2].1;
+        match case {
+            0 => g.holder = holder(8),
+            1 => g.holder = Holder::new("other", "g7"),
+            2 => g.key = key("wrong"),
+            3 => g.key = key(INDEX_NAME),
+            4 => g.use_ = LeaseUse::Shared,
+            5 => g.epoch = 0,
+            _ => g.epoch = u64::MAX,
+        }
+        refuse(bad);
+    }
+    let last = key(HLS_NAME);
+    table.seed_epoch(&last, 10);
+    table.grant(&last, LeaseUse::Exclusive, &holder(8)).unwrap();
+    refuse(recovery_records());
+    table.write(&last, &holder(8), 11).unwrap();
+    assert!(table.release(&last, &holder(8)));
+    let mut stale = recovery_records();
+    stale[2].1.epoch = 10;
+    refuse(stale);
+    let mut retired = recovery_records();
+    retired[2].1.epoch = 11;
+    refuse(retired);
+    table.seed_epoch(&key(INDEX_NAME), 12);
+    *records.lock().unwrap() = recovery_records();
+    provider.restore(&h).unwrap();
+    provider.restore(&h).unwrap();
+    for (_, grant) in recovery_records() {
+        assert_eq!(table.holders(&grant.key), vec![holder(7)]);
+        table.write(&grant.key, &holder(7), 12).unwrap();
+    }
+    let mut changed = recovery_records();
+    changed[2].1.epoch = 13;
+    refuse(changed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failed_readmission_preserves_incumbent_abi_1_6() {
+    use ozma_capability::transport::unix::framed;
+    use ozma_capability::wire::{Readmit, ReadmitPhase};
+    use tokio::net::UnixStream;
+
+    for active in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let socket = temp.path().join("host.sock");
+        let table = LeaseTable::new();
+        let mut config = HostConfig::new(core_at(6));
+        config.leases = Arc::new(TableLeases::new(table.clone(), storage_resolver(temp.path().to_owned()))
+            .with_restore_source(Box::new(|_| Ok(recovery_records()))));
+        let host = host_with(config, Arc::new(NoCoreService));
+        let listener = host.serve_unix(&socket).unwrap();
+        let doc = signed(storage_manifest(CAPABILITY, "1.0.0", 6));
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let _incumbent = if active {
+            let owner = MediaWorker::new("incumbent", "g1", log.clone());
+            Some(activate_worker(&host, &socket, &doc, owner).await)
+        } else {
+            table.grant(&key(HLS_NAME), LeaseUse::Exclusive, &Holder::new("rival", "g7")).unwrap();
+            None
+        };
+        let before = table.snapshot();
+        let ticket = host.readmit(&doc, 7, "lh-survivor-recorded", true).unwrap();
+        let worker = MediaWorker::new("refused", "g7", log.clone());
+        let runtime = CapabilityRuntime::new(ticket.manifest.clone(), worker);
+        let endpoint = framed(UnixStream::connect(&socket).await.unwrap(), CAPABILITY);
+        let conn = runtime.reconnect_endpoint(endpoint, &ticket.launch_handle, Readmit {
+            generation: 7, phase: ReadmitPhase::Serving,
+        }).await.unwrap();
+        assert_eq!(conn.core.minor(), 6);
+        assert_eq!(host.activate(&ticket).await.unwrap_err().fault(), Fault::Conflict);
+        assert_eq!(table.snapshot(), before);
+        assert!(!log.lock().unwrap().iter().any(|e| e.worker == "refused" && e.phase == Phase::Serve));
+        if active {
+            assert_eq!(info(&host).await["worker"], "incumbent");
+            host.unload(CAPABILITY).await.unwrap();
+        } else {
+            assert_eq!(host.active_generation(CAPABILITY), None);
+        }
+        listener.abort();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6() {
+    use ozma_capability::transport::unix::framed;
+    use ozma_capability::wire::{Readmit, ReadmitPhase};
+    use std::os::unix::process::ExitStatusExt;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::net::UnixStream;
+
+    const CHILD: &str = "OZMA_TEST_MEDIA_HANDOFF_CHILD_DIR";
+    const STORES: [(&str, &str); 3] = [
+        (MEDIA_INDEX, INDEX_NAME),
+        (COMPAT_STATE, COMPAT_NAME),
+        (HLS_PACKAGES, HLS_NAME),
+    ];
+    let doc = signed(storage_manifest(CAPABILITY, "1.0.0", 6));
+    // Run only the first Host in a subprocess. The parent keeps the same
+    // runtime, grants and marker cache alive across the abrupt socket EOF.
+    if let Some(dir) = std::env::var_os(CHILD) {
+        let dir = PathBuf::from(dir);
+        let host = host_with_leases(LeaseTable::new(), &dir.join("storage"), 6);
+        let _listener = host.serve_unix(dir.join("first.sock")).unwrap();
+        let ticket = host.admit(&doc).unwrap();
+        assert_eq!(ticket.generation, 1);
+        println!("\nhandle:{}", ticket.launch_handle);
+        host.activate(&ticket).await.unwrap();
+        assert_eq!(host.negotiated_minor(CAPABILITY, 1), Some(6));
+        assert_eq!(info(&host).await["worker"], "survivor");
+        println!("serving");
+        std::future::pending::<()>().await;
+        return;
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("storage");
+    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6",
+            "--nocapture",
+        ])
+        .env(CHILD, temp.path())
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let worker = MediaWorker::new("survivor", "g1", log.clone());
+    let runtime = CapabilityRuntime::new(Arc::new(doc.manifest.clone()), worker.clone());
+    let (handle, mut first) = tokio::time::timeout(Duration::from_secs(15), async {
+        let handle = loop {
+            let line = lines
+                .next_line()
+                .await
+                .unwrap()
+                .expect("child exited before admission");
+            if let Some(handle) = line.strip_prefix("handle:") {
+                break handle.to_owned();
+            }
+        };
+        let first = runtime
+            .connect_unix(temp.path().join("first.sock"), &handle)
+            .await
+            .unwrap();
+        while lines
+            .next_line()
+            .await
+            .unwrap()
+            .expect("child exited before serve")
+            != "serving"
+        {}
+        (handle, first)
+    })
+    .await
+    .unwrap();
+    assert_eq!((first.generation, first.core.minor()), (1, 6));
+    let grants = STORES.map(|(id, name)| expected_storage_grant(id, &root, name, Some(1)));
+    assert_eq!(worker.grants(), grants);
+    assert_eq!(first.core.leases(), grants);
+    let markers = worker.install_markers();
+    for (id, _) in STORES {
+        worker.write_checked(id, "state", id.as_bytes()).unwrap();
+    }
+    child.start_kill().unwrap();
+    assert_eq!(child.wait().await.unwrap().signal(), Some(9));
+    tokio::time::timeout(Duration::from_secs(5), first.closed())
+        .await
+        .unwrap();
+
+    let table = LeaseTable::new();
+    // The parent retains an independent copy of the original grant binding.
+    // Reject missing, torn or replaced disk records before returning the set.
+    let recorded = markers.clone();
+    let storage = root.clone();
+    let provider = TableLeases::new(table.clone(), storage_resolver(root.clone()))
+        .with_restore_source(Box::new(move |_| {
+            let mut records = Vec::new();
+            for ((_, name), expected) in STORES.into_iter().zip(&recorded) {
+                let dir = storage_dir(&storage, name);
+                let invalid = || FaultError::new(Fault::Conflict, "unverified storage record");
+                let marker = StorageMarker::read(&dir).map_err(|_| invalid())?;
+                if &marker != expected || StorageMarker::read_epoch(&dir).ok() != Some(marker.epoch) {
+                    return Err(invalid());
+                }
+                records.push((marker.resource, Grant {
+                    key: key(name),
+                    holder: Holder::new(marker.capability, marker.holder),
+                    use_: LeaseUse::Exclusive,
+                    epoch: marker.epoch,
+                }));
+            }
+            Ok(records)
+        }));
+    let mut config = HostConfig::new(core_at(6));
+    config.leases = Arc::new(provider);
+    let host = host_with(config, Arc::new(NoCoreService));
+    let ticket = host.readmit(&doc, 1, &handle, true).unwrap();
+    let socket = temp.path().join("second.sock");
+    let listener = host.serve_unix(&socket).unwrap();
+    let endpoint = framed(UnixStream::connect(&socket).await.unwrap(), CAPABILITY);
+    let mut resumed = runtime
+        .reconnect_endpoint(
+            endpoint,
+            &handle,
+            Readmit {
+                generation: 1,
+                phase: ReadmitPhase::Serving,
+            },
+        )
+        .await
+        .unwrap();
+    for (_, name) in STORES {
+        assert_eq!(table.epoch(&key(name)), 0);
+        assert!(table.holders(&key(name)).is_empty());
+    }
+    host.activate(&ticket).await.unwrap();
+    assert_eq!((resumed.generation, resumed.core.minor()), (1, 6));
+    assert_eq!(host.negotiated_minor(CAPABILITY, 1), Some(6));
+    assert_eq!(resumed.core.leases(), grants);
+    assert_eq!(info(&host).await["worker"], "survivor");
+    let phases: Vec<_> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|e| e.phase)
+        .filter(|p| *p != Phase::Ping)
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            Phase::Register,
+            Phase::Health,
+            Phase::Serve,
+            Phase::Health,
+            Phase::Serve
+        ]
+    );
+    for (id, name) in STORES {
+        assert_eq!(table.holders(&key(name)), vec![holder(1)]);
+        table.write(&key(name), &holder(1), 1).unwrap();
+        assert_eq!(worker.read_checked(id, "state").unwrap(), id.as_bytes());
+        worker.write_checked(id, "state", b"resumed").unwrap();
+    }
+
+    let next = MediaWorker::new("replacement", "g2", log);
+    let (ticket2, conn2) = activate_worker(&host, &socket, &doc, next.clone()).await;
+    tokio::time::timeout(Duration::from_secs(5), resumed.closed())
+        .await
+        .unwrap();
+    assert_eq!((ticket2.generation, conn2.core.minor()), (2, 6));
+    assert_eq!(host.negotiated_minor(CAPABILITY, 2), Some(6));
+    assert_eq!(
+        next.grants(),
+        STORES.map(|(id, name)| expected_storage_grant(id, &root, name, Some(2)))
+    );
+    for ((_, name), marker) in STORES.into_iter().zip(&markers) {
+        marker.check(&storage_dir(&root, name)).unwrap();
+    }
+    next.install_markers();
+    for (id, name) in STORES {
+        let k = key(name);
+        assert_eq!(table.holders(&k), vec![holder(2)]);
+        table.write(&k, &holder(2), 2).unwrap();
+        assert_eq!(
+            table.write(&k, &holder(1), 1).unwrap_err().fault,
+            Fault::Conflict
+        );
+        assert_eq!(
+            table.write(&k, &holder(2), 1).unwrap_err().fault,
+            Fault::Conflict
+        );
+        assert_eq!(next.read_checked(id, "state").unwrap(), b"resumed");
+        next.write_checked(id, "state", b"replacement").unwrap();
+        assert_eq!(
+            worker.write_checked(id, "state", b"stale"),
+            Err(Fault::Conflict)
+        );
+        // Isolate the epoch mismatch even with the correct holder identity.
+        worker.markers.lock().unwrap().get_mut(id).unwrap().holder = "g2".into();
+        assert_eq!(
+            worker.write_checked(id, "state", b"old epoch"),
+            Err(Fault::Conflict)
+        );
+        assert_eq!(next.read_checked(id, "state").unwrap(), b"replacement");
+    }
+    host.unload(CAPABILITY).await.unwrap();
+    for (_, name) in STORES {
+        assert!(table.holders(&key(name)).is_empty());
+    }
+    listener.abort();
 }

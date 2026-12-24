@@ -5,8 +5,8 @@
 `ozma-capability/tests/media_storage_handoff.rs` exercises the actual Rust
 capability host (`Host`), the actual capability client (`CapabilityRuntime`
 over a private Unix socket) and `CoreClient::leases()` with a temporary,
-synthetic media-shaped storage manifest. Each scenario runs twice over the
-actual negotiated wire: once at legacy ABI 1.2 and once at candidate ABI 1.6.
+synthetic media-shaped storage manifest. Hand-off and orderly restart run at
+negotiated ABI 1.2 and 1.6. Host SIGKILL and readmission run at ABI 1.6.
 It covers the three storage resources named in
 `capabilities/media/contract.md` (`media-index`, `jellyfin-compat-state` and
 `hls-packages`), but not the media worker, its SQLite or HLS package stores,
@@ -14,8 +14,8 @@ the production manifest, or any live controller state.
 
 All paths are under `tempfile::tempdir()`. The test creates no production
 paths, makes no network or provider calls, and uses no operator secrets or
-live storage. It changes no production code, contract, manifest, signer or
-blocker.
+live storage. The opt-in Rust provider API changes no wire contract,
+production configuration, manifest, signer or registration.
 
 ## Reproduce
 
@@ -25,13 +25,15 @@ Run from the repository root (`ozma-integration-20261218`):
 cargo test --locked --offline -p ozma-capability --test media_storage_handoff
 ```
 
-Result: `4 passed; 0 failed`, covering both lifecycle tests at ABI 1.2 and
-ABI 1.6:
+Result: `7 passed; 0 failed`:
 
 - `exact_register_grant_handoff_rejects_rival_and_stale_marker_abi_1_2`
 - `exact_register_grant_handoff_rejects_rival_and_stale_marker_abi_1_6`
 - `restart_continues_epoch_on_disposable_storage_and_refuses_old_writer_abi_1_2`
 - `restart_continues_epoch_on_disposable_storage_and_refuses_old_writer_abi_1_6`
+- `killed_host_readmits_survivor_then_refuses_stale_epoch_abi_1_6`
+- `failed_readmission_preserves_incumbent_abi_1_6`
+- `verified_restore_requires_exact_records_and_is_atomic` (direct provider test)
 
 The ABI tests set the synthetic manifest contract minor and host core
 descriptor to the target minor (`2` or `6`) and then assert
@@ -121,6 +123,56 @@ After an orderly `Host::unload` and connection close, it creates a brand-new
   `g2` at epoch `2` and refuses the stale `g1`/epoch `1` pair for every
   resource.
 
+### Host SIGKILL and surviving worker readmission (ABI 1.6)
+
+The test starts the first `Host` in a child process, confirms generation 1
+serves a route, and writes disposable state under all three epoch-1 grants.
+The parent kills the child, verifies signal 9 and waits for connection loss.
+The same `CapabilityRuntime` survives with its original grants and markers.
+
+The parent supplies the recorded generation and launch handle to a fresh
+`Host::readmit` with `registered = true`. The table is empty through reconnect.
+During activation, before health and serve, the host calls `LeaseProvider::restore`.
+The test opts into `TableLeases::with_restore_source` and supplies a loader
+that checks each marker and decimal epoch against an independent copy of the
+original binding retained by the parent. The provider restores ownership in
+one table transaction. The test neither seeds epochs nor inserts holders on
+this path.
+
+The survivor sends `hello.readmit` with phase `serving` over a new private
+Unix socket. Both ends confirm minor 6. Health and serve repeat without a
+second register. The original grants remain available, the route responds,
+and the worker reads and updates each file at epoch 1.
+
+Generation 2 then receives epoch 2 on the same paths. The old markers still
+match until the fixture replaces them. After replacement, both the table
+and the cooperative write helper refuse the old holder and also refuse
+epoch 1 with the **current** holder identity. All three files retain the
+replacement's bytes. Unload clears the holders.
+
+### Verified restoration and refusal paths
+
+The opt-in source supplies the complete set of resource IDs and persisted
+table grants. The backend must verify provenance, workload identity and
+freshness: a fresh table cannot detect a replay of an internally consistent
+old snapshot. The resolver supplies the expected key only. Neither resolver
+delivery fields nor the table's current epoch can supply missing evidence.
+`TableLeases` checks capability, generation, resource IDs, unique keys, kind,
+use and epoch range. Exclusive epochs must be positive. Different keys may
+legitimately have the same epoch.
+
+Under one lock the table checks every grant before applying any. It refuses
+older epochs, replay of a released exclusive epoch, conflicting owners and
+epoch changes beneath live holders. Exact repeat restoration is idempotent.
+The tests check malformed and incomplete sets, a conflict on the last key,
+and preservation of an incumbent's grants and route. For the opt-in provider,
+readmission requiring a hand-off fails before retiring a serving generation.
+Normal updates retain their stop-then-start behavior.
+
+Without a source, `TableLeases` retains its previous no-op restore behavior.
+`ControllerLeases` delegates ownership to the controller's switch procedure;
+it supplies no verified readmission source and is unchanged.
+
 ## Host/crate guarantees versus extra fixture checks
 
 | Area | Driven by the actual host/client in this test | Extra fixture/provider check (not automatic host enforcement) |
@@ -131,7 +183,8 @@ After an orderly `Host::unload` and connection close, it creates a brand-new
 | Lease-table write check | `LeaseTable::write` accepts only the current holder and epoch (`conflict` otherwise) | A provider/worker must actually call it; the host does not invoke it on file writes |
 | Storage directories/markers | None: the host does not create directories, write `.ozma-lease.json`/`.ozma-lease-epoch`, or read them at startup | Fixture creates private directories, writes `StorageMarker::write` records (atomic `0600`), seeds epochs from them, and checks markers before writes |
 | Stale-writer refusal | Host refuses the stale holder in the lease table; the old connection is closed and unregistered | `StorageMarker::check` in the fixture is cooperative; a stale/inattentive process or direct filesystem write is not intercepted or blocked |
-| Restart | Fresh host/table can continue generation numbering via `reserve_generations` and grant the next epoch when the table is seeded | The test performs orderly unload/recreate in one process; it is not a kill, crash, readmit/reconnect, or power-loss test |
+| Orderly restart | Fresh host/table can continue generation numbering via `reserve_generations` and grant the next epoch when the table is seeded | Fixture performs unload/recreate in one process |
+| Host SIGKILL | `Host::readmit` and `hello.readmit` resume the registered generation; the opt-in provider restores the whole set during activation without redelivering grants | Parent retains the launch record and supplies a verified temporary storage loader |
 
 ## Explicit gaps and non-claims
 
@@ -153,14 +206,11 @@ fencing.
   package/session restart rule. Those remain as recorded in
   [compat-reopen.md](compat-reopen.md), [process-handoff.md](process-handoff.md)
   and the media contract open issue.
-- **No crash/kill/readmit qualification.** Restart here is an orderly unload
-  followed by a fresh host and lease table with disk-seeded epochs and a
-  reserved generation. A core crash with a surviving worker using
-  `hello.readmit` is not qualified; in particular `TableLeases` does not
-  override `LeaseProvider::restore` (the default is a no-op), so a fresh
-  lease table does not recreate holders for a readmitted generation. No
-  SIGKILL, power-loss, network-filesystem, cross-process or cross-host
-  fencing is claimed.
+- **Limited crash scope.** SIGKILL targets the synthetic host after completed
+  writes. Worker death, interrupted writes, production controller recovery,
+  production recovery record verification, power loss, network filesystems and mandatory
+  cross-process or cross-host fencing remain unqualified. Marker checks and
+  file writes are separate operations and can race with ownership changes.
 - **No production path or enforcement claim.** The manifest, resolver,
   marker-writing provider step, disposable files and restart seeding are
   synthetic test fixtures. The actual core provider

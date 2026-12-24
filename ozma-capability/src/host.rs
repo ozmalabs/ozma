@@ -246,6 +246,11 @@ pub trait LeaseProvider: Send + Sync + 'static {
     fn restore(&self, _holder: &LeaseHolder<'_>) -> Result<(), FaultError> {
         Ok(())
     }
+    /// Providers recovering persisted ownership may require readmission to
+    /// fail before an existing active generation is retired for hand-off.
+    fn requires_vacant_handoff_on_readmit(&self) -> bool {
+        false
+    }
     /// The generation unregistered: release what it holds.
     fn release(&self, capability: &str, generation: u64);
     /// The generation is hung or gone: revoke without its cooperation.
@@ -258,6 +263,13 @@ pub trait LeaseProvider: Send + Sync + 'static {
 /// worker receives, for [`TableLeases`].
 pub type LeaseResolver = dyn Fn(&Manifest, &crate::manifest::Lease) -> Result<(crate::leases::ResourceKey, LeaseGrant), FaultError> + Send + Sync;
 
+/// Trusted recovery backend: load the complete persisted (manifest resource
+/// ID, table grant) set for this generation. Verify its provenance, freshness
+/// and binding to the recorded workload before returning it. A fresh table
+/// cannot detect a replay on its own. Shared grants carry the table epoch
+/// at the time of the grant (possibly zero), not a wire epoch.
+pub type LeaseRestoreSource = dyn Fn(&LeaseHolder<'_>) -> Result<Vec<(String, crate::leases::Grant)>, FaultError> + Send + Sync;
+
 /// A [`LeaseProvider`] over the host [`crate::leases::LeaseTable`]: each
 /// generation is a holder `<capability>/g<generation>`; exclusive leases
 /// get the table's epoch. The resolver picks the resource and the record
@@ -267,11 +279,20 @@ pub type LeaseResolver = dyn Fn(&Manifest, &crate::manifest::Lease) -> Result<(c
 pub struct TableLeases {
     pub table: crate::leases::LeaseTable,
     resolver: Box<LeaseResolver>,
+    restore_source: Option<Box<LeaseRestoreSource>>,
 }
 
 impl TableLeases {
     pub fn new(table: crate::leases::LeaseTable, resolver: Box<LeaseResolver>) -> Self {
-        Self { table, resolver }
+        Self { table, resolver, restore_source: None }
+    }
+
+    /// Opt into verified recovery on `hello.readmit`. Without this source,
+    /// restore retains the legacy no-op behavior. The resolver determines
+    /// resource identity only; its delivery fields never supply an epoch.
+    pub fn with_restore_source(mut self, source: Box<LeaseRestoreSource>) -> Self {
+        self.restore_source = Some(source);
+        self
     }
 
     /// Development values; storage paths under `root`.
@@ -324,6 +345,44 @@ impl LeaseProvider for TableLeases {
             out.push(record);
         }
         Ok(out)
+    }
+
+    fn requires_vacant_handoff_on_readmit(&self) -> bool {
+        self.restore_source.is_some()
+    }
+
+    fn restore(&self, h: &LeaseHolder<'_>) -> Result<(), FaultError> {
+        use crate::manifest::LeaseUse;
+        use crate::wire::MAX_GENERATION;
+        let Some(source) = &self.restore_source else { return Ok(()) };
+        let invalid = || FaultError::new(Fault::Conflict, "invalid persisted lease set for readmission");
+        if h.capability != h.manifest.id || !(1..=MAX_GENERATION).contains(&h.generation) {
+            return Err(invalid());
+        }
+        let holder = Self::holder(h.capability, h.generation);
+        let mut records = BTreeMap::new();
+        for (id, grant) in source(h)? {
+            if records.insert(id, grant).is_some() {
+                return Err(invalid());
+            }
+        }
+        let mut keys = std::collections::BTreeSet::new();
+        let mut grants = Vec::new();
+        for lease in &h.manifest.resources {
+            let grant = records.remove(&lease.id).ok_or_else(invalid)?;
+            let (key, _) = (self.resolver)(h.manifest, lease)?;
+            if grant.holder != holder || grant.use_ != lease.use_ || grant.key != key
+                || key.kind != lease.kind.into() || !keys.insert(key)
+                || grant.epoch > MAX_GENERATION || (lease.use_ == LeaseUse::Exclusive && grant.epoch == 0)
+            {
+                return Err(invalid());
+            }
+            grants.push(grant);
+        }
+        if !records.is_empty() {
+            return Err(invalid());
+        }
+        self.table.restore_verified(&grants)
     }
 
     fn release(&self, capability: &str, generation: u64) {
@@ -1925,6 +1984,9 @@ impl Host {
             ticket.manifest.needs_handoff() || m.as_ref().is_some_and(|m| m.needs_handoff())
         });
         let mut window_start = None;
+        if handoff && readmitted && self.inner.config.leases.requires_vacant_handoff_on_readmit() {
+            return Err(FaultError::new(Fault::Conflict, "readmission cannot displace an active lease owner").into());
+        }
         if handoff {
             let (old, _) = previous.clone().unwrap_or_default();
             // Stop dispatching to N: the route table points at N+1, which

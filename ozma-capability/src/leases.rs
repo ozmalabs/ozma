@@ -292,6 +292,39 @@ impl LeaseTable {
         })
     }
 
+    /// Restore a verified readmission as one transaction. Unlike the legacy
+    /// single-key `restore`, never promote an old record to a newer epoch or
+    /// change the epoch underneath a live holder. The caller verifies the
+    /// manifest, holder and uniqueness of the keys before entering the lock.
+    pub(crate) fn restore_verified(&self, grants: &[Grant]) -> Result<(), crate::FaultError> {
+        let mut slots = self.lock();
+        for g in grants {
+            let Some(slot) = slots.get(&g.key) else { continue };
+            let incompatible = !slot.holders.is_empty()
+                && (slot.use_ != Some(g.use_)
+                    || slot.epoch != g.epoch
+                    || (g.use_ == LeaseUse::Exclusive && slot.holders.iter().any(|h| h != &g.holder)));
+            // Shared grants can overwrite the last use without advancing
+            // the epoch. Only a seed (no previous use) or shared-to-shared
+            // recovery may reuse an empty slot at the same epoch.
+            let retired = slot.holders.is_empty() && slot.epoch == g.epoch
+                && slot.use_.is_some_and(|prior| prior == LeaseUse::Exclusive || g.use_ == LeaseUse::Exclusive);
+            if slot.epoch > g.epoch || incompatible || retired {
+                return Err(crate::FaultError::new(
+                    crate::Fault::Conflict,
+                    format!("{}: readmission conflicts with existing lease or epoch", g.key.name),
+                ));
+            }
+        }
+        for g in grants {
+            let slot = slots.entry(g.key.clone()).or_default();
+            slot.use_ = Some(g.use_);
+            slot.epoch = g.epoch;
+            slot.holders.insert(g.holder.clone());
+        }
+        Ok(())
+    }
+
     /// A provider's check of a write to an exclusive resource: the holder
     /// must hold it and present the current epoch (`conflict` otherwise,
     /// changing nothing).
@@ -496,6 +529,48 @@ mod tests {
         assert!(matches!(t.grant(&k, LeaseUse::Exclusive, &a), Err(LeaseError::UseMismatch { .. })));
         assert!(matches!(t.hand_off(&k, Some(&a), &b), Err(LeaseError::UseMismatch { .. })));
         assert_eq!(t.snapshot()[0].holders.len(), 2);
+    }
+
+    #[test]
+    fn shared_turnover_cannot_revive_a_retired_exclusive_epoch() {
+        let table = LeaseTable::new();
+        let k = key("state");
+        let owner = Holder::new("media", "g1");
+        let peer = Holder::new("reader", "g2");
+        let exclusive = table.grant(&k, LeaseUse::Exclusive, &owner).unwrap();
+        assert_eq!(exclusive.epoch, 1);
+        assert!(table.release(&k, &owner));
+        let shared = table.grant(&k, LeaseUse::Shared, &peer).unwrap();
+        assert_eq!(shared.epoch, exclusive.epoch);
+        assert!(table.release(&k, &peer));
+
+        let before = table.snapshot();
+        assert_eq!(table.restore_verified(std::slice::from_ref(&exclusive)).unwrap_err().fault, crate::Fault::Conflict);
+        assert_eq!(table.snapshot(), before);
+        table.restore_verified(&[shared]).unwrap();
+        assert_eq!(table.holders(&k), vec![peer]);
+
+        let seeded = LeaseTable::new();
+        seeded.seed_epoch(&k, exclusive.epoch);
+        seeded.restore_verified(&[exclusive]).unwrap();
+        seeded.write(&k, &owner, 1).unwrap();
+    }
+
+    #[test]
+    fn verified_restore_preserves_shared_peers_and_rejects_use_changes() {
+        let table = LeaseTable::new();
+        let k = key("shared");
+        let peer = Holder::new("peer", "g1");
+        let owner = Holder::new("owner", "g2");
+        table.grant(&k, LeaseUse::Shared, &peer).unwrap();
+        let mut record = Grant { key: k.clone(), holder: owner.clone(), use_: LeaseUse::Shared, epoch: 0 };
+        table.restore_verified(std::slice::from_ref(&record)).unwrap();
+        assert_eq!(table.holders(&k), vec![owner, peer]);
+        let before = table.snapshot();
+        record.use_ = LeaseUse::Exclusive;
+        record.epoch = 1;
+        assert_eq!(table.restore_verified(&[record]).unwrap_err().fault, crate::Fault::Conflict);
+        assert_eq!(table.snapshot(), before);
     }
 
     #[test]
