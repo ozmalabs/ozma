@@ -24,11 +24,15 @@ fn writer_child() {
     io::stdin().read_line(&mut line).unwrap();
     let seed: Value = serde_json::from_str(&line).unwrap();
     let field = |key: &str| seed[key].as_str().unwrap();
-    if field("operation") == "hls-stop" {
+    if matches!(field("operation"), "hls-stop" | "hls-expire") {
         let mut fixture =
             HlsFixture::open(&env::current_dir().unwrap(), field("run"), field("viewer")).unwrap();
         fixture.before_unlink_for_test(barrier);
-        let _ = fixture.stop(field("login"), field("play"), field("item"));
+        if field("operation") == "hls-expire" {
+            let _ = fixture.expiry_tick(seed["deadline"].as_i64().unwrap());
+        } else {
+            let _ = fixture.stop(field("login"), field("play"), field("item"));
+        }
         panic!("missed HLS deletion barrier");
     }
     let mut writer =

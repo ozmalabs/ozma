@@ -122,8 +122,9 @@ flowchart LR
    Multi-block direct streams exercise slow clients, ticket and grant revocation,
    and producer shutdown during worker retirement. The compatibility fixture
    recovers interrupted HLS cleanup after stop and retains logout packages for
-   expiry. The worker still needs that cleanup for real packages, scheduled
-   expiry, full offer
+   expiry. A persisted schedule retires one verified FFmpeg 360p package per
+   injected tick and resumes after process death or partial deletion. The Unix
+   worker still needs to drive that schedule, enforce full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

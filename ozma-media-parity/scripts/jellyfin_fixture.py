@@ -259,31 +259,77 @@ def hls_fixture(root, pipe, app, item, session, cases):
     os.environ['OZMA_MEDIA_HLS_ROOT'] = str(base)
     catalog = root / 'catalog.sqlite'
     catalog.chmod(0o600)
+    real = sys.argv[1:] == ['hls-expiry']
     with sqlite3.connect(runtime.database_path) as auth, sqlite3.connect(catalog) as db:
         for conn in (auth, db):
             conn.execute('CREATE TABLE ozma_parity_authenticated_fixture(run_id TEXT PRIMARY KEY,viewer TEXT NOT NULL)')
             conn.execute('INSERT INTO ozma_parity_authenticated_fixture VALUES(?,?)', (run, viewer))
         auth.execute('CREATE TABLE ozma_parity_pending_hls(play TEXT PRIMARY KEY,hls TEXT UNIQUE NOT NULL)')
         db.execute('CREATE TABLE ozma_parity_packages(play TEXT PRIMARY KEY,hls TEXT UNIQUE NOT NULL, '
-                   'dev INTEGER,ino INTEGER,retired INTEGER DEFAULT 0)')
+                   'dev INTEGER,ino INTEGER,retired INTEGER DEFAULT 0, manifest TEXT)')
+        db.execute('CREATE TABLE ozma_parity_schedule(singleton INTEGER PRIMARY KEY,next_tick INTEGER NOT NULL)')
+        db.execute('INSERT INTO ozma_parity_schedule VALUES(1,0)')
 
-    def attach(token, play=None):
+    if real:
+        import shutil
+        from media_hls import (cleanup_expired_hls_packages, inspect_published_hls_vod,
+                               package_hls_vod)
+        offer = index.get_delivery_offer(scope, 'offer')
+        template = root / 'template'
+        template.mkdir(mode=0o700)
+        package = package_hls_vod(root / 'source/sample.mp4',
+                                  expected_source_sha256=offer.verified_readiness_evidence.content_sha256,
+                                  source_revision=offer.source_revision, staging_root=template,
+                                  segment_seconds=1, maximum_variants=1,
+                                  maximum_output_bytes=4 * 1024**2, minimum_free_bytes=0,
+                                  timeout_seconds=30)
+        assert len(package.variants) == 1 and package.variants[0].segment_count >= 2
+    deadline = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)
+
+    def attach(token, play=None, offset=0):
         play = play or runtime.create_playback_session(token, viewer, item, 'offer', 'grant')
         hls = secrets.token_hex(16)
         path = base / hls
-        index.reserve_hls_session(hls, scope, 'offer', 'grant', path, reserved_bytes=1024,
-                                  expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        index.reserve_hls_session(hls, scope, 'offer', 'grant', path, reserved_bytes=4 * 1024**2,
+                                  expires_at=deadline + timedelta(seconds=offset),
                                   maximum_scope_sessions=4)
-        path.mkdir(mode=0o700)
-        master = path / 'master.m3u8'
-        master.write_text(f'#EXTM3U\n#synthetic:{run}:{hls}\n')
-        master.chmod(0o600)
-        index.publish_hls_session(hls, total_bytes=master.stat().st_size)
+        manifest = None
+        if real:
+            shutil.copytree(package.root, path)
+            size = package.total_bytes
+            inspect_published_hls_vod(path, expected_total_bytes=size)
+            manifest = json.dumps({str(p.relative_to(path)): [p.stat().st_dev, p.stat().st_ino,
+                hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None]
+                for p in path.rglob('*')})
+        else:
+            path.mkdir(mode=0o700)
+            master = path / 'master.m3u8'
+            master.write_text(f'#EXTM3U\n#synthetic:{run}:{hls}\n')
+            master.chmod(0o600)
+            size = master.stat().st_size
+        index.publish_hls_session(hls, total_bytes=size)
         runtime.bind_hls_session(play, hls)
         with sqlite3.connect(catalog) as db:
-            db.execute('INSERT INTO ozma_parity_packages(play,hls,dev,ino) VALUES(?,?,?,?)',
-                       (play, hls, path.stat().st_dev, path.stat().st_ino))
+            db.execute('INSERT INTO ozma_parity_packages(play,hls,dev,ino,manifest) VALUES(?,?,?,?,?)',
+                       (play, hls, path.stat().st_dev, path.stat().st_ino, manifest))
         return play, hls
+
+    if real:
+        py_play, py_id = attach(reference, offset=-60)
+        target, hls = attach(login, session)
+        keep, retained = attach(login)
+        other, future = attach(sibling, offset=600)
+        with TestClient(app) as client:
+            assert client.post('/Sessions/Logout', headers={'X-Emby-Token': reference}).status_code == 204
+        at = deadline - timedelta(seconds=60)
+        assert cleanup_expired_hls_packages(index, base, at=at - timedelta(seconds=1)) == 0
+        assert (base / py_id / 'master.m3u8').is_file()
+        assert cleanup_expired_hls_packages(index, base, at=at) == 1
+        assert not (base / py_id).exists() and runtime.hls_session_for_playback(py_play) == py_id
+        json.dump(dict(viewer=viewer, run=run, login=login, sibling=sibling, item=item, play=target, hls=hls,
+                       keep=keep, retained=retained, other=other, future=future,
+                       deadline=int(deadline.timestamp())), pipe)
+        return
 
     py_stop, py_id = attach(reference)
     py_logout, py_keep = attach(reference)
@@ -332,6 +378,28 @@ def hls_readback(root, pipe):
     print('ok', file=pipe)
 
 
+def expiry_readback(root, pipe):
+    import sqlite3
+    from media_hls import inspect_published_hls_vod
+    from jellyfin_compat import JellyfinCompatibilityRuntime
+    from users import UserManager
+
+    seed = json.loads(sys.stdin.readline())
+    runtime = JellyfinCompatibilityRuntime(user_manager=UserManager(root / 'users.json'),
+                                          database_path=root / 'compat.sqlite')
+    assert runtime.authorize(seed['login']) is None
+    for play, package in [('play', 'hls'), ('keep', 'retained')]:
+        assert runtime.hls_session_for_playback(seed[play]) == seed[package]
+        assert runtime.playback_session(seed[play], seed['viewer'], seed['login'])['state'] == 'stopped'
+        assert not (root / 'hls' / seed[package]).exists()
+    assert runtime.hls_session_for_playback(seed['other']) == seed['future']
+    with sqlite3.connect(root / 'catalog.sqlite') as db:
+        [(remaining, size)] = db.execute('SELECT session_id,total_bytes FROM media_hls_sessions').fetchall()
+    assert remaining == seed['future']
+    inspect_published_hls_vod(root / 'hls' / remaining, expected_total_bytes=size)
+    print('ok', file=pipe)
+
+
 def capture(pipe):
     root = Path.cwd()
     repo = Path(__file__).resolve().parents[2]
@@ -341,6 +409,8 @@ def capture(pipe):
         return crash_readback(root, pipe)
     if sys.argv[1:] == ['hls-readback']:
         return hls_readback(root, pipe)
+    if sys.argv[1:] == ['expiry-readback']:
+        return expiry_readback(root, pipe)
     assert not any(root.iterdir())
     if sys.argv[1:] in (['mutations'], ['crash-seed'], ['sessions']):
         return mutations(root, pipe)
@@ -359,6 +429,15 @@ def capture(pipe):
     offer = index.get_delivery_offer(scope, 'offer')
     evidence = replace(offer.verified_readiness_evidence, width=offer.width,
                        height=offer.height, video_codec=offer.video_codec)
+    if sys.argv[1:] == ['hls-expiry']:
+        import subprocess
+        source = root / 'source/sample.mp4'
+        subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi',
+                        '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi',
+                        '-i', 'sine=frequency=440:sample_rate=48000', '-t', '2.5',
+                        '-c:v', 'libx264', '-threads', '2', '-c:a', 'aac', str(source)],
+                       check=True, timeout=30)
+        evidence = replace(evidence, content_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
     if sys.argv[1:] == ['loopback']:
         digest = hashlib.sha256()
         with (root / 'source/sample.mp4').open('wb') as source:
@@ -368,7 +447,7 @@ def capture(pipe):
                 digest.update(block)
         evidence = replace(evidence, content_sha256=digest.hexdigest())
     assert index.put_delivery_offer(replace(offer, verified_readiness_evidence=evidence))
-    if sys.argv[1:] == ['hls-seed']:
+    if sys.argv[1:] in (['hls-seed'], ['hls-expiry']):
         return hls_fixture(root, pipe, app, item, session, cases)
     users = [user.id for user in runtime.user_manager.list_users()]
     if sys.argv[1:] == ['loopback']:

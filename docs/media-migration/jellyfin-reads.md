@@ -96,15 +96,45 @@ and duplicate stop leave unrelated data unchanged. Linux child launches use
 `/proc/self/exe` so concurrent builds can replace the test executable. Other
 Unix builds use `current_exe()`.
 
-Only the fixed `hls/<32 lowercase hex digits>/master.m3u8` shape is supported.
+The original cases use a fixed `hls/<32 lowercase hex digits>/master.m3u8` shape.
 The stored path is compared with the derived path and never used as a deletion
 target. Private directory descriptors, package device/inode, a single-link
 regular file and exact run-specific playlist bytes bound removal. Tests reject
 traversal, path substitution, symlinks, hard links and extra entries. Cleanup
 uses individual file and empty-directory removal, without recursive deletion.
 This assumes a trusted private launcher and descriptor paths (`/proc/self/fd`
-on Linux). It does not exercise real transcodes, arbitrary package layouts,
-hostile concurrent filesystem mutation or the expiry scheduler.
+on Linux).
+
+### FFmpeg packages and scheduled expiry
+
+`cargo test --locked --offline --test jellyfin hls::ffmpeg_logout_expiry_and_restart`
+requires `ffmpeg` with libx264 and AAC, and `ffprobe` on `PATH`. Python generates
+a 2.5-second synthetic video with audio and invokes `package_hls_vod` for one
+360p rendition with one-second segments. It copies that verified transcode into
+four private reservations, inspects each copy with `inspect_published_hls_vod`
+and records directory and file identities and file digests at publication.
+Python's `cleanup_expired_hls_packages` checks logout retention one second
+before expiry and removal at the deadline. Like Python, Rust leaves the
+compatibility attachment after expiry. Explicit stop clears the attachment.
+
+The test drives `HlsFixture::expiry_tick` with injected UTC seconds. SQLite
+persists the next allowed scan time. Each tick selects at most one expired
+ready package, ordered by deadline and ID. Repeated and backward clock values
+cannot select another package. A pending deletion takes priority and can be
+retried immediately. The index transition and pending state commit together.
+The parent kills the worker after that commit, reopens the fixture and tests
+path reuse, variant and segment symlinks, hard links, changed bytes, unexpected
+files and a partially removed package. A second due package waits for the next
+second. Python verifies the later-expiring sibling's package before Rust stops it.
+
+Cleanup accepts no caller-selected path. The fixed profile allows a master,
+one `360p/index.m3u8` and two to eight consecutive `segment_NNNNN.ts` files.
+It bounds the inventory to 4 KiB and total file reads to a 4 MiB package plus
+one overrun probe per file. All remaining entries must pass identity, privacy,
+link and digest checks before any unlink. A failed validation leaves pending
+work for retry and can delay other packages until repaired. This is a trusted
+fixture with launcher-driven ticks. Production scheduling, abandoned builds,
+other ladders and hostile concurrent filesystem mutation remain outside scope.
 
 ### SIGKILL at the commit boundary
 

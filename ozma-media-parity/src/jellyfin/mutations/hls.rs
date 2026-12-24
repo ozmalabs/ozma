@@ -1,4 +1,5 @@
-//! Explicit stop and recovery for the marked, single-file synthetic HLS packages.
+//! Explicit stop, bounded expiry and recovery for marked synthetic HLS packages.
+mod expiry;
 use super::{check, digest, Error, FixtureWriter, Result};
 use crate::shadow::{sqlite::handoff_binding_active, ShadowViewerBinding};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
@@ -144,7 +145,7 @@ impl HlsFixture {
                 check(&db,&run,viewer)?;
                 let (_,identity,retired)=package(&db,root,play,id,true)?;
                 if !retired {return Err(Error::Invalid);}
-                remove(root,identity,&run,id)?;
+                remove(&db,root,identity,&run,id)?;
                 db.commit()?;
                 tx.execute("DELETE FROM ozma_parity_pending_hls WHERE play=? AND hls=?",[play,id])?;
             }
@@ -211,7 +212,7 @@ fn anchored(file: &fs::File) -> PathBuf {
     PathBuf::from(format!("/dev/fd/{}", file.as_raw_fd()))
 }
 
-fn remove(root: &Path, identity: (u64, u64), run: &str, id: &str) -> Result<()> {
+fn remove(db: &Connection, root: &Path, identity: (u64, u64), run: &str, id: &str) -> Result<()> {
     let invalid = |_| Error::Invalid;
     let root = private_dir(root)?;
     let base = private_dir(&anchored(&root).join("hls"))?;
@@ -229,8 +230,23 @@ fn remove(root: &Path, identity: (u64, u64), run: &str, id: &str) -> Result<()> 
     if (opened.dev(), opened.ino()) != identity {
         return Err(Error::Invalid);
     }
-    let master = anchored(&package).join("master.m3u8");
-    let mut entries = fs::read_dir(anchored(&package)).map_err(invalid)?;
+    let manifest:Option<String>=db.query_row("SELECT manifest FROM ozma_parity_packages WHERE hls=? AND (manifest IS NULL OR length(manifest)<=4096)",[id],|r|r.get(0))?;
+    if let Some(manifest) = manifest {
+        expiry::remove_vod(&package, &manifest)?;
+    } else {
+        remove_stub(&package, run, id)?;
+    }
+    let current = path.symlink_metadata().map_err(invalid)?;
+    if (current.dev(), current.ino()) != identity {
+        return Err(Error::Invalid);
+    }
+    fs::remove_dir(path).map_err(invalid)
+}
+
+fn remove_stub(package: &fs::File, run: &str, id: &str) -> Result<()> {
+    let invalid = |_| Error::Invalid;
+    let master = anchored(package).join("master.m3u8");
+    let mut entries = fs::read_dir(anchored(package)).map_err(invalid)?;
     if let Some(entry) = entries.next() {
         if entry.map_err(invalid)?.path() != master || entries.next().is_some() {
             return Err(Error::Invalid);
@@ -260,9 +276,5 @@ fn remove(root: &Path, identity: (u64, u64), run: &str, id: &str) -> Result<()> 
         }
         fs::remove_file(&master).map_err(invalid)?;
     }
-    let current = path.symlink_metadata().map_err(invalid)?;
-    if (current.dev(), current.ino()) != identity {
-        return Err(Error::Invalid);
-    }
-    fs::remove_dir(path).map_err(invalid)
+    Ok(())
 }

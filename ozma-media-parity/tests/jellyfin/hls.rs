@@ -7,6 +7,107 @@ use serde_json::Value;
 use std::os::unix::fs::symlink;
 
 #[tokio::test]
+async fn ffmpeg_logout_expiry_and_restart() {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = env::temp_dir().join(format!("jf-vod-{}-{stamp}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let root = PrivateDir(dir);
+    let mut seed: Value = serde_json::from_slice(&python(&root.0, "hls-expiry", None)).unwrap();
+    seed["operation"] = "hls-expire".into();
+    let field = |k: &str| seed[k].as_str().unwrap();
+    let open = || HlsFixture::open(&root.0, field("run"), field("viewer")).unwrap();
+    let deadline = seed["deadline"].as_i64().unwrap();
+    let base = root.0.join("hls");
+    let mut due = [field("hls"), field("retained")];
+    due.sort();
+    let first = base.join(due[0]);
+    let next = base.join(due[1]);
+    let future = base.join(field("future"));
+    let segment = "360p/segment_00000.ts";
+    let expected = fs::read(future.join(segment)).unwrap();
+    assert_eq!(expected.first(), Some(&0x47));
+    assert_eq!(expected.len() % 188, 0);
+    let mut writer = FixtureWriter::open(&root.0, field("run"), field("viewer")).unwrap();
+    assert!(writer.revoke_login(field("login")).unwrap());
+    drop(writer);
+    assert_eq!(open().expiry_tick(deadline - 1).unwrap(), 0);
+    assert!(first.join(segment).is_file() && next.join(segment).is_file());
+    kill_writer(&root.0, &seed).await;
+    let count = || {
+        Connection::open(root.0.join("catalog.sqlite"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM media_hls_sessions", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(count(), 2);
+    assert!(first.join(segment).is_file());
+    // A later index owner of the same path must prevent a stale retry.
+    {
+        let db = Connection::open(root.0.join("catalog.sqlite")).unwrap();
+        let rebind = |path: &std::path::Path| {
+            assert_eq!(
+                db.execute(
+                    "UPDATE media_hls_sessions SET package_root=? WHERE session_id=?",
+                    [path.to_str().unwrap(), field("future")]
+                )
+                .unwrap(),
+                1
+            );
+        };
+        rebind(&first);
+        assert!(open().expiry_tick(deadline).is_err());
+        assert!(first.join(segment).is_file());
+        rebind(&future);
+    }
+    let saved = root.0.join("saved");
+    fs::rename(first.join("360p"), &saved).unwrap();
+    symlink(future.join("360p"), first.join("360p")).unwrap();
+    assert!(open().expiry_tick(deadline).is_err());
+    fs::remove_file(first.join("360p")).unwrap();
+    fs::rename(&saved, first.join("360p")).unwrap();
+    let ts = first.join(segment);
+    fs::rename(&ts, &saved).unwrap();
+    symlink(future.join(segment), &ts).unwrap();
+    assert!(open().expiry_tick(deadline).is_err());
+    fs::remove_file(&ts).unwrap();
+    fs::hard_link(&saved, &ts).unwrap();
+    assert!(open().expiry_tick(deadline).is_err());
+    fs::remove_file(&ts).unwrap();
+    fs::rename(&saved, &ts).unwrap();
+    fs::write(&ts, vec![0; expected.len()]).unwrap();
+    assert!(open().expiry_tick(deadline).is_err());
+    fs::write(&ts, &expected).unwrap();
+    let extra = first.join("360p/segment_99999.ts");
+    fs::write(&extra, b"unregistered").unwrap();
+    assert!(open().expiry_tick(deadline).is_err());
+    assert!(first.join("master.m3u8").is_file() && ts.is_file());
+    fs::remove_file(extra).unwrap();
+    // Model an interruption after one successful unlink.
+    fs::remove_file(first.join("360p/segment_00001.ts")).unwrap();
+    assert_eq!(open().expiry_tick(deadline).unwrap(), 1);
+    assert!(!first.exists() && next.exists());
+    assert_eq!(open().expiry_tick(deadline).unwrap(), 0);
+    assert_eq!(open().expiry_tick(deadline - 1).unwrap(), 0);
+    assert_eq!(count(), 2);
+    assert_eq!(open().expiry_tick(deadline + 1).unwrap(), 1);
+    assert!(!next.exists());
+    assert_eq!(count(), 1);
+    assert!(fs::read(future.join(segment)).unwrap() == expected);
+    assert!(python(&root.0, "expiry-readback", Some(&seed)) == b"ok\n");
+    assert!(open()
+        .stop(field("sibling"), field("other"), field("item"))
+        .unwrap());
+    assert!(!future.exists());
+    assert_eq!(open().expiry_tick(deadline + 600).unwrap(), 0);
+    assert_eq!(count(), 0);
+}
+
+#[tokio::test]
 async fn attached_hls_stop_logout_and_recovery() {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
