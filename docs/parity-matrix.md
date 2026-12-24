@@ -1,5 +1,10 @@
 # Parity matrix
 
+[Ozma Browser B1](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser)
+uses WebKitGTK for page JavaScript and an isolated JavaScriptCore context
+for the owned start-page formatter. This Linux host preview is separate
+from the embedded Node CLI experiments and the KVMA cutover gates.
+
 [J14](../scripts/intent_pilot/js_runner/j14/README.md) — archived J13 evidence
 replayed exactly. Owned fixture placement matched 650 output hashes and 60
 boundary cases; no matching Copilot formatter was identified. Default

@@ -2,6 +2,11 @@
 
 ## Cross-host JavaScript aperture
 
+[Ozma Browser B1](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser)
+uses WebKitGTK for page JavaScript and an isolated JavaScriptCore context
+for the owned start-page formatter. This Linux host preview is separate
+from the embedded Node CLI experiments and the KVMA cutover gates.
+
 [J14](../scripts/intent_pilot/js_runner/j14/README.md) — default repeatability
 complete. D1/D2 reproduced the two archived default histories; the pair
 failed exact accounting at index 601. No policy promotion. Opt-in graph
