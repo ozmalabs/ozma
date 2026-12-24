@@ -57,7 +57,10 @@ Each report is validated independently before its context is cross-checked:
   `turns_completed == 650`, `timed_out: false`, `partial_preserved: false`,
   null failure/pending fields, clean `/exit` status 0 without signal, and
   `completion_checks: {ok: true, errors: []}`.
-- Report arm and Node options match the J12 confirmation policy mapping and
+- J13 reports use the directory label in both `arm` and `j13_arm`, with
+  `j13_policy` equal to `default` for A or `fixed` for B and `j13_arm_order`
+  exactly A1/B1/B2/A2. These map to the same options as J12 below.
+- J12 fixture arm and Node options match the confirmation policy mapping and
   the directory policy: `A*` directories (`A1`, `A2`) require
   `arm: "default"` with `node_options: []`; `B*` directories (`B1`, `B2`)
   require `arm: "hgp50_mss8"` with

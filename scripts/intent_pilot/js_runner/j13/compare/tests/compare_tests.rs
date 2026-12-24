@@ -807,6 +807,31 @@ fn extra_fields_are_allowed_and_output_is_sanitized() {
 }
 
 #[test]
+fn capture_identity_requires_consistent_label_policy_order_and_flags() {
+    let mut report = build_report(&base_bytes(), "B1");
+    report["arm"] = json!("B1");
+    report["j13_arm"] = json!("B1");
+    report["j13_policy"] = json!("fixed");
+    report["j13_arm_order"] = json!(["A1", "B1", "B2", "A2"]);
+    let root = write_fixed_fixture("capture_identity", &[("B1", report.clone())]);
+    assert_eq!(analyze_directory(&root)["status"], "valid");
+    for (field, value) in [
+        ("arm", json!("B2")),
+        ("j13_arm", json!("B2")),
+        ("j13_policy", json!("default")),
+        ("j13_arm_order", json!([])),
+        ("node_options", json!([])),
+    ] {
+        let mut bad = report.clone();
+        bad[field] = value;
+        let path = write_fixed_fixture(field, &[("B1", bad)]);
+        assert_eq!(analyze_directory(&path)["status"], "invalid", "{field}");
+        fs::remove_dir_all(path).unwrap();
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn report_arm_and_node_options_must_match_directory_policy() {
     let bytes = base_bytes();
 

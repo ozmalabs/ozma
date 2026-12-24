@@ -1,0 +1,19 @@
+{
+  "copy": "results/plan.json",
+  "frozen_before_smoke_and_arms": true,
+  "frozen_utc": "2026-12-24T06:53:12Z",
+  "no_rerolls": true,
+  "order": [
+    "A1",
+    "B1",
+    "B2",
+    "A2"
+  ],
+  "pins_manifest": "results/pins_before.json",
+  "pins_manifest_sha256": "0b23274a2c0f52cf161631370f4fc463b192b2f0c9228b3e29c7306d2c65eaf0",
+  "plan_bytes": 4932,
+  "plan_sha256": "616e3ce5ccf8d54f8cad46b8c45cf1502d44613d21397056b9ea060cf517e289",
+  "predeclared_all_four_included": true,
+  "schema": "ozma-j13-capture-plan-v1",
+  "smoke_required_before_full": true
+}

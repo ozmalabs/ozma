@@ -1,5 +1,37 @@
 # J13 · Copilot context membership
 
+**Result: the two default runs differed.** The same one-turn shift previously
+seen under the fixed policy also occurred under default. The fixed flags are
+not necessary for the shift. Its cause and frequency remain unknown. Keep
+the failed J12 qualification and RC2 unchanged.
+
+## Four-arm capture
+
+All four [captures](capture/README.md) completed 650 turns and 651 provider
+calls each. The [Rust comparison](compare/results.json) accepted all four
+evidence sets. A valid evidence set can still show unequal requests. A1/B1
+failed the [strict paired audit](capture/results/audits/pair1_A1_B1.json);
+[A2/B2 passed](capture/results/audits/pair2_A2_B2.json). Instrumentation
+excludes these runs from performance comparisons.
+
+Only request index 602 (turn index 601) differed. All indices are zero-based.
+
+| Observation | A1 (default) | A2 (default), B1 and B2 (fixed) |
+|---|---:|---:|
+| Request bytes | 3,882,731 | 3,937,876 |
+| Message count | 133 | 135 |
+| Assistant-role reply IDs | 535–600 | 534–600 |
+| Fixture input tokens | 970,682 | 984,469 |
+
+A1 lacked assistant marker `ENDREPLY0534`. Prompt marker `CTXMARK_0535`
+remained in the first user message. The next request and all subsequent
+observed records matched across arms. The missing reply did not reappear:
+the next request in every arm began its direct assistant history at 536.
+In each arm, 587 calls included reply marker 62 in user-role content. Treat
+this as quoted material. Matching observations cannot prove whole-body or
+semantic equality. To recompute, run `cargo run --release --locked --manifest-path
+compare/Cargo.toml -- capture/results` from this directory.
+
 ## Reproduce the offline checks
 
 From this directory, run `cargo test --locked --manifest-path compare/Cargo.toml`

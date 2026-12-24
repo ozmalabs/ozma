@@ -1,0 +1,198 @@
+{
+  "default_first_pair_orders": {
+    "pair1_default_first": [
+      "A1",
+      "B1"
+    ],
+    "pair2_default_first": [
+      "A2",
+      "B2"
+    ]
+  },
+  "label": "j13_capture_observer_A1_B1_B2_A2",
+  "no_gate_changes": true,
+  "original_pins_unchanged_after": {
+    "files_checked": 28,
+    "mismatched": [],
+    "missing": [],
+    "ok": true
+  },
+  "original_pins_unchanged_before": {
+    "files_checked": 28,
+    "mismatched": [],
+    "missing": [],
+    "ok": true
+  },
+  "pairs": [
+    {
+      "base_arm": "A1",
+      "command_order": [
+        "results/audit_inputs/A1_report.json",
+        "results/audit_inputs/B1_report.json"
+      ],
+      "comparison_arm": "B1",
+      "comparisons": [
+        {
+          "baseline": "A1_report.json",
+          "comparison": "B1_report.json",
+          "matched_details": {
+            "baseline_compaction_counts": {
+              "session.compaction_complete": 1,
+              "session.compaction_start": 1,
+              "session.truncation": 513
+            },
+            "compaction_and_truncation_equal": false,
+            "comparison_compaction_counts": {
+              "session.compaction_complete": 1,
+              "session.compaction_start": 1,
+              "session.truncation": 513
+            },
+            "marker_mismatch_turns": [],
+            "request_bytes_mismatch_turns": [
+              601
+            ],
+            "response_bytes_mismatch_turns": [],
+            "same_turn_markers_and_bytes_equal": false,
+            "same_turn_turns_compared": 650,
+            "timeline_entries_equal": false,
+            "timeline_mismatch_entry_indices": [
+              602
+            ],
+            "workload_config_equal": true
+          },
+          "matched_mismatches": [
+            "matched.compaction: request-byte drop events differ between reports",
+            "matched.same_turn: turn 601 request_bytes baseline 3882731 != comparison 3937876",
+            "matched.timeline: entry 602 differs between reports"
+          ],
+          "matched_ok": false,
+          "matched_status": "invalid",
+          "paired_mismatches": [],
+          "paired_ok": true,
+          "paired_status": "valid",
+          "winner": null,
+          "wins_claimed": false
+        }
+      ],
+      "complete": true,
+      "default_first_order": [
+        "A1",
+        "B1"
+      ],
+      "exit_status": 1,
+      "output_file": "results/audits/pair1_A1_B1.json",
+      "output_sha256": "a36234cd5da0a1698bc97deafe9662ed588cddc59063bfc122f2017e82373959",
+      "pair_id": "pair1_default_first",
+      "reports": [
+        {
+          "checks_ok": true,
+          "complete": true,
+          "label": "A1_report.json",
+          "mismatches": [],
+          "missing_checks": [],
+          "status": "valid",
+          "valid": true
+        },
+        {
+          "checks_ok": true,
+          "complete": true,
+          "label": "B1_report.json",
+          "mismatches": [],
+          "missing_checks": [],
+          "status": "valid",
+          "valid": true
+        }
+      ],
+      "schema": "ozma.j12.timeline.v1",
+      "status": "invalid",
+      "tool": "ozma-j12-timeline",
+      "valid": false,
+      "winner": null,
+      "wins_claimed": false
+    },
+    {
+      "base_arm": "A2",
+      "command_order": [
+        "results/audit_inputs/A2_report.json",
+        "results/audit_inputs/B2_report.json"
+      ],
+      "comparison_arm": "B2",
+      "comparisons": [
+        {
+          "baseline": "A2_report.json",
+          "comparison": "B2_report.json",
+          "matched_details": {
+            "baseline_compaction_counts": {
+              "session.compaction_complete": 1,
+              "session.compaction_start": 1,
+              "session.truncation": 513
+            },
+            "compaction_and_truncation_equal": true,
+            "comparison_compaction_counts": {
+              "session.compaction_complete": 1,
+              "session.compaction_start": 1,
+              "session.truncation": 513
+            },
+            "marker_mismatch_turns": [],
+            "request_bytes_mismatch_turns": [],
+            "response_bytes_mismatch_turns": [],
+            "same_turn_markers_and_bytes_equal": true,
+            "same_turn_matches_650": true,
+            "same_turn_turns_compared": 650,
+            "timeline_entries_equal": true,
+            "timeline_mismatch_entry_indices": [],
+            "workload_config_equal": true
+          },
+          "matched_mismatches": [],
+          "matched_ok": true,
+          "matched_status": "valid",
+          "paired_mismatches": [],
+          "paired_ok": true,
+          "paired_status": "valid",
+          "winner": null,
+          "wins_claimed": false
+        }
+      ],
+      "complete": true,
+      "default_first_order": [
+        "A2",
+        "B2"
+      ],
+      "exit_status": 0,
+      "output_file": "results/audits/pair2_A2_B2.json",
+      "output_sha256": "2b466bed05123782b4b2035bd925e0605a100a8f3ef35a869770ac2ee30ff7bd",
+      "pair_id": "pair2_default_first",
+      "reports": [
+        {
+          "checks_ok": true,
+          "complete": true,
+          "label": "A2_report.json",
+          "mismatches": [],
+          "missing_checks": [],
+          "status": "valid",
+          "valid": true
+        },
+        {
+          "checks_ok": true,
+          "complete": true,
+          "label": "B2_report.json",
+          "mismatches": [],
+          "missing_checks": [],
+          "status": "valid",
+          "valid": true
+        }
+      ],
+      "schema": "ozma.j12.timeline.v1",
+      "status": "valid",
+      "tool": "ozma-j12-timeline",
+      "valid": true,
+      "winner": null,
+      "wins_claimed": false
+    }
+  ],
+  "pins_preserved": true,
+  "plan_sha256": "616e3ce5ccf8d54f8cad46b8c45cf1502d44613d21397056b9ea060cf517e289",
+  "schema": "ozma-j13-capture-audit-summary-v1",
+  "tool": "j12/timeline/target/release/ozma-j12-timeline",
+  "tool_sha256": "72533c892287ade0140417e9a26a750286f6412a7795159481a77cade1b694f5"
+}

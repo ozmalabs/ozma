@@ -335,7 +335,28 @@ fn validate_report(
         return Err(vec!["report: expected JSON object".to_string()]);
     };
 
-    let report_arm = req_str(root, "arm", "report", &mut errors);
+    let mut report_arm = req_str(root, "arm", "report", &mut errors);
+    // Capture reports name the run in `arm`; J12 fixtures name the policy.
+    if ["j13_arm", "j13_policy", "j13_arm_order"]
+        .iter()
+        .any(|key| root.contains_key(*key))
+    {
+        let label = req_str(root, "j13_arm", "report", &mut errors);
+        if label != report_arm || directory_arm.is_some_and(|d| label != Some(d)) {
+            push_error(&mut errors, "report.j13_arm: inconsistent run identity");
+        }
+        if root.get("j13_arm_order") != Some(&json!(["A1", "B1", "B2", "A2"])) {
+            push_error(&mut errors, "report.j13_arm_order: unexpected sequence");
+        }
+        report_arm = match (label, req_str(root, "j13_policy", "report", &mut errors)) {
+            (Some("A1" | "A2"), Some("default")) => Some(DEFAULT_ARM),
+            (Some("B1" | "B2"), Some("fixed")) => Some(FIXED_ARM),
+            _ => {
+                push_error(&mut errors, "report.j13_policy: inconsistent policy");
+                None
+            }
+        };
+    }
     let node_options: Option<Vec<String>> =
         match req_arr(root, "node_options", "report", &mut errors) {
             Some(options) => {

@@ -1,0 +1,67 @@
+{
+  "all_passed": true,
+  "arm": "S1",
+  "completion_checks": {
+    "errors": [],
+    "ok": true
+  },
+  "context_request_count": 71,
+  "context_sha256": "8a959e34701626ed88d63bfbb7f18c2e772c338735384c232c9df649823da20f",
+  "extra_provider_request_turns": [
+    {
+      "extra_count": 1,
+      "requests": [
+        {
+          "error": null,
+          "kind": "messages",
+          "last_turn": 62,
+          "path": "/v1/messages",
+          "request_bytes": 3418569,
+          "request_index": 63,
+          "request_marker": "CTXMARK_0062",
+          "response_bytes": 51056,
+          "response_delivered": true,
+          "response_marker": "ENDREPLY0062",
+          "timestamp_utc": "2026-12-24T06:54:18.874Z"
+        }
+      ],
+      "timestamp_utc": "2026-12-24T06:54:19.577Z",
+      "turn": 62
+    }
+  ],
+  "observer_checks": {
+    "all_ok": true,
+    "all_required_ok": true,
+    "indices_zero_based_sequential": true,
+    "input_tokens_match_fixture_usage_formula": true,
+    "messages_arrays_present": true,
+    "no_missing_evidence": true,
+    "request_bytes_match_timeline": true,
+    "request_count_matches_http_count": true,
+    "request_count_matches_timeline": true,
+    "response_bytes_match_unchanged_formula": true,
+    "response_generated_and_delivered": true,
+    "turns_match_timeline": true
+  },
+  "observer_request_summary": {
+    "ambiguous_codes": [
+      "markers_outside_direct_roles"
+    ],
+    "ambiguous_request_count": 7,
+    "arm": "S1",
+    "content_type_counts": {
+      "text": 4158
+    },
+    "missing_codes": [],
+    "missing_request_count": 0,
+    "not_ok_count": 0,
+    "ok_count": 71,
+    "request_count": 71
+  },
+  "plan_sha256": "616e3ce5ccf8d54f8cad46b8c45cf1502d44613d21397056b9ea060cf517e289",
+  "report_completed": true,
+  "report_sha256": "a5b8cea6e66d8c7dde08902d4f7c46430fdfc291b3a76c58b9ee15b7d50ae0c2",
+  "required_before_full": true,
+  "schema": "ozma-j13-capture-smoke-v1",
+  "turns": 70
+}

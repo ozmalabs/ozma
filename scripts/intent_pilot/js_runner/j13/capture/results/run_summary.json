@@ -1,0 +1,39 @@
+{
+  "all_arms_exit_zero": true,
+  "arm_exit_statuses": {
+    "A1": 0,
+    "A2": 0,
+    "B1": 0,
+    "B2": 0
+  },
+  "diagnostic_disqualified_from_performance_comparisons": true,
+  "diagnostic_instrumented": true,
+  "finished_utc": "2026-12-24T08:02:58.242Z",
+  "label": "j13_capture_observer_A1_B1_B2_A2",
+  "no_exclusions": true,
+  "no_rerolls": true,
+  "order": [
+    "A1",
+    "B1",
+    "B2",
+    "A2"
+  ],
+  "original_pins_unchanged_after": {
+    "files_checked": 28,
+    "mismatched": [],
+    "missing": [],
+    "ok": true
+  },
+  "original_pins_unchanged_before": {
+    "files_checked": 28,
+    "mismatched": [],
+    "missing": [],
+    "ok": true
+  },
+  "pins_preserved": true,
+  "plan_sha256": "616e3ce5ccf8d54f8cad46b8c45cf1502d44613d21397056b9ea060cf517e289",
+  "predeclared_all_four_included": true,
+  "preserve_incomplete_arms": true,
+  "schema": "ozma-j13-capture-run-v1",
+  "smoke_verified_before_full": true
+}

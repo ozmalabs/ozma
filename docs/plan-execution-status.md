@@ -2,9 +2,9 @@
 
 ## Cross-host JavaScript aperture
 
-[J13](../scripts/intent_pilot/js_runner/j13/README.md) — in progress. Compare
-outbound synthetic history markers across two runs per policy and qualify
-direct native construction separately. No release change.
+[J13](../scripts/intent_pilot/js_runner/j13/README.md) — complete. All four 650-turn runs completed. One default run omitted
+assistant marker 534 on turn index 601. The other default and both fixed runs
+matched. One strict pair failed; no policy attribution or release change.
 
 [J12](../scripts/intent_pilot/js_runner/j12/README.md) — qualification complete. Tested
 terminal retained memory, V8 policy costs and separate native representation

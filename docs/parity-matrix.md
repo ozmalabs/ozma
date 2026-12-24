@@ -1,8 +1,8 @@
 # Parity matrix
 
-[J13](../scripts/intent_pilot/js_runner/j13/README.md) — outbound context
-membership and ordering under repeated runs remain unverified. Visible
-terminal markers alone do not establish what was sent to the provider.
+[J13](../scripts/intent_pilot/js_runner/j13/README.md) — all 2,600 visible turns passed.
+One default run omitted assistant marker 534 at turn index 601; the other
+three runs matched. Full semantic equivalence remains unverified.
 Direct native formatting matched 650 synthetic reply hashes. Peak PSS rose
 against the reusable Buffer control with eight replies retained. Copying Rust
 output into V8 released temporary storage before return and brought peak PSS

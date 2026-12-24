@@ -1,0 +1,150 @@
+{
+  "arms": [
+    {
+      "arm": "A1",
+      "node_options": [],
+      "order_index": 0,
+      "policy": "default",
+      "result_dir": "results/A1"
+    },
+    {
+      "arm": "B1",
+      "node_options": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ],
+      "order_index": 1,
+      "policy": "fixed",
+      "result_dir": "results/B1"
+    },
+    {
+      "arm": "B2",
+      "node_options": [
+        "--heap-growing-percent=50",
+        "--max-semi-space-size=8"
+      ],
+      "order_index": 2,
+      "policy": "fixed",
+      "result_dir": "results/B2"
+    },
+    {
+      "arm": "A2",
+      "node_options": [],
+      "order_index": 3,
+      "policy": "default",
+      "result_dir": "results/A2"
+    }
+  ],
+  "constraints": {
+    "diagnostic_instrumentation_disqualifies_performance_comparisons": true,
+    "no_commits": true,
+    "no_forced_full_gc": true,
+    "no_live_release_claim": true,
+    "no_native_ownership_claim": true,
+    "no_sibling_edits": true,
+    "no_tools_grants_credentials_external_inference": true
+  },
+  "frozen_utc": "2026-12-24T06:53:12Z",
+  "label": "j13_capture_observer_A1_B1_B2_A2",
+  "no_exclusions": true,
+  "no_rerolls": true,
+  "observer": {
+    "extra_fields": "numeric/type/role/evidence fields only; no request bodies, headers, message text, credentials or private paths",
+    "extract_exact_fixture_markers_from": "parsed JSON messages content (CTXMARK_#### prompt ids and ENDREPLY#### reply ids), excluding top-level system",
+    "in_memory_only": true,
+    "module": "observer.py",
+    "no_body_persistence": true,
+    "preserve_usage_and_bytes": "delegate to unchanged SustainedModel.do_POST with equivalent body BytesIO; verify response bytes, usage and history record calculations unchanged by unit test and smoke",
+    "role_distinction": "roles user/assistant/other with direct_* and quoted_* arrays and role_marker_conflict flags; repeats preserved in order",
+    "sidecar_schema": {
+      "arm": "A1",
+      "requests": [
+        {
+          "index": 0,
+          "input_tokens": "int",
+          "messages": [
+            {
+              "prompt_ids": [
+                "int"
+              ],
+              "reply_ids": [
+                "int"
+              ],
+              "role": "user|assistant|other"
+            }
+          ],
+          "ok": "bool",
+          "request_bytes": "int",
+          "turn": 0
+        }
+      ],
+      "schema": 1
+    }
+  },
+  "order": [
+    "A1",
+    "B1",
+    "B2",
+    "A2"
+  ],
+  "predeclared_all_four_included": true,
+  "preserve_incomplete_arms": true,
+  "reuse": {
+    "j12_confirmation_dir": "../../j12/confirmation",
+    "j12_confirmation_runner": "../../j12/confirmation/run_confirmation.py",
+    "j12_confirmation_runner_sha256": "03aa2fc5a3c1d01d406f2d331beeaf594306d80f7b44e0cd12646cba1bb92e89",
+    "pins_manifest": "results/pins_before.json",
+    "pins_manifest_sha256": "0b23274a2c0f52cf161631370f4fc463b192b2f0c9228b3e29c7306d2c65eaf0",
+    "pty_engine24": "../../../session/newer/pty_engine24.py",
+    "pty_engine24_sha256": "c9b70483504628ee3d18fd9e0c583ed8f54f6376962e14957756920c70d2f7d8",
+    "read_only": true,
+    "sustained_py": "../../j12/sustained/sustained.py",
+    "sustained_py_sha256": "e2a538e3ab789c03bb6634099c425e847522becffa4acea9e61484ceb370a8ca",
+    "timeline_cli": "../../j12/timeline/target/release/ozma-j12-timeline",
+    "timeline_cli_sha256": "72533c892287ade0140417e9a26a750286f6412a7795159481a77cade1b694f5"
+  },
+  "schema": "ozma-j13-capture-plan-v1",
+  "smoke": {
+    "arm": "S1",
+    "lines_per_response": 1000,
+    "node_options": [],
+    "policy": "default",
+    "purpose": "verify observer schema, compaction extra request observation, unchanged request/response usage and byte calculations before full trials",
+    "required_before_full": true,
+    "result_dir": "results/smoke",
+    "turns": 70
+  },
+  "spec_step_scope": [
+    "step 2 in-memory provider observer",
+    "step 3 four sequential 650-turn runs and strict J12 pair audits"
+  ],
+  "strict_audits": {
+    "no_gate_changes": true,
+    "pair_orders": [
+      {
+        "base": "results/A1/report.json",
+        "comparison": "results/B1/report.json",
+        "output": "results/audits/pair1_A1_B1.json",
+        "pair_id": "pair1_default_first"
+      },
+      {
+        "base": "results/A2/report.json",
+        "comparison": "results/B2/report.json",
+        "output": "results/audits/pair2_A2_B2.json",
+        "pair_id": "pair2_default_first"
+      }
+    ],
+    "preserve_audit_failures": true,
+    "tool": "existing ../../j12/timeline/target/release/ozma-j12-timeline unchanged"
+  },
+  "workload": {
+    "arm_limit_s": 4500,
+    "checkpoint_every": 10,
+    "isolation": "separate unshare -Urn loopback-only namespace and disposable home/work per arm",
+    "lines_per_response": 1000,
+    "max_output_tokens_env": 32000,
+    "max_prompt_tokens_env": 1000000,
+    "settle_s": 0.02,
+    "turns": 650
+  }
+}
