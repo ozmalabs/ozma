@@ -26,12 +26,15 @@ For each variant, `inventory.ozma_head` in `ownership-map.json`,
 exactly (40 lowercase hexadecimal characters, nonzero). The reviewer checks
 each map's SHA-256 against the report and requires the recaptured M0 ownership
 map to match the same ownership-map digest.
+The reviewer reconstructs the isolated `nodes.get` alias from pinned core
+override bytes and compares its digest with the index. Media still requires
+the exact tracked override digest.
 Exit 2 indicates unusable evidence; 1 flags unexpected differences in the JSON;
 0 means the comparison completed with the expected differences. These are
 consistency checks against a local capture, without independent attestation.
 
 Controller SHA-256: `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f`.
-Reviewed Git SHA: `51f91dc12e489d5c6861909148614be54343baf8` (379 controller files).
+Reviewed Git SHA: `55797abf53e89a6722d68b1c26b0626252595fa0` (379 controller files).
 All six maps and both recaptured ownership copies passed the updated reviewer.
 The [checklist](../../capabilities/media/SIGNOFF.md) at SHA-256
 `e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980`
@@ -54,7 +57,7 @@ Both media manifest digests are unchanged from the preceding capture. The
 M0 provenance SHA-256 values remain
 `2c9f827068318f4ac9996476cb21253d54980cfa4cbb6218030259e3121b35d3` (default)
 and `052b3c1ccc63ac67bae9a8b59fb6c4522eb2b0602804bf5f0aa5ef402103ab1a` (receiver).
-The stable run at `2026-12-24T07:50:47.559749+00:00` passed
+The stable run at `2026-12-24T08:20:19.708987+00:00` passed
 both OpenAPI post-checks and the updated inventory CLI (exit 0, `unexpected=[]`). The pinned workflow
 schema was byte-identical across seeds; see [reproduction evidence](candidate.md#openapi-reproducibility). Both
 cutover checks still report nine blockers; see [candidate.md](candidate.md).
@@ -147,6 +150,10 @@ omit the `media_hls.py:21` import of `gpu_order.nvenc_child_environment`.
 Both generated tables show five A2 imports and one A1 tracks route, all in the API.
 The tracked manifest still requires video-streams. The two candidates drop that
 requirement; only core remains, minimum minor 4 in all three manifests versus
-3 in SIGNOFF §4. The same six core methods remain. Each candidate index records
-12 open media issues; see [candidate diagnostics](candidate.md#diagnostics-guard-correction-library-edge-a3-ownership).
+3 in SIGNOFF §4. The same six core methods remain. The candidate maps the
+[shared scope guard's registry read](candidate.md#registry-lookup-behind-the-scope-guard)
+to `nodes.get` in core. The media `requires_methods` override still excludes it:
+no receiver route has a `node_id` path parameter. No new node read permission
+or credential access follows from the static callback edge. Each candidate index records
+zero core issues (previously three) and 12 open media issues; see [candidate diagnostics](candidate.md#diagnostics-guard-correction-library-edge-a3-ownership).
 Provider qualification, dependency review, issue resolution and cutover remain separate decisions.

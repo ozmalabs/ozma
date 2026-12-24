@@ -147,6 +147,108 @@ fn check_dispatches(process: &UnixShadowProcess, count: usize) {
 }
 
 #[tokio::test]
+async fn sqlite_continue_watching() {
+    use ozma_media_parity::shadow::ShadowObservation;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
+        .arg(harness_path("scripts/shadow_controller_capture.py"))
+        .arg("--continue-index")
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = python.stdin.take().unwrap();
+    let mut lines = BufReader::new(python.stdout.take().unwrap()).lines();
+    let (root, snapshot): (PathBuf, ShadowSnapshot) =
+        serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    assert!(snapshot.progress.is_empty());
+    let process = UnixShadowProcess::spawn_with_index(
+        &snapshot,
+        signed_manifest_bytes(6).1,
+        None,
+        Some((&root, "progress.sqlite", "INDEX")),
+    )
+    .await;
+    let (router, auth) = router(&process);
+    let db = root.join("progress.sqlite");
+    let contents = || {
+        [
+            fs::read(&db).unwrap(),
+            fs::read(root.join("progress.sqlite-wal")).unwrap(),
+        ]
+    };
+    let mut saved = None;
+    for label in [
+        "initial",
+        "wrong-user",
+        "save",
+        "pending",
+        "commit",
+        "malformed",
+    ] {
+        let obs: ShadowObservation =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(obs.id, label);
+        let req = &obs.request;
+        let uri = format!("{}?{}", req.path, req.query);
+        let token = auth.issue(&req.auth.as_ref().unwrap().principal_id, &[Scope::Read]);
+        let before = contents();
+        let actual = send(&router, "GET", &uri, Some(&token)).await;
+        assert!(before == contents(), "worker changed index or WAL");
+        assert_projected_matches_observed(&actual, &obs.response, label);
+        match label {
+            "wrong-user" => assert_eq!(actual.status, 403),
+            "malformed" => assert_eq!(actual.status, 503),
+            _ => {
+                let items = actual.body["items"].as_array().unwrap();
+                assert_eq!(items.len(), 20);
+                let ids: Vec<_> = items
+                    .iter()
+                    .map(|i| i["provider_item_id"].as_str().unwrap())
+                    .collect();
+                match label {
+                    "initial" => {
+                        assert_eq!(&ids[..5], &["fx-b", "fx-c", "fx-a", "fx-a-cut", "tail-00"]);
+                        assert_eq!(ids[19], "tail-15");
+                        assert_eq!(items[2]["position_ms"], 30000);
+                        let moved = root.join("offline");
+                        fs::rename(&db, &moved).unwrap();
+                        let failed = send(&router, "GET", &uri, Some(&token)).await;
+                        assert_eq!(failed.status, 503);
+                        assert_eq!(
+                            failed.body,
+                            json!({"detail":"Continue watching is unavailable"})
+                        );
+                        assert!(!db.exists());
+                        fs::rename(moved, &db).unwrap();
+                    }
+                    "save" => {
+                        assert_eq!(ids[0], "fx-a");
+                        assert_eq!(items[0]["position_ms"], 6000);
+                        saved = Some(actual.body);
+                    }
+                    "pending" => assert_eq!(actual.body, saved.take().unwrap()),
+                    "commit" => {
+                        assert_eq!(&ids[..3], &["fx-b", "fx-c", "tail-00"]);
+                        assert_eq!(ids[19], "tail-17");
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+        input.write_all(b"done\n").await.unwrap();
+    }
+    check_dispatches(&process, 7);
+    drop((router, auth));
+    process.assert_files_unchanged();
+    process.graceful_shutdown().await;
+    drop(input);
+    assert!(python.wait().await.unwrap().success());
+    assert!(!root.exists());
+}
+
+#[tokio::test]
 async fn sqlite_playback_registry() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))

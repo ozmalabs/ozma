@@ -3,7 +3,8 @@
 mod playback;
 
 use super::{
-    project_progress_with, NativeProgress, ShadowCallAuth, ShadowProjectedResponse, ShadowSnapshot,
+    append_continue_item, authorize_continue, continue_unavailable, project_progress_with,
+    NativeProgress, ShadowCallAuth, ShadowProjectedResponse, ShadowSnapshot, MAX_CONTINUE_WATCHING,
 };
 use rusqlite::{config::DbConfig, Connection, OpenFlags, OptionalExtension};
 use std::{fs, os::unix::fs::MetadataExt, time::Duration};
@@ -26,19 +27,50 @@ impl SyntheticIndex {
         query: &str,
     ) -> ShadowProjectedResponse {
         project_progress_with(snapshot, auth, query, |scope, work, edition| {
-            self.read(scope, work, edition).map_err(|_| ())
+            self.read_progress(|tx| tx.query_row(
+                "SELECT position_ms,duration_ms,watched,updated_at FROM main.media_playback_progress
+                 WHERE principal_scope COLLATE BINARY=?1 AND work_id COLLATE BINARY=?2 AND edition_id COLLATE BINARY=?3",
+                [scope, work, edition], Self::decode_progress).optional()).map_err(|_| ())
         })
     }
 
-    fn read(
+    pub fn project_continue_watching(
         &self,
-        scope: &str,
-        work: &str,
-        edition: &str,
-    ) -> rusqlite::Result<Option<NativeProgress>> {
+        snapshot: &ShadowSnapshot,
+        auth: &ShadowCallAuth,
+    ) -> ShadowProjectedResponse {
+        if let Err(response) = authorize_continue(snapshot, auth) {
+            return response;
+        }
+        self.read_progress(|tx| {
+            // Limit eligible editions, not raw rows: newer entries may have stale offers.
+            let mut statement = tx.prepare(
+                "SELECT position_ms,duration_ms,watched,updated_at,work_id,edition_id
+                 FROM main.media_playback_progress WHERE principal_scope COLLATE BINARY=?1
+                 AND watched=0 AND position_ms>0 AND position_ms<duration_ms
+                 ORDER BY updated_at COLLATE BINARY DESC,work_id COLLATE BINARY,edition_id COLLATE BINARY")?;
+            let mut rows = statement.query([&snapshot.viewer.principal_scope])?;
+            let mut entries = Vec::new();
+            while let Some(row) = rows.next()? {
+                let work: String = row.get(4)?;
+                let edition: String = row.get(5)?;
+                append_continue_item(snapshot, &mut entries, &work, &edition, &Self::decode_progress(row)?);
+                if entries.len() == MAX_CONTINUE_WATCHING {
+                    break;
+                }
+            }
+            Ok(ShadowProjectedResponse::ok(serde_json::json!({"items": entries})))
+        }).unwrap_or_else(|_| continue_unavailable())
+    }
+
+    fn read_progress<T>(
+        &self,
+        read: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
         let mut db = self.open("progress.sqlite")?;
         let tx = db.transaction()?;
-        let result = Self::progress(&tx, scope, work, edition)?;
+        Self::check_progress_schema(&tx)?;
+        let result = read(&tx)?;
         tx.commit()?;
         Ok(result)
     }
@@ -75,12 +107,7 @@ impl SyntheticIndex {
         Ok(db)
     }
 
-    fn progress(
-        tx: &rusqlite::Transaction<'_>,
-        scope: &str,
-        work: &str,
-        edition: &str,
-    ) -> rusqlite::Result<Option<NativeProgress>> {
+    fn check_progress_schema(tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<()> {
         // Check the controller's key and column layout in the same snapshot
         // as the read. A view or missing key must not look like a row miss.
         let layout: String = tx.query_row(
@@ -97,19 +124,26 @@ impl SyntheticIndex {
         {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        let result = tx.query_row(
-            "SELECT position_ms,duration_ms,watched,updated_at FROM main.media_playback_progress
-             WHERE principal_scope COLLATE BINARY=?1 AND work_id COLLATE BINARY=?2 AND edition_id COLLATE BINARY=?3",
-            [scope, work, edition], |row| {
-                let position_ms = row.get::<_, u64>(0)?;
-                let duration_ms = row.get::<_, u64>(1)?;
-                let watched = row.get::<_, u8>(2)?;
-                let updated_at = row.get::<_, String>(3)?;
-                if duration_ms == 0 || position_ms > duration_ms || watched > 1 || updated_at.trim().is_empty() {
-                    return Err(rusqlite::Error::InvalidQuery);
-                }
-                Ok(NativeProgress { position_ms, duration_ms, watched: watched == 1, updated_at })
-            }).optional()?;
-        Ok(result)
+        Ok(())
+    }
+
+    fn decode_progress(row: &rusqlite::Row<'_>) -> rusqlite::Result<NativeProgress> {
+        let position_ms = row.get::<_, u64>(0)?;
+        let duration_ms = row.get::<_, u64>(1)?;
+        let watched = row.get::<_, u8>(2)?;
+        let updated_at = row.get::<_, String>(3)?;
+        if duration_ms == 0
+            || position_ms > duration_ms
+            || watched > 1
+            || updated_at.trim().is_empty()
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        Ok(NativeProgress {
+            position_ms,
+            duration_ms,
+            watched: watched == 1,
+            updated_at,
+        })
     }
 }

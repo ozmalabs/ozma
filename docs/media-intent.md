@@ -38,6 +38,14 @@ For the isolated browser test, install Playwright with Chromium and run
 loopback controller. See [local service setup](../deploy/media/README.md)
 for running against a library.
 
+For migration review, run `make media-contract-review` from a stable checkout.
+It creates a fresh directory under `TMPDIR` (default `/tmp`), prints its path
+and retains both generated variants for inspection. `inventory-review.json`
+compares the operations, scopes, credentials, library and resources against
+the pinned inputs. See `report.json` for separate cutover findings. A clean
+comparison does not authorize a deployment. Avoid committing during the run:
+the reviewer rejects maps generated from different Git revisions.
+
 The [Rust core](../ozma-media-intent/README.md) compiles the play, pause,
 seek and stop bindings from the application and interface declarations.
 The build uses Python's standard library. Catalog navigation, offer selection,
@@ -159,7 +167,9 @@ synthetic. These are local checks, not an installed household deployment.
 | `scripts/qualify_media_intent.py` | Chromium used the production API and the real WASM exports. Removing the status surface refused Play while Stop remained usable. Direct playback, visible pause/seek/play, asynchronous HLS with alternate audio and burned-in subtitles, restart and Continue Watching succeeded. A three-second test ticket renewed during playback. An injected renewal denial stopped playback and closed the lease. |
 | `ozma-media-native/tests/real_controller.rs` | Headless mpv played direct and HLS content through the real controller. A second CLI process recovered saved progress. |
 | `tests/unit/test_ozma_media_service.py` | The isolated service authenticated a named user, served ranges and packaged HLS. A separate browser check loaded the scanned catalog and WASM through the service. |
-| `make media-parity-test` | 29 capability, 38 parity and 19 intent qualification tests passed with the external SDK and revision 9 vectors enabled. The expanded intent qualification suite subsequently passed all 23 tests, including detached and offline provenance checks. M0 source fixtures reproduced. This check does not verify generated capability copies. |
+| `make media-parity-test` | 142 passed: 4 controller, 23 probe, 49 capability, 43 parity and 23 intent qualification tests with external SDK inputs enabled. M0 source fixtures reproduced. The [isolated descriptor check](media-migration/descriptor.md) requires a generated input and runs separately; both candidate tables were rejected. |
+| `make media-cross-owner-test` | 22 tests and two crash rehearsals passed. Python recovered the committed progress, original Jellyfin viewer and existing HLS session. The Rust test writer changed only the synthetic progress record. |
+| `make media-storage-isolation-test` | The Linux Landlock test passed on ABI 4. It denies writes outside a worker's root. The old process must exit before its own writable state can be transferred. |
 
 To repeat the external checks, point `OZMA_SDK_COHERENCE` and `OZMA_B5_SDK`
 at the revision 9 SDK checkout and `OZMA_CAPABILITY_VECTORS` at its

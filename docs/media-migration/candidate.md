@@ -8,6 +8,9 @@ only under a fresh temporary output directory.
 
 ## Reproducible command
 
+From the integration checkout, `TMPDIR=/tmp/opencode PATH=../ozma/.venv/bin:$PATH make media-contract-review`
+creates a fresh directory and runs the equivalent of:
+
 ```sh
 OUT="$(mktemp -d /tmp/opencode/media-review.XXXXXXXX)"
 ../ozma/.venv/bin/python scripts/prepare_media_contract.py \
@@ -42,13 +45,13 @@ Outputs below `$OUT`: `report.json` / `report.md`, `candidate/` (default),
 
 ## Verified snapshot and source hashes
 
-Verified run generated at `2026-12-24T07:50:47.559749+00:00` (as-of
+Verified run generated at `2026-12-24T08:20:19.708987+00:00` (as-of
 `2026-12-24`). The snapshot was pinned at run start; a 379-file controller
 inventory hash was computed from those exact bytes:
 
 | Item | Observed value |
 |---|---|
-| Git HEAD | `51f91dc12e489d5c6861909148614be54343baf8` |
+| Git HEAD | `55797abf53e89a6722d68b1c26b0626252595fa0` |
 | Source `scripts/check_media_cutover.py` | `5f18396b1e0b065558196e3ef6cb35b123c14a41c47ad729460cf97e2812ced3` |
 | Controller inventory (`controller/**/*.py`, 379 files) | `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f` |
 | Default candidate A3 inventory | `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f` |
@@ -149,33 +152,64 @@ outputs are captured together:
 
 | Candidate | Core routes/ops/issues | Media routes/ops/issues | Combined routes/ops/issues | Contract |
 |---|---|---|---|---|
-| Default | `68 / 78 / 3` | `133 / 135 / 12` | `201 / 213 / 15` | manifest ABI `1.6`, core ABI `1.6`, contract.md ABI `1.6` |
-| Receiver opt-in | `68 / 78 / 3` | `136 / 138 / 12` | `204 / 216 / 15` | manifest ABI `1.6`, core ABI `1.6`, contract.md ABI `1.6` |
+| Default | `68 / 78 / 0` | `133 / 135 / 12` | `201 / 213 / 12` | manifest ABI `1.6`, core ABI `1.6`, contract.md ABI `1.6` |
+| Receiver opt-in | `68 / 78 / 0` | `136 / 138 / 12` | `204 / 216 / 12` | manifest ABI `1.6`, core ABI `1.6`, contract.md ABI `1.6` |
 
-Core generator issues (3) are unmapped A2 edges:
-`core -> home-iot rpc state.nodes.get`, `core -> media rpc state.nodes.get`,
-and `core -> msp-it rpc state.nodes.get`. Media issues (12) are the open
-issues listed below. Combined issues are 15.
+### Registry lookup behind the scope guard
+
+All three A2 `core` RPC records at `controller/api.py:1324` describe the
+conditional `state.nodes.get(node_id)` in `_require_scope`. The candidate
+adds this legacy name beside `state.get_node` on K-core `nodes.get` after
+the generic run. The callback graph retains all three rows:
+
+| Consumer | Registration | When the lookup runs |
+|---|---|---|
+| home-iot | `esphome_bridge_api`: `_require_esphome_scope` | ESPHome paths use `device_id` / `entity_key`, never `node_id`. |
+| media | `media_receiver_api`: `_media_playback_context` and `_media_router_for_user` (two occurrences) | None of the three receiver paths binds `node_id`. Both graphs include the static wiring. |
+| msp-it | `node_component_distribution`: `_require_node_component_admin` | Admin status, assignment and credential management routes with `{node_id}` reach the guard. The lookup reads no credential. |
+
+`nodes.get({node_id})` returns `nodeView`. For a known owned node with the
+gateway active, `_require_node_use` uses `owner_id` and, for a named user,
+`check_node_permission(..., "use", state)` consults `parent_node_id`, the
+parent's `owner_id` via a second lookup, and `share_permissions`. K-core's
+`NodeInfo::view` inherits the owner when set and supplies the latter two
+fields from minor 4. The optional owner still has an `A4-QREF` marker.
+Unknown IDs return `not_found` (the dictionary miss); a missing parent
+confers no grant. Other faults must not be treated as absent or unowned.
+Request identity, scope, the unnamed caller's admin check and grant
+enforcement remain separate. The view excludes `api_token`; this mapping
+neither releases credentials nor implements authorization or runtime parity.
+
+The alias applies globally, so preparation checks the exact three core
+records, including occurrence counts, and pins the guard, permission helper,
+router files and core override bytes. Drift requires fresh review, even for
+unrelated edits in those files. The reverse `power-devices` event is separate.
+Review `patches/core.nodes.get.patch` in each candidate before any promotion.
+Patch SHA-256: `1e6bbd996c086f04a7522910084072bb00865fa32435aa269ff29039a2013580`.
+Tracked core overrides SHA-256: `52cfd70f857036d6c63d52703e21b0d04d340a42f178dc3369a71b4ac762d7d9`;
+isolated generator input: `0f9d9317c938c651d5687071a515e8c42225feae6d238455a2c0f8d7f07bba84`.
+
+### Candidate digests
 
 Candidate output hashes from this run:
 
 | Candidate output | Default | Opt-in |
 |---|---|---|
 | `docs/controller-migration/openapi-working-tree.json` | `8badfd43a82740a4b2d872d1f56708dd95517f106834176fe83271d168164a82` | `acf82ad110f1bd18989814e8c45e072336a7303f9f98b1effd43436b4c46d20c` |
-| `docs/controller-migration/ownership-map.json` | `7ae2b12409714a2787689c0ec63ba060ce5c4634be1eb55a0c9a5c5e665ded02` | `66cf5c26b9079b392d14af6639b075f5c7976208a0fda694ffbb561cd7c35e18` |
-| `docs/controller-migration/ownership-map.md` | `4ad5b40cf8d350eb65245e246a7444831d1d55a33946d959ca5583fd1c9bca58` | `1ec8d4f97d0c2afea0535cfb70d26dfaa525bf519e565cc7aea3e7d3f2014aed` |
-| `docs/controller-migration/capability-map.json` | `b6c87d2d6a3e0cad0aaa67f783630275b39045853ccb5dd95e9e08ee2cef64c1` | `09b92006c7bfc123b17b8d9ef5f26874187e43e8bb1c2c0176c3d912652b1be2` |
-| `docs/controller-migration/capability-map.md` | `568044e63a33b4e48e8899f5f520027da7d8b992f83eb5551c0cab605dca4e9e` | `2ca4a50a3fc1dc98d873f36abb88ea4f6bd611fdb33644f56455ad6c3cdb38f6` |
-| `docs/controller-migration/callback-graph.json` | `e5b61d9b3a4a68ac30f2bb83a2b7220509a8c6600d4ce0c27e498ea73f62c064` | `fcee9582da211b152d48daf917e692d76926bcbd95688e794402a45774a4dfcc` |
+| `docs/controller-migration/ownership-map.json` | `1d87df4488d2031a55026ef50e9647684a6a74481e1f2ce8153e0bfb20264114` | `b8e28080ff464f5ff66b0078a7580f59025fcafd7a866fde6a68203419c8536e` |
+| `docs/controller-migration/ownership-map.md` | `4f84b3375a59d6d8a167b90eddbe83861ccc2899a7353d875ec0f7ef547f04dc` | `887cd57a26f3fac2c83362f158c7992d5148750c3ead0832a319bfcc90c0505b` |
+| `docs/controller-migration/capability-map.json` | `1f96acffb69cf280172b52138aaabbb5a78c4bf60bb9aa7f5fd12ce2e08855f9` | `9e7292b138cc0a356f561ae137928830e17bdc4be27748beeae1f4465c622726` |
+| `docs/controller-migration/capability-map.md` | `35007dcaa3b3beeebcae2a94a3b846bb5d94dd4eb3da288967ef93304f43e4b1` | `d9b8e3ea7e82e9ac4e6bbda10bab0ef5886bd27df58ff7c3f546cdde7cf58b3f` |
+| `docs/controller-migration/callback-graph.json` | `b07b218f7e134053abbf8331ecfaca8657df2914caef3b46546f1ea4be2b1172` | `10bb736e5c185e565dd20af00238e7515ea8d39561a2897eed9abae4eabe8680` |
 | `docs/controller-migration/callback-graph.md` | `20843251463747fc794ab24ca81ff8d04ec7109eb99c4ee60aba9c7d262b56d2` | `20843251463747fc794ab24ca81ff8d04ec7109eb99c4ee60aba9c7d262b56d2` |
 | `capabilities/media/manifest.json` | `7bcbdcbcd7dc6c96bf34acae8aa8e54549bd9dfacefc909e1e905400fd9d987e` | `c9cb3b49d8bd82613fe5de99d5d09854fdb0d83d80e0055d85816a6abd26bffa` |
-| `capabilities/media/contract.md` | `db03cd65d7e49c277ea06e5ec0388893cbb9ad2d4e59c84cf2fa55f198b6f444` | `b3b1cbee14ddf776606aac62c64c179f17b0ef107bb6bc6bf5b4bc3e52657af9` |
+| `capabilities/media/contract.md` | `09202a827b396f3f95f1b41bf22c6a4b5c81896aab6a5884de25ac0282eeb090` | `ccc513649bf19248346e4aaea15a6b1708f4c716a44d580a84364f80aad771b3` |
 | `capabilities/media/contract.schema.json` | `ef1bb85bbeeb42b460d197c8afa3e99562f7de35e52da64e7e15391d20173124` | `4375d1e0a034d3dc4d181f3b4e37035de08c362ce75922536c4223bc61bfd18b` |
 | `capabilities/media/inventory.json` | `eee9b9eee3703469b477044483208f867081829f1f10dbad40c323a5c0505aca` | `bd27d289eba24166d81d7a4a57c61514b77cfcdca1f318fdd5c7a176f33b072b` |
 | `capabilities/media/fixtures/PROVENANCE.json` | `2c9f827068318f4ac9996476cb21253d54980cfa4cbb6218030259e3121b35d3` | `052b3c1ccc63ac67bae9a8b59fb6c4522eb2b0602804bf5f0aa5ef402103ab1a` |
-| `capabilities/index.json` | `b7f9925a1858b54de597a3b20d71d03fc44b0d5671261da9c50aae8f759a0727` | `42281afc5f60cb1ad8f7ebe37a5ea44b2b1c7a7dee4d59c6db053abb9daf210f` |
+| `capabilities/index.json` | `780410fe790d1fb6aa7b57d9fc77719dadf07a0747d41b9be55fa2ba093c97b4` | `50fdbf8638615d5c0fc2c9cc418bc79914728d246095642ac11a7e507cd6479a` |
 | `capabilities/core/core.json` | `32213ea7f7b02b66daae5ebde22ab3f4f7823344f7be09f17859c31401e0c72b` | `32213ea7f7b02b66daae5ebde22ab3f4f7823344f7be09f17859c31401e0c72b` |
-| `capabilities/core/contract.md` | `1b957344b68ee24ee0186d3ebfbc8a201894a95a069d32fb84398bc539b022e9` | `1b957344b68ee24ee0186d3ebfbc8a201894a95a069d32fb84398bc539b022e9` |
+| `capabilities/core/contract.md` | `bcbd09aeb417b5455ff32e2bca98859f5c8f117cdf7c33a13ad78f752bd4ec71` | `bcbd09aeb417b5455ff32e2bca98859f5c8f117cdf7c33a13ad78f752bd4ec71` |
 | `capabilities/core/contract.schema.json` | `fc933af404a35e98612d21ce32f81fd78c23ccd956d6df77cf57a0f5e79bd813` | `fc933af404a35e98612d21ce32f81fd78c23ccd956d6df77cf57a0f5e79bd813` |
 
 ## M0 provenance and isolated recapture
@@ -367,9 +401,6 @@ requires manual owner verification (`manual.signoff_required`).
 
 | Finding | Evidence required before closure |
 |---|---|
-| `core -> home-iot rpc state.nodes.get` unmapped | Map to an existing core operation/topic/SDK type or record a `core/overrides.json` decision, or correct the A2 edge, then regenerate core contract. |
-| `core -> media rpc state.nodes.get` unmapped | Same mapping/decision or corrected A2 edge, then regenerate core contract. |
-| `core -> msp-it rpc state.nodes.get` unmapped | Same mapping/decision or corrected A2 edge, then regenerate core contract. |
 | `MEDIA-SIGNOFF` | Item-by-item signed media inventory/provider/method/event/resource/library/issue review in `capabilities/media/SIGNOFF.md`. |
 | `MEDIA-BYTES` | Media data-plane listener and short-lived ticketed reference design/contract evidence for byte-bearing routes (307/reference instead of IPC stream frames) before `R-media.cut`. |
 | `MEDIA-CONTENT-COOKIE` | Replace path-scoped `ozma_media_content` cookie with data-plane ticket/signing key evidence and updated contract/route tests. |
@@ -409,9 +440,10 @@ requires manual owner verification (`manual.signoff_required`).
   run passed the earlier CLI but was superseded because HEAD advanced from
   `4a4affa03` (default) to `51f91dc12` (receiver) during generation.
 
+- `../ozma/.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_review_media_inventory.py tests/unit/test_prepare_media_contract.py tests/unit/test_media_cutover.py tests/unit/test_manifest_gen_guard_scope.py` → **161 passed**, including missing, duplicate, additional and changed node callbacks, source drift, isolated patch evidence and a relative virtualenv path.
+
 Earlier validation:
 
-- `../ozma/.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_review_media_inventory.py tests/unit/test_prepare_media_contract.py tests/unit/test_media_cutover.py tests/unit/test_manifest_gen_guard_scope.py` → **59 passed**.
 - `../ozma/.venv/bin/python -B -m pytest -q -p no:cacheprovider tests/unit/controller/test_playback_fencing.py tests/unit/controller/test_shared_playback_api.py` → **40 passed**; one Starlette TestClient deprecation warning.
 - Tests cover refusal to write inside the repo/non-empty output, snapshot
   hashing, module-row and conditional receiver scan patches, explicit
@@ -426,8 +458,8 @@ Earlier validation:
 - No repository generated output, `capabilities/` file,
   `docs/controller-migration/` file, fixture copy, `PROVENANCE.json`, or
   sign-off file was overwritten; `capabilities/media/SIGNOFF.md` remains
-  untouched. This refresh changes only this note and
-  [inventory-review.md](inventory-review.md).
+  untouched. The mapping lives in the preparation script and its tests;
+  see also [inventory-review.md](inventory-review.md).
   The verified artifacts are preserved in a unique
   `mktemp` output directory; the reusable command above always creates a new
   one.

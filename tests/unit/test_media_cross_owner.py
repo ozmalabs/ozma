@@ -129,3 +129,52 @@ def test_index_requires_exactly_one_expected_row(tmp_path):
                     drill.inspect(index, expected)
             db.execute('INSERT INTO media_playback_progress VALUES (?,?,?,?,?,?,?)', tuple(expected.values()))
             db.commit()
+
+def test_progress_change_cannot_mask_hls_row_changes(tmp_path):
+    index = tmp_path / 'index.sqlite'
+    package = tmp_path / 'package'
+    seed = drill.progress('item', timestamp='original')
+    with closing(sqlite3.connect(index)) as db:
+        db.execute('''CREATE TABLE media_playback_progress(principal_scope,work_id,edition_id,
+                      position_ms,duration_ms,watched,updated_at)''')
+        db.execute('INSERT INTO media_playback_progress VALUES (?,?,?,?,?,?,?)', tuple(seed.values()))
+        db.execute('CREATE TABLE media_hls_sessions(session_id,package_root,state,grant_id)')
+        db.execute("INSERT INTO media_hls_sessions VALUES ('package',?,'ready','original')", (str(package),))
+        db.commit()
+        before = drill.inspect(index, seed, package=package)
+        db.execute('UPDATE media_playback_progress SET position_ms=1750')
+        db.commit()
+        changed = dict(seed, position_ms=1750)
+        after = drill.inspect(index, changed, package=package)
+        assert before[0] == after[0] and before[1] != after[1]
+        db.execute("UPDATE media_hls_sessions SET grant_id='other'")
+        db.commit()
+        assert drill.inspect(index, changed, package=package)[0] != before[0]
+        with pytest.raises(drill.RehearsalError, match='HLS index drift'):
+            drill.inspect(index, changed, package=package, stopped=True)
+
+@pytest.mark.parametrize('accepted', range(4))
+def test_invalid_access_requires_each_denial(accepted):
+    client = Mock()
+    responses = [Mock(status_code=200 if i == accepted else 401) for i in range(4)]
+    client.get.side_effect = [responses[0], responses[1], responses[3]]
+    client.post.return_value = responses[2]
+    with pytest.raises(drill.RehearsalError, match='Invalid compatibility'):
+        drill.invalid_access(client, {'PlaySessionId': 'session'}, '/master.m3u8?api_key=secret')
+
+def test_audit_detects_repeated_same_value_updates(tmp_path):
+    path = tmp_path / 'compat.sqlite'
+    with closing(sqlite3.connect(path)) as db:
+        for table in ('compat_sessions', 'compat_session_hls', 'compat_tokens', 'compat_stream_tickets'):
+            db.execute(f'CREATE TABLE {table}(value)')
+        db.execute('INSERT INTO compat_sessions VALUES (1)')
+        db.commit()
+        drill.audit_compat(path)
+        for _ in range(2):
+            db.execute('UPDATE compat_sessions SET value=1')
+        db.execute('INSERT INTO compat_session_hls VALUES (1)')
+        db.execute('DELETE FROM compat_session_hls')
+        db.commit()
+        assert db.execute('SELECT action FROM rehearsal_events ORDER BY rowid').fetchall() == [
+            ('compat_sessions:UPDATE',), ('compat_sessions:UPDATE',),
+            ('compat_session_hls:INSERT',), ('compat_session_hls:DELETE',)]

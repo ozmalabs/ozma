@@ -79,24 +79,97 @@ def test_reject_failed_openapi_postcheck(tmp_path, variant, rc):
         review.review(tmp_path)
 
 
+@pytest.fixture(scope='module')
+def checkout_snapshot():
+    inventory, count, rows = review.prep.controller_inventory_from_snapshot(review.ROOT)
+    inputs = review.snapshot_sources(review.ROOT)['input_hashes']
+    assert count == 379 and len(inputs) == 61
+    return {'observed_controller_inventory_sha256': inventory,
+            'observed_controller_file_count': count,
+            'controller_file_hashes': {row['path']: row['sha256'] for row in rows},
+            'input_hashes': {name: review.digest(path) for name, path in inputs.items()}}
+
+
+def test_complete_snapshot(checkout_snapshot):
+    review.verify_snapshot(review.ROOT, checkout_snapshot)
+
+
 @pytest.mark.parametrize('source', ['scripts/gen-controller-openapi.py',
-                                    'tools/controller_migration/openapi_working_tree.py'])
-def test_reject_superseded_openapi_generator(tmp_path, monkeypatch, source):
+                                    'tools/controller_migration/openapi_working_tree.py',
+                                    'capabilities/local-policy.json',
+                                    'docs/media-migration/m0/fixtures/provider-rpc.json',
+                                    'capabilities/media/fixtures/m0/catalog.json',
+                                    'docs/controller-migration/ownership-map.md',
+                                    'docs/media-fulfilment-plan.md', None])
+def test_reject_superseded_source(tmp_path, checkout_snapshot, source):
     commands = {key: {'returncode': 0} for key in (
         'openapi_generate', 'openapi_check_after', 'manifest_generate')}
-    inputs = {path: review.digest(review.ROOT / path) for path in (
-        'scripts/gen-controller-openapi.py', 'tools/controller_migration/openapi_working_tree.py')}
+    snapshot = deepcopy(checkout_snapshot)
+    inputs = snapshot['input_hashes' if source else 'controller_file_hashes']
+    source = source or next(iter(inputs))
     inputs[source] = '0' * 64
     report = {
         'schema': review.prep.REPORT_SCHEMA, 'as_of_date': '2026-12-24',
         'media_abi16_candidate': True, 'live_calls': False,
-        'snapshot': {'observed_controller_inventory_sha256': review.INVENTORY, 'input_hashes': inputs},
+        'snapshot': snapshot,
         'commands': commands, 'commands_opt_in': commands, 'receiver_opt_in': {'status': 'captured'},
     }
-    monkeypatch.setattr(review.prep, 'controller_inventory_from_snapshot', lambda root: (review.INVENTORY,))
     (tmp_path / 'report.json').write_text(json.dumps(report))
     with pytest.raises(ValueError, match=f'stale input: {source}'):
         review.review(tmp_path)
+
+
+@pytest.mark.parametrize('field', ['input_hashes', 'controller_file_hashes'])
+@pytest.mark.parametrize('change', ['missing', 'extra', '/etc/passwd', '../outside',
+                                    'docs/../docs/openapi-controller.json', './alias',
+                                    'invalid-map', None, 123, 'a' * 63, 'A' * 64, 'z' * 64])
+def test_invalid_snapshot_rejected_before_hashing(checkout_snapshot, monkeypatch, field, change):
+    snapshot = deepcopy(checkout_snapshot)
+    inputs = snapshot[field]
+    name = next(iter(inputs))
+    if change == 'missing':
+        del inputs[name]
+    elif change == 'extra':
+        inputs['unrelated'] = inputs[name]
+    elif change == 'invalid-map':
+        snapshot[field] = []
+    elif isinstance(change, str) and '/' in change:
+        inputs[change] = inputs.pop(name)
+    else:
+        inputs[name] = change
+    monkeypatch.setattr(review, 'digest', lambda path: pytest.fail(f'opened {path}'))
+    with pytest.raises(ValueError, match=f'{field}|invalid input digest'):
+        review.verify_snapshot(review.ROOT, snapshot)
+
+
+@pytest.mark.parametrize('value', [378, 379.0, True, None])
+def test_wrong_controller_count(checkout_snapshot, value):
+    with pytest.raises(ValueError, match='controller file count'):
+        review.verify_snapshot(review.ROOT, dict(checkout_snapshot, observed_controller_file_count=value))
+
+
+@pytest.mark.parametrize('field', ['input_hashes', 'controller_file_hashes'])
+def test_duplicate_recorded_path(tmp_path, field):
+    report = tmp_path / 'report.json'
+    report.write_text('{"snapshot":{"' + field + '":{"a":"bad","\\u0061":"good"}}}')
+    with pytest.raises(ValueError, match='duplicate JSON key'):
+        review.review(tmp_path)
+
+
+@pytest.mark.parametrize('link', ['controller', 'controller/pkg', 'controller/pkg/main.py',
+                                  'docs', 'docs/openapi-controller.json'])
+def test_snapshot_symlinks_never_read(tmp_path, monkeypatch, link):
+    root = tmp_path / 'repo'
+    for rel in ('controller/pkg/main.py', 'docs/openapi-controller.json'):
+        path = root / rel
+        path.parent.mkdir(parents=True)
+        path.touch()
+    target = tmp_path / 'outside'
+    (root / link).rename(target)
+    (root / link).symlink_to(target)
+    monkeypatch.setattr(review, 'digest', lambda path: pytest.fail(f'opened {path}'))
+    with pytest.raises(ValueError, match='symlink'):
+        review.verify_snapshot(root, {})
 
 
 @pytest.mark.parametrize('entry_point', ['shared', 'working-tree'])

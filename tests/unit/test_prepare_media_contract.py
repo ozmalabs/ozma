@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -1091,9 +1092,68 @@ def test_extract_generic_evidence_reads_plain_or_bold_blocker_dropped_cell(tmp_p
         assert evidence["establishes_library_edge"] is yes
 
 
-def test_media_abi16_candidate_generates_core_and_media_together(tmp_path):
+def test_reviewed_node_lookup_digest_is_candidate_only(tmp_path, monkeypatch):
+    from scripts import review_media_inventory as review
+
+    assert review.reviewed_override_digest("core") == "0f9d9317c938c651d5687071a515e8c42225feae6d238455a2c0f8d7f07bba84"
+    assert review.reviewed_override_digest("media") == review.digest(review.ROOT / review.MEDIA / "overrides.json")
+    rel = "capabilities/core/overrides.json"
+    _write(tmp_path / rel, (review.ROOT / rel).read_bytes() + b" ")
+    monkeypatch.setattr(review, "ROOT", tmp_path)
+    with pytest.raises(ValueError, match="core node lookup source changed"):
+        review.reviewed_override_digest("core")
+
+
+def _node_lookup_fixture(repo, monkeypatch):
+    rel = "capabilities/core/overrides.json"
+    _write(repo / rel, _json({"operations": {"nodes.get": {"legacy": ["state.get_node"]}}}))
+    monkeypatch.setattr(candidate, "_NODE_LOOKUP_INPUTS", {rel: _sha((repo / rel).read_bytes())})
+    return [
+        dict(producer="core", consumer=owner, kind="rpc", source="controller/api.py:1324",
+             proposed="org.ozma.controller.core/1#state.nodes.get", symbol="state.nodes.get",
+             topic="", producer_module="state", consumer_module=module, aggregator=False,
+             occurrences=count, detail=f"resolver callback {name} registered as {arg} on {router}",
+             **{"pass": "P3-wiring"})
+        for owner, module, name, arg, router, count in (
+            ("home-iot", "esphome_bridge_api", "_require_esphome_scope", "require_scope", "build_router", 1),
+            ("media", "media_receiver_api", "_media_playback_context", "build_receiver_router", "build_receiver_router", 2),
+            ("msp-it", "node_component_distribution", "_require_node_component_admin", "build_router", "build_router", 1),
+        )
+    ]
+
+
+def _add_node_callbacks(repo, monkeypatch):
+    edges = _node_lookup_fixture(repo, monkeypatch)
+    graph = repo / "tools/controller_migration/callback_graph.py"
+    graph.write_text(graph.read_text().replace('"edges": [', f'"edges": {edges!r} + ['))
+
+
+@pytest.mark.parametrize("change", ["extra", "duplicate", "missing", "detail", "occurrences", "wire"])
+def test_node_lookup_rejects_drift_before_writing(tmp_path, monkeypatch, change):
+    edges = _node_lookup_fixture(tmp_path, monkeypatch)
+    if change == "extra":
+        edges.append(dict(edges[0], consumer="other", symbol=""))
+    elif change == "duplicate":
+        edges[1] = edges[0]
+    elif change == "missing":
+        edges.pop()
+    elif change == "wire":
+        _write(tmp_path / "capabilities/core/overrides.json", "{}")
+    else:
+        edges[1][change] = "credential lookup" if change == "detail" else 3
+    _write(tmp_path / "docs/controller-migration/callback-graph.json", _json({"edges": edges}))
+    before = _tree_hashes(tmp_path)
+    with pytest.raises(candidate.CandidateError, match="state.nodes.get review required"):
+        candidate._map_candidate_node_lookup(tmp_path)
+    assert _tree_hashes(tmp_path) == before
+
+
+def test_media_abi16_candidate_generates_core_and_media_together(tmp_path, monkeypatch):
+    # The Make target can find Python via a relative venv PATH entry.
+    monkeypatch.setattr(candidate.sys, "executable", os.path.relpath(candidate.sys.executable))
     repo = tmp_path / "repo"
     _build_fake_repo(repo)
+    _add_node_callbacks(repo, monkeypatch)
     before = _tree_hashes(repo)
     out = tmp_path / "candidate-out"
     report = candidate.prepare_candidate(
@@ -1103,6 +1163,10 @@ def test_media_abi16_candidate_generates_core_and_media_together(tmp_path):
 
     assert _tree_hashes(repo) == before
     assert report["media_abi16_candidate"] is True
+    for root in (out / "candidate", out / "candidate/opt-in"):
+        patch = (root / "patches/core.nodes.get.patch").read_text()
+        assert '+        "state.nodes.get"' in patch
+        assert "api_token" not in patch
     abi = report["analysis"]["abi_gaps"]
     assert abi["candidate_manifest_minor"] == 6
     assert abi["candidate_core_minor"] == 6
@@ -1245,9 +1309,10 @@ def test_media_abi16_candidate_generates_core_and_media_together(tmp_path):
     }
 
 
-def test_generic_all_failure_keeps_honest_failure_without_fresh_blockers(tmp_path):
+def test_generic_all_failure_keeps_honest_failure_without_fresh_blockers(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     _build_fake_repo(repo)
+    _add_node_callbacks(repo, monkeypatch)
     gen = repo / "tools/controller_migration/manifest_gen.py"
     text = gen.read_text()
     marker = '    if "--all" in sys.argv:\n'

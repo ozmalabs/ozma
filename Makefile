@@ -40,6 +40,8 @@ help:
 	@echo "  make media-owner-test   test ownership, handoff and local recovery"
 	@echo "  make media-cross-owner-test  rehearse Python/Rust transfer on temporary storage"
 	@echo "  make media-parity-test  compare Rust with the Python media reference"
+	@echo "  make media-contract-review  generate and verify both isolated ABI 1.6 candidates"
+	@echo "  make media-storage-isolation-test  check Linux Landlock writer confinement"
 
 build:
 	$(CARGO) build --release --bins $(addprefix -p ,$(RELEASE_BINS))
@@ -79,7 +81,24 @@ ui:
 	cd controller/ui && npm run build
 
 .PHONY: media-client media-test media-desktop-test media-owner-test media-parity-test
-.PHONY: media-cross-owner-test
+.PHONY: media-cross-owner-test media-contract-review media-storage-isolation-test
+media-storage-isolation-test:
+	@test "$$(uname -s)" = Linux || { echo 'Linux with Landlock ABI 3 or later required' >&2; exit 1; }
+	$(CARGO) test --locked -p ozma-capability --test media_storage_isolation --no-run
+	@set -eu; log=$$(mktemp); trap 'rm -f "$$log"' EXIT; \
+	timeout 90s $(CARGO) test --locked -p ozma-capability --test media_storage_isolation -- --ignored --exact private_root_handoff > "$$log" || { cat "$$log"; exit 1; }; \
+	cat "$$log"; grep -q 'test result: ok. 1 passed; 0 failed;' "$$log"
+
+# The review date is part of the pinned inventory, independent of the run date.
+media-contract-review:
+	@set -eu; \
+	out=$$(mktemp -d "$${TMPDIR:-/tmp}/ozma-media-review.XXXXXXXX"); \
+	echo "Media review directory: $$out"; \
+	$(PYTHON) -B scripts/prepare_media_contract.py --out "$$out" \
+		--as-of 2026-12-24 --recapture-m0 --media-abi16-candidate; \
+	$(PYTHON) -B scripts/review_media_inventory.py "$$out" > "$$out/inventory-review.json"; \
+	echo "Inventory verified; review cutover findings separately in $$out/report.json"
+
 media-cross-owner-test:
 	$(CARGO) build --locked --manifest-path ozma-media-parity/Cargo.toml --bin cross_owner_fixture
 	$(PYTHON) -m pytest -q tests/unit/test_media_cross_owner.py
@@ -116,7 +135,10 @@ media-owner-test: media-client media-cross-owner-test
 	$(PYTHON) scripts/qualify_media_rollback.py
 
 media-parity-test:
+	$(CARGO) test --locked -p ozma-controller --test media_descriptor
 	$(CARGO) test --locked -p ozma-controller --test media_credential_edge
+	PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" $(CARGO) test --locked -p ozma-controller --test media_credential_edge -- \
+		--ignored --exact live_jellyfin_stream_credentials_through_controller_edge
 	$(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml
 	PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" $(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml -- --ignored
 	$(CARGO) test --locked -p ozma-capability --test client_negotiation --test forward_r8 \

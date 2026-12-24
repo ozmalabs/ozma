@@ -16,6 +16,13 @@ is a disposable build; its evidence applies only to the inventory it names.
 | MEDIA-STORAGE-LEASES | Treat controller catalog, compatibility DB, playback coordination and HLS packages as separate resources. The local registry coordinates players; it does not fence storage writes across Rust and Python owners. | Demonstrate storage leases, kill/restart, reopen of compatibility state, orphan package reclamation and denial of writes by a fenced worker. |
 | MEDIA-TIMEOUTS | Use separate budgets for admission, preparation and delivery. Return unknown for an unconfirmed receiver mutation. Never replay it on timeout. | Record actual receiver and provider timings, including cold start, under intended deployment conditions. |
 
+The [disposable delivery listener](delivery-listener.md) verified GET, HEAD,
+byte ranges and grant revocation with separate test keys. `If-Range` selected
+the expected partial or full response. Matching `If-None-Match` and stale
+`If-Match` both returned 200. Before deploying a separate origin, decide how
+to handle those preconditions and verify the browser and Kodi credential
+flow. A host-only cookie does not isolate two listeners on different ports.
+
 ## Provider access
 
 See [provider configuration and call sites](provider-decisions.md) for the
@@ -63,14 +70,17 @@ The [cross-owner rehearsal](cross-owner.md) stops the packaged Python
 service, admits a Rust test writer on the same root, then restarts Python.
 Killing the fixture before commit preserved 500 ms; killing it after commit
 preserved 1750 ms. Each successor returned the expected position on all 20
-authenticated reads. The fixture updates one synthetic progress record.
-It does not exercise a production Rust media capability or a provider write.
+authenticated reads. The original Jellyfin token, viewer and HLS session
+survived both transfers. Python verified the package contents and rejected
+invalid credentials. The Rust fixture updates one synthetic progress record;
+it does not own compatibility mutations or provider writes.
 
 | Boundary | Evidence | What remains to verify |
 |---|---|---|
 | A named player for one viewer | [SQLite process handoff](process-handoff.md) rejects stale playback events after expiry and reacquisition. | Other stores can still have independent writers. |
 | A packaged service root | The [service launcher](../../deploy/media/README.md) holds a local directory lock while serving. | Different roots can refer to the same external storage. A process that ignores the advisory lock can still open files. |
-| A capability generation | [Host lease tests](storage-handoff.md) check grants, epoch changes and ordered replacement over a private Unix socket. | The fixture provides the storage markers. Production must enforce ownership for each writable resource, including after a crash. |
+| A capability generation | [Host lease tests](storage-handoff.md) check grants, epoch changes and ordered replacement over a private Unix socket. The [opt-in provider](storage-recovery.md) publishes evidence before registration. | Production must enforce ownership for each writable resource, including after a crash. |
+| A Linux worker process | [Landlock confinement](storage-isolation.md) denied writes to the successor and control roots even when the worker ignored storage markers. | A running process retains its original access. Stop and reap it before transferring writable state. |
 
 Before switching writers, drain the old owner, stop its encoder processes,
 and confirm it can no longer write the catalog, compatibility store or HLS
@@ -81,15 +91,19 @@ isolation and must not replay an uncertain provider or receiver command.
 ### What the current shadow tests establish
 
 The [credential edge test](credential-edge.md) checks all 12 canonical and
-`/emby` fallback vectors through Axum and an ABI 1.6 recording worker. The
-stock controller still advertises ABI 1.5, so a deployment must explicitly
-resolve that admission gap before relying on ordered credentials.
+`/emby` fallback vectors through Axum and an ABI 1.6 recording worker. A
+separate 38-request comparison exercises Python compatibility validation
+through that edge, including expired and revoked credentials. The stock
+controller still advertises ABI 1.5. The [descriptor comparison](descriptor.md)
+identifies additional route and topic differences that block deployment.
 
 The [parity crate](../../ozma-media-parity/README.md) compares Continue
 Watching, playback and progress reads with a temporary Python controller.
 It covers 52 observations across eight scenarios, including cross-viewer
-denial and stale provider data. The separate-process tests use a private Unix socket, synthetic
-snapshot and a test manifest. They exercise ABI 1.6 admission, mutation
+denial and stale provider data. Additional tests query native progress and
+playback sessions from private Python-created SQLite stores for all three
+routes. The catalog and grant inputs remain synthetic. The separate-process
+tests use a private Unix socket and a test manifest. They exercise ABI 1.6 admission, mutation
 refusal, disconnect and fencing of an in-flight read. On worker loss the test
 issues a fresh GET to a disposable Python controller. Marking one edition
 watched changes the list, and revoking a grant changes playback from 200 to

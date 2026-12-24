@@ -19,7 +19,7 @@
 //! native playback progress and fresh Jellyfin provider progress. It does not
 //! model writes, mutations, placement jobs, HLS, provider I/O, byte delivery,
 //! real clock progression. The Unix worker can substitute a synthetic SQLite
-//! reader for native progress or playback owner sessions.
+//! reader for native progress (including continue-watching) or playback owner sessions.
 
 #[cfg(unix)]
 pub mod sqlite;
@@ -733,15 +733,10 @@ pub fn project_continue_watching(
     snapshot: &ShadowSnapshot,
     auth: &ShadowCallAuth,
 ) -> ShadowProjectedResponse {
-    if let Err(error) = validate_snapshot(snapshot) {
-        let _ = error;
-        return ShadowProjectedResponse::detail(503, "Continue watching is unavailable");
-    }
-    if let Err(response) = authorize_viewer(snapshot, auth) {
+    if let Err(response) = authorize_continue(snapshot, auth) {
         return response;
     }
     let scope = snapshot.viewer.principal_scope.as_str();
-    let now_ms = snapshot.now_ms;
     let mut progress_rows: Vec<&ShadowProgress> = snapshot
         .progress
         .iter()
@@ -761,82 +756,108 @@ pub fn project_continue_watching(
 
     let mut entries = Vec::new();
     for progress in progress_rows {
-        let mut offers: Vec<&ShadowDeliveryOffer> = snapshot
-            .delivery_offers
-            .iter()
-            .filter(|offer| offer.principal_scope == scope && offer.work_id == progress.work_id)
-            .collect();
-        offers.sort_by(|a, b| {
-            b.observed_at_ms
-                .cmp(&a.observed_at_ms)
-                .then_with(|| a.offer_id.cmp(&b.offer_id))
-        });
-        let mut matched_item: Option<&ShadowCatalogItem> = None;
-        for offer in offers {
-            if offer.work_id != progress.work_id
-                || offer.edition_id != progress.edition_id
-                || offer.principal_scope != scope
-            {
-                continue;
-            }
-            let mut grants: Vec<&ShadowOfferGrant> = snapshot
-                .offer_grants
-                .iter()
-                .filter(|grant| grant.principal_scope == scope && grant.offer_id == offer.offer_id)
-                .collect();
-            grants.sort_by(|a, b| a.grant_id.cmp(&b.grant_id));
-            for grant in grants {
-                if !grant_allows_playback(grant, offer, scope, now_ms) {
-                    continue;
-                }
-                if !placement_source_grant_is_active(&offer.offer_id) {
-                    continue;
-                }
-                let Some(catalog_item) = snapshot.catalog_items.iter().find(|item| {
-                    item.provider == offer.provider
-                        && item.principal_scope == scope
-                        && item.provider_item_id == offer.provider_item_id
-                }) else {
-                    continue;
-                };
-                if catalog_item.source_revision != offer.source_revision
-                    || catalog_item.freshness != "fresh"
-                {
-                    continue;
-                }
-                if catalog_item.work_id != progress.work_id
-                    || catalog_item.edition_id != progress.edition_id
-                    || catalog_item.provider != offer.provider
-                    || catalog_item.provider_item_id != offer.provider_item_id
-                {
-                    continue;
-                }
-                matched_item = Some(catalog_item);
-                break;
-            }
-            if matched_item.is_some() {
-                break;
-            }
-        }
-        let Some(item) = matched_item else {
-            continue;
-        };
-        entries.push(json!({
-            "work_id": progress.work_id,
-            "edition_id": progress.edition_id,
-            "position_ms": progress.position_ms,
-            "duration_ms": progress.duration_ms,
-            "updated_at": progress.updated_at,
-            "title": item.title,
-            "provider": item.provider,
-            "provider_item_id": item.provider_item_id,
-            "media_type": item.media_type,
-        }));
+        append_continue_item(
+            snapshot,
+            &mut entries,
+            &progress.work_id,
+            &progress.edition_id,
+            &NativeProgress::from(progress),
+        );
         if entries.len() >= MAX_CONTINUE_WATCHING {
             break;
         }
     }
     ShadowProjectedResponse::ok(json!({"items": entries}))
+}
+
+fn continue_unavailable() -> ShadowProjectedResponse {
+    ShadowProjectedResponse::detail(503, "Continue watching is unavailable")
+}
+
+fn authorize_continue(
+    snapshot: &ShadowSnapshot,
+    auth: &ShadowCallAuth,
+) -> Result<(), ShadowProjectedResponse> {
+    validate_snapshot(snapshot).map_err(|_| continue_unavailable())?;
+    authorize_viewer(snapshot, auth)
+}
+
+fn append_continue_item(
+    snapshot: &ShadowSnapshot,
+    entries: &mut Vec<Value>,
+    work: &str,
+    edition: &str,
+    progress: &NativeProgress,
+) {
+    let scope = snapshot.viewer.principal_scope.as_str();
+    let now_ms = snapshot.now_ms;
+    let mut offers: Vec<&ShadowDeliveryOffer> = snapshot
+        .delivery_offers
+        .iter()
+        .filter(|offer| {
+            offer.principal_scope == scope && offer.work_id == work && offer.edition_id == edition
+        })
+        .collect();
+    offers.sort_by(|a, b| {
+        b.observed_at_ms
+            .cmp(&a.observed_at_ms)
+            .then_with(|| a.offer_id.cmp(&b.offer_id))
+    });
+    let mut matched_item: Option<&ShadowCatalogItem> = None;
+    for offer in offers {
+        let mut grants: Vec<&ShadowOfferGrant> = snapshot
+            .offer_grants
+            .iter()
+            .filter(|grant| grant.principal_scope == scope && grant.offer_id == offer.offer_id)
+            .collect();
+        grants.sort_by(|a, b| a.grant_id.cmp(&b.grant_id));
+        for grant in grants {
+            if !grant_allows_playback(grant, offer, scope, now_ms) {
+                continue;
+            }
+            if !placement_source_grant_is_active(&offer.offer_id) {
+                continue;
+            }
+            let Some(catalog_item) = snapshot.catalog_items.iter().find(|item| {
+                item.provider == offer.provider
+                    && item.principal_scope == scope
+                    && item.provider_item_id == offer.provider_item_id
+            }) else {
+                continue;
+            };
+            if catalog_item.source_revision != offer.source_revision
+                || catalog_item.freshness != "fresh"
+            {
+                continue;
+            }
+            if catalog_item.work_id != work
+                || catalog_item.edition_id != edition
+                || catalog_item.provider != offer.provider
+                || catalog_item.provider_item_id != offer.provider_item_id
+            {
+                continue;
+            }
+            matched_item = Some(catalog_item);
+            break;
+        }
+        if matched_item.is_some() {
+            break;
+        }
+    }
+    let Some(item) = matched_item else {
+        return;
+    };
+    entries.push(json!({
+        "work_id": work,
+        "edition_id": edition,
+        "position_ms": progress.position_ms,
+        "duration_ms": progress.duration_ms,
+        "updated_at": progress.updated_at,
+        "title": item.title,
+        "provider": item.provider,
+        "provider_item_id": item.provider_item_id,
+        "media_type": item.media_type,
+    }));
 }
 
 /// Project `GET /api/v1/media/playback` from the snapshot, caller identity and
@@ -1007,13 +1028,19 @@ pub fn project_progress(
             .progress
             .iter()
             .find(|p| p.principal_scope == scope && p.work_id == work && p.edition_id == edition)
-            .map(|p| NativeProgress {
-                position_ms: p.position_ms,
-                duration_ms: p.duration_ms,
-                watched: p.watched,
-                updated_at: p.updated_at.clone(),
-            }))
+            .map(NativeProgress::from))
     })
+}
+
+impl From<&ShadowProgress> for NativeProgress {
+    fn from(p: &ShadowProgress) -> Self {
+        Self {
+            position_ms: p.position_ms,
+            duration_ms: p.duration_ms,
+            watched: p.watched,
+            updated_at: p.updated_at.clone(),
+        }
+    }
 }
 
 struct NativeProgress {

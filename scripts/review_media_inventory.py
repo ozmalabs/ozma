@@ -9,6 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import stat
 
 if __package__:
     from . import prepare_media_contract as prep
@@ -20,6 +21,29 @@ MEDIA = Path('capabilities/media')
 INVENTORY = 'abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f'
 SIGNOFF = 'e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980'
 ABI = {'major': 1, 'minor': 6}
+# Recorded inputs of snapshot_repo for this pinned review. Keep optional
+# documents mandatory here: deleting one must not shrink the expected set.
+FIXED_INPUTS = (
+    'docs/openapi-controller.json', 'scripts/gen-controller-openapi.py',
+    'scripts/check_media_cutover.py', *prep.OPTIONAL_DOC_FILES,
+    'tools/controller_migration/capability_map.py',
+    'tools/controller_migration/ownership_map.py',
+    'tools/controller_migration/callback_graph.py',
+    'tools/controller_migration/openapi_working_tree.py',
+    'tools/controller_migration/manifest_gen.py',
+    'docs/media-migration/m0/capture.py', 'docs/media-migration/m0/README.md',
+    'capabilities/media/overrides.json', 'capabilities/core/overrides.json',
+    'capabilities/core/core.json', 'capabilities/media/fixtures/PROVENANCE.json',
+    'capabilities/media/manifest.json', 'capabilities/media/contract.md',
+    'capabilities/media/contract.schema.json', 'capabilities/media/inventory.json',
+    'capabilities/media/SIGNOFF.md', 'capabilities/index.json',
+    'capabilities/local-policy.json', 'capabilities/BLOCKERS.md',
+)
+INPUT_GROUPS = {
+    'docs/controller-migration': ('.json', '.md'),
+    'docs/media-migration/m0/fixtures': ('.json',),
+    'capabilities/media/fixtures/m0': ('.json',),
+}
 # SIGNOFF sections 1–2, bound to the document digest above.
 CLAIMS = {'paths': 38, 'routes': 128, 'operations': 130, 'read': 24, 'write': 18,
           'admin': 1, 'compat_get': 71, 'compat_post': 16, 'pre_login': 13,
@@ -35,10 +59,79 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, f'duplicate JSON key: {key!r}')
+        result[key] = value
+    return result
+
+
 def load(path):
-    data = json.loads(path.read_bytes())
+    data = json.loads(path.read_bytes(), object_pairs_hook=unique_object)
     require(isinstance(data, dict), f'expected object: {path}')
     return data
+
+
+def checked_source(root, rel, *, directory=False):
+    # Only called with checkout-derived names. Check parents before descending.
+    path = root
+    for part in Path(rel).parts:
+        path /= part
+        mode = path.lstat().st_mode
+        require(not stat.S_ISLNK(mode), f'symlink in input: {path}')
+    require(stat.S_ISDIR(mode) if directory else stat.S_ISREG(mode), f'bad input type: {path}')
+    return path
+
+
+def controller_sources(directory):
+    for path in directory.iterdir():
+        if path.name in prep.SKIP_CONTROLLER_PARTS:
+            continue
+        mode = path.lstat().st_mode
+        require(not stat.S_ISLNK(mode), f'symlink in controller: {path}')
+        if stat.S_ISDIR(mode):
+            yield from controller_sources(path)
+        elif path.name.endswith('.py'):
+            require(stat.S_ISREG(mode), f'bad controller file: {path}')
+            yield path
+
+
+def snapshot_sources(root):
+    controller = checked_source(root, 'controller', directory=True)
+    sources = {p.relative_to(root).as_posix(): p for p in controller_sources(controller)}
+    inputs = {rel: checked_source(root, rel) for rel in FIXED_INPUTS}
+    for base, suffixes in INPUT_GROUPS.items():
+        for path in checked_source(root, base, directory=True).iterdir():
+            if path.name.endswith(suffixes):
+                rel = path.relative_to(root).as_posix()
+                inputs[rel] = checked_source(root, rel)
+    return {'controller_file_hashes': sources, 'input_hashes': inputs}
+
+
+def verify_snapshot(root, snapshot):
+    require(isinstance(snapshot, dict), 'malformed snapshot')
+    expected = snapshot_sources(root)
+    count = snapshot.get('observed_controller_file_count')
+    require(type(count) is int and count == len(expected['controller_file_hashes']) == 379,
+            'wrong controller file count')
+    for field, sources in expected.items():
+        recorded = snapshot.get(field)
+        require(isinstance(recorded, dict), f'malformed {field}')
+        missing = sources.keys() - recorded.keys()
+        extra = recorded.keys() - sources.keys()
+        require(not missing and not extra, f'{field}: missing {missing!r}, extra {extra!r}')
+        for name, value in recorded.items():
+            require(isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value),
+                    f'invalid input digest: {name}')
+    require(len(expected['input_hashes']) == 61, 'wrong recorded input count')
+    for field, sources in expected.items():
+        for name, path in sources.items():
+            require(digest(path) == snapshot[field][name], f'stale input: {name}')
+    rows = sorted(snapshot['controller_file_hashes'].items())
+    inventory = ''.join(f'{name}\t{value}\n' for name, value in rows).encode()
+    require(snapshot.get('observed_controller_inventory_sha256') == INVENTORY
+            == prep.sha256_bytes(inventory), 'stale controller inventory')
 
 
 def delta(old, new):
@@ -109,6 +202,19 @@ def verify_revisions(root, capture, snapshot, hashes, label):
             capmap = inventory
     return capmap
 
+def reviewed_override_digest(cap):
+    path = ROOT / 'capabilities' / cap / 'overrides.json'
+    if cap != 'core':
+        return digest(path)
+    # Only the isolated registry alias may differ from the pinned source.
+    original = path.read_bytes()
+    require(hashlib.sha256(original).hexdigest() == prep._NODE_LOOKUP_INPUTS['capabilities/core/overrides.json'],
+            'core node lookup source changed')
+    revised = original.replace(b'        "state.get_node"\n',
+                               b'        "state.get_node",\n        "state.nodes.get"\n', 1)
+    return hashlib.sha256(revised).hexdigest()
+
+
 def verify_variant(out, report, label):
     base = out / 'candidate'
     root = base if label == 'default' else base / 'opt-in'
@@ -133,7 +239,7 @@ def verify_variant(out, report, label):
         folder = Path('capabilities') / cap
         require(entry['a3_inventory_sha256'] == INVENTORY and
                 entry['generator_sha256'] == digest(ROOT / 'tools/controller_migration/manifest_gen.py')
-                and entry['overrides_sha256'] == digest(ROOT / folder / 'overrides.json'),
+                and entry['overrides_sha256'] == reviewed_override_digest(cap),
                 f'{label}: stale {cap} generator inputs')
         for name in ('contract.md', 'contract.schema.json', 'manifest.json' if cap == 'media' else 'core.json'):
             require(entry['outputs_sha256'][name] == digest(root / folder / name),
@@ -251,20 +357,14 @@ def review(out):
     require(report['receiver_opt_in']['status'] == 'captured' and
             all(report[key]['manifest_generate']['returncode'] == 0
                 for key in ('commands', 'commands_opt_in')), 'failed manifest generation')
-    require(snapshot['observed_controller_inventory_sha256'] == INVENTORY
-            == prep.controller_inventory_from_snapshot(ROOT)[0], 'stale controller inventory')
-    for source in ('scripts/gen-controller-openapi.py', 'tools/controller_migration/openapi_working_tree.py'):
-        require(snapshot['input_hashes'][source] == digest(ROOT / source), f'stale input: {source}')
-    for name in ('manifest.json', 'contract.md', 'inventory.json', 'overrides.json', 'SIGNOFF.md'):
-        require(snapshot['input_hashes'][str(MEDIA / name)] == digest(ROOT / MEDIA / name),
-                f'stale input: {name}')
+    verify_snapshot(ROOT, snapshot)
     require(digest(ROOT / MEDIA / 'SIGNOFF.md') == SIGNOFF, 'recheck SIGNOFF claims')
     overrides = load(ROOT / MEDIA / 'overrides.json')
     tracked = load(ROOT / MEDIA / 'manifest.json')['manifest']
     baseline = surface(ROOT, tracked, load(ROOT / MEDIA / 'inventory.json'), overrides)
     api = overrides['libraries'][0]['api']
     expected = sorted(f'{mod}.{name}' for mod, names in api.items() for name in names)
-    rust = (ROOT / 'ozma-media-probe/src/lib.rs').read_text()
+    rust = checked_source(ROOT, 'ozma-media-probe/src/lib.rs').read_text()
     symbols = sorted(s.strip() for group in re.findall(r'pub use \w+::\{([^}]+)\};', rust)
                      for s in group.split(',') if s.strip())
     evidence = {'inventory': INVENTORY, 'tracked': baseline, 'signoff_sha256': SIGNOFF,

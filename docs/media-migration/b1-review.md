@@ -22,6 +22,12 @@ candidate](candidate.md) generates a different core and media pair on ABI 1.6.
 Its 133-route default and 136-route receiver variant must be reviewed separately.
 Do not mix generated candidate files with the checked-in fixture provenance.
 
+The [runtime descriptor preflight](descriptor.md) rejects both candidate
+tables: they reserve 38 additional routes, add nine topics and omit the
+runtime's `mdns.service_changed` topic. Confirm which handlers will actually
+serve each reservation before changing the default descriptor. Matching the
+core contract version alone does not establish routing compatibility.
+
 The [inventory comparison](inventory-review.md) expands routes into individual
 HTTP methods and checks both candidates against the tracked manifest. It
 identifies five additions in the default variant and three more for receivers.
@@ -31,8 +37,9 @@ This evidence is tied to the reviewed inventory and sign-off file digests.
 
 ## Decisions before implementation ownership transfers
 
-1. **Core and host owners:** agree the exact ABI 1.6 revisions and how the
-   three unresolved `state.nodes.get` edges map to core. Verify ordered
+1. **Core and host owners:** agree the exact ABI 1.6 revisions and review the
+   candidate-only mapping of three `state.nodes.get` edges to `nodes.get`.
+   This registry lookup does not confer credential access. Verify ordered
    credentials for canonical and `/emby` routes using the intended worker.
    The host and test workers already exercise negotiation and fixture framing.
 2. **Media and video-streams owners:** confirm the `ozma-media-probe` library

@@ -1142,6 +1142,7 @@ def _copy_candidate_outputs(
     ]
     if include_core:
         files += [
+            "patches/core.nodes.get.patch",
             "capabilities/core/core.json",
             "capabilities/core/contract.md",
             "capabilities/core/contract.schema.json",
@@ -1595,6 +1596,56 @@ def _attempt_summary(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# A legacy alias is global. Pin both the guard/callers and the wire definition
+# so a new use (especially credentials) cannot inherit this review silently.
+_NODE_LOOKUP_INPUTS = {
+    "controller/api.py": "685022d45ddd906bf6ce0a34bbbd29952be36fa712b1490cebf1aa7d629ca95c",
+    "controller/permissions.py": "954429827b6ce0cd30619ebbe0934fa76209d6c86405ca055dd14065549879e9",
+    "controller/esphome_bridge_api.py": "dec1905cf95a5954b7cfc32dda49fc80f2ad97d6d8e611a612555b24f705c1e6",
+    "controller/node_component_distribution.py": "0456a69358b23d933826c433751dede367a6522f3c8d454f83588662499aa43d",
+    "controller/media_receiver_api.py": "bd820bcafa035835a644bfc8a92734463869a11be1ac8aef8def0065c9d37197",
+    "capabilities/core/overrides.json": "52cfd70f857036d6c63d52703e21b0d04d340a42f178dc3369a71b4ac762d7d9",
+}
+
+
+def _map_candidate_node_lookup(workdir: Path) -> None:
+    """Map only the shared _require_scope registry read, never authorization."""
+    for rel, digest in _NODE_LOOKUP_INPUTS.items():
+        if sha256_file(workdir / rel) != digest:
+            raise CandidateError(f"state.nodes.get review required: changed {rel}")
+    graph = _load_json_optional(workdir / "docs/controller-migration/callback-graph.json") or {}
+    symbol = "state.nodes.get"
+    actual = [e for e in graph.get("edges", []) if e.get("producer") == "core" and (
+        e.get("symbol") == symbol or (e.get("proposed") or "").split("#", 1)[-1] == symbol
+    )]
+    expected = [
+        {"producer": "core", "consumer": owner, "kind": "rpc", "source": "controller/api.py:1324",
+         "proposed": f"org.ozma.controller.core/1#{symbol}", "symbol": symbol, "topic": "",
+         "producer_module": "state", "consumer_module": module, "pass": "P3-wiring",
+         "detail": f"resolver callback {callback}", "aggregator": False, "occurrences": count}
+        for owner, module, callback, count in (
+            ("home-iot", "esphome_bridge_api", "_require_esphome_scope registered as require_scope on build_router", 1),
+            ("media", "media_receiver_api", "_media_playback_context registered as build_receiver_router on build_receiver_router", 2),
+            ("msp-it", "node_component_distribution", "_require_node_component_admin registered as build_router on build_router", 1),
+        )
+    ]
+    if len(actual) != len(expected) or not all(edge in actual for edge in expected):
+        raise CandidateError(f"state.nodes.get review required: A2 callback records changed: {actual!r}")
+
+    rel = "capabilities/core/overrides.json"
+    path = workdir / rel
+    original = path.read_text(encoding="utf-8")
+    revised = original.replace('        "state.get_node"\n', '        "state.get_node",\n        "state.nodes.get"\n', 1)
+    target = json.loads(original)
+    target["operations"]["nodes.get"]["legacy"].append(symbol)
+    if json.loads(revised) != target:
+        raise CandidateError("state.nodes.get review required: alias patch mismatch")
+    patch = difflib.unified_diff(original.splitlines(True), revised.splitlines(True),
+                                 fromfile=f"a/{rel}", tofile=f"b/{rel}")
+    _write_file(workdir / "patches/core.nodes.get.patch", "".join(patch).encode())
+    path.write_text(revised, encoding="utf-8")
+
+
 def _generate_manifest_stage(
     workdir: Path,
     env: dict[str, str],
@@ -1711,6 +1762,7 @@ def _generate_manifest_stage(
             (evidence_dir / "BLOCKERS.md").unlink()
 
     if media_abi16_candidate:
+        _map_candidate_node_lookup(workdir)
         # manifest_gen requires --out outside the script's repository copy and
         # absent/empty.  Use a sibling temporary directory, then merge the
         # generated core+media artifacts into the isolated candidate copy.
@@ -2161,7 +2213,9 @@ def prepare_candidate(
         snapshot = snapshot_repo(repo, base_dir)
         git_dir = snapshot["git"].get("git_dir")
         env = _run_env(git_dir)
-        py = sys.executable or "python3"
+        # A relative PATH can yield a relative executable. Child commands run
+        # in isolated directories; keep the venv symlink when anchoring it.
+        py = os.path.abspath(sys.executable) if sys.executable else "python3"
 
         # Preserve the pre-candidate manifest in the isolated tree for a
         # route/scope delta comparison.

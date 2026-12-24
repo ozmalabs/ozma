@@ -8,6 +8,7 @@ from contextlib import closing, contextmanager
 import hashlib
 import json
 from pathlib import Path
+import re
 import secrets
 import select
 import shutil
@@ -16,6 +17,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from urllib.parse import parse_qs, urlsplit
 
 
 DEFAULT_HELPER = (Path(__file__).resolve().parents[1] /
@@ -55,7 +57,14 @@ def exact(actual, expected):
           'Native progress mismatch')
 
 
-def inspect(index, expected, *, clean_seed=False):
+def logical_digest(db, *, exclude=()):
+    digest = hashlib.sha256()
+    for statement in db.iterdump():
+        if not statement.startswith(exclude):
+            digest.update(statement.encode() + b'\0')
+    return digest.digest()
+
+def inspect(index, expected, *, clean_seed=False, package=None, stopped=False):
     # Only the stopped, checkpointed seed may be read without creating WAL
     # sidecars. Recovery must always consult any journals left by SIGKILL.
     uri = index.as_uri() + '?mode=ro'
@@ -68,11 +77,111 @@ def inspect(index, expected, *, clean_seed=False):
         rows = db.execute('''SELECT principal_scope,work_id,edition_id,position_ms,duration_ms,
                             watched,updated_at FROM media_playback_progress''').fetchall()
         check(rows == [tuple(expected.values())], 'Unexpected stored progress')
-        # Include schema and all rows, without retaining or printing the dump.
-        digest = hashlib.sha256()
-        for statement in db.iterdump():
-            digest.update(statement.encode() + b'\0')
-        return digest.digest()
+        if package is None:
+            return logical_digest(db)
+        hls = db.execute('SELECT session_id,package_root,state FROM media_hls_sessions').fetchall()
+        check(hls == ([] if stopped else [(package.name, str(package), 'ready')]), 'HLS index drift')
+        # Compare the entire remaining index even on the committed path.
+        return (logical_digest(db, exclude=('INSERT INTO "media_playback_progress" ',)),
+                logical_digest(db, exclude=('INSERT INTO "media_hls_sessions" ',)))
+
+def compat_json(response):
+    check(response.status_code == 200, f'Compatibility HTTP {response.status_code}')
+    return response.json()
+
+def prepare(client, credentials, user, hls_root):
+    login = compat_json(client.post('/Users/AuthenticateByName',
+                        json={'Username': credentials[0], 'Pw': credentials[1]}))
+    check(login['User']['Id'] == user and login['AccessToken'], 'Compatibility login mismatch')
+    headers = {'X-Emby-Token': login['AccessToken']}
+    item, = compat_json(client.get('/Items', headers=headers))['Items']
+    profile = {'DirectPlayProfiles': [{'Type': 'Video', 'Container': 'mp4', 'VideoCodec': 'hevc'}],
+               'TranscodingProfiles': [{'Type': 'Video', 'Protocol': 'hls',
+                                        'VideoCodec': 'h264', 'AudioCodec': 'aac'}]}
+    info = compat_json(client.post(f"/Items/{item['Id']}/PlaybackInfo", headers=headers, timeout=30,
+                                  json={'UserId': user, 'DeviceProfile': profile}))
+    source, = info['MediaSources']
+    master = source['DirectStreamUrl']
+    check(source['StreamUrl'] == str(client.base_url).rstrip('/') + master, 'Unexpected HLS origin')
+    event = {'ItemId': item['Id'], 'PlaySessionId': info['PlaySessionId']}
+    prefix = f"/Videos/{item['Id']}/hls/{info['PlaySessionId']}/"
+    match = re.fullmatch(re.escape(prefix) + r'([a-f0-9]{32})/master\.m3u8', urlsplit(master).path)
+    check(match and master.startswith(prefix), 'Unsafe master URL')
+    ticket, = parse_qs(urlsplit(master).query)['api_key']
+    check(ticket != login['AccessToken'], 'Unscoped stream credential')
+    package = hls_root / match[1]
+    check(package.resolve(strict=True) == package and package.is_dir() and not package.stat().st_mode & 0o077,
+          'Unsafe package')
+    check(client.post('/Sessions/Playing', headers=headers, json={**event, 'PositionTicks': 1234}).status_code
+          == 204, 'Compatibility start failed')
+    return headers, event, master, package, ticket
+
+def playback(client, headers, event, master, package, ticket, user):
+    check(compat_json(client.get('/Users/Me', headers=headers))['Id'] == user, 'Compatibility user drift')
+    session, = compat_json(client.get('/Sessions', headers=headers))
+    item = session['NowPlayingItem']
+    check(session['PlaySessionId'] == event['PlaySessionId'] and session['UserId'] == user
+          and item['Id'] == event['ItemId'] and session['PlayState']['PositionTicks'] == 1234
+          and item['UserData'] == {},
+          'Stale compatibility playback')
+    url = master
+    prefix = f"/Videos/{event['ItemId']}/hls/{event['PlaySessionId']}/{package.name}/"
+    hashes = []
+    for pattern in (r'master\.m3u8', r'\d{2,4}p/index\.m3u8', r'\d{2,4}p/segment_\d{5}\.ts'):
+        parts = urlsplit(url)
+        check(url.startswith(prefix) and re.fullmatch(re.escape(prefix) + pattern, parts.path)
+              and parse_qs(parts.query) == {'api_key': [ticket], 'PlaySessionId': [event['PlaySessionId']]},
+              'Unexpected HLS reference')
+        response = client.get(url)
+        check(response.status_code == 200 and response.content, 'HLS fetch failed')
+        hashes.append(hashlib.sha256(response.content).digest())
+        if parts.path.endswith('.ts'):
+            check(response.content.startswith(b'G') and len(response.content) % 188 == 0
+                  and response.content == (package / parts.path[len(prefix):]).read_bytes(), 'Invalid segment')
+        else:
+            check(response.text.startswith('#EXTM3U'), 'Invalid playlist')
+            url = next(line for line in response.text.splitlines() if line and not line.startswith('#'))
+    return hashes
+
+def invalid_access(client, event, master):
+    bad = secrets.token_urlsafe(32)
+    headers = {'X-Emby-Token': bad}
+    check(client.get('/Users/Me', headers=headers).status_code == 401
+          and client.get('/Sessions', headers=headers).status_code == 401
+          and client.post('/Sessions/Playing/Stopped', headers=headers, json=event).status_code == 401
+          and client.get(urlsplit(master).path, params={'api_key': bad,
+                     'PlaySessionId': event['PlaySessionId']}).status_code == 401,
+          'Invalid compatibility credential accepted')
+
+def audit_compat(path):
+    # Install only in the stopped, disposable compatibility store. Rust never opens it.
+    with closing(sqlite3.connect(path.as_uri() + '?mode=rw', uri=True)) as db:
+        db.execute('CREATE TABLE rehearsal_events(action TEXT)')
+        for table in ('compat_sessions', 'compat_session_hls', 'compat_tokens', 'compat_stream_tickets'):
+            for action in ('INSERT', 'UPDATE', 'DELETE'):
+                db.execute(f'''CREATE TRIGGER record_{table}_{action} AFTER {action} ON {table}
+                               BEGIN INSERT INTO rehearsal_events VALUES ('{table}:{action}'); END''')
+
+def inspect_compat(path, state, user, *, stopped=False):
+    headers, event, _, package, ticket = state
+    token_hash, ticket_hash = [hashlib.sha256(s.encode()).hexdigest() for s in (headers['X-Emby-Token'], ticket)]
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+        check(db.execute('PRAGMA integrity_check').fetchall() == [('ok',)] and
+              not db.execute('PRAGMA foreign_key_check').fetchall(), 'Compatibility integrity failure')
+        def rows(sql):
+            return db.execute(sql).fetchall()
+        identity = (token_hash, user, event['ItemId'])
+        check(rows('SELECT token_hash,user_id,revoked_at FROM compat_tokens') == [(token_hash, user, None)]
+              and rows('SELECT ticket_hash,token_hash,user_id,item_id,revoked_at FROM compat_stream_tickets')
+              == [(ticket_hash, *identity, None)], 'Credential drift')
+        check(rows('SELECT session_id,token_hash,user_id,item_id,position_ticks,state FROM compat_sessions')
+              == [(event['PlaySessionId'], *identity, 1234, 'stopped' if stopped else 'playing')]
+              and rows('SELECT play_session_id,hls_session_id FROM compat_session_hls')
+              == ([] if stopped else [(event['PlaySessionId'], package.name)]), 'Session drift')
+        check(rows('SELECT action FROM rehearsal_events ORDER BY rowid') ==
+              ([('compat_sessions:UPDATE',), ('compat_session_hls:DELETE',)] if stopped else []),
+              'Unexpected compatibility mutation history')
+        return logical_digest(db)
 
 
 def refusal(command, env, *, rust):
@@ -132,13 +241,21 @@ def run_case(helper, *, committed):
         base.validate_isolated_directory(root)
         port = base._free_loopback_port()
         origin = f'http://127.0.0.1:{port}'
-        base._run_service(['setup', '--host', '127.0.0.1', '--port', str(port)], root=root, timeout=20)
+        base._run_service(['setup', '--host', '127.0.0.1', '--port', str(port), '--jellyfin-compat'],
+                          root=root, timeout=20)
         settings = base._read_private_env(root / 'media.env')
         index = root / 'state/media-index.sqlite'
+        compat = root / 'state/jellyfin-compat.sqlite'
+        hls_root = root / 'hls'
         check(settings['OZMA_MEDIA_INDEX_PATH'] == str(index)
               and json.loads(settings['OZMA_MEDIA_SOURCE_ROOTS']) == [str(root / 'media')]
               and settings['OZMA_API_HOST'] == '127.0.0.1' and int(settings['OZMA_API_PORT']) == port
-              and not any(k.startswith('OZMA_JELLYFIN_') for k in settings), 'Unsafe setup')
+              and settings['OZMA_MEDIA_HLS_ROOT'] == str(hls_root)
+              and settings['OZMA_JELLYFIN_COMPAT_DB'] == str(compat)
+              and settings['OZMA_JELLYFIN_COMPAT'] == '1'
+              and {k for k in settings if k.startswith('OZMA_JELLYFIN_')} <= {
+                  'OZMA_JELLYFIN_COMPAT', 'OZMA_JELLYFIN_COMPAT_DB', 'OZMA_JELLYFIN_COMPAT_SERVER_NAME'},
+              'Unsafe setup')
         credentials = (settings['OZMA_MEDIA_SERVICE_LOGIN_USERNAME'],
                        settings['OZMA_MEDIA_SERVICE_LOGIN_PASSWORD'])
         clip = root / 'media' / f'Synthetic {nonce}.mp4'
@@ -157,6 +274,9 @@ def run_case(helper, *, committed):
             seed = body(base._save_progress(client, token, offer, 500, 3000))['progress']
             original = progress(item, timestamp=seed['updated_at'])
             exact(seed, original)
+            state = prepare(client, credentials, user, hls_root)
+            headers, event, master, package, _ = state
+            assets = playback(client, *state, user)
             stat = base._require_private_file(index, 'index')
             marker = dict(disposable_cross_owner_v1=nonce, device=stat.st_dev, inode=stat.st_ino,
                           digest=digest, item=item, updated_at=seed['updated_at'],
@@ -171,12 +291,16 @@ def run_case(helper, *, committed):
             fixture_refusal(rust, env)
         finally:
             marker_path.chmod(0o600)
-        before = inspect(index, original, clean_seed=True)
+        base._require_private_file(compat, 'compatibility database')
+        audit_compat(compat)
+        snapshot = inspect_compat(compat, state, user)
+        before = inspect(index, original, clean_seed=True, package=package)
         rust_turn(rust, python, env, committed=committed)
         if not committed:
             expected = original
-        after = inspect(index, expected)
-        check((before != after) == committed, 'Unexpected committed index changes')
+        after = inspect(index, expected, package=package)
+        check(before[0] == after[0] and (before != after) == committed, 'Unexpected committed index changes')
+        check(inspect_compat(compat, state, user) == snapshot, 'Compatibility transfer drift')
         with owner(python, env, origin) as (last, client):
             token, recovered = base._login(client, *credentials)
             check(user == recovered, 'Identity changed')
@@ -185,10 +309,27 @@ def run_case(helper, *, committed):
                 return body(base._get_progress(client, token, work, edition))['progress']
 
             reads = loaded_reads(fetch, expected)
+            invalid_access(client, event, master)
+            check(playback(client, *state, user) == assets, 'HLS content changed')
+            check(inspect_compat(compat, state, user) == snapshot and
+                  inspect(index, expected, package=package) == after, 'Successor read mutation')
+            if committed:
+                shutil.rmtree(package)
+                check(client.get(master).status_code == 404, 'Missing package served')
+            check(client.post('/Sessions/Playing/Stopped', headers=headers, json=event).status_code == 204,
+                  'Session cleanup failed')
+            check(not list(hls_root.iterdir()) and client.get(master).status_code in (401, 404)
+                  and compat_json(client.get('/Sessions', headers=headers)) == []
+                  and compat_json(client.get('/Users/Me', headers=headers))['Id'] == user,
+                  'Stale playback after cleanup')
+            exact(fetch(), expected)
             check(last.poll() is None, 'Successor exited early')
-        inspect(index, expected)
+        inspect_compat(compat, state, user, stopped=True)
+        check(inspect(index, expected, package=package, stopped=True)[1] == after[1], 'Cleanup index drift')
     return dict(rust_contender_refused=True, python_contender_refused=True,
                 rust_commits=int(before != after), rust_sigkill=True,
+                compat_user_recovered=True, existing_hls_recovered=True, invalid_credentials_denied=True,
+                missing_package_checked=committed, hls_cleaned=True, duplicate_compat_mutations=False,
                 successor_gets=reads, position_ms=expected['position_ms'], sqlite_integrity=True)
 
 

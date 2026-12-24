@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! MEDIA-JF-STREAM-CRED: observe what reaches an ABI 1.6 worker after controller dispatch.
 
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -150,14 +152,16 @@ fn signed_probe(order: &Value) -> (ManifestDocument, ManifestVerifier) {
     (doc, verifier)
 }
 
-#[tokio::test]
-async fn m0_stream_credentials_reach_worker_through_controller_router() {
-    let fixture: Value = serde_json::from_str(include_str!(
+fn credential_cases() -> Value {
+    serde_json::from_str::<Value>(include_str!(
         "../../docs/media-migration/m0/fixtures/rust-wire-parity.json"
     ))
-    .unwrap();
-    let cases = &fixture["credential_context"];
-    let (doc, verifier) = signed_probe(&cases["source_order"]);
+    .unwrap()["credential_context"]
+        .take()
+}
+
+async fn probe_router(worker: Arc<dyn Capability>, dir: &std::path::Path) -> axum::Router {
+    let (doc, verifier) = signed_probe(&credential_cases()["source_order"]);
     let mut config = HostConfig::new(ozma_controller::legacy::core_descriptor());
     // The controller descriptor currently offers 1.5. Opt in only on this isolated Host.
     config.core.contract.minor = 6;
@@ -167,12 +171,18 @@ async fn m0_stream_credentials_reach_worker_through_controller_router() {
     .unwrap();
     let host = Host::new(config, verifier, Arc::new(NoCoreService));
     let ticket = host.admit(&doc).unwrap();
-    let recorder = Arc::new(Recorder::default());
-    host.attach_in_process_at(&ticket, recorder.clone(), 6);
+    host.attach_in_process_at(&ticket, worker, 6);
     host.activate(&ticket).await.unwrap();
     assert_eq!(host.negotiated_minor("probe", ticket.generation), Some(6));
+    controller(host, ticket.manifest.clone(), dir)
+}
+
+#[tokio::test]
+async fn m0_stream_credentials_reach_worker_through_controller_router() {
+    let cases = credential_cases();
+    let recorder = Arc::new(Recorder::default());
     let dir = tempfile::tempdir().unwrap();
-    let router = controller(host, ticket.manifest.clone(), dir.path());
+    let router = probe_router(recorder.clone(), dir.path()).await;
     let vectors = cases["vectors"].as_array().unwrap();
     assert_eq!(vectors.len(), 12);
     for case in vectors {
@@ -244,4 +254,145 @@ async fn m0_stream_credentials_reach_worker_through_controller_router() {
             "{id}"
         );
     }
+}
+
+#[derive(serde::Deserialize)]
+struct Reply {
+    status: u16,
+    headers: std::collections::BTreeMap<String, String>,
+    body: Vec<u8>,
+}
+
+#[derive(serde::Deserialize)]
+struct LiveCase {
+    label: String,
+    uri: String,
+    headers: std::collections::BTreeMap<String, String>,
+    status: u16,
+    direct: Reply,
+}
+
+struct Python {
+    child: Child,
+    output: BufReader<ChildStdout>,
+}
+
+impl Python {
+    fn start(dir: &std::path::Path) -> Self {
+        let python = std::env::var_os("PYTHON").unwrap_or_else(|| "python3".into());
+        let mut child = Command::new(python)
+            .args([
+                "-IB",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/fixtures/media_credential_edge.py"
+                ),
+            ])
+            .current_dir(dir)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", dir)
+            .env("TMPDIR", dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("start Python from the Media Intent environment");
+        let output = BufReader::new(child.stdout.take().unwrap());
+        Self { child, output }
+    }
+
+    fn read<T: serde::de::DeserializeOwned>(&mut self) -> T {
+        let mut line = String::new();
+        self.output.read_line(&mut line).unwrap();
+        // Never include a protocol line or deserializer diagnostics in panic output.
+        serde_json::from_str(&line)
+            .ok()
+            .expect("Python compatibility probe failed")
+    }
+}
+
+impl Drop for Python {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct CompatibilityWorker(Mutex<Python>);
+
+#[async_trait]
+impl Capability for CompatibilityWorker {
+    async fn http(&self, request: HttpRequest, _: Cx) -> Result<HttpResponse, HandlerError> {
+        let mut python = self.0.lock().unwrap();
+        let input = python.child.stdin.as_mut().unwrap();
+        let envelope = json!({"route": request.route, "path": request.path, "query": request.query,
+                              "headers": request.headers, "context": request.context});
+        writeln!(input, "{envelope}").unwrap();
+        let reply: Reply = python.read();
+        let mut response = HttpResponse::new(reply.status, reply.body);
+        response.headers.extend(reply.headers);
+        Ok(response)
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Media Intent Python dependencies"]
+async fn live_jellyfin_stream_credentials_through_controller_edge() {
+    let dir = tempfile::tempdir().unwrap();
+    let python_dir = tempfile::tempdir().unwrap();
+    let worker = Arc::new(CompatibilityWorker(Mutex::new(Python::start(
+        python_dir.path(),
+    ))));
+    let router = probe_router(worker.clone(), dir.path()).await;
+    let mut count = 0;
+    loop {
+        let case: Option<LiveCase> = worker.0.lock().unwrap().read();
+        let Some(case) = case else { break };
+        let label = case.label;
+        assert_eq!(case.direct.status, case.status, "direct {label}");
+        let mut request = Request::get(case.uri).extension(ConnectInfo(ConnInfo {
+            peer: "127.0.0.1:12345".parse().unwrap(),
+            local: None,
+        }));
+        for (name, value) in case.headers {
+            request = request.header(name, value);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), case.direct.status, "{label}");
+        for name in ["content-range", "accept-ranges", "content-length", "etag"] {
+            let actual = response.headers().get(name).map(|h| h.to_str().unwrap());
+            assert!(
+                actual == case.direct.headers.get(name).map(String::as_str),
+                "{label}: {name}"
+            );
+        }
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert!(body.as_ref() == case.direct.body, "{label}: body");
+        match case.status {
+            206 => {
+                assert!(body.as_ref() == b"56789a", "{label}");
+                assert!(
+                    case.direct.headers["content-range"] == "bytes 5-10/16",
+                    "{label}"
+                );
+            }
+            200 => assert!(body.as_ref() == b"0123456789abcdef", "{label}"),
+            416 => assert!(
+                case.direct.headers["content-range"] == "bytes */16",
+                "{label}"
+            ),
+            401 | 403 => (),
+            _ => panic!("unexpected status for {label}"),
+        }
+        count += 1;
+    }
+    assert_eq!(count, 2 * 19);
+    assert!(worker.0.lock().unwrap().child.wait().unwrap().success());
 }

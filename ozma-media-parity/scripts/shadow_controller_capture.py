@@ -1664,6 +1664,61 @@ def qualify_playback_registry() -> None:
                                    (good, replacement.session_id))
             assert sys.stdin.readline().strip() == "done"
 
+def qualify_continue_index() -> None:
+    from contextlib import closing
+    from dataclasses import replace
+
+    with tempfile.TemporaryDirectory(prefix="ozma-shadow-continue-") as temp:
+        root = Path(temp)
+        now = datetime.now(timezone.utc)
+        harness = ControllerHarness(
+            root, root / "progress.sqlite", IdentityKeyPair.from_seed(SEED), "continue",
+        )
+        index = harness.index
+        offers = _seed_active_catalog(index, now)
+        # Two editions of A tie, and two authorized offers refer to the same edition.
+        alternate = replace(offers["a"], offer_id="offer:fixture:alternate")
+        assert index.put_delivery_offer(alternate)
+        index.put_offer_grant(_grant(alternate, now=now, grant_id="grant:fixture:alternate"))
+        extras = [("fx-a-cut", "1001")] + [
+            (f"tail-{i:02}", str(2000 + i)) for i in reversed(range(20))
+        ]
+        index.sync(PROVIDER, SCOPE, [_item(key, key, tmdb) for key, tmdb in extras],
+                   cursor="extra", completed=True, checked_at=now)
+        for key, tmdb in extras:
+            offer = _offer(key, tmdb, observed_at=now)
+            assert index.put_delivery_offer(offer)
+            index.put_offer_grant(_grant(offer, now=now))
+            at = now - timedelta(minutes=3 if key == "fx-a-cut" else 10)
+            index.save_playback_progress(SCOPE, offer.work_id, offer.edition_id, 1234, 10000, at=at)
+        work, edition = _work_edition("fx-a", "1001")
+        index.save_playback_progress(OTHER_SCOPE, work, edition, 8888, 10000, at=now)
+        with closing(sqlite3.connect(harness.db_path)) as writer:
+            assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            snapshot = collect_snapshot(harness, now, include_sessions=False)
+            snapshot["progress"] = []
+            print(json.dumps([temp, snapshot]), flush=True)
+            for action in ("initial", "wrong-user", "save", "pending", "commit", "malformed"):
+                if action == "save":
+                    index.save_playback_progress(SCOPE, work, edition, 6000, 12000)
+                elif action == "pending":
+                    writer.execute("BEGIN IMMEDIATE")
+                    assert writer.execute(
+                        "UPDATE media_playback_progress SET watched=1,position_ms=duration_ms "
+                        "WHERE principal_scope=? AND work_id=?", (SCOPE, work),
+                    ).rowcount == 2
+                elif action == "commit":
+                    writer.commit()
+                elif action == "malformed":
+                    writer.execute("ALTER TABLE media_playback_progress RENAME COLUMN watched TO broken")
+                obs = harness.observe(
+                    action, "GET", "/api/v1/media/continue-watching",
+                    auth=harness.auth(user_id=OTHER_USER_ID if action == "wrong-user" else USER_ID),
+                    params=[("principal_scope", OTHER_SCOPE), ("limit", "1"), ("db_path", "missing.sqlite")],
+                )
+                print(json.dumps(obs), flush=True)
+                assert sys.stdin.readline() == "done\n"
+
 def qualify_progress_index() -> None:
     """Keep one synthetic WAL index alive across the Unix worker's reads."""
     from contextlib import closing
@@ -1708,6 +1763,7 @@ def qualify_progress_index() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--continue-index", action="store_true")
     parser.add_argument("--progress-index", action="store_true")
     parser.add_argument("--playback-registry", action="store_true")
     parser.add_argument("--output", type=Path, help="write fixture JSON to this path")
@@ -1717,6 +1773,11 @@ def main() -> int:
         help="read one disposable reference-read JSON spec from stdin",
     )
     args = parser.parse_args()
+    if args.continue_index:
+        if args.output or args.reference_read or args.progress_index or args.playback_registry:
+            parser.error("--continue-index must be used alone")
+        qualify_continue_index()
+        return 0
     if args.playback_registry:
         if args.output or args.reference_read or args.progress_index:
             parser.error("--playback-registry must be used alone")

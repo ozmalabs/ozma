@@ -102,7 +102,15 @@ impl Capability for ShadowUnixWorker {
         }
         let auth = auth_from_context(&request.context);
         let projected = match request.route.as_str() {
-            "media.shadow.continue-watching" => project_continue_watching(&self.snapshot, &auth),
+            "media.shadow.continue-watching" => {
+                #[cfg(unix)]
+                if let Some(index) = &self.index {
+                    return Ok(projected_response(
+                        index.project_continue_watching(&self.snapshot, &auth),
+                    ));
+                }
+                project_continue_watching(&self.snapshot, &auth)
+            }
             "media.shadow.playback" => {
                 #[cfg(unix)]
                 if let Some(db) = &self.playback {
