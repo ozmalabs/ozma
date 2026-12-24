@@ -1,5 +1,9 @@
 # Controller integration for Ozma Mesh Vault
 
+The [standalone controller policy workspace](../mesh-vault-policy/README.md)
+now exercises V5/V7 metadata decisions with two synthetic nodes. It has no
+production routes. See the [companion implementation and phase gates](https://github.com/ozmalabs/ozmaos/tree/research/ozma-mesh-vault-v1/mesh-vault).
+
 Proposed companion to the [shared implementation design](https://github.com/ozmalabs/ozmaos/tree/research/ozma-mesh-vault-v1/docs/mesh-vault).
 The controller can host an explicitly provisioned native vault authority and
 distribute policy. It must not gain ambient access to personal credentials.

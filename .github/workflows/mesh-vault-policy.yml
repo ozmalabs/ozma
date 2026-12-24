@@ -1,0 +1,21 @@
+name: Mesh Vault policy simulation
+on:
+  push:
+    paths: ['mesh-vault-policy/**', '.github/workflows/mesh-vault-policy.yml']
+  pull_request:
+    paths: ['mesh-vault-policy/**', '.github/workflows/mesh-vault-policy.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: mesh-vault-policy
+        run: |
+          cargo fmt --all --check
+          cargo clippy --offline --locked --all-targets -- -D warnings
+          cargo test --offline --locked
