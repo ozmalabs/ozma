@@ -8,7 +8,9 @@ copy of the I5 vectors is kept.
 
 ## Pinned SDK I2 verifier (MIT)
 
-Source: local git checkout `ozma-sdk-coherence`, branch `main`.
+Source: local git checkout `ozma-sdk-coherence`. The capture branch was
+`main`; verification requires the pinned commit object and accepts detached
+HEAD without requiring a `main` branch.
 
 | Field | Value |
 |---|---|
@@ -30,9 +32,22 @@ git -C ../../ozma-sdk-coherence show \
   > qualification/sdk/interface_intent.rs
 ```
 
-No SDK file is edited. `tests/verify_provenance.py` verifies the pinned
-SHA-256 and, when the SDK checkout is reachable, compares the copy with git
-`main` and the pinned commit.
+No SDK file is edited. `tests/verify_provenance.py` always verifies every
+pinned SHA-256 digest (SDK copy, license, parent media declarations/schemas and
+the authoritative I5 vectors) and the SDK copy's Git blob ID with
+`git hash-object --no-filters`, even offline with no SDK checkout available. It
+also verifies that no duplicate local I5 vector fixture exists and that
+`src/lib.rs` embeds the authoritative `docs/` file directly.
+
+When `OZMA_SDK_COHERENCE` is explicitly set, that path must be a valid Git
+checkout containing the pinned commit; the pinned blob ID is checked and
+`git show <commit>:rust/ozma-interaction/src/interface_intent.rs` must be
+byte-identical to the local copy. Missing, empty, invalid or mismatched
+explicit checkouts fail closed. When the environment variable is absent, an
+existing sibling checkout `../ozma-sdk-coherence` next to the parent repository
+is auto-detected and verified the same way; when no sibling exists, the
+offline checks still pass. Detached HEAD checkouts are supported and no `main`
+branch is required.
 
 ## Pinned media declarations and schemas (parent crate)
 

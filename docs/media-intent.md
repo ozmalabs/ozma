@@ -159,11 +159,19 @@ synthetic. These are local checks, not an installed household deployment.
 | `scripts/qualify_media_intent.py` | Chromium used the production API and the real WASM exports. Removing the status surface refused Play while Stop remained usable. Direct playback, visible pause/seek/play, asynchronous HLS with alternate audio and burned-in subtitles, restart and Continue Watching succeeded. A three-second test ticket renewed during playback. An injected renewal denial stopped playback and closed the lease. |
 | `ozma-media-native/tests/real_controller.rs` | Headless mpv played direct and HLS content through the real controller. A second CLI process recovered saved progress. |
 | `tests/unit/test_ozma_media_service.py` | The isolated service authenticated a named user, served ranges and packaged HLS. A separate browser check loaded the scanned catalog and WASM through the service. |
-| `make media-parity-test` | 29 capability, 38 parity and 19 intent qualification tests passed with the external SDK and revision 9 vectors enabled. M0 source fixtures reproduced. This check does not verify generated capability copies. |
+| `make media-parity-test` | 29 capability, 38 parity and 19 intent qualification tests passed with the external SDK and revision 9 vectors enabled. The expanded intent qualification suite subsequently passed all 23 tests, including detached and offline provenance checks. M0 source fixtures reproduced. This check does not verify generated capability copies. |
 
 To repeat the external checks, point `OZMA_SDK_COHERENCE` and `OZMA_B5_SDK`
 at the revision 9 SDK checkout and `OZMA_CAPABILITY_VECTORS` at its
 `conformance/golden` directory before running `make media-parity-test`.
+The media workflow uses SDK revision `fb2e7736a0c18bae45ece475f659e311d4c66aa0`
+for the reference vectors. Its Git object database must also contain the I2
+source revision. For a shallow checkout, fetch it without changing HEAD:
+
+```sh
+git -C "$OZMA_SDK_COHERENCE" fetch --no-tags --depth=1 origin ac4f7cd7e59e2b2618de3bbd8f42f87f1bab5144
+```
+
 Without those inputs some external comparisons can return early.
 
 The [additional operations](media-migration/playback-inventory.md) are outside

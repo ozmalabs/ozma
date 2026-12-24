@@ -156,6 +156,10 @@ jobs:
         run: |
           uv pip install --system pytest pytest-timeout pytest-asyncio sqlalchemy fonttools cryptography jsonschema
           uv pip install --system -r controller/requirements.txt 2>/dev/null || true
+      - name: Install media service and rollback test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Run legacy Python tests
         run: |
           python -m pytest tests/ --timeout 30 -v -p no:cacheprovider \

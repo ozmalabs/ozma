@@ -16,7 +16,7 @@ Node.js.
 
 | Input | Pin |
 |---|---|
-| SDK verifier | `ozma-sdk-coherence` branch `main`, commit `ac4f7cd7e59e2b2618de3bbd8f42f87f1bab5144` |
+| SDK verifier | `ozma-sdk-coherence` commit `ac4f7cd7e59e2b2618de3bbd8f42f87f1bab5144` (captured on `main`; verification accepts detached HEAD and does not require `main`) |
 | SDK path | `rust/ozma-interaction/src/interface_intent.rs`, git blob `72226f07e7bf1b7bdb32393dd481de8127b452bc` |
 | SDK source SHA-256 | `93009c1484eaaac9c541c220691d8c0738b0e4e9c193038c0e0c3acfc74f7b63` |
 | License | MIT, Copyright (c) 2026 Ozma Labs Pty Ltd (`sdk/LICENSE-MIT`, SHA-256 `ced3c8d4e041ca3920abb09d692d804f4ed7cd3cb6dd3bf8f21e5409c093f7b8`) |
@@ -29,8 +29,14 @@ Node.js.
 The SDK file is a byte-for-byte copy (`sdk/interface_intent.rs`) compiled as a
 module without edits; its MIT SPDX header and `LICENSE-MIT` are retained.
 `tests/provenance.rs` runs `tests/verify_provenance.py`, which checks every
-digest, verifies the SDK copy equals `git show <pin>:rust/...`, confirms the
-SDK git blob ID, and confirms there is no duplicate local I5 vector file.
+digest and the SDK copy's Git blob ID (`git hash-object --no-filters`), confirms
+there is no duplicate local I5 vector file, and always verifies the I5 inputs
+even offline. For an explicit `OZMA_SDK_COHERENCE=<checkout>` it requires a
+checkout containing the pinned commit and compares `git show <pin>:rust/...`
+byte-for-byte; missing/invalid explicit paths fail closed. Without the
+environment variable it auto-detects an existing sibling
+`ozma-sdk-coherence` checkout; without one, offline verification still passes.
+Detached HEAD checkouts are supported and `main` is not required.
 
 ## Layout
 
@@ -184,8 +190,11 @@ cd ozma-media-intent/qualification
 cargo test --locked --offline
 ```
 
-Observed: 19 integration tests passed (plus doc tests): `adapter_native` 12,
-`owner_vectors` 5, `provenance` 1, `wasm_exec` 1. `wasm_exec` rebuilds the
+Observed: 23 integration tests passed (plus doc tests): `adapter_native` 12,
+`owner_vectors` 5, `provenance` 5, `wasm_exec` 1. The provenance tests cover
+the local checkout/auto-detected sibling, offline operation with no SDK
+checkout, fail-closed missing/empty/non-git explicit paths, and a detached
+checkout with no `main` branch. `wasm_exec` rebuilds the
 release `wasm32-unknown-unknown` module into `target/wasm-test-build` and
 Node runs the embedded authoritative 13-case owner corpus and adapter trace
 with no WASM imports; WASM output asserts the pinned SDK commit/blob/digests

@@ -97,6 +97,17 @@ jobs:
       - name: Checkout public sdk submodule
         run: git submodule update --init --recursive sdk
 
+      - name: Check out SDK reference vectors
+        uses: actions/checkout@v4
+        with:
+          repository: ozmalabs/ozma-sdk
+          ref: fb2e7736a0c18bae45ece475f659e311d4c66aa0
+          path: sdk-reference
+          persist-credentials: false
+
+      - name: Fetch the pinned I2 verifier object for provenance checks
+        run: git -C sdk-reference fetch --no-tags --depth=1 origin ac4f7cd7e59e2b2618de3bbd8f42f87f1bab5144
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -140,6 +151,9 @@ jobs:
         run: cargo test --locked --manifest-path ozma-media-intent/Cargo.toml
 
       - name: Exercise the negotiated media wire and Python reference traces
+        env:
+          OZMA_SDK_COHERENCE: ${{ github.workspace }}/sdk-reference
+          OZMA_CAPABILITY_VECTORS: ${{ github.workspace }}/sdk-reference/conformance/golden
         run: |
           cargo test --locked -p ozma-capability --test client_negotiation --test forward_r8 --test abi16 --test vectors_r9 --test python_stdlib_wire
           cargo test --locked --manifest-path ozma-media-parity/Cargo.toml
