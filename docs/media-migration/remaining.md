@@ -178,14 +178,18 @@ flowchart LR
    the cookie and continues accepting a valid controller JWT. The production
    Host permits only native content-ticket cookies. Without the experiment,
    synchronous HLS POST creates a 240p FFmpeg package (201) and reuses it
-   after replacement (200). Drain reaps the encoder. A durable reservation
+   after replacement (200) when requested indices match the stored selection.
+   Drain reaps the encoder. A durable reservation
    lets a replacement remove the verified uncommitted package after SIGKILL
    or reuse a committed session without replaying the POST. Files left by a
    kill during encoding before reservation remain outside this check.
    `Prefer: respond-async` returns 202 and a status URL; polling a ready job
    returns 200. The worker deduplicates jobs within one generation and rejects
    excess work with 429. Published-session DELETE follows Python; pending-job
-   DELETE is a fixture-only extension. Remaining work includes track selection,
+   DELETE is a fixture-only extension. Synchronous and asynchronous requests
+   select English or French audio and optional Spanish text burn-in. Omitted
+   and null audio share an async job but miss a ready row storing index 1,
+   matching Python. Remaining work includes more rendition layouts,
    idle senders without a pending frame, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.

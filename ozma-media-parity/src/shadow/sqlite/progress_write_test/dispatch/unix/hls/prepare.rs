@@ -13,6 +13,8 @@ use tokio::{
 pub(in super::super) mod jobs;
 mod publication;
 mod tests;
+mod tracks;
+use tracks::Selection;
 pub(in super::super) fn recover(worker: &Writer, cx: &Cx) -> Result<(), u16> {
     if worker.root.join("private/hls-preparation").is_file() {
         fence(worker, cx)?;
@@ -37,7 +39,15 @@ pub(super) fn valid_id(id: &str) -> bool {
 
 pub(super) fn pins(root: &Path, session: &str) -> Option<Value> {
     let db = stores::read(&root.join("index/native.sqlite")).ok()?;
-    let raw:String=db.query_row("SELECT pins FROM fixture_hls_pins JOIN media_hls_sessions USING(session_id) WHERE session_id=? AND state='ready' AND principal_scope=? AND offer_id=?",params![session,SCOPE,OFFER],|r|r.get(0)).ok()?;
+    let raw: String = db
+        .query_row(
+            "SELECT pins FROM fixture_hls_pins JOIN media_hls_sessions USING(session_id)
+        WHERE session_id=? AND state='ready' AND principal_scope=? AND offer_id=?
+        AND selected_audio=audio_stream_index AND selected_subtitle IS subtitle_stream_index",
+            params![session, SCOPE, OFFER],
+            |r| r.get(0),
+        )
+        .ok()?;
     serde_json::from_str(&raw).ok()
 }
 
@@ -81,7 +91,7 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
                 .trim()
                 .eq_ignore_ascii_case("respond-async")
         });
-    let mut explicit_audio = false;
+    let mut selection = Selection::default();
     use ozma_capability::capability::Body as Input;
     match request.body {
         Input::Empty => (),
@@ -92,21 +102,15 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
             else {
                 return error(422);
             };
-            if !options.iter().all(|(k, v)| match k.as_str() {
-                "audio_stream_index" => v.is_null() || v.as_u64() == Some(1),
-                "subtitle_stream_index" => v.is_null(),
-                _ => false,
-            }) {
+            let Some(parsed) = Selection::parse(&options) else {
                 return error(422);
-            }
-            explicit_audio = options
-                .get("audio_stream_index")
-                .is_some_and(|v| !v.is_null());
+            };
+            selection = parsed;
         }
         _ => return error(422),
     }
     if asynchronous {
-        return jobs::submit(worker, cx, explicit_audio).await;
+        return jobs::submit(worker, cx, selection).await;
     }
     let Ok(slot) = worker.preparing.clone().try_lock_owned() else {
         return error(409);
@@ -120,9 +124,15 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
     let (mut tx, rx) = oneshot::channel();
     let owner = worker.clone();
     worker.streams.spawn(move |stop| async move {
-        let result = prepare(&owner, &cx, stop, Consumer::Request(&mut tx)).await;
+        let result = prepare(&owner, &cx, stop, Consumer::Request(&mut tx), selection).await;
         drop(slot);
-        let _ = tx.send(result.unwrap_or_else(error));
+        let _ = tx.send(result.unwrap_or_else(|code| {
+            if code == 422 {
+                HttpResponse::json(422, &json!({"detail":selection.unavailable()}))
+            } else {
+                error(code)
+            }
+        }));
     });
     rx.await.unwrap_or_else(|_| error(503))
 }
@@ -200,11 +210,17 @@ fn source(tx: &Transaction, root: &Path) -> Result<(Source, Vec<u8>), u16> {
     ))
 }
 
-fn reply(status: u16, id: &str, expires: &str, revision: &str) -> HttpResponse {
+fn reply(
+    status: u16,
+    id: &str,
+    expires: &str,
+    revision: &str,
+    selection: Selection,
+) -> HttpResponse {
     HttpResponse::json(
         status,
         &json!({"session_id":id,"master_url":format!("{HLS}{id}/master.m3u8"),"expires_at":expires,"source_revision":revision,
-        "audio_stream_index":1,"audio_language":null,"subtitle_stream_index":null,"subtitle_language":null,"subtitle_kind":null,
+        "audio_stream_index":selection.audio(),"audio_language":selection.language(),"subtitle_stream_index":selection.subtitle,"subtitle_language":selection.subtitle.map(|_|"spa"),"subtitle_kind":selection.subtitle.map(|_|"text"),
         "variants":[{"name":"240p","height":240,"video_bitrate":400000,"audio_bitrate":64000,"playlist_url":format!("{HLS}{id}/240p/index.m3u8"),"segment_count":1}]}),
     )
 }
@@ -323,6 +339,7 @@ async fn prepare(
     cx: &Cx,
     mut stop: watch::Receiver<bool>,
     mut consumer: Consumer<'_>,
+    selection: Selection,
 ) -> Result<HttpResponse, u16> {
     let job = match consumer {
         Consumer::Job(job) => Some(job),
@@ -338,14 +355,23 @@ async fn prepare(
         if job.is_some_and(|j| !j.matches(&src)) {
             return Err(404);
         }
+        if selection.unavailable().is_some() {
+            return Err(422);
+        }
+        // MediaIndex looks up the nullable request, but publishes the
+        // resolved stream. Several default encodes can therefore match 1.
         let ready = tx
             .query_row(
                 "SELECT session_id,expires_at,total_bytes,pins FROM media_hls_sessions
              JOIN fixture_hls_pins USING(session_id)
              WHERE principal_scope=? AND offer_id=? AND grant_id=? AND offer_payload=?
-               AND source_sha256=? AND source_revision=? AND audio_stream_index=1
-               AND subtitle_stream_index IS NULL AND state='ready'",
-                params![SCOPE, OFFER, src.grant, src.payload, src.hash, src.revision],
+               AND selected_audio=audio_stream_index AND selected_subtitle IS subtitle_stream_index
+               AND source_sha256=? AND source_revision=? AND audio_stream_index IS ? AND audio_language=?
+               AND subtitle_stream_index IS ? AND subtitle_language IS ? AND subtitle_kind IS ? AND state='ready'
+               AND expires_at > ? ORDER BY created_at DESC,session_id DESC LIMIT 1",
+                params![SCOPE, OFFER, src.grant, src.payload, src.hash, src.revision,
+                    selection.audio,selection.language(),selection.subtitle,selection.subtitle.map(|_|"spa"),
+                    selection.subtitle.map(|_|"text"),Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros,false)],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -369,7 +395,7 @@ async fn prepare(
             authorize(root, &id)
                 .map_err(|_| 503u16)?
                 .map_err(|_| 404u16)?;
-            return Ok(reply(200, &id, &expires, &src.revision));
+            return Ok(reply(200, &id, &expires, &src.revision, selection));
         }
         (src, file)
     };
@@ -413,7 +439,13 @@ async fn prepare(
             "-map",
             "0:v:0",
             "-map",
-            "0:1",
+            if selection.audio() == 1 { "0:1" } else { "0:2" },
+            "-vf",
+            if selection.subtitle.is_some() {
+                "subtitles=filename=caption-source.mp4:si=0"
+            } else {
+                "null"
+            },
             "-threads",
             "1",
             "-c:v",
@@ -452,6 +484,19 @@ async fn prepare(
             Ok(())
         });
     }
+    // libass opens its input separately. Only the verified private snapshot
+    // is visible under this fixed relative name; remove it before inspection.
+    let caption_source = variant.join("caption-source.mp4");
+    if selection.subtitle.is_some() {
+        use std::os::unix::fs::OpenOptionsExt;
+        File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&caption_source)
+            .and_then(|mut f| f.write_all(&file))
+            .map_err(|_| 503u16)?;
+    }
     let mut child = command.spawn().map_err(|_| 503u16)?;
     let pid = child.id().ok_or(503u16)?;
     let result = tokio::select! {
@@ -463,6 +508,7 @@ async fn prepare(
             gate(root,RUNNING,&id,pid).await?;
             child.stdin.take().ok_or(503u16)?.write_all(&file).await.map_err(|_|503u16)?;
             if !child.wait().await.map_err(|_|503u16)?.success(){return Err(503);}
+            if selection.subtitle.is_some(){fs::remove_file(&caption_source).map_err(|_|503u16)?;}
             gate(root,STAGED,&id,pid).await
         }=>result,
     };
@@ -502,18 +548,22 @@ async fn prepare(
                 |r| r.get(0),
             )
             .map_err(|_| 503u16)?;
-        if count >= 2 || dest.exists() {
+        // One unrelated package is required by the four-store health check.
+        // Leave room for two live selections of this synthetic offer.
+        if count >= 3 || dest.exists() {
             return Err(409);
         }
         tx.execute("INSERT INTO media_hls_sessions(
         session_id,principal_scope,offer_id,grant_id,offer_payload,package_root,
-        source_sha256,source_revision,state,reserved_bytes,total_bytes,created_at,expires_at,audio_stream_index)
-        VALUES (?,?,?,?,?,?,?,?,'ready',?,?,?,?,1)",
+        source_sha256,source_revision,state,reserved_bytes,total_bytes,created_at,expires_at,audio_stream_index,
+        audio_language,subtitle_stream_index,subtitle_language,subtitle_kind)
+        VALUES (?,?,?,?,?,?,?,?,'ready',?,?,?,?,?,?,?,?,?)",
         params![id,SCOPE,OFFER,current.grant,current.payload,dest.to_str(),current.hash,current.revision,
-                MAX,total,now.to_rfc3339(),expires]).map_err(|_|503u16)?;
+                MAX,total,now.to_rfc3339(),expires,selection.audio(),selection.language(),selection.subtitle,
+                selection.subtitle.map(|_|"spa"),selection.subtitle.map(|_|"text")]).map_err(|_|503u16)?;
         tx.execute(
-            "INSERT INTO fixture_hls_pins VALUES(?,?)",
-            params![id, pins.to_string()],
+            "INSERT INTO fixture_hls_pins VALUES(?,?,?,?)",
+            params![id, pins.to_string(), selection.audio(), selection.subtitle],
         )
         .map_err(|_| 503u16)?;
         fence(worker, cx)?;
@@ -535,7 +585,7 @@ async fn prepare(
             *state = jobs::Phase::Published;
         }
         publication::checkpoint(root, publication::COMMITTED, &id)?;
-        Ok(reply(201, &id, &expires, &current.revision))
+        Ok(reply(201, &id, &expires, &current.revision, selection))
     };
     let result = publish();
     if result.is_err() {

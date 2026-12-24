@@ -13,26 +13,52 @@ assert root.stat().st_mode & 0o077 == 0
 os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[8]))
 from controller.media_index import MediaIndex
-from controller.media_hls import inspect_published_hls_vod
+from controller.media_hls import inspect_published_hls_vod, hls_subtitle_burn_in_support
+from controller.routing.probe import probe_local_file
 from controller.media_hls_jobs import hls_session_payload
 
 scope = 'viewer:fixture-user-1'
 if len(sys.argv) == 2:
-    session = MediaIndex(root / 'index/native.sqlite').get_hls_session(sys.argv[1], scope)
+    index = MediaIndex(root / 'index/native.sqlite')
+    if sys.argv[1] == 'lookup':
+        offer, grant = index.authorize_delivery_offer(scope, 'offer:fixture:fx-zero')
+        def lookup(options):
+            match = index.find_reusable_hls_session(
+                scope, offer.offer_id, grant.grant_id,
+                options.get('audio_stream_index'), options.get('subtitle_stream_index'))
+            return match.session_id if match else None
+        print(json.dumps([lookup(options) for options in (
+            {}, {'audio_stream_index': None}, {'audio_stream_index': 1},
+            {'audio_stream_index': 2}, {'audio_stream_index': 1, 'subtitle_stream_index': 3})]))
+        sys.exit()
+    session = index.get_hls_session(sys.argv[1], scope)
     variants = inspect_published_hls_vod(session.package_root, expected_total_bytes=session.total_bytes)
     print(json.dumps(hls_session_payload(session, variants)))
     sys.exit()
 
 source = root / 'compat/source/prepare.mp4'
+captions = root / 'private/fixture.srt'
+captions.write_text('1\n00:00:00,400 --> 00:00:01,600\nOZMA TRACK THREE\n\n')
 subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
-                'testsrc2=size=320x240:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440',
+                'color=black:size=320x240:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440',
+                '-f', 'lavfi', '-i', 'sine=frequency=880', '-i', str(captions),
+                '-map', '0:v:0', '-map', '1:a:0', '-map', '2:a:0', '-map', '3:s:0',
+                '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=fra',
+                '-metadata:s:s:0', 'language=spa', '-c:s', 'mov_text',
+                '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
                 '-t', '2', '-threads', '1', '-c:v', 'libx264', '-preset', 'ultrafast',
                 '-c:a', 'aac', '-movflags', '+faststart', str(source)], check=True, timeout=15)
 assert 0 < source.stat().st_size <= 1024**2
+probe = probe_local_file(source)
+assert [(t.stream_index, t.language) for t in probe.audio_tracks] == [(1, 'eng'), (2, 'fra')]
+subtitle, = probe.subtitle_tracks
+assert (subtitle.stream_index, subtitle.language, subtitle.kind) == (3, 'spa', 'text')
+assert hls_subtitle_burn_in_support(probe.video, subtitle) == (True, None)
 with sqlite3.connect('file:index/native.sqlite?mode=rw', uri=True) as db:
     # Keep the inspected A package; retire the two invalid session fixtures.
     db.execute('DELETE FROM media_hls_sessions WHERE session_id IN (?,?)', ('b'*32, 'c'*32))
-    db.execute('CREATE TABLE fixture_hls_pins(session_id TEXT PRIMARY KEY, pins TEXT NOT NULL)')
+    db.execute('''CREATE TABLE fixture_hls_pins(session_id TEXT PRIMARY KEY, pins TEXT NOT NULL,
+                  selected_audio INTEGER NOT NULL, selected_subtitle INTEGER)''')
     db.execute('''CREATE TABLE fixture_hls_reservation(
         slot INTEGER PRIMARY KEY CHECK(slot=1), session_id TEXT UNIQUE NOT NULL,
         generation INTEGER NOT NULL, seal TEXT NOT NULL)''')

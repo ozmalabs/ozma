@@ -221,7 +221,10 @@ async fn exercise() {
     );
     second.retire(false).await;
     let mut third = Generation::start(&root, 3).await;
-    assert_eq!(post_to(&third, Some(&write), "{}", 200).await, ready);
+    assert_eq!(
+        post_to(&third, Some(&write), r#"{"audio_stream_index":1}"#, 200).await,
+        ready
+    );
     assert_eq!(
         fs::metadata(root.join("hls").join(id)).unwrap().ino(),
         inode

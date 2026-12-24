@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
 use tokio::net::TcpStream;
+mod selection;
 
 async fn send_request(
     worker: &Generation,
@@ -133,7 +134,10 @@ async fn lost_async_hls_replies_are_not_replayed() {
     assert_eq!(request(&third, "GET", &url, &read, "").await.0, 404);
     play(&third, &read, &id, 200).await;
     assert_eq!(fs::read(&attempts).unwrap(), b"PDP");
-    let fresh = submit(&third, &write).await;
+    let (status, accepted) =
+        request(&third, "POST", POST, &write, r#"{"audio_stream_index":1}"#).await;
+    assert_eq!(status, 202);
+    let fresh = accepted["status_url"].as_str().unwrap().to_owned();
     assert_ne!(url, fresh);
     let (status, ready) = finish(&third, &fresh, &read).await;
     assert_eq!(status, 200);

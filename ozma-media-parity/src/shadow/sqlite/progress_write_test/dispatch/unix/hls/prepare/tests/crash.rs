@@ -148,7 +148,7 @@ async fn exercise_crash() {
     let master = format!("{HLS}{ready}/master.m3u8");
     assert_eq!(exchange(&third.router, &master, None, "").await.0, 401);
     assert_eq!(fs::read(&attempts).unwrap(), b"PP");
-    let reuse = post_to(&third, Some(&write), "{}", 200).await;
+    let reuse = post_to(&third, Some(&write), r#"{"audio_stream_index":1}"#, 200).await;
     assert_eq!(reuse["session_id"], ready);
     assert_eq!(
         reuse,

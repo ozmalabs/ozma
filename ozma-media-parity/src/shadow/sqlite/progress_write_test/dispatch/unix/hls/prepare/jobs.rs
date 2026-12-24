@@ -34,7 +34,7 @@ impl Queue {
 struct Key {
     grant: String,
     fingerprint: String,
-    explicit_audio: bool,
+    selection: Selection,
 }
 
 pub(super) enum Phase {
@@ -76,6 +76,7 @@ impl Job {
             let live = value["session_id"]
                 .as_str()
                 .filter(|s| valid_id(s))
+                .filter(|s| self.key.selection.live(root, s))
                 .and_then(|id| authorize(root, id).ok()?.ok());
             if !live.is_some_and(|b| {
                 b.grant == self.key.grant
@@ -89,7 +90,7 @@ impl Job {
     }
 }
 
-fn key(worker: &Writer, cx: &Cx, explicit_audio: bool) -> Result<Key, u16> {
+fn key(worker: &Writer, cx: &Cx, selection: Selection) -> Result<Key, u16> {
     fence(worker, cx)?;
     let mut db = stores::read(&worker.root.join("index/native.sqlite")).map_err(|_| 503u16)?;
     let tx = db.transaction().map_err(|_| 503u16)?;
@@ -103,7 +104,7 @@ fn key(worker: &Writer, cx: &Cx, explicit_audio: bool) -> Result<Key, u16> {
     Ok(Key {
         grant: grant.grant_id.clone(),
         fingerprint: offer.offer_fingerprint.clone(),
-        explicit_audio,
+        selection,
     })
 }
 
@@ -117,14 +118,14 @@ fn accepted(id: &str) -> HttpResponse {
         .header("cache-control", "no-store")
 }
 
-pub(super) async fn submit(worker: &Writer, cx: Cx, explicit: bool) -> HttpResponse {
+pub(super) async fn submit(worker: &Writer, cx: Cx, selection: Selection) -> HttpResponse {
     if let Ok(mut log) = fs::OpenOptions::new()
         .append(true)
         .open(worker.root.join(ATTEMPTS))
     {
         log.write_all(b"P").unwrap();
     }
-    let response = admit(worker, cx, explicit);
+    let response = admit(worker, cx, selection);
     if response.status == 202 && worker.root.join(ACCEPTED).exists() {
         let id = response
             .headers
@@ -144,8 +145,8 @@ pub(super) async fn submit(worker: &Writer, cx: Cx, explicit: bool) -> HttpRespo
     response
 }
 
-fn admit(worker: &Writer, cx: Cx, explicit: bool) -> HttpResponse {
-    let key = match key(worker, &cx, explicit) {
+fn admit(worker: &Writer, cx: Cx, selection: Selection) -> HttpResponse {
+    let key = match key(worker, &cx, selection) {
         Ok(k) => k,
         Err(code) => return error(code),
     };
@@ -180,7 +181,7 @@ fn admit(worker: &Writer, cx: Cx, explicit: bool) -> HttpResponse {
     jobs.insert(id.clone(), job.clone());
     let owner = worker.clone();
     let started = worker.streams.spawn(move |stop| async move {
-        let result = prepare(&owner, &cx, stop, Consumer::Job(&job)).await;
+        let result = prepare(&owner, &cx, stop, Consumer::Job(&job), selection).await;
         let mut phase = job.phase.lock().unwrap();
         *phase = if matches!(*phase, Phase::Cancelling) {
             Phase::Failed(503, CANCELLED)
@@ -194,6 +195,7 @@ fn admit(worker: &Writer, cx: Cx, explicit: bool) -> HttpResponse {
                     Phase::Failed(409, "HLS session capacity or authorization is unavailable")
                 }
                 Err(404) => Phase::Failed(404, "HLS playback grant is no longer active"),
+                Err(422) => Phase::Failed(422, selection.unavailable().unwrap_or(FAILED)),
                 _ => Phase::Failed(503, FAILED),
             }
         };
@@ -280,7 +282,7 @@ pub(in super::super::super) async fn dispatch(
     let Some(job) = worker.jobs.current().get(id).cloned() else {
         return missing();
     };
-    match key(worker, cx, job.key.explicit_audio) {
+    match key(worker, cx, job.key.selection) {
         Ok(current) if current == job.key => (),
         Err(503) => return detail(503, "HLS preparation authorization is unavailable"),
         _ => return detail(404, "HLS playback grant is no longer active"),

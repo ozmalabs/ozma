@@ -454,7 +454,7 @@ for `offer:fixture:fx-zero`. It uses a controller JWT and needs no ticket
 authority. The private Python fixture generates a two-second MP4 with video
 and audio, records the content and path hashes in the disposable offer and
 leaves package creation to the worker. The worker accepts empty options or
-the source's audio stream 1 with no subtitles. It rejects malformed options,
+explicit audio and subtitle indices. It rejects malformed options,
 caller-supplied paths and unsupported selections. The request body limit is
 1 KiB. Async jobs, arbitrary tracks and additional ladders are outside this
 synchronous test.
@@ -498,8 +498,8 @@ synchronous path remains available. Both use the same bounded FFmpeg work,
 lease checks, source verification, publication reservation and ready reuse.
 The job table retains no request, cookie or bearer. It is local to one
 generation, with one bound viewer, one synthetic offer and fixed storage
-roots. The exact grant, offer fingerprint and explicit versus default audio
-selection distinguish submissions. Pending and live ready matches reuse the
+roots. The exact grant, offer fingerprint and requested audio and subtitle
+indices distinguish submissions. Pending and live ready matches reuse the
 same job ID. The test limits admission to one active preparation shared with
 synchronous POST and four retained jobs, with 30-minute expiry checked on
 access. The 15-second encoder limit is shorter than the job lifetime.
@@ -530,7 +530,50 @@ cancellation and before a ready status reply. Both interrupted requests return
 504 under the A4 profile. Dispatch counters check for automatic effect replay.
 Shutdown joins the encoder and clears job state. Old status URLs return 404
 after replacement, while a committed session is immediately playable with
-the original viewer JWT. A new job can reuse that same session.
+the original viewer JWT. A new job explicitly requesting stream 1 can reuse
+that same session.
+
+## HLS track selection (`231608675`)
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib selected_hls_tracks_across_replacement
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib nullable_ready_lookup_matches_python_across_replacement
+```
+
+The disposable MP4 contains black SDR video (global stream 0), English
+440 Hz audio (1), French 880 Hz audio (2) and Spanish `mov_text` (3).
+The controller's `probe_local_file` checks the inventory and
+`hls_subtitle_burn_in_support` must permit the cue on this source. The
+worker maps the chosen audio by global index. For subtitle 3 it uses
+subtitle ordinal 0 in FFmpeg's `subtitles` filter, with a private copy of
+the verified bytes removed before package inspection. No caller supplies
+a filter, filename or stream specifier.
+
+Both POST modes accept only `audio_stream_index` and `subtitle_stream_index`,
+each absent, null or an integer from 0 through 100000. Malformed options
+return 422 immediately. A valid integer naming an unavailable or wrong-kind
+stream produces the controller's track-specific 422 during preparation:
+directly for synchronous POST, or on the failed job after async acceptance.
+The async key keeps omitted/null audio distinct from explicit stream 1.
+The worker passes the nullable requested indices to SQLite, matching Python's
+`MediaIndex.find_reusable_hls_session`. Omitted and null audio both look up
+SQL NULL. Encoding resolves default audio to stream 1 and stores 1, so a new
+default request misses that row. Explicit stream 1 can reuse it. When several
+rows match, the newest live session wins, with descending session ID as the
+tie-breaker. The test compares Python's actual lookup on the fixture database
+with TCP results before and after worker replacement. In the same generation,
+omitted and null requests still share a live async job without another SQLite
+reuse lookup. The fixture allows two prepared packages alongside the unrelated
+health-check package.
+
+The test compares session JSON with Python's inspected payload. It decodes
+authenticated segment GETs to PCM and counts positive zero crossings over
+one second. Grayscale frames must show bright glyphs during the timed cue
+only when subtitles were selected. Distinct audio and subtitle selections
+retain separate jobs and packages. Both versions of the French track remain
+playable and reusable after replacement. A foreign viewer receives 403;
+editing session indices without changing the published pins denies GET.
+This covers the fixed synthetic inventory and text burn-in only.
 
 ## HLS publication recovery after SIGKILL (`68f719b05`)
 
