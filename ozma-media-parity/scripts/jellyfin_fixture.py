@@ -35,6 +35,16 @@ def mutations(root, pipe):
     binding = (viewer.id, item, 'offer', 'grant')
     ticket = runtime.issue_stream_ticket(login, *binding)
     session = runtime.create_playback_session(login, *binding)
+    if sys.argv[1:] == ['crash-seed']:
+        second = runtime.issue_stream_ticket(login, *binding)
+        another = runtime.create_playback_session(login, *binding)
+        stale = runtime.issue_stream_ticket(login, *binding)
+        unrelated = runtime.issue_stream_ticket(foreign, other.id, item, 'offer', 'grant')
+        assert runtime.revoke_stream_ticket(stale)
+        send(run=run, viewer=viewer.id, other=other.id, item=item, login=login,
+             tickets=[ticket, second], foreign=foreign, unrelated=unrelated,
+             sessions=[session, another], stale=stale)
+        return
     send(run=run, viewer=viewer.id, other=other.id, item=item, login=login,
          ticket=ticket, foreign=foreign, session=session)
 
@@ -71,13 +81,87 @@ def mutations(root, pipe):
     send(revoked=True)
 
 
+def crash_readback(root, pipe):
+    """First SQLite opener after SIGKILL. Never issue or retry a credential."""
+    import sqlite3
+    import time
+    from jellyfin_compat import JellyfinCompatibilityRuntime
+    from users import UserManager
+
+    seed = json.loads(sys.stdin.readline())
+    login, viewer, item = seed['login'], seed['viewer'], seed['item']
+    committed = seed['after']
+    revoked = committed and seed['operation'] == 'revoke'
+    issued = committed and seed['operation'] == 'issue'
+    db = root / 'compat.sqlite'
+
+    def digest(value):
+        return hashlib.sha256(value.encode()).hexdigest()
+
+    def snapshot():
+        with sqlite3.connect(db) as conn:
+            assert conn.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+            assert conn.execute('SELECT * FROM ozma_parity_authenticated_fixture').fetchall() == [
+                (seed['run'], viewer)]
+            return tuple(conn.execute(f'SELECT * FROM {table} ORDER BY 1').fetchall()
+                         for table in ('compat_tokens', 'compat_stream_tickets', 'compat_sessions'))
+
+    before = snapshot()
+    tokens, tickets, sessions = before
+    assert len(tokens) == 2
+    parent = digest(login)
+    [stamp] = [row[3] for row in tokens if row[:2] == (parent, viewer)]
+    assert (stamp is not None) == revoked
+    assert {row[0] for row in sessions} == set(seed['sessions'])
+    with sqlite3.connect(db) as conn:
+        states = conn.execute('SELECT token_hash,user_id,state,updated_at,stopped_at FROM compat_sessions').fetchall()
+    for token_hash, user_id, state, updated, stopped in states:
+        assert (token_hash, user_id) == (parent, viewer)
+        if revoked:
+            assert state == 'stopped' and stopped == updated == stamp
+        else:
+            assert state == 'created' and stopped is None
+
+    # A successful issue clears a revoked row and inserts exactly one fresh
+    # hash. A precommit death must preserve the stale row and insert nothing.
+    rows = {row[0]: row for row in tickets if row[1] == parent}
+    assert len(tickets) == len(rows) + 1
+    known = {digest(value) for value in seed['tickets']}
+    if revoked:
+        assert not rows
+    elif issued:
+        assert known <= rows.keys() and digest(seed['stale']) not in rows
+        [fresh] = rows.keys() - known
+        assert len(fresh) == 64 and bytes.fromhex(fresh).hex() == fresh
+        assert rows[fresh][1:6] == (parent, viewer, item, 'offer', 'grant')
+        assert rows[fresh][6] > int(time.time()) and rows[fresh][7] is None
+    else:
+        assert rows.keys() == known | {digest(seed['stale'])}
+        assert rows[digest(seed['stale'])][7] is not None
+
+    runtime = JellyfinCompatibilityRuntime(user_manager=UserManager(root / 'users.json'), database_path=db)
+    user = runtime.authorize(login)
+    assert (user is None) if revoked else (user.id == viewer)
+    for value in seed['tickets']:
+        binding = runtime.authorize_stream_ticket(value, item)
+        assert (binding is None) if revoked else runtime.stream_ticket_is_active(binding, item)
+    assert runtime.authorize(seed['foreign']).id == seed['other']
+    assert runtime.authorize_stream_ticket(seed['unrelated'], item)['user_id'] == seed['other']
+    assert snapshot() == before
+    # Only an opaque state fingerprint crosses the private pipe. A second
+    # restart must give the same fingerprint, including the lost ticket hash.
+    print(digest(repr(before)), file=pipe, flush=True)
+
+
 def capture(pipe):
     root = Path.cwd()
-    assert not any(root.iterdir())
     repo = Path(__file__).resolve().parents[2]
     sys.path[:0] = [str(repo), str(repo / 'controller'),
                     str(repo / 'ozma-controller/tests/fixtures')]
-    if sys.argv[1:] == ['mutations']:
+    if sys.argv[1:] == ['crash-readback']:
+        return crash_readback(root, pipe)
+    assert not any(root.iterdir())
+    if sys.argv[1:] in (['mutations'], ['crash-seed']):
         return mutations(root, pipe)
     from fastapi.testclient import TestClient
     from media_credential_edge import setup

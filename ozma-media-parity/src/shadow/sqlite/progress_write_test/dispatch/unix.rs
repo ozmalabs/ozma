@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Real Unix transport, private storage grants and a lost POST response.
+mod direct;
 mod hls;
 mod playback;
 mod stores;
@@ -120,6 +121,7 @@ fn evidence(root: &Path) -> StorageEvidence {
 
 #[derive(Clone)]
 struct Writer {
+    direct: std::sync::OnceLock<crate::jellyfin::DirectStream>,
     streams: hls::Streams,
     registry: std::sync::OnceLock<crate::playback_writer::Writer>,
     root: PathBuf,
@@ -179,11 +181,17 @@ impl Capability for Writer {
                 .reopen(&mut db.open(), boot.trim())
                 .map_err(|_| denied())?;
             self.registry.set(registry).map_err(|_| denied())?;
+            let stream = crate::jellyfin::DirectStream::open(&self.root.join("compat"))
+                .map_err(|_| denied())?;
+            self.direct.set(stream).map_err(|_| denied())?;
         }
         Ok(None)
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
+        if DIRECT.contains(&request.route.as_str()) {
+            return Ok(direct::dispatch(self, request, &cx));
+        }
         if self.verified(&cx).is_err() {
             return Ok(HttpResponse::json(
                 503,
@@ -237,6 +245,7 @@ async fn worker() {
     let generation = generation.parse().unwrap();
     let manifest = Arc::new(signed(true).0.manifest);
     let writer = Arc::new(Writer {
+        direct: std::sync::OnceLock::new(),
         streams: hls::Streams::default(),
         registry: std::sync::OnceLock::new(),
         root: env::current_dir().unwrap(),
@@ -416,6 +425,10 @@ impl Generation {
     }
 
     async fn activate(root: &Path, generation: u64) -> Option<Self> {
+        Self::with_profile(root, generation, ErrorProfile::Legacy).await
+    }
+
+    async fn with_profile(root: &Path, generation: u64, profile: ErrorProfile) -> Option<Self> {
         let (doc, verifier) = signed(true);
         let start = if generation == 1 {
             StorageStart::Provision
@@ -426,6 +439,10 @@ impl Generation {
         let mut config = HostConfig::new(legacy::media_abi16_descriptor());
         config.connect_timeout = LIMIT;
         config.stream_window = 2;
+        config.route_policy = ozma_capability::set::RoutePolicy::from_value(&json!({
+            "unauthenticated":{"probe":{}},"credential_routes":{"probe":DIRECT}
+        }))
+        .unwrap();
         config.leases = Arc::new(DurableStorageLeases::new(
             table.clone(),
             evidence(root),
@@ -479,6 +496,7 @@ impl Generation {
             ticket.manifest.clone(),
             root,
             Implementation::RustProcess,
+            profile,
         );
         let router = Loopback::start(router).await;
         if generation == 2 {

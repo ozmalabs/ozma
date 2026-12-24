@@ -1,5 +1,7 @@
 #![cfg(unix)]
 
+#[path = "jellyfin/crash.rs"]
+mod crash;
 #[path = "jellyfin/loopback.rs"]
 mod loopback;
 #[path = "jellyfin/mutations.rs"]

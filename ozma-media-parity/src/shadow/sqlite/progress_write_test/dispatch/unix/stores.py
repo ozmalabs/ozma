@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 """Populate only the test's newly created, private four-store workspace."""
 import hashlib
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[7]))
 from controller.jellyfin_compat import JellyfinCompatibilityRuntime
 from controller.media_hls import inspect_published_hls_vod
+from controller.delivery_offers import DeliveryOffer, OfferEvidence, OfferEvidenceKind, OfferGrant, OfferReadiness
+from controller.media_index import MediaIndex, ProviderMediaItem
 
 root = Path.cwd()
 assert root.stat().st_mode & 0o077 == 0
@@ -19,6 +22,36 @@ os.umask(0o077)
 compat = JellyfinCompatibilityRuntime(user_manager=None, database_path=root / 'compat/compat.sqlite')
 item = compat.compat_item_id('alice', 'local', 'jellyfin', 'screen')
 assert compat.resolve_compat_item_id('alice', 'local', item) == ('jellyfin', 'screen')
+
+# DirectStream uses fixed relative names. SQLite resolves the catalog alias to
+# the same index file (including its journal); there is no second catalog copy.
+base = root / 'compat'
+(base / 'catalog.sqlite').symlink_to(root / 'index/native.sqlite')
+(base / 'source').mkdir(mode=0o700)
+source = base / 'source/sample.mp4'
+source.write_bytes(b'0123456789abcdef')
+scope = 'viewer:direct'
+compat.compat_item_id('alice', scope, 'jellyfin', 'movie')
+index = MediaIndex(root / 'index/native.sqlite')
+index.sync('jellyfin', scope, [ProviderMediaItem(
+    'jellyfin', 'movie', scope, 'Sample', 'movie', 'rev', {}, provider_ids={'tmdb': '123'},
+)], completed=True, cursor='direct')
+identity = index.get_catalog_item(scope, 'jellyfin', 'movie')['media_identity']
+now = datetime.now(timezone.utc)
+evidence = OfferEvidence(
+    kind=OfferEvidenceKind.destination_readback, source_revision='rev', observed_at=now,
+    reference='local-sample', provider_item_id='movie', width=640, height=360, video_codec='h264',
+    content_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+    destination_path_sha256=hashlib.sha256(os.fsencode(source)).hexdigest(),
+)
+assert index.put_delivery_offer(DeliveryOffer(
+    offer_id='direct', work_id=identity['work_id'], edition_id=identity['edition_id'],
+    rendition_id='source', provider='jellyfin', provider_item_id='movie', principal_scope=scope,
+    source_revision='rev', readiness=OfferReadiness.ready, observed_at=now,
+    width=640, height=360, video_codec='h264', verified_readiness_evidence=evidence,
+))
+index.put_offer_grant(OfferGrant(grant_id='direct-grant', offer_id='direct', principal_scope=scope,
+                                 permissions=frozenset({'playback.read'})))
 
 # Replace the fixture's deleted temporary path with a real private VOD package.
 session = 'a' * 32

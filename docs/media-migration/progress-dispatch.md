@@ -1,4 +1,4 @@
-# Authenticated progress, playback and HLS dispatch
+# Authenticated progress, playback, HLS and Jellyfin dispatch
 
 Run from `ozma-media-parity` on Linux with the controller Python environment
 and FFmpeg with `libx264` on `PATH`:
@@ -103,6 +103,39 @@ or delete packages. Playback operations verify the grants before entering the re
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## Jellyfin direct streams
+
+Run `cargo test --locked --offline --lib direct_stream_aliases` to exercise
+`GET /Videos/{item_id}/stream` and `GET /emby/Videos/{item_id}/stream`.
+The signed Unix probe copies both credential routes from the media manifest.
+The Host permits credential forwarding only for those two routes. This test
+uses the controller split router's A4 error profile: the legacy profile applies
+a controller JWT check before dispatch. Jellyfin authentication belongs to the
+worker. The other tests continue to use the legacy profile.
+
+The parent uses `FixtureWriter` on the marked private compatibility SQLite
+database to issue synthetic Alice and Bob logins and tickets. The worker
+receives credentials through the ABI 1.6 context in manifest order: query
+`api_key`, `X-Emby-Token`, then `Authorization: MediaBrowser`. It checks that
+the first credential matches the ordered list and that the raw query, login
+headers, cookie and spoofed carrier are absent. The client checks responses
+for leaked credentials. Each request uses one TCP connection and no retries.
+A private dispatch log contains only an alias byte and a credential-source
+mask per attempt, including denials; retired routes must add no entry.
+
+`DirectStream::get` reads the leased compatibility mapping and verifies the
+catalog item, evidence, grant and source digest. Its fixed `catalog.sqlite`
+fixture path is a private symlink to the leased `index/native.sqlite`. The
+worker checks the resolved target and all four grants before and after each
+read. Both aliases return 206 with exactly `56789a` for `bytes=5-10` on the
+16-byte sample. The test covers invalid-ticket fallback, foreign tickets and
+logins, a revoked pinned grant, ticket and login revocation, a stale compatibility
+epoch, same-size source replacement and access after generation retirement.
+
+This case exercises a buffered synthetic range, not long-running Jellyfin
+delivery. The worker exposes no credential issuance, login or mutation route.
+No external Jellyfin server or production registration is involved.
+
 ## Authenticated HLS delivery
 
 `leased_hls_delivery_across_retirement` copies the media manifest's read-scoped
@@ -148,8 +181,7 @@ the private socket and a truncated TCP response, followed by a 503 on the old
 generation.
 
 The fixture caps segments at 1 MiB. Range requests, arbitrary packages and
-source provenance remain outside this test. The compatibility stream routes
-and production registration are unchanged.
+source provenance remain outside this test. Production registration is unchanged.
 
 ## Playback owner sessions across the same handoff
 

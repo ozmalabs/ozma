@@ -113,8 +113,10 @@ flowchart LR
    and Chromium cue checks. The Unix worker streams HLS segments in 16 KiB
    blocks and joins producers during retirement. A TCP disconnect can still
    leave the Host acknowledging discarded frames. Separate credential tests
-   cover Python/Rust issuance, revocation and concurrent ticket limits. The
-   Unix worker still needs compatibility delivery and mutations, full offer
+   cover Python/Rust issuance, revocation, concurrent ticket limits and eight
+   WAL/DELETE crash cases. Both Jellyfin aliases serve authenticated ranges
+   across Unix worker replacement under the A4 profile. The worker still
+   needs compatibility mutations, long-running direct streams, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

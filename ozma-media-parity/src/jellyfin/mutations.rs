@@ -38,6 +38,7 @@ pub struct FixtureWriter {
     db: Connection,
     run: String,
     viewer: String,
+    boundary: Option<(bool, fn() -> !)>,
 }
 
 fn check(db: &Connection, run: &str, viewer: &str) -> Result<()> {
@@ -78,7 +79,15 @@ impl FixtureWriter {
             db,
             run: run.into(),
             viewer: viewer.into(),
+            boundary: None,
         })
+    }
+
+    /// Only the disposable SIGKILL child installs this non-returning barrier.
+    /// No global state, environment lookup or access to the mutation result.
+    #[doc(hidden)]
+    pub fn at_commit_for_test(&mut self, after: bool, stop: fn() -> !) {
+        self.boundary = Some((after, stop));
     }
 
     fn write<T>(&mut self, f: impl FnOnce(&Transaction<'_>, &str, i64) -> Result<T>) -> Result<T> {
@@ -91,7 +100,13 @@ impl FixtureWriter {
             .map_err(|_| Error::Invalid)?
             .as_secs() as i64;
         let result = f(&tx, &self.viewer, now)?;
+        if let Some((false, stop)) = self.boundary {
+            stop();
+        }
         tx.commit()?;
+        if let Some((true, stop)) = self.boundary {
+            stop();
+        }
         Ok(result)
     }
 

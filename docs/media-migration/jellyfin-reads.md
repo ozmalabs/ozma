@@ -43,6 +43,36 @@ slot. Exactly one succeeds and seven hit the per-viewer limit. Another race
 issues a ticket while revoking its login. Either order must leave no child
 ticket and no usable credential. Cross-runtime writes remain sequential.
 
+### SIGKILL at the commit boundary
+
+`cargo test --locked --offline --test jellyfin crash::sigkill` runs eight
+disposable cases, four each in WAL and DELETE journal modes. The parent
+checks the selected journal mode and starts the ignored `crash::writer_child`
+entry point explicitly in a separate process. Only that writer installs a
+barrier after all mutation SQL and immediately before `commit()`, or after
+successful commit and before the method returns. The barrier signals readiness
+over a pipe and cannot resume the transaction. The parent sends SIGKILL,
+reaps the child and verifies the termination signal. Secrets travel over
+private pipes; the barrier sends only a fixed marker. Child diagnostics are
+discarded. No credential is placed in arguments, environment or test output.
+
+Python opens SQLite first after the kill, checks integrity and all credential
+and session rows, then uses a fresh `JellyfinCompatibilityRuntime` to check
+authorization. Each case preserves an unrelated viewer's login and ticket.
+
+| Operation | Before commit | After commit, before reply |
+| --- | --- | --- |
+| Login revocation | Login and both active tickets usable, revoked ticket retained, both sessions unchanged | Login denied, all three child rows gone, both sessions stopped at the login revocation timestamp |
+| Ticket issuance | Revoked ticket retained, no new row | Revoked ticket cleaned up, exactly one new hash with the requested binding and a future expiry |
+
+The parent treats issuance without a reply as uncertain. It never retries or
+returns a replacement secret. The committed hash can occupy a slot until
+expiry or cleanup; its original bearer secret died with the child. Between
+two independent Python readbacks the parent reopens the Rust writer without
+issuing a command. The credential and session snapshots must remain identical.
+This checks process loss and restart with no automatic replay. It does not
+provide idempotency for an explicit second request or simulate power loss.
+
 ## Direct comparisons
 
 `scripts/jellyfin_fixture.py` imports the [ControllerEdge fixture](../../ozma-controller/tests/fixtures/media_credential_edge.py)

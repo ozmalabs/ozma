@@ -48,6 +48,10 @@ const EVENT: &str = "/api/v1/media/playback/event";
 const READ: &str = "/api/v1/media/playback";
 const HLS: &str = "/api/v1/media/hls/";
 const HLS_ROUTE: &str = "media.hls.session_id.asset_path.read";
+const DIRECT: [&str; 2] = [
+    "videos.item_id.stream.public",
+    "emby.videos.item_id.stream.public",
+];
 
 struct Progress {
     db: Arc<Scratch>,
@@ -143,6 +147,23 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
     assert_eq!(route["scope"], "write");
     let mut routes = vec![route.clone()];
     if process {
+        for id in DIRECT {
+            let route = media["manifest"]["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap();
+            assert_eq!(route["auth"], "none");
+            assert_eq!(
+                route["credential"]["sources"],
+                json!([
+                    {"in":"query","name":"api_key"}, {"in":"header","name":"x-emby-token"},
+                    {"in":"header","name":"authorization"}
+                ])
+            );
+            routes.push(route.clone());
+        }
         let hls = media["manifest"]["routes"]
             .as_array()
             .unwrap()
@@ -202,6 +223,7 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
         ticket.manifest.clone(),
         &progress.db.0,
         Implementation::RustInproc,
+        ErrorProfile::Legacy,
     )
 }
 
@@ -210,6 +232,7 @@ fn controller(
     manifest: Arc<Manifest>,
     dir: &Path,
     implementation: Implementation,
+    profile: ErrorProfile,
 ) -> (Router, CoreAuth) {
     let users = dir.join("users.json");
     fs::write(
@@ -254,7 +277,7 @@ fn controller(
             gates: Arc::new([("probe".to_owned(), gate)].into()),
             routes: Arc::new(RouteTable::new(vec![manifest], Arc::new(legacy))),
             auth: edge.auth.clone(),
-            profile: ErrorProfile::Legacy,
+            profile,
             cors: Default::default(),
         }),
         edge,
