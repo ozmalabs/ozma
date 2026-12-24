@@ -64,3 +64,5 @@ changed arithmetic, missing graph, simulated engine/library/ABI/addon identity
 mismatches and 31 unsupported calls including a coercion trap. Stats cover
 710 calls before the fault test. A test wrapper throws after one further real
 copy; the original error escapes and the counter advances exactly once.
+The compiled JS invocation count must stay unchanged across the fault, even
+if a replay would return normally and the original exception were rethrown.

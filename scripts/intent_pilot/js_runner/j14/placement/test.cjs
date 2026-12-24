@@ -28,10 +28,15 @@ function encode(n) {
   return bytes.toString('hex');
 }
 
+let jsInvocations = 0;
 // Only private, dense test vectors; snapshot before deciding. No object coercion.
 function plan(fixture, vectors, enabled = native, ids = identity) {
   const { source, graph } = fixture;
-  const js = Function(`"use strict";\n${source}\nreturn reply;`)();
+  const compiled = Function(`"use strict";\n${source}\nreturn reply;`)();
+  function js(...args) {
+    jsInvocations++;
+    return compiled(...args);
+  }
   const calls = vectors.map(args => [...args]);
   const input = calls.map(args => args.map(encode).join(',') + '\n').join('');
   const decisions = execFileSync(selector, [enabled === true ? 'opt-in' : 'off', graph,
@@ -123,7 +128,10 @@ if (native) {
   const real = addon;
   const fault = Error('after native');
   addon = { reply(...args) { real.reply(...args); throw fault; } };
+  const beforeFault = jsInvocations;
+  assert.ok(beforeFault >= batch.length); // All reference calls were observed.
   assert.throws(batch[0].run, e => e === fault);
+  assert.equal(jsInvocations, beforeFault, 'JS replay after native dispatch');
   assert.equal(JSON.parse(real.stats()).copy_calls, batch.length + 1);
 } else assert.equal(addon, undefined);
 console.log(JSON.stringify({ native, identity, source: sha(fixture.source), graph: fixture.graph,
