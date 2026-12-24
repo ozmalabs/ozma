@@ -16,6 +16,7 @@ From `ozma-media-parity` with the controller Python environment on `PATH`:
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync source_discovery_matches_python
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync discovery_pages_resume_after_restart
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
@@ -164,9 +165,40 @@ incorrect byte and a malformed range. A separate fault changes the catalog
 row's source revision during the range request while holding the generation
 constant. Publication must recheck the revision and issue no grant. A later
 scan succeeds against the new revision. The range verifies one remote byte;
-the full digest describes the local file. Coverage is limited to one movie
-and one rendition per viewer, with an end-of-page cursor. It does not cover
-multi-page discovery, general path mappings or production registration.
+the full digest describes the local file. This original test uses one movie
+and one rendition per viewer, with an end-of-page cursor.
+
+### Discovery pages and restart (`e3e2c68f5`)
+
+`discovery_pages_resume_after_restart_and_reject_stale_cursor` seeds five
+fresh movies per viewer in reverse ID order. Each movie has a distinct
+title, TMDB ID, item ID and private path. All five paths use copies of the
+same synthetic FFmpeg clip. A stale row sorts between the first two movies.
+Alice and Bob share the catalog IDs but have independent grants and cursors.
+
+The 13 calls compare the real Python runtime function and Rust against the
+same ordered loopback script. The peer expects one identity preflight per
+valid page, then the exact per-item reads. Limits 0 and 21 fail before any
+network request. Accepted limits include 1, 2, 3 and 20. The query filters
+fresh rows before taking `limit + 1`, resumes strictly after the saved ID,
+and saves the last scanned ID only when a further row exists. Both a short
+final page and an exact-size final page clear the ID. The next call starts
+at the beginning. A failed byte check still consumes a slot.
+
+The Python helper replaces its interpreter three times with `exec`, reopens
+the existing databases and checks the saved state. Rust reopens SQLite on
+each call and carries no in-memory cursor. The restart checks cover both
+viewers mid-scan and the boundaries of a catalog generation change. A source
+revision change prevents publication for that item. A generation change
+during the final range request leaves both per-item publications committed
+but rejects the page cursor update. The following call ignores the old
+generation's cursor and resumes at the first movie. Each call compares all
+offers, historical grants, active permissions, revisions and positions, and
+checks that off-page siblings and the other viewer remain unchanged.
+
+This qualification covers a single rendition per synthetic movie. It does
+not register a production source, exercise general path mappings or restart
+the four-store Unix worker.
 
 ## Catalog sync loopback transport
 

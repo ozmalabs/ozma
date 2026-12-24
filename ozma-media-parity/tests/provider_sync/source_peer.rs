@@ -21,6 +21,7 @@ pub enum Case {
     BadByte,
     BadRange,
     Revision,
+    Generation,
     WrongViewer,
 }
 use Case::*;
@@ -28,7 +29,7 @@ use Case::*;
 struct Script {
     root: PathBuf,
     viewer: Viewer,
-    case: Case,
+    requests: Vec<(usize, char, Case)>,
     count: usize,
     invalid: bool,
     first: u8,
@@ -48,11 +49,28 @@ impl Drop for Peer {
 
 impl Peer {
     pub async fn new(root: PathBuf, viewer: Viewer, case: Case) -> Self {
+        Self::page(root, viewer, &[('a', case)]).await
+    }
+    pub async fn page(root: PathBuf, viewer: Viewer, items: &[(char, Case)]) -> Self {
+        let mut requests = Vec::new();
+        if !items.is_empty() {
+            requests.push((0, 'a', Ready));
+        }
+        for &(key, case) in items {
+            let last = match case {
+                Outside | Link => 2,
+                WrongViewer => 3,
+                SwappedItem | SwappedFile => 7,
+                SwappedSource => 8,
+                _ => 9,
+            };
+            requests.extend((1..=last).map(|n| (n, key, case)));
+        }
         let file = fs::read(root.join("media/movie.mp4")).unwrap();
         let script = Arc::new(Mutex::new(Script {
             root,
             viewer,
-            case,
+            requests,
             count: 0,
             invalid: false,
             first: file[0],
@@ -72,30 +90,26 @@ impl Peer {
             !script.invalid,
             "unexpected source request or credential placement"
         );
-        assert_eq!(script.count, passes * script.length(), "{:?}", script.case);
+        assert_eq!(script.count, passes * script.requests.len());
     }
 }
 impl Script {
-    fn length(&self) -> usize {
-        match self.case {
-            Outside | Link => 3,
-            WrongViewer => 4,
-            SwappedItem | SwappedFile => 8,
-            SwappedSource => 9,
-            _ => 10,
-        }
-    }
     fn reply(&mut self, method: Method, uri: Uri, headers: HeaderMap) -> Response {
-        let n = self.count % self.length();
+        if self.count >= 2 * self.requests.len() {
+            self.invalid = true;
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        let (n, key, case) = self.requests[self.count % self.requests.len()];
+        let item = key.to_string().repeat(32);
         let name = self.viewer.name();
         let expected = match n {
             0 | 1 | 3 | 6 => "/Users/Me".into(),
-            2 => format!("/Items/{ITEM}?UserId={name}&Fields=Path"),
+            2 => format!("/Items/{item}?UserId={name}&Fields=Path"),
             4 | 7 => format!(
-                "/Items/{ITEM}?UserId={name}&Fields=Path%2CProviderIds%2CProductionYear%2CType"
+                "/Items/{item}?UserId={name}&Fields=Path%2CProviderIds%2CProductionYear%2CType"
             ),
-            5 | 8 => format!("/Items/{ITEM}/PlaybackInfo?UserId={name}"),
-            _ => format!("/Videos/{ITEM}/stream?UserId={name}&Static=true&MediaSourceId=source1"),
+            5 | 8 => format!("/Items/{item}/PlaybackInfo?UserId={name}"),
+            _ => format!("/Videos/{item}/stream?UserId={name}&Static=true&MediaSourceId=source1"),
         };
         let auth = format!(
             r#"MediaBrowser Client="Ozma", Device="Ozma Controller", DeviceId="ozma-controller", Version="1.0.0", Token="{}""#,
@@ -119,7 +133,7 @@ impl Script {
             self.invalid = true;
             return StatusCode::BAD_REQUEST.into_response();
         }
-        let database = if self.count < self.length() {
+        let database = if self.count < self.requests.len() {
             "reference.sqlite"
         } else {
             "sync.sqlite"
@@ -135,27 +149,28 @@ impl Script {
             // The first per-item request must already see the withdrawal.
             let live: usize = open()
                 .query_row(
-                    "SELECT count(*) FROM media_offer_grants
-                WHERE principal_scope=? AND revoked_at IS NULL",
-                    [self.viewer.scope()],
+                    "SELECT count(*) FROM media_offer_grants JOIN media_delivery_offers USING(principal_scope,offer_id)
+                WHERE principal_scope=? AND revoked_at IS NULL AND json_extract(payload,'$.provider_item_id')=?",
+                    [self.viewer.scope(),item.clone()],
                     |r| r.get(0),
                 )
                 .unwrap();
             self.invalid |= live != 0;
         }
         self.count += 1;
-        let path = self.root.join(match self.case {
-            Outside => "outside.mp4",
-            Link => "media/link.mp4",
-            _ => "media/movie.mp4",
+        let path = self.root.join(match case {
+            Outside => "outside.mp4".to_owned(),
+            Link => "media/link.mp4".to_owned(),
+            _ if key == 'a' => "media/movie.mp4".to_owned(),
+            _ => format!("media/{key}.mp4"),
         });
-        if n == 6 && self.case == SwappedFile {
+        if n == 6 && case == SwappedFile {
             fs::rename(&path, self.root.join("original.mp4")).unwrap();
             std::os::unix::fs::symlink(self.root.join("outside.mp4"), &path).unwrap();
         }
         match n {
             0 | 1 | 3 | 6 => {
-                let id = if self.case == WrongViewer && n == 3 {
+                let id = if case == WrongViewer && n == 3 {
                     "bob"
                 } else {
                     name
@@ -163,19 +178,24 @@ impl Script {
                 Json(json!({"Id":id})).into_response()
             }
             2 | 4 | 7 => {
-                let tmdb = if n == 7 && self.case == SwappedItem {
-                    "999"
+                let title = if key == 'a' {
+                    "Synthetic".into()
                 } else {
-                    "101"
+                    format!("Synthetic {key}")
+                };
+                let tmdb = if n == 7 && case == SwappedItem {
+                    "999".into()
+                } else {
+                    (101 + key as u32 - 'a' as u32).to_string()
                 };
                 Json(
-                    json!({"Id":ITEM,"Type":"Movie","Name":"Synthetic","ProductionYear":2026,
+                    json!({"Id":item,"Type":"Movie","Name":title,"ProductionYear":2026,
                     "Path":path,"ProviderIds":{"Tmdb":tmdb}}),
                 )
                 .into_response()
             }
             5 | 8 => {
-                let id = if n == 8 && self.case == SwappedSource {
+                let id = if n == 8 && case == SwappedSource {
                     "source2"
                 } else {
                     "source1"
@@ -186,25 +206,35 @@ impl Script {
                 .into_response()
             }
             _ => {
-                if self.case == Revision {
+                if case == Generation {
+                    self.invalid |= open()
+                        .execute(
+                            "UPDATE media_sync_state SET snapshot_revision=snapshot_revision+1
+                        WHERE provider='jellyfin' AND principal_scope=?",
+                            [self.viewer.scope()],
+                        )
+                        .unwrap()
+                        != 1;
+                }
+                if case == Revision {
                     // Race the catalog revision after validation but before publication.
                     let changed = open()
                         .execute(
                             "UPDATE provider_media_items SET source_revision='revision-2'
                         WHERE provider='jellyfin' AND principal_scope=? AND provider_item_id=?",
-                            [&self.viewer.scope(), ITEM],
+                            [self.viewer.scope(), item],
                         )
                         .unwrap();
                     self.invalid |= changed != 1;
                 }
-                let start = usize::from(self.case == BadRange);
+                let start = usize::from(case == BadRange);
                 (
                     StatusCode::PARTIAL_CONTENT,
                     [(
                         "content-range",
                         format!("bytes {start}-{start}/{}", self.size),
                     )],
-                    vec![self.first ^ u8::from(self.case == BadByte)],
+                    vec![self.first ^ u8::from(case == BadByte)],
                 )
                     .into_response()
             }

@@ -154,8 +154,10 @@ flowchart LR
    recovers from credential rejection. A separate test stops on revocation.
    Seventeen source discovery passes verify one synthetic movie per viewer,
    including range evidence, five-minute grants and rejection of a changed
-   catalog revision during verification. Remaining work includes multi-page
-   discovery, deployed provider policy,
+   catalog revision during verification. Thirteen paginated discovery calls
+   across three Python restarts cover five movies per viewer, independent
+   positions, limits and catalog changes. Remaining work includes discovery
+   through the leased worker, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

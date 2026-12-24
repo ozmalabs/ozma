@@ -59,7 +59,7 @@ def seed(path):
     return index
 
 
-def prepare_sources(root, index):
+def prepare_sources(root, index, paged=False):
     sys.path.append(str(Path(__file__).resolve().parents[2] / 'controller'))
     from controller.media_index import ProviderMediaItem
     media = root / 'media'
@@ -71,22 +71,38 @@ def prepare_sources(root, index):
                    timeout=10, check=True)
     (root / 'outside.mp4').write_bytes(movie.read_bytes())
     (media / 'link.mp4').symlink_to(root / 'outside.mp4')
+    keys = 'edcba' if paged else 'a'
+    for key in keys:
+        if key != 'a':
+            (media / f'{key}.mp4').write_bytes(movie.read_bytes())
     reference = MediaIndex(root / 'reference.sqlite')
     for target in (index, reference):
         for scope in ('viewer:alice', 'viewer:bob'):
-            item = ProviderMediaItem('jellyfin', 'a' * 32, scope, 'Synthetic', 'movie',
-                                     'revision-1', {}, release_year=2026, provider_ids={'Tmdb': '101'})
-            target.sync('jellyfin', scope, [item], cursor='fixture', completed=True, full_scan=True)
+            items = [ProviderMediaItem('jellyfin', key * 32, scope,
+                                       'Synthetic' if key == 'a' else f'Synthetic {key}', 'movie',
+                                       'revision-1', {}, release_year=2026,
+                                       provider_ids={'Tmdb': str(101 + ord(key) - ord('a'))})
+                     for key in keys]
+            target.sync('jellyfin', scope, items, cursor='fixture', completed=True, full_scan=True)
+            if paged:
+                # Sort between a and b. This row must never consume a page slot.
+                with closing(target._connect()) as db, db:
+                    db.execute("INSERT INTO provider_media_items(provider,principal_scope,provider_item_id,"
+                               "title,media_type,provider_ids,raw_reference,source_revision,observed_at,freshness) "
+                               "VALUES('jellyfin',?,?,'Stale','movie',?, '{}','old',?,'stale')",
+                               (scope, 'a' * 31 + 'b', json.dumps({'Tmdb': '999'}), Clock.now(timezone.utc).isoformat()))
     return reference
 
 
 def offers(index, now):
     with closing(index._connect()) as db:
         rows = db.execute('SELECT principal_scope,offer_id,grant_id FROM media_offer_grants '
-                          'ORDER BY principal_scope,valid_from').fetchall()
-        payloads = db.execute('SELECT payload FROM media_delivery_offers ORDER BY principal_scope').fetchall()
-        revisions = db.execute('SELECT principal_scope,source_revision FROM provider_media_items '
-                               'ORDER BY principal_scope').fetchall()
+                          'ORDER BY principal_scope,valid_from,grant_id').fetchall()
+        payloads = db.execute('SELECT payload FROM media_delivery_offers ORDER BY principal_scope,offer_id').fetchall()
+        revisions = db.execute('SELECT principal_scope,provider_item_id,source_revision,freshness '
+                               'FROM provider_media_items ORDER BY principal_scope,provider_item_id').fetchall()
+        generations = db.execute('SELECT principal_scope,snapshot_revision FROM media_sync_state '
+                                 'ORDER BY principal_scope').fetchall()
     grants = []
     for scope, key, grant_id in rows:
         offer = index.get_delivery_offer(scope, key)
@@ -98,21 +114,32 @@ def offers(index, now):
                                                at=grant.valid_until)
         grants.append([grant.to_dict(), active])
     return dict(offers=[json.loads(row[0]) for row in payloads], grants=grants, revisions=revisions,
+                generations=generations,
                 cursors=[index.get_offer_discovery_position('viewer:' + v) for v in ('alice', 'bob')])
 
 
 def discover(root, reference, spec):
     from controller.media_catalog_runtime import discover_jellyfin_source_offers
+    from controller.media_index import StaleCatalogCursor
     viewer, port = spec['viewer'], spec['port']
     assert viewer in ('alice', 'bob') and type(port) is int and 1024 <= port <= 65535
     adapter = JellyfinCatalogAdapter(f'http://127.0.0.1:{port}', spec['token'], viewer, timeout_seconds=1)
     Clock.offset += 1
     now = Clock.now(timezone.utc)
-    with patch('controller.jellyfin_catalog.datetime', Clock):
-        published = asyncio.run(discover_jellyfin_source_offers(
-            reference, adapter, principal_scope='viewer:' + viewer,
-            allowed_source_roots=(root / 'media',), limit=1, at=now))
-    return [len(published), offers(reference, now)]
+    limit = spec.get('limit', 1)
+    try:
+        with patch('controller.jellyfin_catalog.datetime', Clock):
+            published = asyncio.run(discover_jellyfin_source_offers(
+                reference, adapter, principal_scope='viewer:' + viewer,
+                allowed_source_roots=(root / 'media',), limit=limit, at=now))
+        result = len(published)
+    except StaleCatalogCursor:
+        result = 'stale'
+    except ValueError:
+        if 1 <= limit <= 20:
+            raise
+        result = 'limit'
+    return [result, offers(reference, now)]
 
 
 def readback():
@@ -131,7 +158,10 @@ def readback():
                        "BEGIN SELECT RAISE(ABORT, 'unexpected native progress mutation'); END")
     identity = path.stat().st_dev, path.stat().st_ino
     print(run_id, flush=True)
-    reference = None
+    commands(root, path, identity, run_id, None)
+
+
+def commands(root, path, identity, run_id, reference):
     for command in sys.stdin:
         info = path.lstat()
         assert (info.st_dev, info.st_ino) == identity and info.st_nlink == 1
@@ -140,9 +170,13 @@ def readback():
             assert db.execute('SELECT run_id FROM ozma_parity_provider_sync').fetchall() == [(run_id,)]
             assert db.execute('PRAGMA foreign_key_check').fetchall() == []
             assert db.execute('SELECT count(*) FROM media_playback_progress').fetchone() == (1,)
-        if command == 'sources\n' and reference is None:
-            reference = prepare_sources(root, index)
+        if command in ('sources\n', 'pages\n') and reference is None:
+            reference = prepare_sources(root, index, command == 'pages\n')
             result = True
+        elif command == 'restart\n' and reference is not None:
+            # Replace the interpreter, retaining only the test pipes and cwd.
+            os.execv(sys.executable, [sys.executable, '-IB', __file__, 'resume',
+                                      run_id, str(Clock.offset), *map(str, identity)])
         elif command == 'read\n':
             result = {name: observe(index, 'viewer:' + name, []) for name in ('alice', 'bob')}
         elif command == 'offers\n':
@@ -181,6 +215,21 @@ async def run(root, spec):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['resume']:
+        root = Path.cwd()
+        assert root.stat().st_mode & 0o777 == 0o700
+        path = root / 'sync.sqlite'
+        identity = tuple(map(int, sys.argv[4:]))
+        assert (path.lstat().st_dev, path.lstat().st_ino) == identity
+        import sqlite3
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+            assert db.execute('SELECT run_id FROM ozma_parity_provider_sync').fetchall() == [(sys.argv[2],)]
+        sys.path.append(str(Path(__file__).resolve().parents[2] / 'controller'))
+        Clock.offset = int(sys.argv[3])
+        reference = MediaIndex(root / 'reference.sqlite')
+        print(json.dumps(offers(reference, Clock.now(timezone.utc))), flush=True)
+        commands(root, path, identity, sys.argv[2], reference)
+        raise SystemExit
     if sys.argv[1:] == ['readback']:
         readback()
         raise SystemExit
