@@ -483,6 +483,90 @@ async fn rpc_routing_between_capabilities() {
 mod unix_socket {
     use super::*;
 
+    struct Streams(mpsc::UnboundedSender<mpsc::Sender<Bytes>>);
+
+    #[async_trait]
+    impl Capability for Streams {
+        async fn http(&self, _: HttpRequest, _: Cx) -> Result<HttpResponse, HandlerError> {
+            let (tx, rx) = mpsc::channel(1);
+            self.0.send(tx).unwrap();
+            Ok(HttpResponse { status: 200, headers: vec![], body: ResponseBody::Stream(rx) })
+        }
+    }
+
+    impl ozma_capability::edge::Authenticator for Streams {
+        fn authenticate(&self, _: &axum::http::request::Parts) -> Option<Authenticated> {
+            user(&[Scope::Read, Scope::Write])
+        }
+    }
+
+    #[tokio::test]
+    async fn dropped_http_body_refuses_next_frame_without_retry_or_sibling_loss() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use http_body_util::BodyExt;
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("capabilities.sock");
+        let host = host();
+        host.serve_unix(&socket).unwrap();
+        let mut manifest = echo_manifest("1.0.0", 500, 5000);
+        manifest["implementation"] = json!("rust-process");
+        let doc = signed(manifest);
+        let ticket = host.admit(&doc).unwrap();
+        let (tx, mut calls) = mpsc::unbounded_channel();
+        let cap = Arc::new(Streams(tx));
+        let edge = ozma_capability::edge::Edge::new(host.clone(), cap.clone());
+        let runtime = CapabilityRuntime::new(Arc::new(doc.manifest), cap);
+        let _connection = runtime.connect_unix(&socket, &ticket.launch_handle).await.unwrap();
+        host.activate(&ticket).await.unwrap();
+
+        let sibling = edge.dispatch(Request::get("/api/v1/echo/other").body(Body::empty()).unwrap()).await;
+        let other = calls.recv().await.unwrap();
+        let mut response = edge.dispatch(Request::post("/api/v1/echo").body(Body::empty()).unwrap()).await;
+        let producer = calls.recv().await.unwrap();
+        producer.send(Bytes::from_static(b"first")).await.unwrap();
+        assert_eq!(response.body_mut().frame().await.unwrap().unwrap().into_data().unwrap(), "first");
+        drop(response);
+        // No cancel operation on the wire. One more frame discovers the
+        // closed stream; its refusal must wake even an idle channel reader.
+        producer.send(Bytes::from_static(b"next")).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), producer.closed()).await.unwrap();
+        other.send(Bytes::from_static(b"still live")).await.unwrap();
+        drop(other);
+        assert_eq!(sibling.into_body().collect().await.unwrap().to_bytes(), "still live");
+        host.unload("echo").await.unwrap();
+        assert!(calls.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn dropping_full_http_window_stops_backpressured_producer() {
+        let mut config = HostConfig::new(core());
+        config.stream_window = 1;
+        let host = host_with(config, Arc::new(Core));
+        let ticket = host.admit(&signed(echo_manifest("1.0.0", 500, 5000))).unwrap();
+        let (tx, mut calls) = mpsc::unbounded_channel();
+        host.attach_in_process(&ticket, Arc::new(Streams(tx)));
+        host.activate(&ticket).await.unwrap();
+        let response = host.http(call(Method::Get, "/api/v1/echo/window", CallBody::Empty, user(&[Scope::Read]))).await;
+        let producer = calls.recv().await.unwrap();
+        // A later HTTP result on this ordered connection acts as a barrier
+        // after the single frame has left the worker's channel.
+        producer.send(Bytes::from_static(b"unread")).await.unwrap();
+        drop(producer.reserve().await.unwrap());
+        let next = host.http(call(Method::Get, "/api/v1/echo/next", CallBody::Empty, user(&[Scope::Read]))).await;
+        drop(response);
+        tokio::time::timeout(Duration::from_secs(2), producer.closed()).await.unwrap();
+        let producer = calls.recv().await.unwrap();
+        // One frame outstanding, one waiting for credit, one in the channel.
+        for _ in 0..3 {
+            producer.send(Bytes::from_static(b"data")).await.unwrap();
+        }
+        assert_eq!(producer.capacity(), 0);
+        drop(next);
+        tokio::time::timeout(Duration::from_secs(2), producer.closed()).await.unwrap();
+        host.unload("echo").await.unwrap();
+    }
+
     /// A Rust process-style capability over a real Unix socket with the
     /// Rust client: peer credentials, hello with the launch handle, http,
     /// rpc to the core and to another capability, publish, unregister and

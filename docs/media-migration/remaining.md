@@ -111,8 +111,8 @@ flowchart LR
    queue-owner loss using independent supervisor authorization. English and
    French [subtitle bundles](hls-subtitles.md) pass authenticated HTTP discovery
    and Chromium cue checks. The Unix worker streams HLS segments in 16 KiB
-   blocks and joins producers during retirement. A TCP disconnect can still
-   leave the Host acknowledging discarded frames. Separate credential tests
+   blocks and joins producers during retirement. Dropping the HTTP response
+   causes the Host to refuse unread data frames. Separate credential tests
    cover Python/Rust issuance, revocation, concurrent ticket limits and twenty
    WAL/DELETE crash cases. Both Jellyfin aliases serve authenticated ranges,
    PlaybackInfo and logout across Unix worker replacement under the A4 profile.
@@ -164,16 +164,17 @@ flowchart LR
    and reject expired or withdrawn grants. Native content GET and HEAD serve
    discovered offers, including ranges, conditional requests and verification
    after worker replacement. The worker verifies files up to 10 MiB in 64 KiB
-   blocks and streams large responses. TCP disconnect can still leave the Host
-   acknowledging discarded chunks. The Rust test edge verifies Python-issued
+   blocks and streams large responses. Dropping the HTTP body stops delivery
+   on an outstanding or subsequent data frame. An idle sender with no pending
+   frame receives no standalone cancellation. The Rust test edge verifies Python-issued
    content cookies and forwards only an opaque binding digest. Ticket access
    survives worker replacement but fails after grant withdrawal and reissue.
    The signed worker issues tickets over loopback HTTP with a dedicated key.
    Chromium stored the host-only cookie and used it for a byte-exact 206
    response. A private TLS relay verifies mandatory `Secure` filtering and
    Chromium's refusal to send the ticket on HTTP downgrade. The relay's
-   upstream hop remains loopback HTTP. Remaining work includes end-to-end
-   cancellation, deployed provider policy,
+   upstream hop remains loopback HTTP. Remaining work includes deciding how
+   to handle idle senders without a pending frame, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

@@ -429,8 +429,8 @@ the producer until the TCP client has received exactly the first block. After
 grant revocation the stream ends short of its declared length with no second
 block, and a new GET returns 404. The test separately disconnects the TCP
 consumer, checks that the producer finishes within the deadline and verifies a
-fresh transfer. The Host can acknowledge discarded frames, so a TCP disconnect
-may still drain the bounded segment. A separate channel test drops the response
+fresh transfer. The short segment may fit in transport buffers before TCP
+detects the disconnect. A separate channel test drops the response
 receiver while the producer is backpressured and checks that no further read
 occurs. During retirement the worker explicitly signals and joins its producers
 before returning from drain. The test requires a shutdown acknowledgement over

@@ -331,12 +331,31 @@ exact expiry, grant withdrawal, file mutation and worker retirement each
 leave the block count at one and close the incomplete response. Drain joins
 the producer before retirement finishes.
 
-The Host can acknowledge discarded chunks after a TCP disconnect. That
-case checks bounded producer termination and a successful subsequent GET;
-it does not promise immediate cancellation at the TCP edge. Separately,
+The TCP disconnect case requires producer channel closure after at most
+eight 64 KiB blocks in this setup, followed by a successful range GET.
+Completing the entire file after disconnect fails the test. Separately,
 `native_content_receiver_drop_stops_before_read_ahead` drops the worker
 response receiver with one block queued and verifies no second read occurs.
 The streaming test uses a controller bearer JWT.
+
+### HTTP response cancellation (`365413761`)
+
+The axum response body owns the Host feed directly. Dropping it closes only
+that HTTP response stream. Unread data frames and later frames on the closed
+stream receive the existing `not_found` fault. `CapabilityRuntime` observes
+the refusal while waiting for window credit or channel input and drops the
+worker receiver. Producers that reserve channel capacity or watch for closure
+can then stop. This does not undo the handler, retry the request, or change
+receipt handling. RPC discard, request bodies and WebSockets retain their own
+acknowledgement rules.
+
+The wire ABI has no standalone HTTP response cancellation operation. When
+all frames have already been acknowledged, the next frame communicates the
+closure. An idle producer can remain open until then or until retirement.
+TCP detection, buffered bytes and in-progress source reads can precede
+cancellation; the fixture's block count is not a general network bound.
+`ozma-capability/tests/runtime.rs` covers an unread window, a blocked sender,
+an idle sender after a refused frame, a concurrent response and normal unload.
 
 ### Python content tickets across Unix worker replacement (`35f0ba6b1`)
 

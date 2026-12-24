@@ -127,7 +127,7 @@ impl Fixture {
             .enumerate()
             .map(|(i, id)| {
                 let epoch = i as u64 * 10 + advance;
-                assert_eq!(table.holders(&key(id)), [owner.clone()]);
+                assert_eq!(table.holders(&key(id)), std::slice::from_ref(&owner));
                 table.write(&key(id), &owner, epoch).unwrap();
                 let dir = self.root.join(id);
                 assert_eq!(

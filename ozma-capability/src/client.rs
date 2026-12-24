@@ -1564,7 +1564,15 @@ impl Streamer {
             }
             Streamer::Channel(stream, mut rx, ack_ms) => {
                 let out = StreamOut::new(&stream, window, ack_ms);
-                while let Some(bytes) = rx.recv().await {
+                loop {
+                    let bytes = tokio::select! {
+                        biased;
+                        _ = out.failed() => return,
+                        bytes = rx.recv() => match bytes {
+                            Some(bytes) => bytes,
+                            None => break,
+                        },
+                    };
                     for chunk in bytes.chunks(INLINE_BODY_BYTES) {
                         if out.send(&*inner, Chunk::Data(Bytes::copy_from_slice(chunk))).await.is_err() {
                             return;

@@ -1506,7 +1506,16 @@ impl Host {
             if conn.closed.load(Ordering::SeqCst) {
                 break;
             }
-            let received = lock(&conn.proto).receive_body(&body, &gate);
+            // Snapshot ownership at acceptance: the HTTP body may disappear
+            // before feed() runs. A missing feed alone can also mean an RPC
+            // body being deliberately drained for a receipt replay.
+            let (received, http_data) = {
+                let mut proto = lock(&conn.proto);
+                let received = proto.receive_body(&body, &gate);
+                let http_data = matches!(&received, Ok(Received::Request(env)) if matches!(&env.request,
+                    Request::Stream(p) if p.chunk == ChunkKind::Data && proto.streams.kind(&p.stream) == Some(StreamKind::Http)));
+                (received, http_data)
+            };
             match received {
                 Err(ReceiveError::Close(reason)) => {
                     warn!(capability = %binding.capability, %reason, "closing capability connection");
@@ -1519,7 +1528,7 @@ impl Host {
                 Ok(Received::Response { request_id, result, .. }) => {
                     conn.waiters.resolve(&request_id, result);
                 }
-                Ok(Received::Request(env)) => self.on_capability_request(&conn, *env),
+                Ok(Received::Request(env)) => self.on_capability_request(&conn, *env, http_data),
             }
         }
         let closed_by_core = conn.closed.load(Ordering::SeqCst);
@@ -1621,9 +1630,9 @@ impl Host {
         self.inner.config.leases.fence(&b.capability, b.generation);
     }
 
-    fn on_capability_request(&self, conn: &Arc<Conn>, env: RequestEnvelope) {
+    fn on_capability_request(&self, conn: &Arc<Conn>, env: RequestEnvelope, http_data: bool) {
         match &env.request {
-            Request::Stream(p) => conn.feed(&env.request_id, p),
+            Request::Stream(p) => conn.feed(&env.request_id, p, http_data),
             // Delivery is ordered per publisher and topic: publish in the
             // order the frames arrived, not from a task per frame.
             Request::Event(_) => self.publish_in_order(conn, env),
@@ -3548,8 +3557,23 @@ impl Conn {
         }
     }
 
-    fn open_feed(&self, stream: &str, kind: StreamKind) -> ChunkStream {
-        let (tx, rx) = ChunkStream::channel(self.window);
+    fn open_feed(self: &Arc<Self>, stream: &str, kind: StreamKind) -> ChunkStream {
+        let (tx, mut rx) = ChunkStream::channel(self.window);
+        if kind == StreamKind::Http {
+            let conn = Arc::downgrade(self);
+            let sender = tx.downgrade();
+            let id = stream.to_owned();
+            rx.on_drop(move || {
+                let (Some(conn), Some(sender)) = (conn.upgrade(), sender.upgrade()) else { return };
+                // A completed response can outlive its ID. Only close this
+                // channel's registration, never a later exchange or peer.
+                let mut feeds = lock(&conn.feeds);
+                if feeds.get(&id).is_some_and(|tx| tx.same_channel(&sender)) {
+                    lock(&conn.proto).streams.close(&id);
+                    feeds.remove(&id);
+                }
+            });
+        }
         {
             let mut proto = lock(&self.proto);
             proto.streams.open(stream);
@@ -3580,7 +3604,7 @@ impl Conn {
         lock(&self.assemblers).remove(stream);
     }
 
-    fn feed(self: &Arc<Self>, request_id: &str, p: &crate::wire::StreamPayload) {
+    fn feed(self: &Arc<Self>, request_id: &str, p: &crate::wire::StreamPayload, http_data: bool) {
         // WebSocket messages from the capability: reassemble fragments.
         let assembled = {
             let mut asm = lock(&self.assemblers);
@@ -3639,12 +3663,16 @@ impl Conn {
         let me = self.clone();
         let stream = p.stream.clone();
         let rid = request_id.to_string();
-        let ack = Ack::new(move || {
-            lock(&me.proto).streams.consumed(&stream);
-            me.writer.respond_soon(&rid, ack_value());
-        });
         let closing = matches!(chunk, Chunk::Close(_));
         let mut feeds = lock(&self.feeds);
+        let ack = Ack::on_release(move |consumed| {
+            if http_data && !consumed {
+                me.writer.respond_soon(&rid, Err(Fault::NotFound.into()));
+            } else {
+                lock(&me.proto).streams.consumed(&stream);
+                me.writer.respond_soon(&rid, ack_value());
+            }
+        });
         if let Some(tx) = feeds.get(&p.stream) {
             if tx.try_send((chunk, ack)).is_err() {
                 warn!(stream = %p.stream, "response stream overflow");

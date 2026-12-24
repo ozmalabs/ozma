@@ -297,26 +297,16 @@ fn stream_body(body: Body) -> mpsc::Receiver<Result<Bytes, ()>> {
 fn response(code: u16, headers: Vec<(String, String)>, body: ReplyBody) -> Response {
     let body = match body {
         ReplyBody::Bytes(b) => Body::from(b),
-        ReplyBody::Stream(mut chunks) => {
-            let stream = async_stream(move |tx: mpsc::Sender<Result<Bytes, std::io::Error>>| async move {
-                loop {
-                    match chunks.recv().await {
-                        Some(Chunk::Data(b)) => {
-                            if tx.send(Ok(b)).await.is_err() {
-                                return;
-                            }
-                        }
-                        Some(Chunk::Close(None)) => return,
-                        _ => {
-                            // Aborted or abandoned: abort the client response.
-                            let _ = tx.send(Err(std::io::Error::other("response aborted"))).await;
-                            return;
-                        }
-                    }
-                }
-            });
-            Body::from_stream(stream)
-        }
+        // Let the HTTP body own the feed, including while idle or never
+        // polled. Only acknowledge data when the HTTP stack takes it.
+        ReplyBody::Stream(chunks) => Body::from_stream(futures_util::stream::unfold(Some(chunks), |state| async move {
+            let mut chunks = state?;
+            match chunks.recv().await {
+                Some(Chunk::Data(b)) => Some((Ok(b), Some(chunks))),
+                Some(Chunk::Close(None)) => None,
+                _ => Some((Err(std::io::Error::other("response aborted")), None)),
+            }
+        })),
     };
     let mut response = Response::new(body);
     *response.status_mut() = StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
@@ -326,32 +316,6 @@ fn response(code: u16, headers: Vec<(String, String)>, body: ReplyBody) -> Respo
         }
     }
     response
-}
-
-/// A stream fed by a producer task.
-fn async_stream<F, Fut>(produce: F) -> tokio_stream_shim::ReceiverStream<Result<Bytes, std::io::Error>>
-where
-    F: FnOnce(mpsc::Sender<Result<Bytes, std::io::Error>>) -> Fut,
-    Fut: std::future::Future<Output = ()> + Send + 'static,
-{
-    let (tx, rx) = mpsc::channel(4);
-    crate::spawn_named("ozma-capability-edge-response", produce(tx));
-    tokio_stream_shim::ReceiverStream(rx)
-}
-
-mod tokio_stream_shim {
-    use std::pin::Pin;
-    use std::task::{Context, Poll};
-
-    /// `futures::Stream` over an mpsc receiver.
-    pub struct ReceiverStream<T>(pub tokio::sync::mpsc::Receiver<T>);
-
-    impl<T> futures_util::Stream for ReceiverStream<T> {
-        type Item = T;
-        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<T>> {
-            self.0.poll_recv(cx)
-        }
-    }
 }
 
 fn accept_websocket(ws: WebSocketUpgrade, pipe: WsPipe) -> Response {

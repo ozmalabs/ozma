@@ -333,6 +333,18 @@ impl StreamOut {
         &self.stream
     }
 
+    /// A refusal can arrive while the HTTP producer is idle, with no
+    /// pending send to observe the failed window.
+    pub(crate) async fn failed(&self) {
+        loop {
+            let notified = self.notify.notified();
+            if lock(&self.state).failed.is_some() {
+                return;
+            }
+            notified.await;
+        }
+    }
+
     fn acked(&self, seq: u64, result: WireResult) {
         let mut s = lock(&self.state);
         match result {
@@ -521,20 +533,30 @@ fn raw_payload(stream: &str, seq: u64, kind: ChunkKind, bytes: &[u8], continues:
     }
 }
 
-/// Acknowledges one received stream frame when the application takes it,
-/// or when it is dropped unread.
-pub struct Ack(Option<Box<dyn FnOnce() + Send>>);
+/// Releases one received frame. HTTP response feeds distinguish consumption
+/// from abandonment; other feeds acknowledge either outcome.
+pub struct Ack(Option<Box<dyn FnOnce(bool) + Send>>);
 
 impl Ack {
     pub fn new(f: impl FnOnce() + Send + 'static) -> Self {
+        Self::on_release(move |_| f())
+    }
+
+    pub(crate) fn on_release(f: impl FnOnce(bool) + Send + 'static) -> Self {
         Self(Some(Box::new(f)))
+    }
+
+    fn consumed(mut self) {
+        if let Some(f) = self.0.take() {
+            f(true);
+        }
     }
 }
 
 impl Drop for Ack {
     fn drop(&mut self) {
         if let Some(f) = self.0.take() {
-            f();
+            f(false);
         }
     }
 }
@@ -542,20 +564,33 @@ impl Drop for Ack {
 /// Receiver side of one stream as the application sees it.
 pub struct ChunkStream {
     rx: mpsc::Receiver<(Chunk, Ack)>,
+    on_drop: Option<Box<dyn FnOnce() + Send + Sync>>,
+}
+
+impl Drop for ChunkStream {
+    fn drop(&mut self) {
+        if let Some(close) = self.on_drop.take() {
+            close();
+        }
+    }
 }
 
 impl ChunkStream {
     /// `(sender to feed, stream)`. Capacity covers the window plus a close.
     pub fn channel(window: usize) -> (mpsc::Sender<(Chunk, Ack)>, ChunkStream) {
         let (tx, rx) = mpsc::channel(window + 1);
-        (tx, ChunkStream { rx })
+        (tx, ChunkStream { rx, on_drop: None })
+    }
+
+    pub(crate) fn on_drop(&mut self, close: impl FnOnce() + Send + Sync + 'static) {
+        self.on_drop = Some(Box::new(close));
     }
 
     /// Next chunk; acknowledging it to the peer. `None` when the stream ends
     /// without a `close` (connection lost or exchange fenced).
     pub async fn recv(&mut self) -> Option<Chunk> {
         let (chunk, ack) = self.rx.recv().await?;
-        drop(ack);
+        ack.consumed();
         Some(chunk)
     }
 

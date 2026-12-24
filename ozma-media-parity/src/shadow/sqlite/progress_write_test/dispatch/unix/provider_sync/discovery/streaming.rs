@@ -237,11 +237,12 @@ async fn exercise() {
     let (client, mut gate) = sample.paused(&worker).await;
     drop(client);
     gate.write_u8(1).await.unwrap();
-    // Host may acknowledge discarded chunks after the TCP client is gone.
-    assert!(matches!(
-        timeout(LIMIT, gate.read_u8()).await.unwrap().unwrap(),
-        b'C' | b'D'
-    ));
+    assert_eq!(timeout(LIMIT, gate.read_u8()).await.unwrap().unwrap(), b'C');
+    let sent = fs::metadata(root.join(LOG)).unwrap().len();
+    assert!(
+        (1..=8).contains(&sent),
+        "disconnect after one block produced {sent} blocks"
+    );
     sample.complete(&worker, true).await;
     let paused = sample.paused(&worker).await;
     worker.retire(false).await;

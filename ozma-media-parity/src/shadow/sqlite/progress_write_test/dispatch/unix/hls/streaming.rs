@@ -87,8 +87,8 @@ async fn revoke_and_disconnect_after_first_block() {
     let (client, mut gate) = timeout(LIMIT, first(&worker, &token)).await.unwrap();
     drop(client);
     gate.write_u8(1).await.unwrap();
-    // The Host can acknowledge discarded chunks. A disconnected HTTP consumer
-    // must not strand the bounded producer or poison the following exchange.
+    // This short segment can fit in transport buffers before TCP detects
+    // disconnect. Neither outcome may poison the following exchange.
     let outcome = timeout(LIMIT, gate.read_u8()).await.unwrap().unwrap();
     assert!(matches!(outcome, b'c' | b'd'));
     delivered(&worker, &token).await;
