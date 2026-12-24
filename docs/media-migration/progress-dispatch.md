@@ -469,8 +469,8 @@ the ready session and fixture-only block digests in one SQLite transaction.
 The complete directory is renamed before commit. GET needs committed pins
 and live authorization, so it cannot serve the package halfway through.
 The test forces rollback after rename and verifies removal of the directory,
-session and pins. This checks atomic visibility and handled failures; a hard
-crash between rename and commit could leave an unreferenced directory.
+session and pins. The publication reservation below covers worker loss at
+the rename and commit boundaries.
 
 The first successful POST returns 201. Python loads the actual session via
 `MediaIndex`, inspects the package and compares `hls_session_payload` with
@@ -482,6 +482,45 @@ an HLS ticket. The test also covers source mutation, grant withdrawal and
 lease drift. A private socket holds the encoder before input during drain;
 the worker kills and reaps it, cleans staging and joins the task. This tests
 worker cancellation, not immediate cancellation on a client disconnect.
+
+## HLS publication recovery after SIGKILL (`68f719b05`)
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib hls_publication_sigkill_across_unix_replacement
+```
+
+After inspection, the worker commits a singleton reservation to the private
+fixture index with SQLite `synchronous=FULL`. It records the generation,
+offer, viewer scope, random session ID, directory and file device/inode
+identities and per-block SHA-256 digests. The worker renames the staged
+directory without replacing an existing destination. The ready session,
+block pins and deletion of the reservation commit together.
+
+During Serve, before accepting requests, the replacement verifies all four
+storage leases and the pinned index. Recovery derives just the staging and
+final paths from the validated ID. It refuses ambiguous locations, an existing
+session or pins, unexpected entries, links, changed identities or mismatched
+bytes. It checks the entire remaining package before deleting anything,
+then rechecks leases and identity at each removal. Only the three known files
+and their empty directories can be removed. Missing entries allow cleanup to
+resume after interruption. No directory scan selects other sessions for
+deletion. The reservation remains until cleanup succeeds.
+
+Private Unix rendezvous let the parent check the child PID and send SIGKILL
+after rename before commit and after commit before reply. Both POSTs return
+504 under the A4 error profile. A dispatch counter checks that neither is
+replayed. In the first case, drift in any of the four epochs, an unexpected file, a copied
+file with identical bytes and a mutation on the original inode each prevent
+recovery. After repair, only the uncommitted package disappears. In the
+second case, authenticated GET retrieves both playlists and decodable media
+before any further POST. An explicit POST returns 200 with the same session,
+directory inode and Python-verified payload. The original unrelated ready
+session and an unreserved staging directory survive.
+
+This test covers process death with exclusive private storage. It does not
+simulate power loss, concurrent external filesystem writers or SIGKILL during
+encoding before the inspected package has a reservation. Unreserved files
+are deliberately left alone.
 
 ## Opt-in HLS session tickets in the four-store fixture (`3c2224de9`)
 

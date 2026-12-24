@@ -178,11 +178,12 @@ flowchart LR
    the cookie and continues accepting a valid controller JWT. The production
    Host permits only native content-ticket cookies. Without the experiment,
    synchronous HLS POST creates a 240p FFmpeg package (201) and reuses it
-   after replacement (200). Drain reaps the encoder. Handled publication
-   failures roll back, but process death after rename and before commit still
-   needs recovery in this worker. Remaining work includes asynchronous HLS
-   submission, track selection and deciding how
-   to handle idle senders without a pending frame, deployed provider policy,
+   after replacement (200). Drain reaps the encoder. A durable reservation
+   lets a replacement remove the verified uncommitted package after SIGKILL
+   or reuse a committed session without replaying the POST. Files left by a
+   kill during encoding before reservation remain outside this check.
+   Remaining work includes asynchronous HLS submission, track selection,
+   idle senders without a pending frame, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

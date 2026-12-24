@@ -33,6 +33,9 @@ with sqlite3.connect('file:index/native.sqlite?mode=rw', uri=True) as db:
     # Keep the inspected A package; retire the two invalid session fixtures.
     db.execute('DELETE FROM media_hls_sessions WHERE session_id IN (?,?)', ('b'*32, 'c'*32))
     db.execute('CREATE TABLE fixture_hls_pins(session_id TEXT PRIMARY KEY, pins TEXT NOT NULL)')
+    db.execute('''CREATE TABLE fixture_hls_reservation(
+        slot INTEGER PRIMARY KEY CHECK(slot=1), session_id TEXT UNIQUE NOT NULL,
+        generation INTEGER NOT NULL, seal TEXT NOT NULL)''')
     key = (scope, 'offer:fixture:fx-zero')
     where = ' WHERE principal_scope=? AND offer_id=?'
     offer = json.loads(db.execute('SELECT payload FROM media_delivery_offers' + where, key).fetchone()[0])
@@ -42,3 +45,4 @@ with sqlite3.connect('file:index/native.sqlite?mode=rw', uri=True) as db:
         destination_path_sha256=hashlib.sha256(os.fsencode(source)).hexdigest())
     db.execute('UPDATE media_delivery_offers SET payload=?' + where,
                (json.dumps(offer, sort_keys=True, separators=(',', ':')), *key))
+(root / 'private/hls-preparation').touch(exist_ok=False)

@@ -10,7 +10,15 @@ use tokio::{
     sync::{oneshot, watch},
 };
 
+mod publication;
 mod tests;
+pub(in super::super) fn recover(worker: &Writer, cx: &Cx) -> Result<(), u16> {
+    if worker.root.join("private/hls-preparation").is_file() {
+        fence(worker, cx)?;
+        publication::recover(worker, cx, &mut database(&worker.root)?)?;
+    }
+    Ok(())
+}
 const OFFER: &str = "offer:fixture:fx-zero";
 const POST: &str = "/api/v1/media/offers/offer%3Afixture%3Afx-zero/hls";
 const SOURCE: &str = "compat/source/prepare.mp4";
@@ -57,7 +65,7 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
     {
         return error(403);
     }
-    if request.path != POST {
+    if request.path != POST || !worker.root.join("private/hls-preparation").is_file() {
         return error(404);
     }
     if request.header("prefer").is_some() {
@@ -86,6 +94,12 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
     let Ok(slot) = worker.preparing.clone().try_lock_owned() else {
         return error(409);
     };
+    if let Ok(mut attempts) = fs::OpenOptions::new()
+        .append(true)
+        .open(worker.root.join("private/hls-attempts"))
+    {
+        attempts.write_all(b"P").unwrap();
+    }
     let (mut tx, rx) = oneshot::channel();
     let owner = worker.clone();
     worker.streams.spawn(move |stop| async move {
@@ -254,6 +268,19 @@ async fn gate(root: &Path, name: &str, id: &str, pid: u32) -> Result<(), u16> {
     Ok(())
 }
 
+fn database(root: &Path) -> Result<Connection, u16> {
+    let db = Connection::open_with_flags(
+        root.join("index/native.sqlite"),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .map_err(|_| 503u16)?;
+    db.busy_timeout(Duration::from_millis(50))
+        .map_err(|_| 503u16)?;
+    db.pragma_update(None, "synchronous", "FULL")
+        .map_err(|_| 503u16)?;
+    Ok(db)
+}
+
 async fn prepare(
     worker: &Writer,
     cx: &Cx,
@@ -262,13 +289,8 @@ async fn prepare(
 ) -> Result<HttpResponse, u16> {
     fence(worker, cx)?;
     let root = &worker.root;
-    let mut db = Connection::open_with_flags(
-        root.join("index/native.sqlite"),
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )
-    .map_err(|_| 503u16)?;
-    db.busy_timeout(Duration::from_millis(50))
-        .map_err(|_| 503u16)?;
+    let mut db = database(root)?;
+    publication::recover(worker, cx, &mut db)?;
     let (original, file) = {
         let tx = db.transaction().map_err(|_| 503u16)?;
         let (src, file) = source(&tx, root)?;
@@ -410,54 +432,66 @@ async fn prepare(
     fs::set_permissions(master, Permissions::from_mode(0o600)).map_err(|_| 503u16)?;
     let (total, pins) = inspect(&stage).ok_or(503u16)?;
     fence(worker, cx)?;
-    let tx = db
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|_| 503u16)?;
-    let (current, _) = source(&tx, root)?;
-    if original != current {
-        return Err(409);
-    }
-    let now = Utc::now();
-    let until = (now + chrono::Duration::hours(2))
-        .timestamp_millis()
-        .min(current.until.unwrap_or(i64::MAX));
-    let expires = DateTime::from_timestamp_millis(until)
-        .ok_or(503u16)?
-        .to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
-    let count: i64 = tx
-        .query_row(
-            "SELECT count(*) FROM media_hls_sessions WHERE principal_scope=?",
-            [SCOPE],
-            |r| r.get(0),
-        )
-        .map_err(|_| 503u16)?;
-    if count >= 2 || dest.exists() {
-        return Err(409);
-    }
-    tx.execute("INSERT INTO media_hls_sessions(
+    publication::reserve(worker, cx, &mut db, &id, &stage, &pins)?;
+    // From here on, cleanup must use the durable identity record. A commit
+    // error can have an uncertain outcome; never delete based on it alone.
+    pending.0 = None;
+    let mut publish = || -> Result<HttpResponse, u16> {
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| 503u16)?;
+        let (current, _) = source(&tx, root)?;
+        if original != current {
+            return Err(409);
+        }
+        let now = Utc::now();
+        let until = (now + chrono::Duration::hours(2))
+            .timestamp_millis()
+            .min(current.until.unwrap_or(i64::MAX));
+        let expires = DateTime::from_timestamp_millis(until)
+            .ok_or(503u16)?
+            .to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
+        let count: i64 = tx
+            .query_row(
+                "SELECT count(*) FROM media_hls_sessions WHERE principal_scope=?",
+                [SCOPE],
+                |r| r.get(0),
+            )
+            .map_err(|_| 503u16)?;
+        if count >= 2 || dest.exists() {
+            return Err(409);
+        }
+        tx.execute("INSERT INTO media_hls_sessions(
         session_id,principal_scope,offer_id,grant_id,offer_payload,package_root,
         source_sha256,source_revision,state,reserved_bytes,total_bytes,created_at,expires_at,audio_stream_index)
         VALUES (?,?,?,?,?,?,?,?,'ready',?,?,?,?,1)",
         params![id,SCOPE,OFFER,current.grant,current.payload,dest.to_str(),current.hash,current.revision,
                 MAX,total,now.to_rfc3339(),expires]).map_err(|_|503u16)?;
-    tx.execute(
-        "INSERT INTO fixture_hls_pins VALUES(?,?)",
-        params![id, pins.to_string()],
-    )
-    .map_err(|_| 503u16)?;
-    fence(worker, cx)?;
-    if *stop.borrow() || reply_tx.is_closed() {
-        return Err(503);
+        tx.execute(
+            "INSERT INTO fixture_hls_pins VALUES(?,?)",
+            params![id, pins.to_string()],
+        )
+        .map_err(|_| 503u16)?;
+        fence(worker, cx)?;
+        if *stop.borrow() || reply_tx.is_closed() {
+            return Err(503);
+        }
+        publication::rename(&stage, &dest)?;
+        publication::checkpoint(root, publication::RENAMED, &id)?;
+        // GET requires both the ready row and block pins. Until commit, a
+        // failure rolls back the transaction and removes the renamed directory.
+        fence(worker, cx)?;
+        if root.join("private/rollback-hls").exists() || *stop.borrow() || reply_tx.is_closed() {
+            return Err(503);
+        }
+        publication::release(&tx, &id)?;
+        tx.commit().map_err(|_| 503u16)?;
+        publication::checkpoint(root, publication::COMMITTED, &id)?;
+        Ok(reply(201, &id, &expires, &current.revision))
+    };
+    let result = publish();
+    if result.is_err() {
+        publication::recover(worker, cx, &mut db)?;
     }
-    fs::rename(&stage, &dest).map_err(|_| 503u16)?;
-    pending.0 = Some(dest);
-    // GET requires both the ready row and block pins. Until commit, a
-    // failure rolls back the transaction and removes the renamed directory.
-    fence(worker, cx)?;
-    if root.join("private/rollback-hls").exists() || *stop.borrow() || reply_tx.is_closed() {
-        return Err(503);
-    }
-    tx.commit().map_err(|_| 503u16)?;
-    pending.0 = None;
-    Ok(reply(201, &id, &expires, &current.revision))
+    result
 }

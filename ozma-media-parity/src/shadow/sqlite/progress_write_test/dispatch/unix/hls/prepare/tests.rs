@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
 use tokio::net::UnixListener;
+mod crash;
 
 fn python(root: &Path, id: Option<&str>) -> Vec<u8> {
     let output = std::process::Command::new("python3")

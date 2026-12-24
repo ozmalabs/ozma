@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! Only the singleton publication reservation can authorize orphan cleanup.
+use super::*;
+use std::{ffi::CString, io::ErrorKind, os::unix::net::UnixStream};
+
+pub(super) const RENAMED: &str = "private/renamed.sock";
+pub(super) const COMMITTED: &str = "private/committed.sock";
+
+// Synchronous, bounded, test-only barrier: never suspend a rusqlite
+// transaction across an await, and never take a fault selector from HTTP.
+pub(super) fn checkpoint(root: &Path, name: &str, id: &str) -> Result<(), u16> {
+    let path = root.join(name);
+    if path.exists() {
+        let mut socket = UnixStream::connect(path).map_err(|_| 503u16)?;
+        socket.set_read_timeout(Some(LIMIT)).map_err(|_| 503u16)?;
+        socket.write_all(id.as_bytes()).map_err(|_| 503u16)?;
+        socket
+            .write_all(&std::process::id().to_be_bytes())
+            .map_err(|_| 503u16)?;
+        let mut byte = [0];
+        socket.read_exact(&mut byte).map_err(|_| 503u16)?;
+        if byte != [1] {
+            return Err(503);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn rename(stage: &Path, dest: &Path) -> Result<(), u16> {
+    let name = |p: &Path| CString::new(p.as_os_str().as_encoded_bytes()).map_err(|_| 503u16);
+    let (from, to) = (name(stage)?, name(dest)?);
+    // SAFETY: both NUL-terminated absolute paths remain alive for the call.
+    if unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        return Err(503);
+    }
+    Ok(())
+}
+
+fn identity(path: &Path, dir: bool) -> Result<Value, u16> {
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|_| 503u16)?;
+    let meta = file.metadata().map_err(|_| 503u16)?;
+    if meta.mode() & 0o077 != 0
+        || (dir && !meta.is_dir())
+        || (!dir
+            && (!meta.is_file() || meta.nlink() != 1 || !(1..=MAX as u64).contains(&meta.len())))
+    {
+        return Err(503);
+    }
+    let mut stamp = json!({"dev":meta.dev(),"ino":meta.ino()});
+    if !dir {
+        let mut bytes = Vec::new();
+        file.take(MAX as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| 503u16)?;
+        if bytes.len() as u64 != meta.len() {
+            return Err(503);
+        }
+        stamp["blocks"] = json!(bytes
+            .chunks(BLOCK)
+            .map(|b| format!("{:x}", Sha256::digest(b)))
+            .collect::<Vec<_>>());
+    }
+    Ok(stamp)
+}
+
+fn unused(tx: &Transaction, id: &str, dest: &Path) -> Result<(), u16> {
+    let stage = dest.with_file_name(format!(".{id}.building"));
+    let occupied:bool=tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM media_hls_sessions WHERE session_id=?1 OR package_root IN (?2,?3))
+          OR EXISTS(SELECT 1 FROM fixture_hls_pins WHERE session_id=?1)",
+        params![id,dest.to_str(),stage.to_str()],|r|r.get(0)).map_err(|_|503u16)?;
+    if occupied || !valid_id(id) || matches!(id, SESSION | ticket::SIBLING) {
+        return Err(503);
+    }
+    Ok(())
+}
+
+pub(super) fn reserve(
+    worker: &Writer,
+    cx: &Cx,
+    db: &mut Connection,
+    id: &str,
+    stage: &Path,
+    pins: &Value,
+) -> Result<(), u16> {
+    let mut seal = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation});
+    seal[""] = identity(stage, true)?;
+    seal["240p"] = identity(&stage.join("240p"), true)?;
+    for asset in ASSETS {
+        seal[asset] = identity(&stage.join(asset), false)?;
+        if seal[asset]["blocks"] != pins[asset] {
+            return Err(503);
+        }
+    }
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| 503u16)?;
+    unused(&tx, id, &worker.root.join("hls").join(id))?;
+    tx.execute(
+        "INSERT INTO fixture_hls_reservation VALUES(1,?,?,?)",
+        params![id, worker.generation, seal.to_string()],
+    )
+    .map_err(|_| 503u16)?;
+    fence(worker, cx)?;
+    tx.commit().map_err(|_| 503u16)
+}
+
+pub(super) fn release(tx: &Transaction, id: &str) -> Result<(), u16> {
+    if tx
+        .execute(
+            "DELETE FROM fixture_hls_reservation WHERE slot=1 AND session_id=?",
+            [id],
+        )
+        .map_err(|_| 503u16)?
+        != 1
+    {
+        return Err(503);
+    }
+    Ok(())
+}
+
+fn present(path: &Path) -> Result<bool, u16> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(503),
+    }
+}
+
+pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(), u16> {
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| 503u16)?;
+    let row = tx
+        .query_row(
+            "SELECT session_id,generation,seal FROM fixture_hls_reservation WHERE slot=1",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, u64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|_| 503u16)?;
+    let Some((id, generation, raw)) = row else {
+        return Ok(());
+    };
+    let seal: Value = serde_json::from_str(&raw).map_err(|_| 503u16)?;
+    if generation == 0
+        || generation > worker.generation
+        || seal["id"] != id
+        || seal["generation"] != generation
+        || seal["offer"] != OFFER
+        || seal["scope"] != SCOPE
+    {
+        return Err(503);
+    }
+    let base = worker.root.join("hls");
+    let dest = base.join(&id);
+    let stage = base.join(format!(".{id}.building"));
+    unused(&tx, &id, &dest)?;
+    fence(worker, cx)?;
+    let dir = match (present(&dest)?, present(&stage)?) {
+        (true, true) => return Err(503),
+        (true, false) => Some(dest),
+        (false, true) => Some(stage),
+        (false, false) => None,
+    };
+    if let Some(dir) = dir {
+        // Validate the entire remaining set before unlinking anything. A
+        // second interruption may have removed a subset of known files.
+        let mut entries = Vec::new();
+        for name in ["", "240p", ASSETS[0], ASSETS[1], ASSETS[2]] {
+            let path = if name.is_empty() {
+                dir.clone()
+            } else {
+                dir.join(name)
+            };
+            if !present(&path)? {
+                continue;
+            }
+            let directory = matches!(name, "" | "240p");
+            if identity(&path, directory)? != seal[name] {
+                return Err(503);
+            }
+            if directory {
+                for entry in fs::read_dir(&path).map_err(|_| 503u16)? {
+                    let child = entry.map_err(|_| 503u16)?.path();
+                    if child != dir.join("240p") && !ASSETS.iter().any(|a| child == dir.join(a)) {
+                        return Err(503);
+                    }
+                }
+            }
+            entries.push((name, path, directory));
+        }
+        for (name, path, directory) in entries.into_iter().rev() {
+            fence(worker, cx)?;
+            if identity(&path, directory)? != seal[name] {
+                return Err(503);
+            }
+            if directory {
+                fs::remove_dir(path)
+            } else {
+                fs::remove_file(path)
+            }
+            .map_err(|_| 503u16)?;
+        }
+    }
+    fence(worker, cx)?;
+    release(&tx, &id)?;
+    tx.commit().map_err(|_| 503u16)
+}

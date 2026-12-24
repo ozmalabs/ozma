@@ -193,6 +193,8 @@ impl Capability for Writer {
             self.progress
                 .set(index)
                 .map_err(|_| FaultError::new(Fault::Conflict, "progress already initialized"))?;
+            hls::prepare::recover(self, cx)
+                .map_err(|_| FaultError::new(Fault::Conflict, "HLS recovery refused"))?;
             let denied = || FaultError::new(Fault::Conflict, "playback registry unavailable");
             let boot =
                 fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(|_| denied())?;
