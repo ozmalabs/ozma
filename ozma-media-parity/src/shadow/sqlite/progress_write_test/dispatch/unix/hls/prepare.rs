@@ -397,40 +397,18 @@ async fn prepare(
     let id = ozma_capability::session::secret_token(16).map_err(|_| 503u16)?;
     let stage = root.join("hls").join(format!(".{id}.building"));
     let dest = root.join("hls").join(&id);
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&stage)
-        .map_err(|_| 503u16)?;
     let variant = stage.join("240p");
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&variant)
-        .map_err(|_| 503u16)?;
-    let create = |name: &str, bytes: &[u8]| -> Result<File, u16> {
-        let mut output = File::options()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(stage.join(name))
-            .map_err(|_| 503u16)?;
-        output.write_all(bytes).map_err(|_| 503u16)?;
-        Ok(output)
-    };
-    create(ASSETS[0], MASTER.as_bytes())?;
-    create(ASSETS[1], INDEX.as_bytes())?;
-    let mut segment = create(ASSETS[2], &[])?;
-    if selection.subtitle.is_some() {
-        create(CAPTION, &file)?;
-    }
-    publication::begin(
-        worker,
-        cx,
-        &mut db,
-        &id,
-        &stage,
-        selection.subtitle.is_some(),
-    )?;
+    let intent = publication::begin(worker, cx, &mut db, &id, &stage)?;
     let encode = async {
+        let mut segment = publication::initial::create(
+            worker,
+            cx,
+            &mut db,
+            &id,
+            &stage,
+            intent,
+            selection.subtitle.map(|_| file.as_slice()),
+        )?;
         // Only the worker can write the package. FFmpeg receives the verified
         // snapshot on stdin and returns one bounded transport stream on stdout.
         let mut command = Command::new("/usr/bin/ffmpeg");

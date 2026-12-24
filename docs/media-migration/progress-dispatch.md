@@ -575,13 +575,44 @@ playable and reusable after replacement. A foreign viewer receives 403;
 editing session indices without changing the published pins denies GET.
 This covers the fixed synthetic inventory and text burn-in only.
 
+## Initial HLS staging before FFmpeg (`923356cc9`)
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib initial_staging_sigkill_and_errors
+```
+
+The signed worker checks that neither the random staging path nor the final
+path exists and that no session or pins claim them. Before `mkdir` it commits
+an exclusive intent in the singleton SQLite reservation. The intent binds the
+session ID, generation, viewer and offer. Each update must match the previous
+record and pass the lease checks. The worker creates each private directory
+exclusively and records its device and inode before adding children.
+
+The initial playlists, empty segment and optional subtitle source copy start
+as unnamed Linux `O_TMPFILE` files. The worker records each inode and expected
+block hashes before `linkat` gives it a name via `/proc/self/fd`. A collision
+cannot overwrite the existing entry. A crash or write failure before linking
+lets the kernel discard the unnamed file. The worker checks the complete
+inventory before advancing the reservation to encoding. This fixture requires
+procfs and a filesystem supporting linkable `O_TMPFILE` files.
+
+The TCP test kills the actual worker after intent, after `mkdir` on both sides
+of the identity commit, before linking the first file, after linking it, and
+with staging complete. Each lost POST returns 504 without replay. Replacement
+clears an empty intent or removes only verified entries. **A directory created
+before its identity commit requires manual repair:** even an empty directory
+at the expected name blocks startup. The test also checks stale epochs, a
+symlink, an inode substitution, changed bytes, ordinary initialization errors
+and real directory and file collisions. Failed verification preserves the
+reservation. The unrelated playable package and unreserved sibling survive.
+
 ## SIGKILL during active HLS encoding (`7fdd2b8bf`)
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib sigkill_during_active_hls_encoding
 ```
 
-Before spawning FFmpeg, the worker commits a reservation for the private
+Before spawning FFmpeg, the worker finishes recording the private
 stage, variant directory, fixed playlists, empty segment and optional verified
 subtitle source copy. It records their device and inode numbers and hashes
 the existing file contents. The two-second fixture uses a single MPEG-TS
@@ -642,9 +673,8 @@ directory inode and Python-verified payload. The original unrelated ready
 session and an unreserved staging directory survive.
 
 This test covers process death with exclusive private storage. It does not
-simulate power loss or concurrent external filesystem writers. A crash during
-initial file creation before the first reservation can leave unreserved files.
-Recovery deliberately leaves those alone. FFmpeg has yet to start at that point.
+simulate power loss or concurrent external filesystem writers. Recovery
+deliberately leaves unreserved paths alone.
 
 ## Opt-in HLS session tickets in the four-store fixture (`3c2224de9`)
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
 use std::os::unix::process::ExitStatusExt;
+mod initial;
 
 pub(super) fn rows(db: &Connection, id: &str) -> (usize, usize, usize) {
     db.query_row(
@@ -16,7 +17,7 @@ pub(super) fn rows(db: &Connection, id: &str) -> (usize, usize, usize) {
 async fn kill_at(mut worker: Generation, db: &Connection, token: &str, point: &str) -> String {
     let path = worker.root.join(point);
     let listener = UnixListener::bind(&path).unwrap();
-    let expected = if point == publication::RENAMED {
+    let expected = if point != publication::COMMITTED {
         (1, 0, 0)
     } else {
         (0, 1, 1)
@@ -25,7 +26,11 @@ async fn kill_at(mut worker: Generation, db: &Connection, token: &str, point: &s
         let (_gate, id, pid) = paused(&listener).await;
         assert_eq!(worker.child.id(), Some(pid));
         assert_eq!(rows(db, &id), expected);
-        assert!(inspect(&worker.root.join("hls").join(&id)).is_some());
+        if matches!(point, publication::RENAMED | publication::COMMITTED) {
+            assert!(inspect(&worker.root.join("hls").join(&id)).is_some());
+        } else {
+            assert!(!worker.root.join("hls").join(&id).exists());
+        }
         worker.child.start_kill().unwrap();
         assert_eq!(
             worker.child.wait().await.unwrap().signal(),

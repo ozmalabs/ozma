@@ -183,8 +183,11 @@ flowchart LR
    lets a replacement remove the verified uncommitted package after SIGKILL
    or reuse a committed session without replaying the POST. Before FFmpeg
    starts, the worker reserves the staging tree. Linux terminates the encoder
-   on worker death; recovery verifies partial bytes before deletion. A crash
-   during initial creation can still leave unreserved files, which are preserved.
+   on worker death; recovery verifies partial bytes before deletion. Six
+   initialization crash cases cover durable intent before `mkdir` and file
+   identity recording before linking. A directory created before its identity
+   commit blocks startup pending manual repair. The fixture requires procfs
+   and a filesystem supporting linkable `O_TMPFILE` files.
    `Prefer: respond-async` returns 202 and a status URL; polling a ready job
    returns 200. The worker deduplicates jobs within one generation and rejects
    excess work with 429. Published-session DELETE follows Python; pending-job

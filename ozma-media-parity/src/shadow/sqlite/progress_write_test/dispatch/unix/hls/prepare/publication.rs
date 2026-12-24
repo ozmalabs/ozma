@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Only the singleton publication reservation can authorize orphan cleanup.
 use super::*;
+pub(super) mod initial;
 use std::{ffi::CString, io::ErrorKind, os::unix::net::UnixStream};
 
 pub(super) const RENAMED: &str = "private/renamed.sock";
@@ -106,28 +107,24 @@ pub(super) fn begin(
     db: &mut Connection,
     id: &str,
     stage: &Path,
-    caption: bool,
-) -> Result<(), u16> {
-    let mut record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"encoding":true,"output":""});
-    record[""] = identity(stage, true)?;
-    record["240p"] = identity(&stage.join("240p"), true)?;
-    for name in ASSETS.into_iter().chain(caption.then_some(CAPTION)) {
-        record[name] = identity(&stage.join(name), false)?;
-    }
-    if record[ASSETS[2]]["blocks"] != json!([]) {
-        return Err(503);
-    }
+) -> Result<Value, u16> {
+    let record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"initializing":true,"output":""});
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| 503u16)?;
-    unused(&tx, id, &worker.root.join("hls").join(id))?;
+    let dest = worker.root.join("hls").join(id);
+    unused(&tx, id, &dest)?;
+    if present(stage)? || present(&dest)? {
+        return Err(503);
+    }
     tx.execute(
         "INSERT INTO fixture_hls_reservation VALUES(1,?,?,?)",
         params![id, worker.generation, record.to_string()],
     )
     .map_err(|_| 503u16)?;
     fence(worker, cx)?;
-    tx.commit().map_err(|_| 503u16)
+    tx.commit().map_err(|_| 503u16)?;
+    Ok(record)
 }
 
 // Persist the bounded expected bytes before the worker's first segment
@@ -345,7 +342,8 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
     unused(&tx, &id, &dest)?;
     fence(worker, cx)?;
     let encoding = seal["encoding"] == true;
-    if encoding && present(&dest)? {
+    let initializing = seal["initializing"] == true;
+    if (encoding || initializing) && present(&dest)? {
         return Err(503);
     }
     let dir = match (present(&dest)?, present(&stage)?) {
@@ -358,7 +356,7 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
         // Validate the entire remaining set before unlinking anything. A
         // second interruption may have removed a subset of known files.
         let mut entries = Vec::new();
-        let caption = encoding && seal.get(CAPTION).is_some();
+        let caption = (encoding || initializing) && seal.get(CAPTION).is_some();
         for name in ["", "240p", ASSETS[0], ASSETS[1], ASSETS[2]]
             .into_iter()
             .chain(caption.then_some(CAPTION))
