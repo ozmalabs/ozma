@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Bounded delivery of the inspected, single-variant test package.
+//! Bounded delivery of inspected synthetic HLS packages.
 use super::{
     stores::{ASSETS, SESSION},
     *,
@@ -335,7 +335,9 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     {
         return error(404, MISSING);
     }
-    if !ASSETS.contains(&asset) {
+    if !ASSETS.contains(&asset)
+        && (matches!(session, SESSION | ticket::SIBLING) || !prepare::HIGH.contains(&asset))
+    {
         return error(404, ASSET);
     }
     let Some(mut transfer) =

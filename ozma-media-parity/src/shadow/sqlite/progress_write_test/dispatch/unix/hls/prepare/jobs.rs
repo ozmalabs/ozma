@@ -77,6 +77,12 @@ impl Job {
                 .as_str()
                 .filter(|s| valid_id(s))
                 .filter(|s| self.key.selection.live(root, s))
+                .filter(|id| {
+                    pins(root, id).is_some_and(|expected| {
+                        inspect(&root.join("hls").join(id))
+                            .is_some_and(|(_, actual)| actual == expected)
+                    })
+                })
                 .and_then(|id| authorize(root, id).ok()?.ok());
             if !live.is_some_and(|b| {
                 b.grant == self.key.grant

@@ -14,7 +14,12 @@ pub(super) fn rows(db: &Connection, id: &str) -> (usize, usize, usize) {
     .unwrap()
 }
 
-async fn kill_at(mut worker: Generation, db: &Connection, token: &str, point: &str) -> String {
+pub(super) async fn kill_at(
+    mut worker: Generation,
+    db: &Connection,
+    token: &str,
+    point: &str,
+) -> String {
     let path = worker.root.join(point);
     let listener = UnixListener::bind(&path).unwrap();
     let expected = if point != publication::COMMITTED {

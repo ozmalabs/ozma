@@ -92,7 +92,12 @@ fn seal(worker: &Writer, id: &str, stage: &Path, pins: &Value) -> Result<Value, 
     let mut seal = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation});
     seal[""] = identity(stage, true)?;
     seal["240p"] = identity(&stage.join("240p"), true)?;
-    for asset in ASSETS {
+    let dual = pins.get(HIGH[1]).is_some();
+    seal["dual"] = json!(dual);
+    if dual {
+        seal["360p"] = identity(&stage.join("360p"), true)?;
+    }
+    for asset in assets(dual) {
         seal[asset] = identity(&stage.join(asset), false)?;
         if seal[asset]["blocks"] != pins[asset] {
             return Err(503);
@@ -107,8 +112,9 @@ pub(super) fn begin(
     db: &mut Connection,
     id: &str,
     stage: &Path,
+    dual: bool,
 ) -> Result<Value, u16> {
-    let record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"initializing":true,"output":""});
+    let record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"initializing":true,"output":"","upper":"","dual":dual});
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| 503u16)?;
@@ -135,15 +141,17 @@ pub(super) fn record_output(
     db: &mut Connection,
     id: &str,
     bytes: &[u8],
+    upper: bool,
 ) -> Result<(), u16> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| 503u16)?;
     if tx
         .execute(
-            "UPDATE fixture_hls_reservation SET seal=json_set(seal,'$.output',?)
+            "UPDATE fixture_hls_reservation SET seal=json_set(seal,?,?)
         WHERE slot=1 AND session_id=? AND generation=? AND json_extract(seal,'$.encoding')=1",
             params![
+                if upper { "$.upper" } else { "$.output" },
                 ozma_capability::wire::b64_encode(bytes),
                 id,
                 worker.generation
@@ -210,8 +218,14 @@ pub(super) fn reserve(
         .map_err(|_| 503u16)?;
     unused(&tx, id, &worker.root.join("hls").join(id))?;
     let mut prior = encoding_record(&tx, worker, id)?;
-    verify_output(&mut prior, stage, false)?;
-    for name in ["", "240p", ASSETS[0], ASSETS[1], ASSETS[2]] {
+    if prior["dual"] != seal["dual"] {
+        return Err(503);
+    }
+    let dual = seal["dual"] == true;
+    for name in dirs(dual).chain(assets(dual)) {
+        if name.ends_with(".ts") {
+            verify_output(&mut prior, stage, name, false)?;
+        }
         if prior[name] != seal[name] {
             return Err(503);
         }
@@ -289,16 +303,22 @@ fn present(path: &Path) -> Result<bool, u16> {
     }
 }
 
-fn verify_output(record: &mut Value, dir: &Path, allow_partial: bool) -> Result<(), u16> {
-    let path = dir.join(ASSETS[2]);
-    let expected = ozma_capability::wire::b64_decode(record["output"].as_str().ok_or(503u16)?)
+fn verify_output(
+    record: &mut Value,
+    dir: &Path,
+    name: &str,
+    allow_partial: bool,
+) -> Result<(), u16> {
+    let path = dir.join(name);
+    let key = if name == HIGH[1] { "upper" } else { "output" };
+    let expected = ozma_capability::wire::b64_decode(record[key].as_str().ok_or(503u16)?)
         .map_err(|_| 503u16)?;
     let size = path.symlink_metadata().map_err(|_| 503u16)?.len() as usize;
     if expected.len() > MAX || (!allow_partial && size != expected.len()) {
         return Err(503);
     }
     let prefix = expected.get(..size).ok_or(503u16)?;
-    record[ASSETS[2]]["blocks"] = json!(prefix
+    record[name]["blocks"] = json!(prefix
         .chunks(BLOCK)
         .map(|b| format!("{:x}", Sha256::digest(b)))
         .collect::<Vec<_>>());
@@ -357,8 +377,9 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
         // second interruption may have removed a subset of known files.
         let mut entries = Vec::new();
         let caption = (encoding || initializing) && seal.get(CAPTION).is_some();
-        for name in ["", "240p", ASSETS[0], ASSETS[1], ASSETS[2]]
-            .into_iter()
+        let dual = seal["dual"].as_bool().ok_or(503u16)?;
+        for name in dirs(dual)
+            .chain(assets(dual))
             .chain(caption.then_some(CAPTION))
         {
             let path = if name.is_empty() {
@@ -369,9 +390,9 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
             if !present(&path)? {
                 continue;
             }
-            let directory = matches!(name, "" | "240p");
-            if encoding && name == ASSETS[2] {
-                verify_output(&mut seal, &dir, true)?;
+            let directory = matches!(name, "" | "240p" | "360p");
+            if encoding && name.ends_with(".ts") {
+                verify_output(&mut seal, &dir, name, true)?;
             }
             if identity(&path, directory)? != seal[name] {
                 return Err(503);
@@ -380,8 +401,9 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
                 for entry in fs::read_dir(&path).map_err(|_| 503u16)? {
                     let child = entry.map_err(|_| 503u16)?.path();
                     if child != dir.join("240p")
+                        && !(dual && child == dir.join("360p"))
                         && !(caption && child == dir.join(CAPTION))
-                        && !ASSETS.iter().any(|a| child == dir.join(a))
+                        && !assets(dual).any(|a| child == dir.join(a))
                     {
                         return Err(503);
                     }

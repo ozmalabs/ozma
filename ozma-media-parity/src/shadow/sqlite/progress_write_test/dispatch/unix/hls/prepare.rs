@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! One synchronous synthetic VOD job per leased worker. No caller paths.
+//! One synthetic VOD preparation at a time per leased worker. No caller paths.
 use super::*;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
@@ -11,7 +11,10 @@ use tokio::{
 };
 
 pub(in super::super) mod jobs;
+mod ladder;
 mod publication;
+use ladder::{assets, dirs};
+pub(super) const HIGH: [&str; 2] = ["360p/index.m3u8", "360p/segment_00000.ts"];
 mod tests;
 mod tracks;
 use tracks::Selection;
@@ -29,6 +32,7 @@ const MAX: usize = 1024 * 1024;
 const MASTER: &str = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=464000\n240p/index.m3u8\n";
 const RUNNING: &str = "private/encode.sock";
 const STAGED: &str = "private/staged.sock";
+const BETWEEN: &str = "private/between-renditions.sock";
 const ACTIVE: &str = "private/active.sock";
 const CAPTION: &str = "240p/caption-source.mp4";
 // The synthetic source is exactly two seconds, with one independent TS segment.
@@ -43,16 +47,19 @@ pub(super) fn valid_id(id: &str) -> bool {
 
 pub(super) fn pins(root: &Path, session: &str) -> Option<Value> {
     let db = stores::read(&root.join("index/native.sqlite")).ok()?;
-    let raw: String = db
+    let (raw,payload): (String,String) = db
         .query_row(
-            "SELECT pins FROM fixture_hls_pins JOIN media_hls_sessions USING(session_id)
+            "SELECT pins,offer_payload FROM fixture_hls_pins JOIN media_hls_sessions USING(session_id)
         WHERE session_id=? AND state='ready' AND principal_scope=? AND offer_id=?
         AND selected_audio=audio_stream_index AND selected_subtitle IS subtitle_stream_index",
             params![session, SCOPE, OFFER],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?,r.get(1)?)),
         )
         .ok()?;
-    serde_json::from_str(&raw).ok()
+    let pins: Value = serde_json::from_str(&raw).ok()?;
+    let dual = ladder::dual(&payload)?;
+    (pins.as_object()?.len() == assets(dual).count() && assets(dual).all(|a| pins[a].is_array()))
+        .then_some(pins)
 }
 
 fn error(code: u16) -> HttpResponse {
@@ -143,6 +150,7 @@ pub(in super::super) async fn post(worker: &Writer, request: HttpRequest, cx: Cx
 
 #[derive(PartialEq)]
 struct Source {
+    dual: bool,
     payload: String,
     revision: String,
     grant: String,
@@ -195,7 +203,7 @@ fn source(tx: &Transaction, root: &Path) -> Result<(Source, Vec<u8>), u16> {
     {
         return Err(503);
     }
-    let payload = tx
+    let payload: String = tx
         .query_row(
             "SELECT payload FROM media_delivery_offers WHERE principal_scope=? AND offer_id=?",
             [SCOPE, OFFER],
@@ -204,6 +212,7 @@ fn source(tx: &Transaction, root: &Path) -> Result<(Source, Vec<u8>), u16> {
         .map_err(|_| 503u16)?;
     Ok((
         Source {
+            dual: ladder::dual(&payload).ok_or(503u16)?,
             payload,
             revision: offer.source_revision.clone(),
             grant: grant.grant_id.clone(),
@@ -220,25 +229,50 @@ fn reply(
     expires: &str,
     revision: &str,
     selection: Selection,
+    dual: bool,
 ) -> HttpResponse {
+    let variants: Vec<_> = ladder::profiles(dual)
+        .map(|(height, video, audio)| {
+            json!({
+                "name":format!("{height}p"), "height":height,
+                "video_bitrate":video, "audio_bitrate":audio,
+                "playlist_url":format!("{HLS}{id}/{height}p/index.m3u8"),
+                "segment_count":1
+            })
+        })
+        .collect();
     HttpResponse::json(
         status,
         &json!({"session_id":id,"master_url":format!("{HLS}{id}/master.m3u8"),"expires_at":expires,"source_revision":revision,
         "audio_stream_index":selection.audio(),"audio_language":selection.language(),"subtitle_stream_index":selection.subtitle,"subtitle_language":selection.subtitle.map(|_|"spa"),"subtitle_kind":selection.subtitle.map(|_|"text"),
-        "variants":[{"name":"240p","height":240,"video_bitrate":400000,"audio_bitrate":64000,"playlist_url":format!("{HLS}{id}/240p/index.m3u8"),"segment_count":1}]}),
+        "variants":variants}),
     )
 }
 
 fn inspect(dir: &Path) -> Option<(u64, Value)> {
     let mut total = 0;
     let mut pins = json!({});
-    for (path, count) in [(dir.to_owned(), 2), (dir.join("240p"), 2)] {
+    if !dir.symlink_metadata().ok()?.is_dir() {
+        return None;
+    }
+    let dual = match dir.join("360p").symlink_metadata() {
+        Ok(m) if m.is_dir() => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        _ => return None,
+    };
+    for name in dirs(dual) {
+        let path = if name.is_empty() {
+            dir.to_owned()
+        } else {
+            dir.join(name)
+        };
+        let count = if name.is_empty() && dual { 3 } else { 2 };
         let m = path.symlink_metadata().ok()?;
         if !m.is_dir() || m.mode() & 0o077 != 0 || path.read_dir().ok()?.count() != count {
             return None;
         }
     }
-    for asset in ASSETS {
+    for asset in assets(dual) {
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -258,20 +292,13 @@ fn inspect(dir: &Path) -> Option<(u64, Value)> {
             return None;
         }
         match asset {
-            "master.m3u8" if bytes != MASTER.as_bytes() => return None,
-            "240p/index.m3u8" => {
-                let text = std::str::from_utf8(&bytes).ok()?;
-                if !text.starts_with("#EXTM3U\n")
-                    || !text.ends_with("#EXT-X-ENDLIST\n")
-                    || text.contains("URI=")
-                    || text
-                        .lines()
-                        .filter(|l| !l.starts_with('#'))
-                        .collect::<Vec<_>>()
-                        != ["segment_00000.ts"]
-                {
-                    return None;
-                }
+            "master.m3u8" if bytes != ladder::master(dual).as_bytes() => return None,
+            "240p/index.m3u8" | "360p/index.m3u8" if bytes != INDEX.as_bytes() => return None,
+            _ if asset.ends_with(".ts")
+                && (!bytes.len().is_multiple_of(188)
+                    || bytes.chunks(188).any(|p| p[0] != 0x47)) =>
+            {
+                return None
             }
             _ => (),
         }
@@ -379,9 +406,10 @@ async fn prepare(
             .optional()
             .map_err(|_| 503u16)?;
         if let Some((id, expires, size, raw)) = ready {
+            let stored: Value = serde_json::from_str(&raw).map_err(|_| 503u16)?;
             if !valid_id(&id)
-                || inspect(&root.join("hls").join(&id))
-                    != Some((size, serde_json::from_str(&raw).map_err(|_| 503u16)?))
+                || stored.get(HIGH[1]).is_some() != src.dual
+                || inspect(&root.join("hls").join(&id)) != Some((size, stored))
             {
                 return Err(503);
             }
@@ -390,7 +418,14 @@ async fn prepare(
             authorize(root, &id)
                 .map_err(|_| 503u16)?
                 .map_err(|_| 404u16)?;
-            return Ok(reply(200, &id, &expires, &src.revision, selection));
+            return Ok(reply(
+                200,
+                &id,
+                &expires,
+                &src.revision,
+                selection,
+                src.dual,
+            ));
         }
         (src, file)
     };
@@ -398,9 +433,10 @@ async fn prepare(
     let stage = root.join("hls").join(format!(".{id}.building"));
     let dest = root.join("hls").join(&id);
     let variant = stage.join("240p");
-    let intent = publication::begin(worker, cx, &mut db, &id, &stage)?;
+    let dual = original.dual;
+    let intent = publication::begin(worker, cx, &mut db, &id, &stage, dual)?;
     let encode = async {
-        let mut segment = publication::initial::create(
+        let (mut segment, mut high) = publication::initial::create(
             worker,
             cx,
             &mut db,
@@ -433,6 +469,11 @@ async fn prepare(
                 "mov",
                 "-i",
                 "pipe:0",
+            ]);
+        if dual {
+            ladder::outputs(&mut command, selection);
+        } else {
+            command.args([
                 "-t",
                 "2",
                 "-map",
@@ -463,6 +504,7 @@ async fn prepare(
                 "1",
                 "pipe:1",
             ]);
+        }
         let owner = std::process::id() as libc::pid_t;
         // SAFETY: only async-signal-safe syscalls between fork and exec.
         unsafe {
@@ -497,7 +539,7 @@ async fn prepare(
                 if bytes[0] != 0x47 {
                     return Err(503u16);
                 }
-                publication::record_output(worker, cx, &mut db, &id, &bytes)?;
+                publication::record_output(worker, cx, &mut db, &id, &bytes, false)?;
                 segment.write_all(&bytes).map_err(|_| 503u16)?;
                 gate(root, ACTIVE, &id, pid).await?;
                 output.read_to_end(&mut bytes).await.map_err(|_| 503u16)?;
@@ -506,13 +548,38 @@ async fn prepare(
                 }
                 Ok(bytes)
             };
-            let (_, bytes) = tokio::try_join!(feed, collect)?;
+            let upper = async {
+                let mut bytes = Vec::new();
+                if dual {
+                    child
+                        .stderr
+                        .take()
+                        .ok_or(503u16)?
+                        .take(MAX as u64 + 1)
+                        .read_to_end(&mut bytes)
+                        .await
+                        .map_err(|_| 503u16)?;
+                    if bytes.is_empty() || bytes.len() > MAX || !bytes.len().is_multiple_of(188) {
+                        return Err(503u16);
+                    }
+                }
+                Ok(bytes)
+            };
+            let (_, bytes, upper) = tokio::try_join!(feed, collect, upper)?;
             if !child.wait().await.map_err(|_| 503u16)?.success() {
                 return Err(503);
             }
             fence(worker, cx)?;
-            publication::record_output(worker, cx, &mut db, &id, &bytes)?;
+            publication::record_output(worker, cx, &mut db, &id, &bytes, false)?;
             segment.write_all(&bytes[188..]).map_err(|_| 503u16)?;
+            if let Some(ref mut high) = high {
+                publication::checkpoint(root, BETWEEN, &id)?;
+                if bytes.len() + upper.len() > MAX {
+                    return Err(503);
+                }
+                publication::record_output(worker, cx, &mut db, &id, &upper, true)?;
+                high.write_all(&upper).map_err(|_| 503u16)?;
+            }
             if selection.subtitle.is_some() {
                 publication::remove_caption(worker, cx, &db, &id, &stage)?;
             }
@@ -601,7 +668,14 @@ async fn prepare(
             *state = jobs::Phase::Published;
         }
         publication::checkpoint(root, publication::COMMITTED, &id)?;
-        Ok(reply(201, &id, &expires, &current.revision, selection))
+        Ok(reply(
+            201,
+            &id,
+            &expires,
+            &current.revision,
+            selection,
+            dual,
+        ))
     };
     let result = publish();
     if result.is_err() {

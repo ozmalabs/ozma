@@ -575,6 +575,47 @@ playable and reusable after replacement. A foreign viewer receives 403;
 editing session indices without changing the published pins denies GET.
 This covers the fixed synthetic inventory and text burn-in only.
 
+## Two HLS renditions over the signed Unix worker (`08a01fba3`)
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib dual_hls_over_unix
+```
+
+The private Python fixture makes a two-second 640×360 SDR MP4 with the same
+two tones and Spanish text cue. It independently runs `package_hls_vod` with
+`maximum_variants=2` outside the leased package tree. Only the verified offer
+dimensions select the worker profile. The original 320×240 fixture continues
+to exercise the single-rendition path and its crash tests.
+
+The worker burns any selected cue before splitting the video. One CPU FFmpeg
+process scales both outputs, using the controller's libx264 settings, a
+four-second keyframe schedule and stereo 48 kHz AAC from the selected stream.
+
+| Variant | Dimensions | Video bit/s | Audio bit/s |
+| --- | --- | ---: | ---: |
+| 360p | 640×360 | 800000 | 96000 |
+| 240p | 426×240 | 400000 | 64000 |
+
+The worker concurrently drains two bounded MPEG-TS pipes (stdout and fd 2
+with diagnostic logging disabled). It writes one segment per rendition and
+fixed playlists for this exact source duration and encoder profile. The test
+compares all three authenticated playlist responses byte for byte with the
+Python package and compares session JSON with Python's inspected payload.
+FFprobe verifies the codecs, dimensions and audio format. Decoding both TCP
+segments checks the 440 Hz uncaptioned and 880 Hz captioned selections,
+including cue timing. This covers a fixed two-second VOD, not arbitrary
+source durations or segment boundaries.
+
+The reservation includes both directories, five files and separate expected
+segment bytes. The 1 MiB publication limit applies to the entire package.
+Real worker kills between segment writes, after rename and after commit
+exercise cleanup, refused recovery on a changed 360p segment, durable reuse
+and dispatch counts. Playback checks path-specific block pins. A substituted
+directory or swapped segment fails on the affected path while the other
+rendition remains readable. Whole-package reuse checks both renditions. The
+test also covers missing pins, viewer isolation, unlisted paths, async job
+reuse and closing one selection while the other stays playable.
+
 ## Initial HLS staging before FFmpeg (`923356cc9`)
 
 ```sh
@@ -655,7 +696,7 @@ storage leases and the pinned index. Recovery derives just the staging and
 final paths from the validated ID. It refuses ambiguous locations, an existing
 session or pins, unexpected entries, links, changed identities or mismatched
 bytes. It checks the entire remaining package before deleting anything,
-then rechecks leases and identity at each removal. Only the three package files,
+then rechecks leases and identity at each removal. Only the recorded package files,
 the reserved subtitle copy during encoding and their empty directories can
 be removed. Missing entries allow cleanup to
 resume after interruption. No directory scan selects other sessions for

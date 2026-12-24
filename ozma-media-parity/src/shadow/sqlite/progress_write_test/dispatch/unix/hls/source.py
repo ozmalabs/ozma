@@ -18,7 +18,8 @@ from controller.routing.probe import probe_local_file
 from controller.media_hls_jobs import hls_session_payload
 
 scope = 'viewer:fixture-user-1'
-if len(sys.argv) == 2:
+dual = sys.argv[1:] == ['dual']
+if len(sys.argv) == 2 and not dual:
     index = MediaIndex(root / 'index/native.sqlite')
     if sys.argv[1] == 'lookup':
         offer, grant = index.authorize_delivery_offer(scope, 'offer:fixture:fx-zero')
@@ -37,10 +38,11 @@ if len(sys.argv) == 2:
     sys.exit()
 
 source = root / 'compat/source/prepare.mp4'
+width, height = (640, 360) if dual else (320, 240)
 captions = root / 'private/fixture.srt'
 captions.write_text('1\n00:00:00,400 --> 00:00:01,600\nOZMA TRACK THREE\n\n')
 subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
-                'color=black:size=320x240:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440',
+                f'color=black:size={width}x{height}:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440',
                 '-f', 'lavfi', '-i', 'sine=frequency=880', '-i', str(captions),
                 '-map', '0:v:0', '-map', '1:a:0', '-map', '2:a:0', '-map', '3:s:0',
                 '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=fra',
@@ -54,6 +56,15 @@ assert [(t.stream_index, t.language) for t in probe.audio_tracks] == [(1, 'eng')
 subtitle, = probe.subtitle_tracks
 assert (subtitle.stream_index, subtitle.language, subtitle.kind) == (3, 'spa', 'text')
 assert hls_subtitle_burn_in_support(probe.video, subtitle) == (True, None)
+if dual:
+    from controller.media_hls import package_hls_vod
+    reference = root / 'private/reference'
+    reference.mkdir(mode=0o700)
+    package = package_hls_vod(source, expected_source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+        source_revision='fixture', staging_root=reference, maximum_variants=2,
+        maximum_output_bytes=1024**2, minimum_free_bytes=0, audio_stream_index=2, subtitle_stream_index=3)
+    print(json.dumps({name: (package.root / name).read_text() for name in
+                      ('master.m3u8', '360p/index.m3u8', '240p/index.m3u8')}))
 with sqlite3.connect('file:index/native.sqlite?mode=rw', uri=True) as db:
     # Keep the inspected A package; retire the two invalid session fixtures.
     db.execute('DELETE FROM media_hls_sessions WHERE session_id IN (?,?)', ('b'*32, 'c'*32))
@@ -65,8 +76,8 @@ with sqlite3.connect('file:index/native.sqlite?mode=rw', uri=True) as db:
     key = (scope, 'offer:fixture:fx-zero')
     where = ' WHERE principal_scope=? AND offer_id=?'
     offer = json.loads(db.execute('SELECT payload FROM media_delivery_offers' + where, key).fetchone()[0])
-    offer.update(width=320, height=240, rendition_id='h264-240p')
-    offer['verified_readiness_evidence'].update(width=320, height=240,
+    offer.update(width=width, height=height, rendition_id=f'h264-{height}p')
+    offer['verified_readiness_evidence'].update(width=width, height=height,
         content_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
         destination_path_sha256=hashlib.sha256(os.fsencode(source)).hexdigest())
     db.execute('UPDATE media_delivery_offers SET payload=?' + where,

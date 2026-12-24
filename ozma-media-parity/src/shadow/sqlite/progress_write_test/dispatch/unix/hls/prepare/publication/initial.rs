@@ -38,7 +38,8 @@ pub(in super::super) fn create(
     stage: &Path,
     mut record: Value,
     caption: Option<&[u8]>,
-) -> Result<File, u16> {
+) -> Result<(File, Option<File>), u16> {
+    let dual = record["dual"] == true;
     let mut prior = record.to_string();
     let mut persist = |next: &Value| -> Result<(), u16> {
         let raw = next.to_string();
@@ -62,7 +63,12 @@ pub(in super::super) fn create(
     };
     let pause = |point| checkpoint(&worker.root, point, id);
     pause(INTENT)?;
-    for (name, path) in [("", stage.to_owned()), ("240p", stage.join("240p"))] {
+    for name in dirs(dual) {
+        let path = if name.is_empty() {
+            stage.to_owned()
+        } else {
+            stage.join(name)
+        };
         fence(worker, cx)?;
         if !name.is_empty() && identity(stage, true)? != record[""] {
             return Err(503);
@@ -81,18 +87,25 @@ pub(in super::super) fn create(
         }
     }
     let mut segment = None;
-    for (name, bytes) in [
-        (ASSETS[0], MASTER.as_bytes()),
-        (ASSETS[1], INDEX.as_bytes()),
-        (ASSETS[2], &[][..]),
-    ]
-    .into_iter()
-    .chain(caption.map(|b| (CAPTION, b)))
+    let mut high = None;
+    for (name, bytes) in assets(dual)
+        .map(|name| {
+            (
+                name,
+                match name {
+                    "master.m3u8" => ladder::master(dual).as_bytes(),
+                    _ if name.ends_with(".ts") => &[][..],
+                    _ => INDEX.as_bytes(),
+                },
+            )
+        })
+        .chain(caption.map(|b| (CAPTION, b)))
     {
         let path = stage.join(name);
+        let parent = name.split_once('/').map_or("240p", |p| p.0);
         fence(worker, cx)?;
         if identity(stage, true)? != record[""]
-            || identity(&stage.join("240p"), true)? != record["240p"]
+            || identity(&stage.join(parent), true)? != record[parent]
         {
             return Err(503);
         }
@@ -115,7 +128,7 @@ pub(in super::super) fn create(
         }
         fence(worker, cx)?;
         if identity(stage, true)? != record[""]
-            || identity(&stage.join("240p"), true)? != record["240p"]
+            || identity(&stage.join(parent), true)? != record[parent]
         {
             return Err(503);
         }
@@ -125,11 +138,13 @@ pub(in super::super) fn create(
         }
         if name == ASSETS[2] {
             segment = Some(file);
+        } else if name == HIGH[1] {
+            high = Some(file);
         }
     }
     pause(BEFORE_SPAWN)?;
-    for name in ["", "240p", ASSETS[0], ASSETS[1], ASSETS[2]]
-        .into_iter()
+    for name in dirs(dual)
+        .chain(assets(dual))
         .chain(caption.map(|_| CAPTION))
     {
         let path = if name.is_empty() {
@@ -137,11 +152,12 @@ pub(in super::super) fn create(
         } else {
             stage.join(name)
         };
-        if identity(&path, matches!(name, "" | "240p"))? != record[name] {
+        if identity(&path, matches!(name, "" | "240p" | "360p"))? != record[name] {
             return Err(503);
         }
     }
-    if stage.read_dir().map_err(|_| 503u16)?.count() != 2
+    if stage.read_dir().map_err(|_| 503u16)?.count() != 2 + usize::from(dual)
+        || dual && stage.join("360p").read_dir().map_err(|_| 503u16)?.count() != 2
         || stage.join("240p").read_dir().map_err(|_| 503u16)?.count()
             != 2 + usize::from(caption.is_some())
     {
@@ -151,5 +167,5 @@ pub(in super::super) fn create(
     record["encoding"] = json!(true);
     persist(&record)?;
     fence(worker, cx)?;
-    segment.ok_or(503)
+    Ok((segment.ok_or(503u16)?, high))
 }

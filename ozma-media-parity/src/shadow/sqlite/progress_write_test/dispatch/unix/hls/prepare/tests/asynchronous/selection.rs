@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
+mod dual;
 
 const FIRST: &str = r#"{"audio_stream_index":1,"subtitle_stream_index":null}"#;
 const SECOND: &str = r#"{"audio_stream_index":2}"#;
@@ -113,6 +114,10 @@ async fn check(worker: &Generation, read: &str, ready: &Value, index: u32, burn:
     let path = format!("{HLS}{id}/{}", ASSETS[2]);
     let (status, _, segment) = exchange(&worker.router, &path, Some(read), "").await;
     assert_eq!(status, 200);
+    decoded(segment, index, burn, 320 * 240).await;
+}
+
+async fn decoded(segment: Vec<u8>, index: u32, burn: bool, pixels: usize) {
     let pcm = decode(
         &segment,
         &["-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le"],
@@ -140,10 +145,9 @@ async fn check(worker: &Generation, read: &str, ready: &Value, index: u32, burn:
         ],
     )
     .await;
+    assert_eq!(gray.len() % pixels, 0);
     let bright: Vec<_> = gray
-        .as_chunks::<{ 320 * 240 }>()
-        .0
-        .iter()
+        .chunks_exact(pixels)
         .map(|frame| frame.iter().filter(|&&v| v > 128).count())
         .collect();
     assert!(bright.len() >= 9 && bright[0] == 0 && bright.last() == Some(&0));
