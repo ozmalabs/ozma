@@ -3,6 +3,7 @@
 mod direct;
 mod hls;
 mod playback;
+mod schedule;
 mod stores;
 use super::*;
 use ozma_capability::{
@@ -184,6 +185,7 @@ impl Capability for Writer {
             let stream = crate::jellyfin::DirectStream::open(&self.root.join("compat"))
                 .map_err(|_| denied())?;
             self.direct.set(stream).map_err(|_| denied())?;
+            schedule::start(self, cx).await?;
         }
         Ok(None)
     }

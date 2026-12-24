@@ -218,6 +218,32 @@ The worker passes events to `FixtureWriter::playback_event` using the existing
 `SessionEvent` variants. This direct-play fixture has no attached HLS package
 to reclaim and performs no provider writeback.
 
+## Compatibility FFmpeg expiry in the Unix worker
+
+Run `cargo test --locked --offline --lib leased_ffmpeg_schedule`. The parent
+uses `jellyfin_fixture.py hls-expiry` to create real synthetic FFmpeg VOD
+packages and revokes the disposable owner's login. `HlsFixture` requires
+regular marked SQLite files, so its catalog, compatibility database and
+packages live together under the private `hls/compat-vod` directory. The
+existing delivery package and direct-stream catalog remain separate.
+
+Only this test provides a launcher clock socket. On Serve the worker opens
+the fixture with its synthetic run ID and viewer. The clock accepts UTC
+seconds only. No HTTP route, package ID or configurable root controls cleanup.
+Before each `expiry_tick` the worker verifies the current generation's index,
+registry, compatibility and HLS leases. Drain or Unregister cancels the clock
+wait and joins the task alongside stream producers. A synchronous tick already
+in progress finishes before the join; the lease check occurs at tick entry.
+
+Generation 1 checks the instant before expiry and refuses a due tick with
+each epoch independently stale. It then exits after committing index deletion
+and before unlink. Generation 2 refuses recovery with the old HLS epoch, then
+finishes that pending deletion at the same injected time. A clean retirement
+and restart preserve `next_tick`: generation 3 skips the repeated timestamp
+and removes the second due package one second later. The test checks the
+durable schedule and package rows, shutdown acknowledgments, and unchanged
+segment bytes for the later expiry.
+
 ## Authenticated HLS delivery
 
 `leased_hls_delivery_across_retirement` copies the media manifest's read-scoped

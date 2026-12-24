@@ -124,7 +124,9 @@ flowchart LR
    recovers interrupted HLS cleanup after stop and retains logout packages for
    expiry. A persisted schedule retires one verified FFmpeg 360p package per
    injected tick and resumes after process death or partial deletion. The Unix
-   worker still needs to drive that schedule, enforce full offer
+   worker checks all four leases at tick entry and joins the schedule on drain.
+   The test uses separate fixture databases under the HLS lease. Integration
+   still requires the shared compatibility and index stores, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision
