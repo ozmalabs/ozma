@@ -1,5 +1,10 @@
 # Parity matrix
 
+[Browser wave 1](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan)
+passed on Linux: live tab state, independent history, in-memory address
+reopen, five process-tree memory samples and an owned JS profile matched
+to its graph. No automatic website placement or image qualification.
+
 [Ozma Browser B1](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser)
 uses WebKitGTK for page JavaScript and an isolated JavaScriptCore context
 for the owned start-page formatter. This Linux host preview is separate
