@@ -30,6 +30,8 @@ _SQLITE_HEADER = _backend._SQLITE_HEADER
 _VALIDATION_TIMEOUT_SECONDS = min(
     float(getattr(_backend, "STORE_TIMEOUT_SECONDS", 10.0)), 10.0
 )
+_SIDECAR_LSTAT_RETRY_SECONDS = 0.25
+_SIDECAR_LSTAT_RETRY_INTERVAL_SECONDS = 0.01
 
 
 class PlaybackDatabaseConfigError(ValueError):
@@ -125,6 +127,33 @@ def _acquire_shared_lock(fd: int, label: str) -> None:
             raise PlaybackDatabaseConfigError(
                 f"{label} is unavailable."
             ) from None
+
+
+def _lstat_sidecar(path: Path, label: str) -> os.stat_result | None:
+    """Return a stable sidecar lstat, tolerating SQLite unlink churn."""
+    deadline = time.monotonic() + _SIDECAR_LSTAT_RETRY_SECONDS
+    while True:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return None
+        except OSError:
+            raise PlaybackDatabaseConfigError(
+                f"{label} sidecar is unavailable."
+            ) from None
+        if (
+            info.st_nlink != 0
+            or stat.S_ISLNK(info.st_mode)
+            or not stat.S_ISREG(info.st_mode)
+        ):
+            return info
+        # An st_nlink==0 snapshot on a regular pathname can represent a
+        # sidecar SQLite is unlinking while closing its connection.  Retry a
+        # bounded fresh lstat; persistent nonzero links or symlinks are still
+        # rejected by the caller.
+        if time.monotonic() >= deadline:
+            return info
+        time.sleep(_SIDECAR_LSTAT_RETRY_INTERVAL_SECONDS)
 
 
 def _validate_existing_database(path: Path, label: str) -> None:
@@ -259,14 +288,9 @@ def validate_playback_database_path(
     saw_sidecar = False
     for suffix in SQLITE_SIDECAR_SUFFIXES:
         sidecar = Path(f"{path}{suffix}")
-        try:
-            sidecar_info = sidecar.lstat()
-        except FileNotFoundError:
+        sidecar_info = _lstat_sidecar(sidecar, label)
+        if sidecar_info is None:
             continue
-        except OSError:
-            raise PlaybackDatabaseConfigError(
-                f"{label} sidecar is unavailable."
-            ) from None
         saw_sidecar = True
         if stat.S_ISLNK(sidecar_info.st_mode) or not stat.S_ISREG(sidecar_info.st_mode):
             raise PlaybackDatabaseConfigError(

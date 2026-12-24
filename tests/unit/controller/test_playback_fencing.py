@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -1058,6 +1059,42 @@ def test_runtime_rejects_unsafe_sidecars_without_blocking_or_touching_targets(tm
 
     # Once the unsafe sidecars are gone the intact registry still works.
     assert registry.read_session(**session).active is True
+
+
+def test_runtime_sidecar_check_retries_transient_unlinked_snapshot(
+    tmp_path, monkeypatch,
+):
+    db_path = tmp_path / "sidecar-churn.sqlite"
+    registry = SqlitePlaybackOwnerRegistry(db_path)
+    opened = registry.open_session(**_open_kwargs())
+    session = {
+        "principal_scope": SCOPE,
+        "principal_user_id": USER_ID,
+        "session_id": opened.session_id,
+    }
+    wal_path = Path(f"{db_path}-wal")
+    wal_path.write_bytes(b"")
+    os.chmod(wal_path, 0o600)
+    target_ino = wal_path.stat().st_ino
+    original_fstat = media_playback_sqlite_backend.os.fstat
+    injected = False
+
+    def racing_fstat(fd):
+        nonlocal injected
+        info = original_fstat(fd)
+        if not injected and info.st_ino == target_ino:
+            injected = True
+            return SimpleNamespace(
+                st_mode=info.st_mode,
+                st_nlink=0,
+                st_dev=info.st_dev,
+                st_ino=info.st_ino,
+            )
+        return info
+
+    monkeypatch.setattr(media_playback_sqlite_backend.os, "fstat", racing_fstat)
+    assert registry.read_session(**session).active is True
+    assert injected is True
 
 
 def test_threaded_competing_registry_instances_share_process_lock(tmp_path):

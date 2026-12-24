@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -356,6 +357,69 @@ def test_shared_playback_rejects_unsafe_or_colliding_database_paths(tmp_path, mo
     assert {entry.name for entry in unrelated_dir.iterdir()} == before_entries
     with sqlite3.connect(f"{unrelated.as_uri()}?mode=ro&immutable=1", uri=True) as db:
         assert db.execute("SELECT value FROM unrelated").fetchone() == ("keep-me",)
+
+
+def test_validate_playback_database_path_retries_unlinked_sidecar_snapshot(
+    tmp_path, monkeypatch,
+):
+    from controller import media_playback_config as config
+    from controller.media_playback_config import PlaybackDatabaseConfigError
+
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(mode=0o700)
+    os.chmod(state_dir, 0o700)
+    playback_db = state_dir / "media-playback.sqlite"
+    wal_path = Path(f"{playback_db}-wal")
+    original_lstat = Path.lstat
+    snapshots = [
+        SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_nlink=0),
+        FileNotFoundError(str(wal_path)),
+    ]
+
+    def racing_lstat(self):
+        if self == wal_path and snapshots:
+            snapshot = snapshots.pop(0)
+            if isinstance(snapshot, BaseException):
+                raise snapshot
+            return snapshot
+        return original_lstat(self)
+
+    monkeypatch.setattr(Path, "lstat", racing_lstat)
+    assert config.validate_playback_database_path(playback_db) == playback_db
+    assert snapshots == []
+
+    # A persistent zero-link snapshot is still refused, as are hard links and
+    # symlinks, rather than being accepted as churn.
+    monkeypatch.setattr(
+        config, "_SIDECAR_LSTAT_RETRY_SECONDS", 0.0,
+    )
+    monkeypatch.setattr(
+        Path, "lstat",
+        lambda self: (
+            SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_nlink=0)
+            if self == wal_path else original_lstat(self)
+        ),
+    )
+    with pytest.raises(PlaybackDatabaseConfigError, match="hard-linked"):
+        config.validate_playback_database_path(playback_db)
+
+    monkeypatch.setattr(Path, "lstat", original_lstat)
+    wal_path.write_bytes(b"private")
+    os.chmod(wal_path, 0o600)
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"victim")
+    os.chmod(victim, 0o600)
+    hardlink = tmp_path / "victim-link"
+    os.link(victim, hardlink)
+    wal_path.unlink()
+    os.link(victim, wal_path)
+    with pytest.raises(PlaybackDatabaseConfigError, match="hard-linked"):
+        config.validate_playback_database_path(playback_db)
+    wal_path.unlink()
+    hardlink.unlink()
+    wal_path.symlink_to(victim)
+    with pytest.raises(PlaybackDatabaseConfigError, match="non-symlink"):
+        config.validate_playback_database_path(playback_db)
 
 
 def test_cross_process_owner_conflict_read_close_and_replacement(tmp_path, monkeypatch):

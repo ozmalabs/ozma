@@ -105,6 +105,8 @@ SCHEMA_VERSION = 1
 BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 STORE_TIMEOUT_SECONDS = 10.0
 INITIALIZE_RETRY_SECONDS = 2.0
+_SIDECAR_CHECK_RETRY_SECONDS = 0.25
+_SIDECAR_CHECK_RETRY_INTERVAL_SECONDS = 0.01
 MAX_OFFER_BINDING_BYTES = 1024 * 1024
 SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
 _SQLITE_HEADER = b"SQLite format 3\x00"
@@ -546,38 +548,55 @@ class SqlitePlaybackOwnerRegistry:
     def _check_sidecars(self) -> None:
         for suffix in SIDECAR_SUFFIXES:
             sidecar = Path(f"{self.database_path}{suffix}")
-            try:
-                sidecar_fd = os.open(
-                    sidecar,
-                    os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-                )
-            except FileNotFoundError:
-                continue
-            except OSError:
-                raise _base.PlaybackUnavailableError(
-                    "Playback owner session store sidecar is unavailable"
-                ) from None
-            try:
-                sidecar_info = os.fstat(sidecar_fd)
+            deadline = time.monotonic() + _SIDECAR_CHECK_RETRY_SECONDS
+            while True:
                 try:
-                    path_info = os.lstat(sidecar)
+                    sidecar_fd = os.open(
+                        sidecar,
+                        os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                    )
+                except FileNotFoundError:
+                    break
                 except OSError:
                     raise _base.PlaybackUnavailableError(
                         "Playback owner session store sidecar is unavailable"
                     ) from None
-                if (
-                    not stat.S_ISREG(sidecar_info.st_mode)
-                    or sidecar_info.st_mode & 0o077
-                    or sidecar_info.st_nlink != 1
-                    or not stat.S_ISREG(path_info.st_mode)
-                    or (path_info.st_dev, path_info.st_ino)
-                    != (sidecar_info.st_dev, sidecar_info.st_ino)
-                ):
-                    raise _base.PlaybackUnavailableError(
-                        "Playback owner session store sidecars must be private"
-                    )
-            finally:
-                os.close(sidecar_fd)
+                try:
+                    sidecar_info = os.fstat(sidecar_fd)
+                    if (
+                        sidecar_info.st_nlink == 0
+                        and stat.S_ISREG(sidecar_info.st_mode)
+                        and time.monotonic() < deadline
+                    ):
+                        # SQLite can unlink closed WAL/SHM sidecars between
+                        # open and fstat; retry a bounded fresh snapshot.
+                        time.sleep(_SIDECAR_CHECK_RETRY_INTERVAL_SECONDS)
+                        continue
+                    try:
+                        path_info = os.lstat(sidecar)
+                    except FileNotFoundError:
+                        if time.monotonic() < deadline:
+                            time.sleep(_SIDECAR_CHECK_RETRY_INTERVAL_SECONDS)
+                            continue
+                        break
+                    except OSError:
+                        raise _base.PlaybackUnavailableError(
+                            "Playback owner session store sidecar is unavailable"
+                        ) from None
+                    if (
+                        not stat.S_ISREG(sidecar_info.st_mode)
+                        or sidecar_info.st_mode & 0o077
+                        or sidecar_info.st_nlink != 1
+                        or not stat.S_ISREG(path_info.st_mode)
+                        or (path_info.st_dev, path_info.st_ino)
+                        != (sidecar_info.st_dev, sidecar_info.st_ino)
+                    ):
+                        raise _base.PlaybackUnavailableError(
+                            "Playback owner session store sidecars must be private"
+                        )
+                finally:
+                    os.close(sidecar_fd)
+                break
 
     def _sidecar_is_nonempty(self, suffix: str) -> bool:
         path = Path(f"{self.database_path}{suffix}")

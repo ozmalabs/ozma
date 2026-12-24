@@ -166,13 +166,34 @@ class TestRouterScopeGuard:
             "/api/v1/media/catalog/collections/box-1/members?limit=1001", headers=reader,
         ).status_code == 422
 
-    def test_ui_deep_link_serves_spa_shell_and_assets_without_api_auth(self, tmp_path):
+    def test_ui_deep_link_serves_spa_shell_and_assets_without_api_auth(
+        self, tmp_path, monkeypatch,
+    ):
         from fastapi.testclient import TestClient
+        import api as api_module
+
+        ui_root = tmp_path / "controller" / "static" / "ui"
+        assets = ui_root / "assets"
+        assets.mkdir(parents=True)
+        (ui_root / "index.html").write_text(
+            '<!doctype html><html><head>'
+            '<meta name="ozma-test-shell" content="clean-checkout">'
+            '<script type="module" src="/ui/assets/app.js"></script>'
+            '</head><body></body></html>',
+            encoding="utf-8",
+        )
+        (assets / "app.js").write_text(
+            "window.__ozmaShellFixture = true;\n", encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            api_module, "__file__", str(tmp_path / "controller" / "api.py"),
+        )
 
         client = TestClient(_build_app(tmp_path, auth_enabled=True))
         response = client.get("/ui/media")
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
+        assert b"ozma-test-shell" in response.content
         assert b"/ui/assets/" in response.content
 
         import re
@@ -180,7 +201,7 @@ class TestRouterScopeGuard:
         assert match is not None
         asset = client.get(match.group(2).decode())
         assert asset.status_code == 200
-        assert asset.content
+        assert asset.content == b"window.__ozmaShellFixture = true;\n"
 
     def test_media_artwork_read_post_accepts_read_scope(self, tmp_path, keypair):
         from fastapi.testclient import TestClient
