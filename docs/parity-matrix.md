@@ -1,5 +1,10 @@
 # Parity matrix
 
+[Browser wave 2](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#wave-2-results)
+qualified the owned memory formatter and optional pristine Home suspension
+on Linux. All four sessions preserved live forms and a single POST. Graphical
+Supervisor admission remains blocked; hardware and image gates are open.
+
 [Browser wave 1](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan)
 passed on Linux: live tab state, independent history, in-memory address
 reopen, five process-tree memory samples and an owned JS profile matched
