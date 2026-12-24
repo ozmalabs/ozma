@@ -11,6 +11,45 @@ fn nodes(root: &Path) -> Nodes {
     Nodes::new(root.join("writer"), root.join("replica"))
 }
 
+#[test]
+fn durable_trust_is_explicit_path_bound_and_rechecked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let dir = root.join("trusted");
+    let n = nodes(root);
+    let mut s = Scenario::service();
+    let device = s.grant.subject.device;
+    assert!(n.open_trusted(&dir).is_err());
+    assert!(n
+        .provision_trusted(&s.policy, s.context, device, &dir)
+        .is_err());
+    assert!(!dir.exists());
+    s.policy.approve_replica(device).unwrap();
+    let (p, c) = (&s.policy, s.context);
+    assert!(n
+        .provision_trusted(p, c, device, root.join("writer"))
+        .is_err());
+    let mut w = n.provision_trusted(p, c, device, &dir).unwrap();
+    let mut stale = n.open_trusted(&dir).unwrap();
+    let other = root.join("other");
+    fs::create_dir(&other).unwrap();
+    let file = dir.join("metadata-v1.json");
+    fs::copy(&file, other.join("metadata-v1.json")).unwrap();
+    assert!(n.open_trusted(other).is_err());
+    assert!(Nodes::new(root.join("replica"), root.join("writer"))
+        .open_trusted(&dir)
+        .is_err());
+    n.append(p, c, s.commit(1, Put(9)), &mut w).unwrap();
+    assert_eq!(n.replicate_next(p, c, &mut stale), Err(Rollback));
+    fs::remove_file(file).unwrap();
+    assert_eq!(n.replicate_next(p, c, &mut w), Err(RecoveryRequired));
+    assert_eq!(
+        n.append(p, c, s.commit(2, Put(8)), &mut w),
+        Err(RecoveryRequired)
+    );
+    assert!(matches!(n.restart(p, c, &w), Err(RecoveryRequired)));
+}
+
 fn provision(s: &mut Scenario, root: &Path) -> Witness {
     let device = s.grant.subject.device;
     s.policy.approve_replica(device).unwrap();

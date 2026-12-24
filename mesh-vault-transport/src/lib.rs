@@ -1,4 +1,5 @@
 //! Synthetic loopback peers. Only a decision bit leaves the authority.
+#![forbid(unsafe_code)]
 use mesh_vault_policy::{fixture::Scenario, Operation};
 use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
@@ -33,15 +34,18 @@ fn limits(s: TcpStream) -> io::Result<TcpStream> {
     Ok(s)
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Case {
+pub enum Case {
     Allowed,
     NoGrant,
     Revoked,
+    RevokedBeforeDispatch,
     WrongPeer,
     WrongAuthority,
     WrongName,
 }
-fn trial(case: Case) {
+/// Test harness only. The hook runs on the authority, never on the client.
+/// The two policy checks model admission and a later dispatch boundary.
+pub fn trial(case: Case, dispatch: impl FnOnce(&Scenario) -> bool + Send + 'static) -> bool {
     let authority = identity("localhost");
     let device = identity("device.example");
     let other = identity("device.example");
@@ -94,7 +98,12 @@ fn trial(case: Case) {
             s.policy.revoke(s.grant.subject.device).unwrap();
         }
         let grant = (case != Case::NoGrant).then_some(s.grant);
-        let ok = s.policy.capability(s.context, s.request, grant) == Ok(Operation::Use);
+        let admitted = s.policy.capability(s.context, s.request, grant) == Ok(Operation::Use);
+        if case == Case::RevokedBeforeDispatch {
+            assert!(admitted);
+            s.policy.revoke(s.grant.subject.device).unwrap();
+        }
+        let ok = admitted && s.decide() == Ok(Operation::Use) && dispatch(&s);
         io.write_all(&[u8::from(ok)])?;
         io.flush()?;
         Ok(ok)
@@ -115,10 +124,11 @@ fn trial(case: Case) {
     drop(io);
     let decision = serving.join().unwrap();
     match case {
-        Case::Allowed | Case::NoGrant | Case::Revoked => {
+        Case::Allowed | Case::NoGrant | Case::Revoked | Case::RevokedBeforeDispatch => {
             outcome.unwrap();
-            assert_eq!(decision.unwrap(), case == Case::Allowed);
-            assert_eq!(result[0], u8::from(case == Case::Allowed));
+            let ok = decision.unwrap();
+            assert_eq!(result[0], u8::from(ok));
+            ok
         }
         _ => {
             let err = if case == Case::WrongPeer {
@@ -134,18 +144,30 @@ fn trial(case: Case) {
                     .and_then(|cause| cause.downcast_ref::<rustls::Error>()),
                 Some(rustls::Error::InvalidCertificate(_))
             ));
+            false
         }
     }
 }
 #[test]
 fn authenticated_peer_still_requires_policy() {
-    for c in [Case::Allowed, Case::NoGrant, Case::Revoked] {
-        trial(c);
+    for c in [
+        Case::Allowed,
+        Case::NoGrant,
+        Case::Revoked,
+        Case::RevokedBeforeDispatch,
+    ] {
+        assert_eq!(
+            trial(c, move |_| {
+                assert_eq!(c, Case::Allowed);
+                true
+            }),
+            c == Case::Allowed
+        );
     }
 }
 #[test]
 fn reject_untrusted_endpoint_or_device() {
     for c in [Case::WrongPeer, Case::WrongAuthority, Case::WrongName] {
-        trial(c);
+        assert!(!trial(c, |_| panic!("untrusted peer dispatched")));
     }
 }

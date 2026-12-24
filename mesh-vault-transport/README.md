@@ -10,3 +10,9 @@ removal deny access even after mutual authentication. A different client,
 untrusted authority or wrong server name must fail before the operation.
 This trial has no production enrollment, physical second node, credential
 payload, persistent trust, production mesh route or automatic replication.
+
+The `trial` helper accepts a server-side test callback. It rechecks policy
+after admission, including a case that removes the device before dispatch.
+The companion OzmaOS `mesh-vault/join` test connects that callback to an
+independently authorized encrypted store. The client receives one decision
+byte. The harness owns both endpoints, all identities and the request scope.

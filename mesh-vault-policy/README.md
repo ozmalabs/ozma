@@ -44,6 +44,40 @@ strand queued entries: stop for external reconciliation; never skip or relabel
 them. A partition or removal blocks restart and delivery. See `tests/local.rs`
 for both custody scenarios and restarts between individual deliveries.
 
+### Durable witness for controller restarts
+
+The administrator must independently provision and protect a third storage
+location and configure its path outside both nodes. Use three distinct, new
+directories with existing trusted parents and UTF-8 paths. Only the controller
+should be able to change witness storage. The harness assumes those permissions
+and storage independence; it cannot enforce them. Paths are stored in plaintext.
+
+```rust
+use mesh_vault_policy::{fixture::Scenario, local::Nodes, Change};
+let tmp = tempfile::tempdir().unwrap(); // test only: simulates separate storage
+let root = tmp.path();
+let trusted = root.join("trusted");
+let nodes = Nodes::new(root.join("writer"), root.join("replica"));
+let mut s = Scenario::personal();
+s.policy.approve_replica(2).unwrap();
+// Explicit administrative bootstrap, once per new deployment.
+let mut w = nodes.provision_trusted(&s.policy, s.context, 2, &trusted).unwrap();
+nodes.append(&s.policy, s.context, s.commit(1, Change::Delete(9)), &mut w).unwrap();
+drop(w);
+// After restart, independently obtain current policy, context and trusted paths.
+let mut w = nodes.open_trusted(&trusted).unwrap();
+let (head, replica) = nodes.restart(&s.policy, s.context, &w).unwrap();
+assert_eq!((head, replica.sequence()), (1, 0));
+assert_eq!(nodes.replicate_next(&s.policy, s.context, &mut w), Ok(Some(1)));
+```
+
+`open_trusted` checks witness format, markers and canonical path bindings.
+`restart`, `append` and `replicate_next` recheck the stored witness against the
+handle and both node files against its full journal and replica snapshot. Never
+derive the trusted path from node data or retry failed recovery with bootstrap.
+The original `Witness::default()` and `Nodes::provision` remain memory-only;
+losing that controller requires external recovery.
+
 ### Crash and recovery contract
 
 - Keep the same independent witness across node restarts. Reconstruct `Nodes`
@@ -51,10 +85,14 @@ for both custody scenarios and restarts between individual deliveries.
   the writer sequence and restored replica, which can lag. Every operation checks
   both files byte-for-byte against the external state before decoding. Formatting
   or serialization changes also fail closed. Never rebuild evidence from disk.
-- Before changing disk, the harness marks the witness uncertain. Publication
+- Before changing node state, durable mode creates and syncs an `uncertain`
+  marker and syncs its directory. Publication of each metadata file
   creates `pending` exclusively, writes and syncs it, renames it within the same
   directory and syncs the directory. Bootstrap also syncs parent directories.
-  Only after success does the harness advance its witness and acknowledge.
+  After node sync, it publishes the new witness, removes the marker and syncs
+  the witness directory before acknowledging. A surviving marker always blocks
+  recovery. A crash after marker removal may leave a committed update whose
+  acknowledgement was lost. Recheck state before retrying delivery.
 - Missing files, a leftover pending file, mismatched history or snapshot, or a
   missing or uncertain witness block progress. Preserve both directories and
   evidence for independent recovery review. Do not promote a temporary file,
@@ -64,11 +102,12 @@ for both custody scenarios and restarts between individual deliveries.
   relabels a stale commit under a new grant. Revocation checks epoch capacity
   before modifying enrollment; an exhausted counter returns an error without
   revoking the device. The caller must suspend service on that failure.
-- This models node restart with a surviving controller. The witness is an
-  in-memory full copy outside both directories. Losing the harness loses that
-  evidence; a fresh witness cannot restart existing nodes. There is no durable
-  witness service, multi-file transaction or protection against joint rollback.
-  Tests simulate interrupted writes and acknowledgement loss, not power cuts.
+- **No joint rollback detection.** Matching old copies of all three stores at
+  the same paths can pass verification. A compromised witness can also authorize
+  forged node data. There is no authentication, monotonic hardware counter or
+  multi-file transaction. The subprocess tests in `src/local.rs` restart the
+  entire simulation between operations and force an exit during publication.
+  They do not simulate power cuts or independent network daemons.
 - Assumes a single serialized controller, trusted paths without concurrent
   mutation or symlink substitution, and Linux local filesystem rename and sync
   semantics. Full journal rewrites and comparisons cost linear time and space
