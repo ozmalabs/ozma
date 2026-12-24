@@ -58,6 +58,10 @@ async fn enqueue(worker: &Generation, write: &str, body: &str) -> String {
 }
 
 async fn decode(segment: &[u8], args: &[&str]) -> Vec<u8> {
+    decode_format(segment, "mpegts", args).await
+}
+
+async fn decode_format(segment: &[u8], format: &str, args: &[&str]) -> Vec<u8> {
     let mut child = Command::new("/usr/bin/ffmpeg")
         .env_clear()
         .kill_on_drop(true)
@@ -71,11 +75,9 @@ async fn decode(segment: &[u8], args: &[&str]) -> Vec<u8> {
             "-protocol_whitelist",
             "pipe",
             "-f",
-            "mpegts",
+            format,
             "-i",
             "pipe:0",
-            "-t",
-            "2",
         ])
         .args(args)
         .arg("pipe:1")

@@ -114,7 +114,10 @@ pub(super) fn begin(
     stage: &Path,
     dual: bool,
 ) -> Result<Value, u16> {
-    let record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"initializing":true,"output":"","upper":"","dual":dual});
+    let mut record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"initializing":true,"outputs":{},"dual":dual});
+    for name in assets(dual).filter(|a| a.ends_with(".ts")) {
+        record["outputs"][name] = json!("");
+    }
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| 503u16)?;
@@ -141,7 +144,7 @@ pub(super) fn record_output(
     db: &mut Connection,
     id: &str,
     bytes: &[u8],
-    upper: bool,
+    name: &str,
 ) -> Result<(), u16> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -151,7 +154,7 @@ pub(super) fn record_output(
             "UPDATE fixture_hls_reservation SET seal=json_set(seal,?,?)
         WHERE slot=1 AND session_id=? AND generation=? AND json_extract(seal,'$.encoding')=1",
             params![
-                if upper { "$.upper" } else { "$.output" },
+                format!(r#"$.outputs."{name}""#),
                 ozma_capability::wire::b64_encode(bytes),
                 id,
                 worker.generation
@@ -310,9 +313,9 @@ fn verify_output(
     allow_partial: bool,
 ) -> Result<(), u16> {
     let path = dir.join(name);
-    let key = if name == HIGH[1] { "upper" } else { "output" };
-    let expected = ozma_capability::wire::b64_decode(record[key].as_str().ok_or(503u16)?)
-        .map_err(|_| 503u16)?;
+    let expected =
+        ozma_capability::wire::b64_decode(record["outputs"][name].as_str().ok_or(503u16)?)
+            .map_err(|_| 503u16)?;
     let size = path.symlink_metadata().map_err(|_| 503u16)?.len() as usize;
     if expected.len() > MAX || (!allow_partial && size != expected.len()) {
         return Err(503);

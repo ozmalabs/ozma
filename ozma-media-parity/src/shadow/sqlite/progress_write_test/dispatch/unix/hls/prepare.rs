@@ -13,7 +13,8 @@ use tokio::{
 pub(in super::super) mod jobs;
 mod ladder;
 mod publication;
-use ladder::{assets, dirs};
+pub(super) use ladder::assets;
+use ladder::dirs;
 pub(super) const HIGH: [&str; 2] = ["360p/index.m3u8", "360p/segment_00000.ts"];
 mod tests;
 mod tracks;
@@ -237,7 +238,7 @@ fn reply(
                 "name":format!("{height}p"), "height":height,
                 "video_bitrate":video, "audio_bitrate":audio,
                 "playlist_url":format!("{HLS}{id}/{height}p/index.m3u8"),
-                "segment_count":1
+                "segment_count":if dual {3}else{1}
             })
         })
         .collect();
@@ -266,7 +267,13 @@ fn inspect(dir: &Path) -> Option<(u64, Value)> {
         } else {
             dir.join(name)
         };
-        let count = if name.is_empty() && dual { 3 } else { 2 };
+        let count = if !dual {
+            2
+        } else if name.is_empty() {
+            3
+        } else {
+            4
+        };
         let m = path.symlink_metadata().ok()?;
         if !m.is_dir() || m.mode() & 0o077 != 0 || path.read_dir().ok()?.count() != count {
             return None;
@@ -293,7 +300,9 @@ fn inspect(dir: &Path) -> Option<(u64, Value)> {
         }
         match asset {
             "master.m3u8" if bytes != ladder::master(dual).as_bytes() => return None,
-            "240p/index.m3u8" | "360p/index.m3u8" if bytes != INDEX.as_bytes() => return None,
+            "240p/index.m3u8" | "360p/index.m3u8" if bytes != ladder::playlist(dual).as_bytes() => {
+                return None
+            }
             _ if asset.ends_with(".ts")
                 && (!bytes.len().is_multiple_of(188)
                     || bytes.chunks(188).any(|p| p[0] != 0x47)) =>
@@ -436,7 +445,7 @@ async fn prepare(
     let dual = original.dual;
     let intent = publication::begin(worker, cx, &mut db, &id, &stage, dual)?;
     let encode = async {
-        let (mut segment, mut high) = publication::initial::create(
+        let mut files = publication::initial::create(
             worker,
             cx,
             &mut db,
@@ -539,11 +548,15 @@ async fn prepare(
                 if bytes[0] != 0x47 {
                     return Err(503u16);
                 }
-                publication::record_output(worker, cx, &mut db, &id, &bytes, false)?;
-                segment.write_all(&bytes).map_err(|_| 503u16)?;
+                publication::record_output(worker, cx, &mut db, &id, &bytes, ASSETS[2])?;
+                files
+                    .get_mut(ASSETS[2])
+                    .ok_or(503u16)?
+                    .write_all(&bytes)
+                    .map_err(|_| 503u16)?;
                 gate(root, ACTIVE, &id, pid).await?;
                 output.read_to_end(&mut bytes).await.map_err(|_| 503u16)?;
-                if bytes.len() > MAX || !bytes.len().is_multiple_of(188) {
+                if bytes.len() > MAX || (!dual && !bytes.len().is_multiple_of(188)) {
                     return Err(503);
                 }
                 Ok(bytes)
@@ -559,7 +572,7 @@ async fn prepare(
                         .read_to_end(&mut bytes)
                         .await
                         .map_err(|_| 503u16)?;
-                    if bytes.is_empty() || bytes.len() > MAX || !bytes.len().is_multiple_of(188) {
+                    if bytes.is_empty() || bytes.len() > MAX {
                         return Err(503u16);
                     }
                 }
@@ -570,15 +583,34 @@ async fn prepare(
                 return Err(503);
             }
             fence(worker, cx)?;
-            publication::record_output(worker, cx, &mut db, &id, &bytes, false)?;
-            segment.write_all(&bytes[188..]).map_err(|_| 503u16)?;
-            if let Some(ref mut high) = high {
-                publication::checkpoint(root, BETWEEN, &id)?;
-                if bytes.len() + upper.len() > MAX {
-                    return Err(503);
+            if bytes.len() + upper.len() > MAX {
+                return Err(503);
+            }
+            let low = if dual {
+                ladder::split(&bytes, 1)?
+            } else {
+                vec![bytes.as_slice()]
+            };
+            let high = if dual {
+                ladder::split(&upper, 2)?
+            } else {
+                Vec::new()
+            };
+            for (name, part) in ladder::LOW_TS
+                .into_iter()
+                .zip(low)
+                .chain(ladder::HIGH_TS.into_iter().zip(high))
+            {
+                if name == HIGH[1] {
+                    publication::checkpoint(root, BETWEEN, &id)?;
                 }
-                publication::record_output(worker, cx, &mut db, &id, &upper, true)?;
-                high.write_all(&upper).map_err(|_| 503u16)?;
+                publication::record_output(worker, cx, &mut db, &id, part, name)?;
+                let start = if name == ASSETS[2] { 188 } else { 0 };
+                files
+                    .get_mut(name)
+                    .ok_or(503u16)?
+                    .write_all(&part[start..])
+                    .map_err(|_| 503u16)?;
             }
             if selection.subtitle.is_some() {
                 publication::remove_caption(worker, cx, &db, &id, &stage)?;

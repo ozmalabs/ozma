@@ -194,13 +194,16 @@ flowchart LR
    DELETE is a fixture-only extension. Synchronous and asynchronous requests
    select English or French audio and optional Spanish text burn-in. Omitted
    and null audio share an async job but miss a ready row storing index 1,
-   matching Python. The two-second CPU fixture also serves 360p and 240p
-   renditions with one segment each. Playlists match Python, and decoding
-   verifies the selected audio and subtitles. Remaining work includes
-   switching renditions across multiple segment boundaries,
+   matching Python. The ten-second CPU fixture serves 360p and 240p renditions
+   with three segments each. Both switching sequences span worker replacement.
+   Playlists match Python, and decoding verifies frame timing, continuous
+   audio and subtitle visibility at both switches. Remaining work includes
    idle senders without a pending frame, deployed provider policy,
-   other manifest operations and qualification outside the
-   two synthetic catalogs.
+   other manifest operations and qualification outside the two synthetic
+   catalogs. The [route inventory](route-coverage.md) records 21 of 130
+   manifest operations in the signed `media` test worker at `e4711a484`.
+   The Host admission test checks both variants against this inventory.
+   The remaining 109 comprise 34 native and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

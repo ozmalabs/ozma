@@ -38,7 +38,7 @@ pub(in super::super) fn create(
     stage: &Path,
     mut record: Value,
     caption: Option<&[u8]>,
-) -> Result<(File, Option<File>), u16> {
+) -> Result<std::collections::BTreeMap<&'static str, File>, u16> {
     let dual = record["dual"] == true;
     let mut prior = record.to_string();
     let mut persist = |next: &Value| -> Result<(), u16> {
@@ -86,8 +86,8 @@ pub(in super::super) fn create(
             pause(DIRECTORY)?;
         }
     }
-    let mut segment = None;
-    let mut high = None;
+    let mut files = std::collections::BTreeMap::new();
+    let playlist = ladder::playlist(dual);
     for (name, bytes) in assets(dual)
         .map(|name| {
             (
@@ -95,7 +95,7 @@ pub(in super::super) fn create(
                 match name {
                     "master.m3u8" => ladder::master(dual).as_bytes(),
                     _ if name.ends_with(".ts") => &[][..],
-                    _ => INDEX.as_bytes(),
+                    _ => playlist.as_bytes(),
                 },
             )
         })
@@ -136,10 +136,8 @@ pub(in super::super) fn create(
         if name == ASSETS[0] {
             pause(PARTIAL)?;
         }
-        if name == ASSETS[2] {
-            segment = Some(file);
-        } else if name == HIGH[1] {
-            high = Some(file);
+        if name.ends_with(".ts") {
+            files.insert(name, file);
         }
     }
     pause(BEFORE_SPAWN)?;
@@ -157,9 +155,9 @@ pub(in super::super) fn create(
         }
     }
     if stage.read_dir().map_err(|_| 503u16)?.count() != 2 + usize::from(dual)
-        || dual && stage.join("360p").read_dir().map_err(|_| 503u16)?.count() != 2
+        || dual && stage.join("360p").read_dir().map_err(|_| 503u16)?.count() != 4
         || stage.join("240p").read_dir().map_err(|_| 503u16)?.count()
-            != 2 + usize::from(caption.is_some())
+            != 2 + 2 * usize::from(dual) + usize::from(caption.is_some())
     {
         return Err(503);
     }
@@ -167,5 +165,5 @@ pub(in super::super) fn create(
     record["encoding"] = json!(true);
     persist(&record)?;
     fence(worker, cx)?;
-    Ok((segment.ok_or(503u16)?, high))
+    Ok(files)
 }

@@ -41,6 +41,9 @@ source = root / 'compat/source/prepare.mp4'
 width, height = (640, 360) if dual else (320, 240)
 captions = root / 'private/fixture.srt'
 captions.write_text('1\n00:00:00,400 --> 00:00:01,600\nOZMA TRACK THREE\n\n')
+if dual:
+    captions.write_text('1\n00:00:03,400 --> 00:00:04,600\nFIRST SWITCH\n\n'
+                        '2\n00:00:07,400 --> 00:00:08,600\nSECOND SWITCH\n\n')
 subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
                 f'color=black:size={width}x{height}:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440',
                 '-f', 'lavfi', '-i', 'sine=frequency=880', '-i', str(captions),
@@ -48,7 +51,7 @@ subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
                 '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=fra',
                 '-metadata:s:s:0', 'language=spa', '-c:s', 'mov_text',
                 '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-                '-t', '2', '-threads', '1', '-c:v', 'libx264', '-preset', 'ultrafast',
+                '-t', '10' if dual else '2', '-threads', '1', '-c:v', 'libx264', '-preset', 'ultrafast',
                 '-c:a', 'aac', '-movflags', '+faststart', str(source)], check=True, timeout=15)
 assert 0 < source.stat().st_size <= 1024**2
 probe = probe_local_file(source)
@@ -63,8 +66,17 @@ if dual:
     package = package_hls_vod(source, expected_source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
         source_revision='fixture', staging_root=reference, maximum_variants=2,
         maximum_output_bytes=1024**2, minimum_free_bytes=0, audio_stream_index=2, subtitle_stream_index=3)
-    print(json.dumps({name: (package.root / name).read_text() for name in
-                      ('master.m3u8', '360p/index.m3u8', '240p/index.m3u8')}))
+    oracle = {name: (package.root / name).read_text() for name in
+              ('master.m3u8', '360p/index.m3u8', '240p/index.m3u8')}
+    for variant in ('360p', '240p'):
+        frames = subprocess.check_output(['ffmpeg', '-nostdin', '-v', 'error', '-xerror',
+            '-threads', '1', '-i', str(package.root / variant / 'index.m3u8'),
+            '-vf', 'scale=320:180', '-pix_fmt', 'gray', '-threads', '1',
+            '-frames:v', '300', '-f', 'rawvideo', 'pipe:1'], timeout=15)
+        size = 320 * 180
+        assert len(frames) == size * 300
+        oracle[variant] = [max(frames[i:i+size]) > 128 for i in range(0, len(frames), size)]
+    print(json.dumps(oracle))
 with sqlite3.connect('file:index/native.sqlite?mode=rw', uri=True) as db:
     # Keep the inspected A package; retire the two invalid session fixtures.
     db.execute('DELETE FROM media_hls_sessions WHERE session_id IN (?,?)', ('b'*32, 'c'*32))

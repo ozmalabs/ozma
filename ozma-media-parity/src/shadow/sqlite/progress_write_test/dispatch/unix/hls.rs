@@ -336,7 +336,8 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
         return error(404, MISSING);
     }
     if !ASSETS.contains(&asset)
-        && (matches!(session, SESSION | ticket::SIBLING) || !prepare::HIGH.contains(&asset))
+        && (matches!(session, SESSION | ticket::SIBLING)
+            || !prepare::assets(true).any(|a| a == asset))
     {
         return error(404, ASSET);
     }

@@ -575,14 +575,15 @@ playable and reusable after replacement. A foreign viewer receives 403;
 editing session indices without changing the published pins denies GET.
 This covers the fixed synthetic inventory and text burn-in only.
 
-## Two HLS renditions over the signed Unix worker (`08a01fba3`)
+## HLS rendition switching over the signed Unix worker (`e4711a484`)
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib dual_hls_over_unix
 ```
 
-The private Python fixture makes a two-second 640×360 SDR MP4 with the same
-two tones and Spanish text cue. It independently runs `package_hls_vod` with
+The private Python fixture makes a ten-second 640×360 SDR MP4 with the same
+two tones and Spanish text cues spanning 3.4–4.6 and 7.4–8.6 seconds.
+It independently runs `package_hls_vod` with
 `maximum_variants=2` outside the leased package tree. Only the verified offer
 dimensions select the worker profile. The original 320×240 fixture continues
 to exercise the single-rendition path and its crash tests.
@@ -596,17 +597,30 @@ four-second keyframe schedule and stereo 48 kHz AAC from the selected stream.
 | 360p | 640×360 | 800000 | 96000 |
 | 240p | 426×240 | 400000 | 64000 |
 
-The worker concurrently drains two bounded MPEG-TS pipes (stdout and fd 2
-with diagnostic logging disabled). It writes one segment per rendition and
-fixed playlists for this exact source duration and encoder profile. The test
-compares all three authenticated playlist responses byte for byte with the
-Python package and compares session JSON with Python's inspected payload.
-FFprobe verifies the codecs, dimensions and audio format. Decoding both TCP
-segments checks the 440 Hz uncaptioned and 880 Hz captioned selections,
-including cue timing. This covers a fixed two-second VOD, not arbitrary
-source durations or segment boundaries.
+The worker drains two bounded pipes concurrently (stdout and fd 2 with
+diagnostics disabled). Each FFmpeg HLS muxer appends its single-file VOD
+playlist to the MPEG-TS bytes. The worker requires three contiguous,
+packet-aligned byte ranges covering the complete stream, with durations
+4, 4 and 2 seconds. It publishes those ranges as separately pinned files
+under fixed names. The TCP test compares the master and both variant
+playlists byte for byte with Python and checks the complete session payload.
+This qualification is limited to the fixed ten-second profile.
 
-The reservation includes both directories, five files and separate expected
+Authenticated requests switch 240p → 360p → 240p and the reverse across
+the two cuts. FFprobe checks each segment's first video keyframe, dimensions,
+codecs and presentation timestamps. On the 90 kHz clock, video advances
+3000 ticks per frame and AAC advances 1920 ticks per packet, including at
+both switches. Opposite paths must have identical timelines across worker
+replacement. One switch fetches the first segment before retirement and the
+remaining two from the replacement before any new POST. Each response is
+demuxed separately because transport counters belong to each rendition.
+One H.264 decoder then processes the switched elementary stream through both
+resolution changes. Independent video decodes check all 300 frames against Python's
+rendered cue visibility and source timing within one frame. Decoded mono PCM
+must contain 1024 samples per AAC packet, with the selected 440 or 880 Hz
+tone and no silent 10 ms window around either switch.
+
+The reservation includes both directories, nine files and separate expected
 segment bytes. The 1 MiB publication limit applies to the entire package.
 Real worker kills between segment writes, after rename and after commit
 exercise cleanup, refused recovery on a changed 360p segment, durable reuse
