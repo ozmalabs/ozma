@@ -5,13 +5,32 @@ use ozma_controller_auth::jwt;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_ticket_http_issuance() {
-    timeout(Duration::from_secs(60), run(false)).await.unwrap();
+    timeout(Duration::from_secs(60), run(false, false))
+        .await
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires system Playwright and cached Chromium"]
 async fn native_ticket_chromium_storage() {
-    timeout(Duration::from_secs(90), run(true)).await.unwrap();
+    timeout(Duration::from_secs(90), run(true, false))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_ticket_secure_host_policy() {
+    timeout(Duration::from_secs(60), run(false, true))
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires system Playwright, OpenSSL and cached Chromium"]
+async fn native_ticket_https_chromium() {
+    timeout(Duration::from_secs(90), run(true, true))
+        .await
+        .unwrap();
 }
 
 async fn post(worker: &Generation, path: &str, headers: &str, status: u16, issued: bool) -> String {
@@ -54,20 +73,28 @@ async fn post(worker: &Generation, path: &str, headers: &str, status: u16, issue
     if !issued {
         return String::new();
     }
+    let secure = if worker.root.join(tickets::HTTPS).exists() {
+        "; Secure"
+    } else {
+        ""
+    };
     let token = cookies[0]
         .strip_prefix("ozma_media_content=")
         .unwrap()
         .strip_suffix(&format!(
-            "; HttpOnly; Max-Age=300; Path={path}; SameSite=strict"
+            "; HttpOnly; Max-Age=300; Path={path}; SameSite=strict{secure}"
         ))
         .unwrap();
     token.to_owned()
 }
 
-async fn run(browser: bool) {
+async fn run(browser: bool, https: bool) {
     let (scratch, _trace) = workspace(&capture_fixture());
     let root = scratch.0.canonicalize().unwrap();
     tickets::provision(&root);
+    if https {
+        fs::write(root.join(tickets::HTTPS), []).unwrap();
+    }
     let private = media(&root).await;
     let bytes = fs::read(private.join("media/movie.mp4")).unwrap();
     let mut requests = script(&["ab", "cd", "ab"], 2);
@@ -115,6 +142,12 @@ async fn run(browser: bool) {
     fs::write(&fault, []).unwrap();
     post(&first, &path, &auth, 200, false).await;
     fs::remove_file(fault).unwrap();
+    if https {
+        let fault = root.join("private/omit-secure");
+        fs::write(&fault, []).unwrap();
+        post(&first, &path, &auth, 200, false).await;
+        fs::remove_file(fault).unwrap();
+    }
     let token = post(&first, &path, &auth, 200, true).await;
     let key: [u8; 32] = fs::read(root.join(PUBLIC)).unwrap().try_into().unwrap();
     let claims = jwt::verify(
@@ -178,7 +211,9 @@ async fn run(browser: bool) {
 }
 
 async fn chromium(worker: &Generation, jwt: &str, path: &str, bytes: &[u8]) {
-    let mut child = tokio::process::Command::new("/usr/bin/python3")
+    let python =
+        std::env::var_os("OZMA_PLAYWRIGHT_PYTHON").unwrap_or_else(|| "/usr/bin/python3".into());
+    let mut child = tokio::process::Command::new(python)
         .args([
             "-EPB",
             concat!(
@@ -201,7 +236,7 @@ async fn chromium(worker: &Generation, jwt: &str, path: &str, bytes: &[u8]) {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let spec = json!({"port":worker.router.addr.port(),"jwt":jwt,"path":path,"expected":bytes[5..21],"size":bytes.len()});
+    let spec = json!({"https":worker.root.join(tickets::HTTPS).exists(),"port":worker.router.addr.port(),"jwt":jwt,"path":path,"expected":bytes[5..21],"size":bytes.len()});
     child
         .stdin
         .take()

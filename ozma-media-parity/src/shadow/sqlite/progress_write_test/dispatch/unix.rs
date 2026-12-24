@@ -516,14 +516,16 @@ impl Generation {
         }))
         .unwrap();
         if name == "media" {
-            config.plain_http = true;
+            config.plain_http = !root.join(tickets::HTTPS).exists();
             let policy = &mut config.route_policy;
             policy
                 .set_cookie
                 .insert(name.into(), vec![ISSUE_ROUTE.into()]);
-            policy
-                .set_cookie_insecure
-                .insert(name.into(), vec![ISSUE_ROUTE.into()]);
+            if config.plain_http {
+                policy
+                    .set_cookie_insecure
+                    .insert(name.into(), vec![ISSUE_ROUTE.into()]);
+            }
             policy
                 .set_cookie_names
                 .insert(name.into(), vec!["ozma_media_content".into()]);

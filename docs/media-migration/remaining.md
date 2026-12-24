@@ -170,8 +170,10 @@ flowchart LR
    survives worker replacement but fails after grant withdrawal and reissue.
    The signed worker issues tickets over loopback HTTP with a dedicated key.
    Chromium stored the host-only cookie and used it for a byte-exact 206
-   response. Remaining work includes end-to-end cancellation, HTTPS `Secure`
-   cookie qualification, deployed provider policy,
+   response. A private TLS relay verifies mandatory `Secure` filtering and
+   Chromium's refusal to send the ticket on HTTP downgrade. The relay's
+   upstream hop remains loopback HTTP. Remaining work includes end-to-end
+   cancellation, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

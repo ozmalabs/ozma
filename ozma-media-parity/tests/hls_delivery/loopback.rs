@@ -483,7 +483,9 @@ async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &
     if std::env::var_os("OZMA_TEST_CHROMIUM_CAPTIONS").is_some() {
         let script =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/check_browser_captions.py");
-        let mut child = tokio::process::Command::new("/usr/bin/python3");
+        let python =
+            std::env::var_os("OZMA_PLAYWRIGHT_PYTHON").unwrap_or_else(|| "/usr/bin/python3".into());
+        let mut child = tokio::process::Command::new(python);
         child
             .args(["-EPB"])
             .arg(script)

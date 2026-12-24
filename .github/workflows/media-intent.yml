@@ -309,6 +309,9 @@ jobs:
         run: |
           uv pip install --system playwright
           python -m playwright install --with-deps chromium
+          export OZMA_PLAYWRIGHT_PYTHON="$(command -v python)"
+          cargo test --locked --manifest-path ozma-media-parity/Cargo.toml --lib native_ticket -- --ignored --test-threads=1
+          OZMA_TEST_CHROMIUM_CAPTIONS=1 cargo test --locked --manifest-path ozma-media-parity/Cargo.toml --test hls_delivery recovered_hls_over_authenticated_host
           python scripts/qualify_media_cookie_boundary.py
           python scripts/qualify_media_intent.py
           python scripts/qualify_media_receiver.py

@@ -78,8 +78,19 @@ pub(in super::super::super) fn issue(
     } else {
         path
     };
+    // Only private fixture configuration selects TLS, never forwarded headers.
+    let secure = if worker
+        .root
+        .join(super::super::super::tickets::HTTPS)
+        .exists()
+        && !worker.root.join("private/omit-secure").exists()
+    {
+        "; Secure"
+    } else {
+        ""
+    };
     let cookie = format!(
-        "ozma_media_content={ticket}; HttpOnly; Max-Age=300; Path={cookie_path}; SameSite=strict"
+        "ozma_media_content={ticket}; HttpOnly; Max-Age=300; Path={cookie_path}; SameSite=strict{secure}"
     );
     HttpResponse::json(200, &json!({"content_url":path,"expires_in":300}))
         .header("cache-control", "no-store")

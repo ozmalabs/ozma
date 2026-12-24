@@ -24,6 +24,8 @@ CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib python_content_cookie_acr
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_ticket_http_issuance
 # Optional: system Python Playwright and cached Chromium required
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_ticket_chromium_storage -- --ignored
+# Both Host policy cases and both browser runs (HTTPS also uses /usr/bin/openssl)
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib ticket_test::issuance -- --include-ignored
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib discovery::content::tests::streaming
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
@@ -383,7 +385,7 @@ The client requires `Cache-Control: no-store` and JSON containing only
 `content_url` and `expires_in`. The single host-only cookie has `HttpOnly`,
 `Max-Age=300`, the canonical encoded offer content `Path` and `SameSite=Strict`.
 This HTTP loopback fixture permits omission of `Secure` only on the issuance
-route. It does not qualify HTTPS. A private fault injects a broader cookie
+route. A private fault injects a broader cookie
 path and verifies that the Host discards the cookie. Neither a content cookie
 nor its token presented as a bearer can issue a ticket. Revoking the controller
 JWT blocks further issuance across replacement. An existing ticket remains
@@ -399,6 +401,32 @@ loopback Host. A fresh browser context checks stored attributes and expiry,
 absence of the cookie on a sibling ticket POST, and a cookie-only range GET
 returning 206 with the exact content range and bytes. No browser download,
 live provider or persistent browser profile is required.
+
+### HTTPS and HTTP downgrade (`76d84958e`)
+
+`native_ticket_secure_host_policy` disables the Host's plain HTTP mode and
+leaves the insecure cookie allowlist empty. The signed Unix worker adds
+`Secure` based on private fixture configuration. The Host drops an otherwise
+valid cookie when the worker deliberately omits `Secure`. The test repeats
+the exact attribute, path, authorization, replacement and revocation checks.
+
+`native_ticket_https_chromium` adds a temporary Python TLS terminator on
+IPv4 loopback. OpenSSL creates a disposable certificate and key; the files
+are removed after loading. Chromium's certificate exception is limited to
+that public key. Only Chromium maps `media.ozma.test` to `127.0.0.1`; no
+system DNS or trust settings change. The relay passes the ticket POST and
+content GET to the private HTTP Host, preserving `Set-Cookie`. TLS ends at
+the relay. Chromium verifies storage of the host-only, `Secure`, `HttpOnly`,
+`SameSite=Strict` cookie with the encoded content path and five-minute expiry,
+then receives the exact 206 range using that cookie alone.
+
+The same browser context loads an HTTP page on a second loopback port with
+the same hostname. It checks `isSecureContext` is false, avoiding localhost
+exceptions, and makes a same-origin range request to the identical path.
+The HTTP listener requires exactly one non-Secure `SameSite=Strict` control
+cookie and no authorization header. This proves the request reached the wire
+while Chromium withheld the still-stored ticket. The listener never proxies
+the downgrade request.
 
 ## Catalog sync loopback transport
 

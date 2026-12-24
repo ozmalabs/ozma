@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 
 pub(super) const PUBLIC: &str = "private/ticket-public";
 pub(super) const AUTHORITY: &str = "private/media-authority";
+pub(super) const HTTPS: &str = "private/ticket-https";
 
 pub(super) fn provision(root: &Path) {
     let dir = root.join(AUTHORITY);
