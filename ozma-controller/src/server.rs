@@ -38,6 +38,8 @@ const HTTP_GRACE: Duration = Duration::from_secs(5);
 
 /// A running controller core.
 pub struct Controller {
+    #[cfg(test)]
+    focus: Arc<ozma_controller_core::focus::FocusOwner>,
     pub local_addr: SocketAddr,
     pub host: Host,
     pub supervisor: Supervisor,
@@ -442,6 +444,8 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         mdns,
     }));
     Ok(Controller {
+        #[cfg(test)]
+        focus: core.nodes.focus.clone(),
         local_addr,
         host,
         supervisor,
@@ -453,6 +457,9 @@ pub async fn start(config: Config) -> anyhow::Result<Controller> {
         task,
     })
 }
+
+#[cfg(test)]
+mod focus_replay;
 
 /// A core-local subscriber on the capability's topics: logs each event
 /// (`<id> core-bus event`, for the gates) and forwards the topics the

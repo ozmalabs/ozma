@@ -224,6 +224,14 @@ Exact limits of the shadow harness:
 - Snapshot state includes work/edition identity already projected from the temporary media index. Placement-job authorization is not modeled (placement-prefixed offers fail closed), and this is not full JSON-Schema validation of every media/controller contract.
 - Python capture is local `TestClient` against temporary SQLite with synthetic values and an ephemeral test key; no live controller, provider, receiver, network, real user data or real credentials are used. It does not qualify a live shadow-read window, rollback, G-core, B1, K-media or cutover.
 
+### Disposable progress POST (`src/shadow/sqlite/progress_write_test.rs`)
+
+Run `cargo test --locked --offline --lib native_progress_writes` from this crate with the controller Python environment on `PATH`. This Unix library test compiles its writer under `#[cfg(test)]`. The shadow worker stays read-only, and its mutation refusals still apply. No route or capability is registered.
+
+`scripts/progress_write_fixture.py` creates a private `MediaIndex`, backs it up **before** requests, then calls the actual FastAPI `POST /api/v1/media/progress` with fixture JWTs. Rust receives the pristine SQLite image over stdout and creates its own exclusive file in a new private directory. Neither side accepts a database path or request corpus from the caller. After every request the test compares status, JSON and all progress rows after reopening the Rust database, including another viewer and another edition. The shared per-request clock makes `updated_at` comparable exactly.
+
+The corpus covers write/admin scope and viewer binding, malformed identities and timing fields, direct grant selection, stale catalog revisions, ready HLS sessions pinned to a grant and offer, insert/update, the 90% watched threshold, and reset. Rust consumes auth descriptors and uses the existing SQLite authorization adapter for synthetic Jellyfin movies. Python alone verifies JWTs. The test uses canonical offer payloads and one Rust transaction per write. It does not qualify concurrent revocation, storage faults, arbitrary JSON numbers, production HTTP dispatch, placement grants, or real HLS packaging.
+
 ### `tests/shadow_unix_process.rs`
 
 Real Unix process-boundary variant of the shadow qualification. The disposable Unix host uses `ozma_controller::legacy::media_abi16_descriptor()` for ABI 1.6. The in-process compatibility tests retain their separate minimal descriptors. No worker is registered on a production host.

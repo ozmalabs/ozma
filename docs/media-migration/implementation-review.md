@@ -65,10 +65,12 @@ steps per target. Python matched the C0 baseline. The judge explained 43 of
 checks verified 21 response URL fields and 41 event URLs. The baseline and
 approved differences have not changed. G-core remains open.
 
-The [focus latency check](focus-latency.md) ran all 27 steps on the core
-test server. A separate run against the integrated HTTP edge observed no
-stale immediate status reads across 500 switches. The integrated binary
-still lacks the recorder interface used by the last scenario step.
+The [focus latency check](focus-latency.md) ran all 27 steps on both the core
+test server and a test build of the integrated controller. A private socket
+exposes the recorder only in that test. The ordinary HTTP edge returned zero
+stale immediate status reads across 500 switches. The supplementary
+[proxy reconciliation](proxy-reconciliation.md) matched all 17 rejections
+to the verified fields without altering the original verdict.
 
 The [shared probe qualification](probe-qualification.md) exercised all 18
 declared exports, including the four GPU helpers omitted from the older
@@ -98,6 +100,14 @@ and confirm it can no longer write the catalog, compatibility store or HLS
 root. Only then issue the replacement grants and reopen storage. If release
 cannot be confirmed, keep writes disabled. Recovery must preserve viewer
 isolation and must not replay an uncertain provider or receiver command.
+
+### Isolated progress writes
+
+A [test-only writer](../../ozma-media-parity/README.md) compares 35 native
+progress POSTs against FastAPI, including the status, response and persisted
+rows after reopening SQLite. Python verifies JWTs. Rust uses fixture identity
+descriptors and a separate copy of the starting database. Production dispatch,
+concurrent revocation and crash recovery for this writer remain open.
 
 ### What the current shadow tests establish
 

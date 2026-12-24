@@ -1,7 +1,8 @@
 # L-media-probe: provisional consumer check
 
 `tools/media-probe-consumer` links `ozma-media-probe` by path in its own
-Cargo workspace. **Only the test harness is linked.** Production linkage and
+Cargo workspace. Its library exposes `ExpectedPresentation::verify(&observed, at)`
+to the test harness. There is no production registration. Production linkage and
 video-streams API review remain open under [L-media-probe](../controller-capability-migration-plan.md).
 The [library checks](probe-qualification.md) cover M0 and FFmpeg inventory.
 
@@ -25,14 +26,38 @@ rational; duration is in milliseconds. Replacing that scan wholesale would lose
 information. The HLS check covers the track decision only. Library indexing,
 offer authorization, packaging and playback were outside this test.
 
+## Expected presentation and differential checks
+
+`src/lib.rs` accepts independent `Option<ExpectedVideo>`, `Option<ExpectedAudio>`
+and `Option<String>` container constraints. All supplied constraints must pass;
+an empty target checks nothing. A failure identifies the component, property
+and reason (missing track, unknown value or evidence, expired evidence, or
+mismatch). The caller supplies one UTC instant. The comparison tests check
+accept/reject parity, not Python exception text or violation ordering.
+
+Video requires codec and bit depth. Positive dimensions and frame rate add
+checks (absolute rate tolerance 0.05 fps). Declared profile, level, pixel,
+color, chroma and HDR properties require exact values and fresh evidence.
+Audio checks the first track's codec, sample rate, channels and any requested
+profile/layout. Only `pcm` and `flac` targets require audio bit depth. Container
+checks use the presentation's evidence and the executor's substring aliases.
+
+`tests/reference.py` calls both executor helpers and checks each decision
+against an explicit expectation. Rust uses its own file probe for unchanged
+cases. For controlled variants it reads the Python observation supplied with
+the target. These include a reversed audio order, missing tracks, missing or
+untimestamped evidence, isolated expiry, and changed codec/container values
+for H.265/HEVC, PCM, MOV/MP4/M4V, MPEG-TS and Ogg comparisons. The variants
+exercise matching rules only. They establish no conversion or playback support.
+
 ## Remaining interfaces
 
 There is no Rust video-streams consumer of `MediaPresentationFormat` here.
 The Python executor compares a routing `Format` (a `MediaType`, target track
 and optional subtitle bundle/selection) with an observed presentation and
-checks property evidence. The shared crate supplies observations and freshness;
-the routing owner still needs the target model and verification policy. The
-test implements only the declared cases above.
+checks property evidence. The isolated API covers video, audio and container
+constraints. Routing ownership, subtitle bundles and selection, track
+preservation, and transform execution remain outside this API.
 
 `ozma-encode/src/registry.rs` takes a requested `ozma_protocol::MediaFormat`
 in `EncoderRegistry::select`. That requires a codec enum, integer fps, target
@@ -50,6 +75,9 @@ FFmpeg with lavfi, libx264, AAC, FLAC and SubRip. No network or GPU required.
 ```sh
 export PATH="$PWD/../ozma/.venv/bin:$PATH" CARGO_BUILD_JOBS=2
 cargo test --offline --locked --manifest-path tools/media-probe-consumer/Cargo.toml
+cargo clippy --offline --locked --all-targets --manifest-path tools/media-probe-consumer/Cargo.toml -- -D warnings
 ```
 
-Local result (2026-12-24): **1 passed, 0 failed**.
+Local result (2026-12-24): **1 integration test passed, 0 failed**; Clippy passed.
+All 60 executor decisions agreed (17 independent file comparisons and 43
+supplied observations, including the aged probe).

@@ -3,6 +3,8 @@
 mod authorization;
 mod browse;
 mod playback;
+#[cfg(test)]
+mod progress_write_test;
 
 use super::{
     append_continue_item, authorize_continue, continue_unavailable, project_progress_with,

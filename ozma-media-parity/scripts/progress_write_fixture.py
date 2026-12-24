@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+"""Fixed POST corpus and pristine SQLite image. No caller paths or requests."""
+import base64
+import json
+import sqlite3
+import sys
+import tempfile
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import shadow_controller_capture as fixture
+
+
+def capture(root):
+    scope = fixture.SCOPE
+    harness = fixture.ControllerHarness(
+        root, root / 'reference.sqlite', fixture.IdentityKeyPair.from_seed(fixture.SEED), 'post',
+    )
+    index = harness.index
+    now = datetime.now(timezone.utc).replace(microsecond=123456) - timedelta(seconds=3)
+    offers = fixture._seed_active_catalog(index, now)
+    a = offers['a']
+    index.save_playback_progress(fixture.OTHER_SCOPE, a.work_id, a.edition_id, 12, 1234, at=now)
+    index.save_playback_progress(scope, a.work_id, 'other-cut', 13, 1234, at=now)
+    for key in 'abc':
+        offer = offers[key]
+        package = root / key
+        index.reserve_hls_session(
+            key * 32, scope, offer.offer_id, fixture._grant(offer, now=now).grant_id,
+            package, at=now, expires_at=now + timedelta(hours=1), maximum_scope_sessions=3,
+        )
+        package.mkdir(mode=0o700)
+        master = package / 'master.m3u8'
+        master.touch(mode=0o600)
+        master.write_bytes(b'#EXTM3U\n')
+        index.publish_hls_session(key * 32, total_bytes=8)
+    # B has a different live grant. C still has its grant but a newer offer.
+    b = offers['b']
+    assert index.revoke_offer_grant(scope, fixture._grant(b, now=now).grant_id, at=now)
+    index.put_offer_grant(fixture._grant(b, now=now, grant_id='replacement'))
+    assert index.put_delivery_offer(fixture._offer('fx-c', '1003', observed_at=now + timedelta(seconds=1)))
+    image = root / 'seed.sqlite'
+    with closing(index._connect()) as db, closing(sqlite3.connect(image)) as seed:
+        db.execute('DELETE FROM media_playback_progress WHERE principal_scope=? AND edition_id=?',
+                   (scope, a.edition_id))
+        db.commit()
+        db.backup(seed)
+        seed.execute('PRAGMA journal_mode=DELETE')
+
+    cases = []
+    writer = harness.auth(scopes=('write',))
+
+    def post(name, body, status, auth=writer, *, minutes=0):
+        # Share only a clock input; the real route computes and persists the result.
+        instant = now + timedelta(minutes=minutes, seconds=2, milliseconds=len(cases))
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return instant.astimezone(tz)
+
+        raw = json.dumps(body) if not isinstance(body, str) else body
+        with patch('controller.media_index.datetime', Clock):
+            response = harness.client.post('/api/v1/media/progress', content=raw,
+                                           headers=auth['headers'] if auth else {})
+        assert response.status_code == status, (name, response.status_code, response.json())
+        with closing(index._connect()) as db:
+            rows = db.execute('SELECT * FROM media_playback_progress ORDER BY 1,2,3').fetchall()
+        cases.append(dict(name=name, raw=raw, auth=auth['descriptor'] if auth else None,
+                          now=instant.isoformat(), status=response.status_code,
+                          body=response.json(), rows=rows))
+
+    direct = dict(offer_id=a.offer_id, position_ms=899, duration_ms=1000)
+    session = dict(session_id='a' * 32, position_ms=900, duration_ms=1000)
+    post('anonymous', '{', 401, None)
+    post('read-only', '{', 403, harness.auth())
+    post('wrong viewer', '{', 403, harness.auth(user_id=fixture.OTHER_USER_ID, scopes=('write',)))
+    post('insert below threshold', direct, 200)
+    post('session at threshold', session, 200)
+    for name, body in [
+        ('syntax', '{'), ('array', []), ('missing', {}), ('null', dict(session, session_id=None)),
+        ('mixed', direct | session), ('scope', dict(direct, principal_scope=fixture.OTHER_SCOPE)),
+        ('edition', dict(direct, edition_id='other-cut')), ('boolean', dict(direct, position_ms=True)),
+        ('float', dict(direct, duration_ms=1000.0)), ('uppercase', dict(session, session_id='A' * 32)),
+        ('empty', dict(direct, offer_id='')), ('long', dict(direct, offer_id='é' * 257)),
+        ('negative', dict(direct, position_ms=-1)), ('short', dict(direct, duration_ms=999)),
+        ('long duration', dict(direct, duration_ms=86400001)), ('past end', dict(direct, position_ms=1001)),
+    ]:
+        post(name, body, 422)
+    for key in ('expired', 'revoked', 'stale', 'nogrant'):
+        post(key, dict(direct, offer_id=offers[key].offer_id, position_ms=-1), 404)
+    post('unknown', dict(direct, offer_id='é' * 256), 404)
+    post('missing session', dict(session, session_id='d' * 32), 404)
+    post('revoked session grant', dict(session, session_id='b' * 32), 403)
+    post('replaced offer', dict(session, session_id='c' * 32), 403)
+    post('replacement grant direct', dict(direct, offer_id=b.offer_id), 200)
+    post('admin reset', dict(direct, position_ms=0, duration_ms=86400000), 200,
+         harness.auth(scopes=('admin',)))
+    post('finished', dict(direct, position_ms=1000), 200)
+    post('aged direct evidence', direct, 404, minutes=6)
+    post('still active session', dict(session, position_ms=500), 200, minutes=6)
+    post('expired session', session, 404, minutes=61)
+    return dict(seed=base64.b64encode(image.read_bytes()).decode('ascii'), cases=cases)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 1:
+        raise SystemExit('no arguments accepted')
+    with tempfile.TemporaryDirectory(prefix='ozma-progress-') as directory:
+        print(json.dumps(capture(Path(directory).resolve())))

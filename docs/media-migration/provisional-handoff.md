@@ -5,7 +5,9 @@ at `Host::admit` on fresh, empty in-memory hosts with `NoCoreService`. It never
 registers, attaches, activates or launches a worker. It does not establish
 coexistence with other loaded capabilities, runtime parity or cutover readiness.
 
-From the workspace root, point `OZMA_MEDIA_REVIEW_DIR` at the directory that
+Run `make media-candidate-test` for a fresh capture, inventory verification
+and all four admission tests. To reuse a verified pair instead, from the
+workspace root point `OZMA_MEDIA_REVIEW_DIR` at the directory that
 contains `candidate/` (the observed run used the path below):
 
 ```sh
@@ -59,28 +61,32 @@ and `media.receiver.play.write`. Both policies list 74 credential routes and
 
 ## Separate in-memory policy experiments
 
-Both experiments run against both variants. Each changes one policy field in
-memory. `isolated_media_candidates` continues to use the unmodified policies.
+Both experiments run against both variants. Admission also checks the two
+proposals together in memory. `isolated_media_candidates` continues to use
+the unmodified policies.
 
 `proposed_media_ticket_cookie_policy` adds only
 `set_cookie_names: {"media": ["ozma_media_content"]}`. The existing ticket
 route and `set_cookie_insecure` listings remain unchanged. The real
-`edge_response_headers_at` filter preserves the controller-style 300-second,
+`edge_response_headers_for_request_at` filter preserves the controller-style 300-second,
 HttpOnly, SameSite=strict fixture on TLS with Secure and on plain HTTP without
 Secure. The original policy drops both. The test covers `offer-42` and the
 encoded path `/api/v1/media/offers/film%3A42%20%2B%20caf%C3%A9/content`
 for `film:42 + café`. It checks rejection of another name, the content route
 as setter, Domain, missing HttpOnly, SameSite=None and missing Secure on TLS.
-**Path scope remains the issuer's responsibility:** the filter also passes
-`Path=/` on the allowed route. This test covers response filtering only;
+The [request-bound filter](cookie-scope.md) rejects `Path=/`, a sibling
+offer, duplicate paths and tickets without the original request binding.
+This test covers response filtering only;
 browser delivery, request forwarding and ticket redemption remain unverified.
 
-`proposed_media_egress_profiles` supplies one synthetic HTTP destination per
+`proposed_media_egress_profiles` runs the [offline compiler](egress.md)
+on fixed HTTP fixtures and explicit HTTPS configuration, then checks both
+results against the intended host, protocol and port. It supplies one destination per
 profile: `jellyfin.invalid:8096`, `seerr.invalid:5055`, `radarr.invalid:7878`,
 `kodi.invalid:8080` and `home-assistant.invalid:8123`. With all five present,
 ABI 1.6 admission passes and each lease resolves to exactly its own destination.
 With the map present, omitting **any one** profile denies admission and names
-the missing profile and lease (ten negative cases across the two variants).
+the missing profile and lease (twenty negative cases across the two variants and two transports).
 With the map absent, admission skips that check as described above. These
 ports are test choices. No DNS or network calls are made, and real destinations
 and transport settings still require deployment review.

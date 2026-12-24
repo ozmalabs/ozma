@@ -141,10 +141,39 @@ pub fn unix_now() -> i64 {
 /// [`edge_response_headers`] for a request received over plain http or
 /// TLS (revision 5): headers the `connection` header names are removed
 /// too; a `set_cookie_insecure` route may set cookies without `Secure`
-/// over plain http, and a deletion passes whatever its flags.
+/// over plain http, and a deletion passes whatever its flags. Media
+/// cookies require a request binding and are always dropped here.
 pub fn edge_response_headers_at(
     capability: &str,
     route_id: &str,
+    headers: Vec<(String, String)>,
+    policy: &RoutePolicy,
+    plain_http: bool,
+    now_s: i64,
+) -> Vec<(String, String)> {
+    filter_response_headers(capability, route_id, None, headers, policy, plain_http, now_s)
+}
+
+/// Filter with the original request method and raw path (without query).
+#[allow(clippy::too_many_arguments)]
+pub fn edge_response_headers_for_request_at(
+    capability: &str,
+    route_id: &str,
+    method: Method,
+    path: &str,
+    headers: Vec<(String, String)>,
+    policy: &RoutePolicy,
+    plain_http: bool,
+    now_s: i64,
+) -> Vec<(String, String)> {
+    let scope = crate::edge_rules::media_cookie_path(capability, route_id, method, path);
+    filter_response_headers(capability, route_id, scope, headers, policy, plain_http, now_s)
+}
+
+fn filter_response_headers(
+    capability: &str,
+    route_id: &str,
+    media_path: Option<&str>,
     headers: Vec<(String, String)>,
     policy: &RoutePolicy,
     plain_http: bool,
@@ -154,6 +183,9 @@ pub fn edge_response_headers_at(
     let insecure = policy.set_cookie_insecure.get(capability).is_some_and(|r| r.iter().any(|r| r == route_id));
     let names = policy.set_cookie_names.get(capability).map(Vec::as_slice).unwrap_or(&[]);
     let hop = crate::edge_rules::connection_listed(&headers);
+    // Multiple fields could replace the same ticket in a client-dependent order.
+    let single_media_cookie = capability == "media"
+        && headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case("set-cookie")).count() == 1;
     headers
         .into_iter()
         .filter(|(n, v)| {
@@ -162,7 +194,13 @@ pub fn edge_response_headers_at(
                 return false;
             }
             if n == "set-cookie" {
-                let ok = listed && crate::edge_rules::set_cookie_allowed_at(v, names, plain_http, insecure, now_s);
+                let ok = listed && if capability == "media" {
+                    single_media_cookie && media_path.is_some_and(|path| {
+                        crate::edge_rules::media_cookie_allowed(v, names, path, plain_http && insecure)
+                    })
+                } else {
+                    crate::edge_rules::set_cookie_allowed_at(v, names, plain_http, insecure, now_s)
+                };
                 if !ok {
                     debug!(capability, route = route_id, "set-cookie dropped at the edge");
                 }
@@ -2724,6 +2762,9 @@ impl Host {
             headers.retain(|(n, v)| n != "content-length" || v.trim_start_matches('0').is_empty());
         }
         let timeout_ms = route.timeout_ms();
+        // Capture the scope before moving the raw request into the worker envelope.
+        let media_path = crate::edge_rules::media_cookie_path(&conn.binding.capability, &route.id, call.method, &call.path)
+            .map(str::to_owned);
         let env = RequestEnvelope::new(
             request_id.clone(),
             Request::Http(HttpPayload {
@@ -2866,14 +2907,15 @@ impl Host {
             let declared = (result.streamed == Some(true))
                 .then(|| crate::wire::check_body_headers(&raw, None, true).ok().flatten())
                 .flatten();
-            let cookies: Vec<(String, String)> = if self.inner.config.legacy_passthrough.contains(capability) {
+            let cookies: Vec<(String, String)> = if capability != "media" && self.inner.config.legacy_passthrough.contains(capability) {
                 raw.iter().filter(|(n, _)| n.eq_ignore_ascii_case("set-cookie")).cloned().collect()
             } else {
                 Vec::new()
             };
-            result.headers = edge_response_headers_at(
+            result.headers = filter_response_headers(
                 capability,
                 &route.id,
+                media_path.as_deref(),
                 raw,
                 &self.inner.config.route_policy,
                 self.inner.config.plain_http,
@@ -2891,6 +2933,10 @@ impl Host {
             }
         }
         if result.status == 101 {
+            // Upgrades bypass HTTP response filtering and cannot issue tickets.
+            if conn.binding.capability == "media" {
+                result.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("set-cookie"));
+            }
             let (to_tx, to_rx) = mpsc::channel(conn.window);
             lock(&conn.websockets).insert(request_id.clone(), (context.session.clone(), to_tx.clone()));
             let pump_conn = conn.clone();

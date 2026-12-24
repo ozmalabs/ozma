@@ -129,6 +129,13 @@ def integrated(root):
         proxy = subprocess.run(cmd, cwd=repo, env=clean, stdout=log, stderr=subprocess.STDOUT)
     save(root / 'integrated.json', {'provisional': True, 'runner_exit': status, 'synthetic_exit': proxy.returncode})
     save(root / 'counts.json', summarize_gate(run / 'gate', repo / BASE))
+    if status == 1:
+        # Diagnose the recorded failure independently. Never replace the
+        # runner's verdict, even if every rejected URL is accounted for.
+        checker = Path(__file__).with_name('reconcile_proxy.py')
+        with (root / 'proxy-reconciliation.json').open('w') as report:
+            subprocess.run([sys.executable, '-B', checker, '--gate', run / 'gate'],
+                           stdout=report, check=False)
     return status or proxy.returncode
 
 

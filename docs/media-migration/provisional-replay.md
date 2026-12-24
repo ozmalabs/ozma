@@ -41,6 +41,11 @@ a fresh namespace. The runner's failure takes precedence over synthetic
 success. Keep the entire evidence tree private: it contains temporary keys,
 tokens and process state.
 
+On runner exit 1 the wrapper also saves a supplementary
+[proxy reconciliation](proxy-reconciliation.md) as `proxy-reconciliation.json`.
+It compares against the checked-in baseline and cannot turn a failed gate
+into a pass. Review its `reconciled` flag and any residual differences.
+
 ## Measured drift
 
 Evidence root `/tmp/opencode/provisional-glolbovh` (`head.txt`, `review.json`,

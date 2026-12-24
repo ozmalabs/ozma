@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Independent C3 recorder check and INT-1 HTTP measurement. No gate overrides.
+# C3 recorder replay on both targets, then stock INT-1 HTTP measurement.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/../../.."
@@ -14,6 +14,18 @@ timeout 300 cargo build --offline --locked -p ozma-controller-core --bin ozma-co
 umask 077
 root=$(mktemp -d "${TMPDIR:-/tmp}/focus-XXXXXXXX")
 echo "Private evidence: $root"
+timeout 300 cargo test --offline --locked -p ozma-controller --lib --no-run \
+    --message-format=json-render-diagnostics > "$root/build.jsonl"
+testbin=$("$py" - "$root/build.jsonl" <<'PY'
+import json, sys
+with open(sys.argv[1]) as lines:
+    [binary] = [m['executable'] for m in map(json.loads, lines)
+                if m.get('executable') and m['target']['name'] == 'ozma_controller']
+print(binary)
+PY
+)
+cp --reflink=auto "$testbin" "$root/focus-test"
+install -m 700 "$here/focus_target.py" "$root/focus-edge"
 core=ozma-controller-core/replay
 scenario=c3-01-focus-routing.json
 mkdir "$root/scenarios" "$root/shim"
@@ -30,25 +42,42 @@ clean=(env -i PATH="$PATH" HOME="$root" TMPDIR="$root" LANG=C.UTF-8 PYTHONDONTWR
 {
     git rev-parse HEAD HEAD:controller
     git status --short -- controller ozma-controller{,-auth,-core} ozma-capability Cargo.lock
-    sha256sum "$root"/ozma-* "$root/scenarios/$scenario" tools/controller_migration/core_replay.py \
+    sha256sum "$root"/ozma-* "$root"/focus-* "$root/scenarios/$scenario" tools/controller_migration/core_replay.py \
+        ozma-controller/src/server{.rs,/focus_replay.rs} "$here"/{target.sh,judge.py,verify_focus_latency.sh} \
         docs/controller-migration/core-replay/scenarios/_node_wire.json "$here/run_focus_latency.sh"
     "${clean[@]}" "$root/python" -c 'import sys, websockets; print(sys.version, websockets.__version__)'
 } > "$root/source.txt"
 
-# Only the test server implements the internal recorder operation. The PID
-# namespace also tears down its background process on failure or timeout.
+# The PID namespaces tear down background processes on exit or timeout.
 timeout -k 5 120 "${clean[@]}" OZMA_C2_REPLAY_ROOT="$root/state" \
     OZMA_C2_TESTSERVER="$root/ozma-core-nodes-testserver" \
     bwrap --ro-bind / / --dev /dev --tmpfs /run --tmpfs /var/lib --bind "$root" "$root" \
     --unshare-net --unshare-pid --die-with-parent --proc /proc \
     "$root/python" "$here/judge.py" extra --harness tools/controller_migration/core_replay.py \
     --target-config "$core/target.json" --scenarios "$root/scenarios" --out "$root/result"
-# `extra` reports failed expectations but exits zero. Require the entire record.
-"${clean[@]}" "$py" - "$root" "$scenario" <<'PY'
+gate="$root/integrated"
+mkdir -p "$gate/seed"
+git archive HEAD controller | tar -x -C "$gate"
+"${clean[@]}" "$root/ozma-controller-auth" jwt-issue --state-dir "$gate/seed" \
+    --sub admin --scopes admin --expiry 3600 > "$gate/seed/internal.token"
+"${clean[@]}" "$py" -c 'import secrets; print(secrets.token_urlsafe(32))' > "$gate/seed/internal.secret"
+edge=("${clean[@]}" PYTHONUSERBASE="$root/.local" GATE_DIR="$gate" GATE_MODE=edge GATE_PORT=18491 GATE_PY="$root/python"
+      GATE_SDK="$sdk" GATE_EDGE="$root/focus-edge" GATE_CONTROLLER="$gate/controller"
+      GATE_C1="$PWD/ozma-controller-auth/gate" OZMA_GATE_C0_REPO="$PWD" OZMA_REPLAY_PROFILE=open)
+"${edge[@]}" "$py" "$here/focus_target.py" config > "$gate/target.json"
+timeout -k 5 120 "${edge[@]}" bwrap --ro-bind / / --dev /dev --tmpfs /run --tmpfs /var/lib \
+    --bind "$root" "$root" --unshare-net --unshare-pid --die-with-parent --proc /proc \
+    bash -ec '"$1" "$2/judge.py" extra --harness tools/controller_migration/core_replay.py \
+        --target-config "$GATE_DIR/target.json" --scenarios "$3/scenarios" --out "$GATE_DIR/result"
+        "$2/target.sh" stop' bash "$root/python" "$here" "$root"
+
+# `extra` reports failed expectations but exits zero. Require both records.
+for result in result integrated/result; do
+"${clean[@]}" "$py" - "$root" "$scenario" "$result" <<'PY'
 import json, pathlib, sys
 root, name = pathlib.Path(sys.argv[1]), sys.argv[2]
 expected = json.loads((root / 'scenarios' / name).read_text())['steps']
-actual = json.loads((root / 'result' / name).read_text())['steps']
+actual = json.loads((root / sys.argv[3] / name).read_text())['steps']
 if len(expected) != 27 or len(actual) != 27:
     sys.exit('Incomplete C3 scenario')
 for i, (step, result) in enumerate(zip(expected, actual), 1):
@@ -59,8 +88,9 @@ for i, (step, result) in enumerate(zip(expected, actual), 1):
 last = actual[-1]
 if last['request'] != {'op': 'focus_latency'} or last['expect'] != {'count': 1, 'window': 1}:
     sys.exit('Unexpected recorder contract')
-print('C3 test server PASS:', last['response'])
+print(sys.argv[3], 'C3 PASS:', last['response'])
 PY
+done
 
 # The stock runner creates its own isolated network and PID namespaces.
 timeout -k 5 120 "${clean[@]}" OZMA_GATE_PYTHON="$root/python" OZMA_GATE_SDK="$sdk" \

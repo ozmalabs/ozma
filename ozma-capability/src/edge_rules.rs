@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 use crate::context::{AuthMethod, Credential, HttpContext, Principal, PrincipalId, PrincipalKind, SessionId};
 use crate::manifest::{
-    forward_header_forbidden, json_type_is, CredentialIn, CredentialScheme, ForwardErrors, Route, TypedBody,
+    forward_header_forbidden, json_type_is, CredentialIn, CredentialScheme, ForwardErrors, Method, Route, TypedBody,
     FORWARD_HEADERS_DEFAULT,
 };
 use crate::scopes::Scope;
@@ -276,6 +276,75 @@ pub fn set_cookie_allowed_at(value: &str, names: &[String], plain_http: bool, in
         .is_some_and(|(_, v)| v.eq_ignore_ascii_case("lax") || v.eq_ignore_ascii_case("strict"));
     let secure = has("secure") || (plain_http && insecure);
     secure && has("httponly") && same_site
+}
+
+/// Only the canonical UTF-8 spelling used by quote(offer_id, safe='').
+/// Reject encoded separators and nested escapes even when spelled canonically.
+fn canonical_offer(offer: &str) -> bool {
+    let literal = |b: u8| b.is_ascii_alphanumeric() || b"-._~".contains(&b);
+    let mut bytes = offer.bytes();
+    let mut decoded = Vec::with_capacity(offer.len());
+    while let Some(b) = bytes.next() {
+        if literal(b) {
+            decoded.push(b);
+            continue;
+        }
+        let hex = |b: u8| match b {
+            b'0'..=b'9' => Some(b - b'0'),
+            b'A'..=b'F' => Some(b - b'A' + 10),
+            _ => None,
+        };
+        let (b'%', Some(hi), Some(lo)) = (b, bytes.next().and_then(hex), bytes.next().and_then(hex)) else {
+            return false;
+        };
+        let octet = hi * 16 + lo;
+        if literal(octet) || matches!(octet, b'/' | b'\\' | b'%') {
+            return false;
+        }
+        decoded.push(octet);
+    }
+    !matches!(offer, "" | "." | "..") && std::str::from_utf8(&decoded).is_ok_and(|s| !s.contains(char::is_control))
+}
+
+pub(crate) fn media_cookie_path<'a>(capability: &str, route_id: &str, method: Method, path: &'a str) -> Option<&'a str> {
+    if capability != "media" || route_id != "media.offers.offer_id.content-ticket.read" || method != Method::Post {
+        return None;
+    }
+    let content = path.strip_suffix("-ticket")?;
+    // User agents may ignore an attribute value longer than 1024 bytes,
+    // falling back to the broader default directory for a discarded Path.
+    if content.len() > 1024 {
+        return None;
+    }
+    let offer = content.strip_prefix("/api/v1/media/offers/")?.strip_suffix("/content")?;
+    canonical_offer(offer).then_some(content)
+}
+
+/// Closed attribute set for the media issuer. Even a deletion must satisfy
+/// every scope and security check; expiry never relaxes these rules.
+pub(crate) fn media_cookie_allowed(value: &str, names: &[String], path: &str, allow_plain: bool) -> bool {
+    const NAME: &str = "ozma_media_content";
+    if !names.iter().any(|n| n == NAME) || !value.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+        return false;
+    }
+    let mut parts = value.split(';').map(str::trim);
+    let Some((NAME, token)) = parts.next().and_then(|p| p.split_once('=')) else { return false; };
+    if token.bytes().any(|b| matches!(b, b' ' | b',' | b'"' | b'\\')) {
+        return false;
+    }
+    let (mut scoped, mut secure, mut http_only, mut strict, mut age) = (false, false, false, false, false);
+    for attr in parts {
+        let (key, arg) = attr.split_once('=').map_or((attr, None), |(k, v)| (k, Some(v)));
+        match (key.to_ascii_lowercase().as_str(), arg) {
+            ("path", Some(p)) if !scoped && p == path => scoped = true,
+            ("secure", None) if !secure => secure = true,
+            ("httponly", None) if !http_only => http_only = true,
+            ("samesite", Some(v)) if !strict && v.eq_ignore_ascii_case("strict") => strict = true,
+            ("max-age", Some(v)) if !age && !v.starts_with('+') && v.parse::<i64>().is_ok() => age = true,
+            _ => return false,
+        }
+    }
+    scoped && (secure || allow_plain) && http_only && strict
 }
 
 /// A node's response to an edge forward, as far as the edge has read it.

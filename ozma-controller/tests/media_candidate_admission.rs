@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Provisional B1. Stop at admission; never attach, register or start a worker.
 
-use ozma_capability::host::{edge_response_headers_at, Host, HostConfig, NoCoreService};
-use ozma_capability::manifest::ManifestDocument;
+use ozma_capability::host::{
+    edge_response_headers_at, edge_response_headers_for_request_at, Host, HostConfig, NoCoreService,
+};
+use ozma_capability::manifest::{ManifestDocument, Method};
 use ozma_capability::set::{check_route_policy, resolve_egress, CoreDescriptor, RoutePolicy};
 use ozma_capability::signing::{sign_with_seed, ManifestKey, ManifestVerifier};
 use ozma_capability::wire::strict_parse;
 use ozma_controller::legacy;
 use serde_json::{json, Value};
-use std::{fs, path::PathBuf, sync::Arc};
+use std::{fs, path::PathBuf, process::Command, sync::Arc};
 
 fn signed(mut input: Value) -> (ManifestDocument, ManifestVerifier) {
     // The generator emits an unsigned envelope. Only supply the signature slot
@@ -172,18 +174,23 @@ fn proposed_media_ticket_cookie_policy() {
         check_route_policy(&doc.manifest, &proposed).unwrap();
         let template = &doc.manifest.route(CONTENT).unwrap().path;
         assert_eq!(template, "/api/v1/media/offers/{offer_id}/content");
-        let filter = |policy: &RoutePolicy, route: &str, value: &str, plain_http: bool| {
-            edge_response_headers_at(
-                "media",
-                route,
-                vec![("set-cookie".into(), value.to_owned())],
-                policy,
-                plain_http,
-                0,
-            )
-        };
+        let ticket_template = &doc.manifest.route(TICKET).unwrap().path;
+        assert_eq!(ticket_template, &format!("{template}-ticket"));
         // controller/api.py quotes the offer ID with safe='' (second case: 'film:42 + café').
         for offer in ["offer-42", "film%3A42%20%2B%20caf%C3%A9"] {
+            let request_path = ticket_template.replace("{offer_id}", offer);
+            let filter = |policy: &RoutePolicy, route: &str, value: &str, plain_http: bool| {
+                edge_response_headers_for_request_at(
+                    "media",
+                    route,
+                    Method::Post,
+                    &request_path,
+                    vec![("set-cookie".into(), value.to_owned())],
+                    policy,
+                    plain_http,
+                    0,
+                )
+            };
             let path = template.replace("{offer_id}", offer);
             let plain = format!(
                 "ozma_media_content=fixture; HttpOnly; Max-Age=300; Path={path}; SameSite=strict"
@@ -208,18 +215,47 @@ fn proposed_media_ticket_cookie_policy() {
                 plain,
                 tls.replace("; HttpOnly", ""),
                 tls.replace("strict", "none"),
+                tls.replace(&path, "/"),
+                tls.replace(&path, "/api/v1/media/offers/another/content"),
+                format!("{tls}; Path=/"),
                 format!("{tls}; Domain=example.org"),
             ] {
                 assert!(filter(&proposed, TICKET, &denied, false).is_empty());
             }
-            // The response filter preserves Path but does not enforce its scope.
-            let broad = tls.replace(&path, "/");
-            assert_eq!(
-                filter(&proposed, TICKET, &broad, false),
-                [("set-cookie".into(), broad)]
-            );
+            assert!(edge_response_headers_at(
+                "media",
+                TICKET,
+                vec![("set-cookie".into(), tls)],
+                &proposed,
+                false,
+                0
+            )
+            .is_empty());
         }
     }
+}
+
+fn compile_profiles(config: Option<Value>) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cmd = Command::new(std::env::var_os("PYTHON").unwrap_or_else(|| "python3".into()));
+    cmd.current_dir(dir.path()).args([
+        "-IB",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../scripts/prepare_media_egress.py"
+        ),
+    ]);
+    if let Some(config) = config {
+        fs::write(dir.path().join("origins.json"), config.to_string()).unwrap();
+        cmd.args(["--config", "origins.json"]);
+    } else {
+        cmd.arg("--synthetic");
+    }
+    let output = cmd.output().unwrap();
+    assert!(output.status.success(), "media endpoint compiler failed");
+    let result = strict_parse(&output.stdout).unwrap();
+    assert_eq!(result.as_object().unwrap().len(), 1);
+    result["egress_profiles"].clone()
 }
 
 #[test]
@@ -233,37 +269,59 @@ fn proposed_media_egress_profiles() {
         ("kodi", 8080),
         ("home-assistant", 8123),
     ];
-    for variant in ["capabilities", "opt-in/capabilities"] {
-        let mut input = candidate_file(variant, "local-policy.json");
-        assert!(input.get("egress_profiles").is_none());
-        for (service, port) in services {
-            input["egress_profiles"][format!("media-{service}")] = json!([{
-                "protocol":"http", "host":format!("{service}.invalid"), "port":port
-            }]);
-        }
-        let complete = RoutePolicy::from_value(&input).unwrap();
-        let (doc, verifier) = signed(candidate_file(variant, "media/manifest.json"));
-        let core = legacy::media_abi16_descriptor();
-        admit(&doc, &verifier, core.clone(), complete.clone()).unwrap();
-        for (service, _) in services {
-            let profile = format!("media-{service}");
-            let lease = doc
-                .manifest
-                .resources
-                .iter()
-                .find(|l| l.id == service)
-                .unwrap();
-            let destinations = resolve_egress(&doc.manifest, lease, &complete).unwrap();
-            assert_eq!(json!(destinations), input["egress_profiles"][&profile]);
-            let mut incomplete = complete.clone();
-            incomplete
-                .egress_profiles
-                .as_mut()
-                .unwrap()
-                .remove(&profile)
-                .unwrap();
-            assert_eq!(admit(&doc, &verifier, core.clone(), incomplete).unwrap_err(),
+    let fixtures = compile_profiles(None);
+    let configured = compile_profiles(Some(json!({
+        "OZMA_JELLYFIN_URL":"https://jellyfin.invalid:8096",
+        "OZMA_KODI_URL":"https://kodi.invalid:8080",
+        "OZMA_HA_URL":"https://home-assistant.invalid:8123",
+        "seerr":{"origin":"https://seerr.invalid:5055", "radarr_origin":"https://radarr.invalid:7878"}
+    })));
+    for (protocol, profiles) in [("http", fixtures), ("https", configured)] {
+        assert_eq!(profiles.as_object().unwrap().len(), services.len());
+        for variant in ["capabilities", "opt-in/capabilities"] {
+            let mut input = candidate_file(variant, "local-policy.json");
+            assert!(input.get("egress_profiles").is_none());
+            input["egress_profiles"] = profiles.clone();
+            for (service, port) in services {
+                assert_eq!(
+                    profiles[format!("media-{service}")],
+                    json!([{
+                        "protocol":protocol, "host":format!("{service}.invalid"), "port":port
+                    }])
+                );
+            }
+            let complete = RoutePolicy::from_value(&input).unwrap();
+            let (doc, verifier) = signed(candidate_file(variant, "media/manifest.json"));
+            let core = legacy::media_abi16_descriptor();
+            admit(&doc, &verifier, core.clone(), complete.clone()).unwrap();
+            // Also exercise the two proposals together. Do not replace any
+            // pre-existing cookie grant from a future candidate.
+            let mut combined = complete.clone();
+            assert!(combined
+                .set_cookie_names
+                .insert("media".into(), vec!["ozma_media_content".into()])
+                .is_none());
+            admit(&doc, &verifier, core.clone(), combined).unwrap();
+            for (service, _) in services {
+                let profile = format!("media-{service}");
+                let lease = doc
+                    .manifest
+                    .resources
+                    .iter()
+                    .find(|l| l.id == service)
+                    .unwrap();
+                let destinations = resolve_egress(&doc.manifest, lease, &complete).unwrap();
+                assert_eq!(json!(destinations), input["egress_profiles"][&profile]);
+                let mut incomplete = complete.clone();
+                incomplete
+                    .egress_profiles
+                    .as_mut()
+                    .unwrap()
+                    .remove(&profile)
+                    .unwrap();
+                assert_eq!(admit(&doc, &verifier, core.clone(), incomplete).unwrap_err(),
                 format!("media: lease {service} egress profile {profile} is not defined by local policy"));
+            }
         }
     }
 }

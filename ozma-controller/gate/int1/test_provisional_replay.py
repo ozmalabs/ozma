@@ -64,9 +64,12 @@ class ProvisionalReplayTest(unittest.TestCase):
         (self.root / 'core-all-test/gate').mkdir(parents=True)
         (self.root / 'core-all-test/gate/report.md').touch()
         with patch.dict(replay.os.environ, OZMA_GATE_SDK='sdk'), patch.object(
-                replay.subprocess, 'run', side_effect=[replay.subprocess.CompletedProcess([], rc) for rc in (1, 0)]) as run:
+                replay.subprocess, 'run', side_effect=[replay.subprocess.CompletedProcess([], rc) for rc in (1, 0, 0)]) as run:
             self.assertEqual(replay.integrated(self.root), 1)
-        self.assertIn('--unshare-net', run.call_args.args[0])
+        self.assertIn('--unshare-net', run.call_args_list[1].args[0])
+        self.assertEqual(run.call_args.args[0][2].name, 'reconcile_proxy.py')
+        self.assertEqual(run.call_args.args[0][-1], self.root / 'core-all-test/gate')
+        self.assertTrue((self.root / 'proxy-reconciliation.json').exists())
         self.assertEqual(json.loads((self.root / 'integrated.json').read_text()),
                          {'provisional': True, 'runner_exit': 1, 'synthetic_exit': 0})
 

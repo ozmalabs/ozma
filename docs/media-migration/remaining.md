@@ -60,17 +60,22 @@ flowchart LR
    test admission against the served descriptor and track the [38 extra
    reservations and topic differences](descriptor.md) separately. Keep the
    deployed 1.5 default until accepted. Both manifests [passed provisional
-   admission](provisional-handoff.md) on ABI 1.6. Before serving, configure
-   all five network profiles, authorize the ticket name and enforce the
-   exact offer path. The name allowance alone also accepts `Path=/`.
+   admission](provisional-handoff.md) on ABI 1.6. The Host enforces exact
+   offer paths. The [offline compiler](egress.md) supplies five profiles
+   from explicit origins. Deployment still needs approved destinations and
+   a ticket name allowance; the generated policy contains neither.
 2. **L after K — media and video-streams.** Review the [18 probe exports](probe-qualification.md),
    link both consumers and compare the approved FFmpeg and format fixtures.
    The [consumer harness](probe-consumer.md) matched Python decisions on one
-   shared file. A Rust video-streams consumer is still absent.
+   shared file. The typed verifier agreed with Python in 60 cases, including
+   43 supplied observations. Production video-streams linkage remains open.
 3. **G after P and B — core owners.** Replay the candidate host revision
-   against a disposable baseline. Resolve the [17 disputed proxy steps](core-replay.md),
-   WebSocket rejection semantics, integrated focus recorder and outstanding
-   state ownership checks. Require an accepted judge result. B here pins the
+   against a disposable baseline. The [reconciliation](proxy-reconciliation.md)
+   accounts for all 17 disputed proxy steps and 21 changed URL fields. The
+   judge still rejects those steps. Resolve that verdict,
+   WebSocket rejection semantics and outstanding state ownership checks.
+   The [test-only integrated recorder](focus-latency.md) passed step 27;
+   stock INT-1 still lacks this operation. Require an accepted judge result. B here pins the
    host under test; baseline preparation can proceed independently of K.
 4. **I after B, R and T — media implementers.** Build the isolated capability
    against the provisional manifest. Cover remaining read filters, identities and
@@ -78,6 +83,8 @@ flowchart LR
    Jellyfin compatibility, receiver commands and events. Compare scopes, faults
    and observable state per operation. Shadow only reads. Use separate disposable
    fixtures for effects and never retry an ambiguous mutation automatically.
+   The test-only Rust progress writer matched Python in 35 cases. Connect it
+   to authenticated dispatch only after transaction and recovery testing.
 
 ## Wave 3 — release rehearsal and decision
 
@@ -108,9 +115,7 @@ Keep HEAD stable during capture. The provenance command in the linked report
 should currently return 1; it must never rewrite the baseline.
 
 ```sh
-make media-contract-review
-# Use the absolute output directory printed above for this check:
-make media-admission-test OZMA_MEDIA_REVIEW_DIR="$OUT"
+make media-candidate-test
 python -m unittest discover -s ozma-controller/gate/int1 -p 'test_*.py'
 python -m pytest -q tests/unit/test_media_ticket_authority.py
 make media-parity-test

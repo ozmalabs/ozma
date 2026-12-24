@@ -6,6 +6,8 @@ name: Media intent
 on:
   pull_request:
     paths:
+      - 'scripts/prepare_media_egress.py'
+      - 'tests/unit/test_media_egress.py'
       - 'tests/unit/test_media_plan.py'
       - 'scripts/qualify_media_cookie_boundary.py'
       - 'tests/unit/test_media_ticket_authority.py'
@@ -69,6 +71,8 @@ on:
   push:
     branches: [main, 'release/**']
     paths:
+      - 'scripts/prepare_media_egress.py'
+      - 'tests/unit/test_media_egress.py'
       - 'tests/unit/test_media_plan.py'
       - 'scripts/qualify_media_cookie_boundary.py'
       - 'tests/unit/test_media_ticket_authority.py'
@@ -225,7 +229,7 @@ jobs:
         run: |
           cargo test --locked -p ozma-capability --test client_negotiation --test forward_r8 \
             --test abi16 --test vectors_r9 --test python_stdlib_wire \
-            --test media_storage_handoff --test media_storage_recovery --test media_multi_store
+            --test media_storage_handoff --test media_storage_recovery --test media_multi_store --test media_cookie_scope
           cargo test --locked --manifest-path ozma-media-parity/Cargo.toml
           cargo test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml
 
@@ -273,6 +277,7 @@ jobs:
             tests/unit/controller/test_media_delivery_listener.py \
             tests/unit/test_media_cutover.py \
             tests/unit/test_media_plan.py \
+            tests/unit/test_media_egress.py \
             tests/unit/test_review_media_inventory.py \
             tests/unit/test_media_loaded_rollback.py \
             tests/unit/test_packaged_media_owner.py \

@@ -43,6 +43,7 @@ help:
 	@echo "  make media-parity-test  compare Rust with the Python media reference"
 	@echo "  make media-contract-review  generate and verify both isolated ABI 1.6 candidates"
 	@echo "  make media-admission-test OZMA_MEDIA_REVIEW_DIR=...  check both provisional candidate manifests"
+	@echo "  make media-candidate-test  generate, verify and exercise both provisional policies"
 	@echo "  make media-storage-isolation-test  check Linux Landlock writer confinement"
 
 build:
@@ -91,21 +92,27 @@ media-storage-isolation-test:
 	timeout 90s $(CARGO) test --locked -p ozma-capability --test media_storage_isolation -- --ignored --exact private_root_handoff > "$$log" || { cat "$$log"; exit 1; }; \
 	cat "$$log"; grep -q 'test result: ok. 1 passed; 0 failed;' "$$log"
 
-.PHONY: media-admission-test
+.PHONY: media-admission-test media-candidate-test
+define run_media_admission
+PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" OZMA_MEDIA_REVIEW_DIR="$$(realpath "$$out")" $(CARGO) test --locked -p ozma-controller --test media_candidate_admission -- --include-ignored --nocapture
+endef
 media-admission-test:
 	@test -n "$(OZMA_MEDIA_REVIEW_DIR)" || { echo 'Set OZMA_MEDIA_REVIEW_DIR to the output of make media-contract-review' >&2; exit 1; }
 	$(PYTHON) -B scripts/review_media_inventory.py "$(OZMA_MEDIA_REVIEW_DIR)" > /dev/null
-	OZMA_MEDIA_REVIEW_DIR="$$(realpath "$(OZMA_MEDIA_REVIEW_DIR)")" $(CARGO) test --locked -p ozma-controller --test media_candidate_admission -- --include-ignored --nocapture
+	@out="$(OZMA_MEDIA_REVIEW_DIR)"; $(run_media_admission)
 
 # The review date is part of the pinned inventory, independent of the run date.
-media-contract-review:
+media-contract-review media-candidate-test:
 	@set -eu; \
 	out=$$(mktemp -d "$${TMPDIR:-/tmp}/ozma-media-review.XXXXXXXX"); \
 	echo "Media review directory: $$out"; \
 	$(PYTHON) -B scripts/prepare_media_contract.py --out "$$out" \
 		--as-of 2026-12-24 --recapture-m0 --media-abi16-candidate; \
 	$(PYTHON) -B scripts/review_media_inventory.py "$$out" > "$$out/inventory-review.json"; \
-	echo "Inventory verified; review cutover findings separately in $$out/report.json"
+	echo "Inventory verified; review cutover findings separately in $$out/report.json"; \
+	if [ "$@" = media-candidate-test ]; then \
+		$(run_media_admission); \
+	fi
 
 media-cross-owner-test:
 	$(CARGO) build --locked --manifest-path ozma-media-parity/Cargo.toml --bin cross_owner_fixture
@@ -127,7 +134,7 @@ media-test:
 		tests/unit/controller/test_content_ticket_binding.py tests/unit/controller/test_hls_preparation.py \
 		tests/unit/controller/test_continue_watching.py \
 		tests/unit/test_ozma_media_service.py tests/unit/test_packaged_media_owner.py \
-		tests/unit/test_media_ticket_authority.py \
+		tests/unit/test_media_ticket_authority.py tests/unit/test_media_egress.py \
 		tests/unit/test_media_cutover.py tests/unit/test_media_plan.py tests/unit/test_review_media_inventory.py \
 		tests/unit/test_manifest_gen_guard_scope.py
 
@@ -159,7 +166,7 @@ media-parity-test:
 	PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" $(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml -- --ignored
 	$(CARGO) test --locked -p ozma-capability --test client_negotiation --test forward_r8 \
 		--test abi16 --test vectors_r9 --test python_stdlib_wire \
-		--test media_storage_handoff --test media_storage_recovery --test media_multi_store
+		--test media_storage_handoff --test media_storage_recovery --test media_multi_store --test media_cookie_scope
 	$(CARGO) test --locked --manifest-path ozma-media-parity/Cargo.toml
 	$(CARGO) test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml
 	$(PYTHON) docs/media-migration/m0/capture.py --check

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
@@ -45,14 +46,89 @@ observed = probe_local_file(path)
 expired = probe_local_file(path, now=datetime.now(timezone.utc) - timedelta(days=2))
 
 
-def video(rate, source=observed):
-    target = VideoFormat(codec='h264', width=96, height=64, framerate=rate)
-    return accepts(_verify_expected_format, Format(MediaType.video, video=target), source)
+cases = {}
 
 
-def audio(codec):
-    target = AudioFormat(codec=codec, channels=1, sample_rate=48000)
-    return accepts(_verify_expected_format, Format(MediaType.audio, audio=target), observed)
+def case(name, want, source=observed, *, video=None, audio=None, container=None):
+    checks = [accepts(_verify_container, container, source)]
+    if video:
+        target = Format(MediaType.video, video=VideoFormat(**video))
+        checks.append(accepts(_verify_expected_format, target, source))
+    if audio:
+        target = Format(MediaType.audio, audio=AudioFormat(**audio))
+        checks.append(accepts(_verify_expected_format, target, source))
+    if all(checks) != want:
+        raise AssertionError(f'{name}: executor returned {checks}, wanted {want}')
+    cases[name] = {
+        'target': dict(video=video, audio=audio, container=container),
+        'accepted': all(checks),
+        # Unmodified cases run against the independent Rust probe of the file.
+        'source': None if source is observed else source.to_dict(),
+    }
+
+
+v = dict(codec='H264', width=96, height=64, bit_depth=8, framerate=10)
+a = dict(codec='aac', channels=1, sample_rate=48000, bit_depth=16)
+flac = dict(a, codec='FLAC')
+case('shared file', True, video=dict(v, hdr=False, pixel_format='yuv420p',
+     color_primaries='bt709'), audio=dict(a, bit_depth=24), container='MKV')
+case('near rate', True, video=dict(v, framerate=10.04))
+case('far rate', False, video=dict(v, framerate=10.06))
+case('expired probe', False, expired, video=v)
+case('absent video', False, replace(observed, video=None), video=v)
+case('absent audio', False, replace(observed, audio_tracks=[]), audio=a)
+case('default is second', False, audio=flac)
+case('wrong container', False, container='mp4')
+case('absent container', False, replace(observed, container=None), container='mkv')
+case('literal container', True, container='matroska')
+for field, value in dict(codec='vp9', width=128, height=72, bit_depth=10,
+                         hdr=True, profile='unknown', pixel_format='rgb24').items():
+    case(f'video mismatch {field}', False, video={**v, field: value})
+for field, value in dict(sample_rate=44100, channels=2, channel_layout='stereo',
+                         profile='unknown').items():
+    case(f'audio mismatch {field}', False, audio={**a, field: value})
+
+# Controlled observations exercise comparisons without claiming encoder support.
+lossless = replace(observed, audio_tracks=observed.audio_tracks[::-1])
+case('first flac', True, lossless, audio=flac)
+case('flac depth', False, lossless, audio=dict(flac, bit_depth=24))
+pcm = replace(lossless, audio_tracks=[replace(lossless.audio_tracks[0], codec='pcm_s16le')])
+case('pcm prefix', True, pcm, audio=dict(a, codec='PCM'))
+case('pcm depth', False, pcm, audio=dict(a, codec='pcm', bit_depth=24))
+hevc = replace(observed, video=replace(observed.video, codec='hevc'))
+case('hevc alias', True, hevc, video=dict(v, codec='H265'))
+for ext, name in [('mp4', 'MOV'), ('m4v', 'mp4'), ('ts', 'mpegts'), ('ogg', 'OGG')]:
+    case(ext, True, replace(observed, container=name), container=ext)
+
+for component, field, target in [
+    ('video', 'codec', dict(video=v)), ('video', 'bit_depth', dict(video=v)),
+    ('video', 'framerate', dict(video=v)), ('video', 'hdr', dict(video=dict(v, hdr=False))),
+    ('audio', 'codec', dict(audio=a)), ('audio', 'channels', dict(audio=a)),
+    ('audio', 'sample_rate', dict(audio=a)), ('container', 'container', dict(container='mkv')),
+]:
+    track = dict(video=observed.video, audio=observed.audio_tracks[0], container=observed)[component]
+    for state in ('missing', 'unknown', 'expired'):
+        evidence = track.evidence.copy()
+        if state == 'missing':
+            del evidence[field]
+        elif state == 'unknown':
+            evidence[field] = replace(evidence[field], observed_at=None, expires_at=None)
+        else:
+            now = datetime.now(timezone.utc)
+            evidence[field] = replace(evidence[field], observed_at=(now - timedelta(days=2)).isoformat(),
+                                      expires_at=(now - timedelta(days=1)).isoformat())
+        changed = replace(track, evidence=evidence)
+        if component == 'video':
+            source = replace(observed, video=changed)
+        elif component == 'audio':
+            source = replace(observed, audio_tracks=[changed])
+        else:
+            source = changed
+        case(f'{state} {component} {field}', False, source, **target)
+        if field == 'framerate':
+            case(f'optional rate {state}', True, source, video=dict(v, framerate=0))
+        if component == 'container':
+            case(f'optional container {state}', True, source, audio=a)
 
 
 print(json.dumps({
@@ -63,7 +139,5 @@ print(json.dumps({
     },
     'burn_in': [hls_subtitle_burn_in_support(v, observed.subtitle_tracks[0])[0]
                 for v in (observed.video, None)],
-    'container': [accepts(_verify_container, ext, observed) for ext in ('mkv', 'mp4')],
-    'video': [video(10.04), video(10.06), video(10, expired)],
-    'audio': [audio('aac'), audio('flac')],
+    'cases': cases,
 }))
