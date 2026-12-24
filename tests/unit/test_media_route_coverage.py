@@ -1,0 +1,58 @@
+import unittest
+
+from scripts import media_route_coverage as coverage
+
+
+class RouteCoverageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        report = coverage.inventory(lambda path: (coverage.ROOT / path).read_text(encoding="utf-8"))
+        cls.counts = report["counts"]
+        cls.rows = {(r["method"], r["path"]): r for r in report["operations"]}
+
+    def test_manifest_and_worker(self):
+        self.assertEqual(self.counts["manifest_routes"], 128)
+        self.assertEqual(self.counts["manifest_operations"], 130)
+        self.assertEqual(self.counts["python_operations"], 137)
+        self.assertEqual(self.counts["media"], dict(
+            registered_routes=26, registered_operations=27, manifest_registered=21,
+            manifest_missing=109, python_registered_outside_manifest=5,
+            python_missing=111, fixture_only=1,
+        ))
+        for row in self.rows.values():
+            if row["manifest"]:
+                self.assertTrue(row["python"])
+                if row["media"]:
+                    self.assertEqual(row["manifest"], row["media"])
+
+    def test_variants_and_methods(self):
+        offer = coverage.PREFIX + "offers/{offer_id}/content"
+        self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
+                         [("POST", offer + "-ticket")])
+        self.assertEqual(self.counts["probe"]["manifest_registered"], 20)
+        for verb in ("GET", "HEAD"):
+            self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
+        for prefix in ("", "/emby"):
+            self.assertTrue(self.rows["GET", prefix + "/Videos/{item_id}/stream"]["media"])
+
+    def test_outside_manifest(self):
+        extra = {(verb, path.removeprefix(coverage.PREFIX)): row
+                 for (verb, path), row in self.rows.items() if not row["manifest"]}
+        self.assertEqual({k for k, r in extra.items() if not r["python"]},
+                         {("DELETE", "hls-jobs/{job_id}")})
+        self.assertEqual({k for k, r in extra.items() if not r["media"]},
+                         {("GET", "movie-watches"), ("POST", "movie-watches/{watch_id}/cancel")})
+        self.assertEqual({k for k, r in extra.items() if r["python"] and r["media"]}, {
+            ("GET", "hls-jobs/{job_id}"), ("GET", "continue-watching"), ("GET", "playback"),
+            ("POST", "playback/open"), ("POST", "playback/event"),
+        })
+
+    def test_registration_drift_requires_review(self):
+        source = (coverage.ROOT / coverage.DISPATCH).read_text(encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "review signed_as"):
+            coverage.worker_routes(source.replace(".chain(LOGOUT)", ""), [], "media")
+
+    def test_duplicate_operation_is_ambiguous(self):
+        route = dict(id="a", kind="http", methods=["GET"], path="/x")
+        with self.assertRaisesRegex(ValueError, "duplicate HTTP operation"):
+            coverage.index_routes([route, dict(route, id="b")])

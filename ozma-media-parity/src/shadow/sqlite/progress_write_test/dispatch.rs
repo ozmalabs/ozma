@@ -337,6 +337,80 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
     )
 }
 
+fn process_config(name: &str, plain_http: bool) -> HostConfig {
+    let mut config = HostConfig::new(legacy::media_abi16_descriptor());
+    config.route_policy = ozma_capability::set::RoutePolicy::from_value(&json!({
+        "unauthenticated":{(name):{"write_routes":jellyfin_writes().collect::<Vec<_>>() }},
+        "credential_routes":{(name):jellyfin_routes()}
+    }))
+    .unwrap();
+    if name == "media" {
+        config.plain_http = plain_http;
+        let policy = &mut config.route_policy;
+        policy
+            .set_cookie
+            .insert(name.into(), vec![ISSUE_ROUTE.into()]);
+        if plain_http {
+            policy
+                .set_cookie_insecure
+                .insert(name.into(), vec![ISSUE_ROUTE.into()]);
+        }
+        policy
+            .set_cookie_names
+            .insert(name.into(), vec!["ozma_media_content".into()]);
+    }
+    config
+}
+
+#[test]
+fn inventory_matches_admitted_worker_routes() {
+    use std::collections::BTreeSet;
+    let output = std::process::Command::new("python3")
+        .args(["-B", "scripts/media_route_coverage.py"])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for capability in ["media", "probe"] {
+        let (doc, verifier) = signed_as(true, capability);
+        let host = Host::new(
+            process_config(capability, false),
+            verifier,
+            Arc::new(NoCoreService),
+        );
+        let ticket = host.admit(&doc).unwrap();
+        let expected: BTreeSet<_> = report["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|row| {
+                Some((
+                    row[capability].as_str()?,
+                    row["path"].as_str().unwrap(),
+                    row["method"].as_str().unwrap(),
+                ))
+            })
+            .collect();
+        let routes = serde_json::to_value(&ticket.manifest.routes).unwrap();
+        let mut actual = BTreeSet::new();
+        for route in routes.as_array().unwrap() {
+            for method in route["methods"].as_array().unwrap() {
+                assert!(actual.insert((
+                    route["id"].as_str().unwrap(),
+                    route["path"].as_str().unwrap(),
+                    method.as_str().unwrap()
+                )));
+            }
+        }
+        assert_eq!(actual, expected, "{capability}");
+    }
+}
+
 fn controller(
     host: Host,
     manifest: Arc<Manifest>,

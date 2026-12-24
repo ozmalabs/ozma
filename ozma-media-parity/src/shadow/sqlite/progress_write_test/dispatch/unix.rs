@@ -523,29 +523,9 @@ impl Generation {
             StorageStart::Retired
         };
         let table = LeaseTable::new();
-        let mut config = HostConfig::new(legacy::media_abi16_descriptor());
+        let mut config = process_config(name, !root.join(tickets::HTTPS).exists());
         config.connect_timeout = LIMIT;
         config.stream_window = 2;
-        config.route_policy = ozma_capability::set::RoutePolicy::from_value(&json!({
-            "unauthenticated":{(name):{"write_routes":jellyfin_writes().collect::<Vec<_>>() }},
-            "credential_routes":{(name):jellyfin_routes()}
-        }))
-        .unwrap();
-        if name == "media" {
-            config.plain_http = !root.join(tickets::HTTPS).exists();
-            let policy = &mut config.route_policy;
-            policy
-                .set_cookie
-                .insert(name.into(), vec![ISSUE_ROUTE.into()]);
-            if config.plain_http {
-                policy
-                    .set_cookie_insecure
-                    .insert(name.into(), vec![ISSUE_ROUTE.into()]);
-            }
-            policy
-                .set_cookie_names
-                .insert(name.into(), vec!["ozma_media_content".into()]);
-        }
         config.leases = Arc::new(DurableStorageLeases::new(
             table.clone(),
             evidence(root),
