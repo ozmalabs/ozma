@@ -15,6 +15,7 @@ From `ozma-media-parity` with the controller Python environment on `PATH`:
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync source_discovery_matches_python
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unattended_provider_polls_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
@@ -130,7 +131,44 @@ generation refuses to poll the revoked scope. The listener remains active
 across retirement and for two intervals after final shutdown. Its exact
 23-request script rejects any additional traffic.
 
-## Loopback transport
+## Isolated Jellyfin source discovery (`ed828ac62`)
+
+`store::discovery::source_discovery_matches_python` runs separately from the
+worker scheduler. It requires FFmpeg on `PATH`. The Python helper creates a
+one-second 160×90 MPEG-4 movie with AAC audio from `lavfi` color and sine
+inputs. Only the private `media` directory under the disposable workspace is
+allowed. The Rust probe accepts exactly `media/movie.mp4`, opens it with
+`O_NOFOLLOW`, and bounds each stable file hash to 1 MiB. The fixture creates
+the outside-root copy and symlink targets inside the same disposable workspace.
+
+For each of 17 passes the helper calls the real
+`controller.media_catalog_runtime.discover_jellyfin_source_offers` with
+`limit=1`. Rust independently runs the probe on the marked database. Both
+use the same bytes, loopback port and synthetic observation time for that
+pass. The peer checks the ordered, bodyless GETs for identity, path, item
+metadata, PlaybackInfo and the static video range. It checks the exact token
+header and viewer query and observes withdrawal of previous grants before
+the first per-item lookup. A successful pass requires ten GETs per client.
+
+The test compares the published count and Python readback of both databases:
+offer and rendition identity, catalog revision and discovery position, full
+destination readback evidence, content and canonical path hashes, tracks,
+and scoped `playback.read` grants. Python checks the five-minute expiry
+boundary and rejects cross-viewer lookups. Bob's active grant survives each
+refresh of Alice's copy of the same item. A refresh can leave an older offer
+on disk with no usable grant.
+
+Negative cases cover an outside path, a symlink, substitution of a symlink
+after hashing, a different viewer, changed provider ID or rendition, an
+incorrect byte and a malformed range. A separate fault changes the catalog
+row's source revision during the range request while holding the generation
+constant. Publication must recheck the revision and issue no grant. A later
+scan succeeds against the new revision. The range verifies one remote byte;
+the full digest describes the local file. Coverage is limited to one movie
+and one rendition per viewer, with an end-of-page cursor. It does not cover
+multi-page discovery, general path mappings or production registration.
+
+## Catalog sync loopback transport
 
 The peer accepts only the scripted bodyless `GET /Users/Me` and `GET /Items`
 requests. It checks one viewer-specific MediaBrowser Authorization header,

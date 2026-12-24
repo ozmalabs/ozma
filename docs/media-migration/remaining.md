@@ -152,7 +152,10 @@ flowchart LR
    accepts `Tmdb` and `tmdb` while rejecting conflicting IDs. Bounded
    unattended polling checks identity each cycle, waits after completion and
    recovers from credential rejection. A separate test stops on revocation.
-   Remaining work includes source discovery, deployed provider policy,
+   Seventeen source discovery passes verify one synthetic movie per viewer,
+   including range evidence, five-minute grants and rejection of a changed
+   catalog revision during verification. Remaining work includes multi-page
+   discovery, deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

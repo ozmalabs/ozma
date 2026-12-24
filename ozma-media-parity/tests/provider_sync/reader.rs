@@ -16,9 +16,26 @@ pub(super) enum Failure {
 use Failure::*;
 type Result<T> = std::result::Result<T, Failure>;
 
-async fn get(addr: SocketAddr, viewer: Viewer, target: &str, limit: usize) -> Result<Value> {
+pub(super) async fn get(
+    addr: SocketAddr,
+    viewer: Viewer,
+    target: &str,
+    limit: usize,
+) -> Result<Value> {
+    let (_, body) = request(addr, viewer, target, limit, false).await?;
+    serde_json::from_slice(&body).map_err(|_| Unavailable)
+}
+
+pub(super) async fn request(
+    addr: SocketAddr,
+    viewer: Viewer,
+    target: &str,
+    limit: usize,
+    range: bool,
+) -> Result<(String, Vec<u8>)> {
     assert_eq!(addr.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
-    let request=format!("GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAuthorization: MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"{}\"\r\n\r\n",viewer.token());
+    let extra = if range { "Range: bytes=0-0\r\n" } else { "" };
+    let request=format!("GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n{extra}Authorization: MediaBrowser Client=\"Ozma\", Device=\"Ozma Controller\", DeviceId=\"ozma-controller\", Version=\"1.0.0\", Token=\"{}\"\r\n\r\n",viewer.token());
     let mut bytes = Vec::new();
     timeout(Duration::from_millis(500), async {
         let mut socket = TcpStream::connect(addr).await?;
@@ -40,7 +57,7 @@ async fn get(addr: SocketAddr, viewer: Viewer, target: &str, limit: usize) -> Re
     let body = &bytes[end + 4..];
     match head.split_whitespace().nth(1) {
         Some("401" | "403") => return Err(Revoked),
-        Some("200") if body.len() <= limit => (),
+        Some(code) if code == (if range { "206" } else { "200" }) && body.len() <= limit => (),
         _ => return Err(Unavailable),
     }
     // The loopback peer serves only fixed-length JSON. Reject truncation.
@@ -50,7 +67,7 @@ async fn get(addr: SocketAddr, viewer: Viewer, target: &str, limit: usize) -> Re
     {
         return Err(Unavailable);
     }
-    serde_json::from_slice(body).map_err(|_| Unavailable)
+    Ok((head.to_owned(), body.to_vec()))
 }
 
 pub(super) fn convert(viewer: Viewer, item: &Value) -> Result<ShadowCatalogItem> {

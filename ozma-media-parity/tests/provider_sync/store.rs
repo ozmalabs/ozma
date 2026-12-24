@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Fixed, marked MediaIndex in the test parent's private directory.
 include!("stage.rs");
+#[path = "discovery.rs"]
+mod discovery;
 #[path = "projection.rs"]
 mod projection;
 use rusqlite::OpenFlags;
