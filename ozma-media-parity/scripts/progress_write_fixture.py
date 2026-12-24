@@ -22,13 +22,21 @@ def capture(root):
     index = harness.index
     now = datetime.now(timezone.utc).replace(microsecond=123456) - timedelta(seconds=3)
     offers = fixture._seed_active_catalog(index, now)
-    # Independent local playback scope for the dual-lease Unix worker.
-    index.sync(fixture.PROVIDER, 'local', [fixture._item('screen', 'Local', '2001', scope='local')],
-               cursor='screen', completed=True, full_scan=True, checked_at=now)
-    local = replace(fixture._offer('screen', '2001', observed_at=now),
-                    principal_scope='local', offer_id='offer')
-    index.put_delivery_offer(local)
-    index.put_offer_grant(fixture._grant(local, now=now, grant_id='grant'))
+    # Independent worker catalogs. Insert the fallback before the preferred grant.
+    for catalog, rows in [
+        ('local', [('screen', '2001', 'offer', ['grant']),
+                   ('projector', '2002', 'alternate', ['z-backup', 'a-first'])]),
+        ('viewer:bob', [('private', '2003', 'offer', ['bob-grant'])]),
+    ]:
+        index.sync(fixture.PROVIDER, catalog,
+                   [fixture._item(key, key, tmdb, scope=catalog) for key, tmdb, _, _ in rows],
+                   cursor='screen', completed=True, full_scan=True, checked_at=now)
+        for key, tmdb, name, grants in rows:
+            local = replace(fixture._offer(key, tmdb, observed_at=now),
+                            principal_scope=catalog, offer_id=name)
+            assert index.put_delivery_offer(local)
+            for grant in grants:
+                index.put_offer_grant(fixture._grant(local, now=now, grant_id=grant))
     a = offers['a']
     index.save_playback_progress(fixture.OTHER_SCOPE, a.work_id, a.edition_id, 12, 1234, at=now)
     index.save_playback_progress(scope, a.work_id, 'other-cut', 13, 1234, at=now)

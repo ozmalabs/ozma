@@ -38,6 +38,105 @@ struct Binding {
     encoded: String,
 }
 
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) struct StoredLease {
+    id: String,
+    generation: i64,
+    scope: String,
+    viewer: String,
+    pub offer: String,
+    pub grant: String,
+    encoded: String,
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl Writer {
+    /// Validate the marked registry and boot epoch. The speculative expiry
+    /// sweep is rolled back; the actual operation owns its own transaction.
+    pub(crate) fn lookup(
+        &self,
+        db: &mut Connection,
+        scope: &str,
+        viewer: &str,
+        key: &str,
+        owner: bool,
+        now: f64,
+    ) -> rusqlite::Result<Option<StoredLease>> {
+        let tx = self.begin(db, now, None)?;
+        tx.query_row(
+            "SELECT session_id,generation,offer_id,grant_id,offer_binding
+             FROM playback_owner_sessions WHERE principal_scope=?1 AND principal_user_id=?2
+             AND ((?3 AND owner_id=?4 AND active=1) OR (NOT ?3 AND session_id=?4))",
+            params![scope, viewer, owner, key],
+            |r| {
+                Ok(StoredLease {
+                    id: r.get(0)?,
+                    generation: r.get(1)?,
+                    scope: scope.into(),
+                    viewer: viewer.into(),
+                    offer: r.get(2)?,
+                    grant: r.get(3)?,
+                    encoded: r.get(4)?,
+                })
+            },
+        )
+        .optional()
+    }
+
+    /// Registry validation already checked the tuple tags, unique keys and
+    /// string values. Missing or unknown fields cannot prove a stale offer.
+    pub(crate) fn matches_stored(&mut self, lease: &StoredLease) -> rusqlite::Result<bool> {
+        use rusqlite::Error::InvalidQuery;
+        let b = self.binding.as_mut().ok_or(InvalidQuery)?;
+        let fields = |text: &str| -> rusqlite::Result<std::collections::BTreeMap<String, String>> {
+            let value = crate::wire::strict_parse(text).map_err(|_| InvalidQuery)?;
+            value["binding"][1]
+                .as_array()
+                .ok_or(InvalidQuery)?
+                .iter()
+                .map(|p| {
+                    Ok((
+                        p[1][0][1].as_str().ok_or(InvalidQuery)?.into(),
+                        p[1][1][1].as_str().ok_or(InvalidQuery)?.into(),
+                    ))
+                })
+                .collect()
+        };
+        let stored = fields(&lease.encoded)?;
+        let live = fields(&b.encoded)?;
+        if !stored.keys().eq(live.keys()) {
+            return Err(InvalidQuery);
+        }
+        if stored != live {
+            return Ok(false);
+        }
+        // Preserve the exact stored serialization for the final SQL predicate.
+        b.encoded.clone_from(&lease.encoded);
+        Ok(true)
+    }
+
+    pub(crate) fn invalidate(
+        &self,
+        db: &mut Connection,
+        lease: &StoredLease,
+        event: Option<&Event>,
+        now: f64,
+    ) -> rusqlite::Result<bool> {
+        let tx = self.begin(db, now, None)?;
+        let token = event.map(|e| Sha256::digest(e.lease_token.as_bytes()).to_vec());
+        let changed = tx.execute(
+            "UPDATE playback_owner_sessions SET active=0,invalidated=1
+            WHERE session_id=?1 AND principal_scope=?2 AND principal_user_id=?3 AND generation=?4
+            AND generation=?5 AND (?6 IS NULL OR token_digest=?6) AND offer_id=?7 AND grant_id IS ?8 AND offer_binding=?9",
+            params![lease.id, lease.scope, lease.viewer, lease.generation,
+                event.map_or(lease.generation, |e| e.generation), token,
+                lease.offer, lease.grant, lease.encoded],
+        )?;
+        tx.commit()?;
+        Ok(changed == 1)
+    }
+}
+
 #[derive(Deserialize)]
 pub struct Event {
     pub session_id: String,
@@ -240,13 +339,19 @@ impl Writer {
             "SELECT json_object('session_id',session_id,'offer_id',offer_id,'owner_id',owner_id,
              'encoder_id',encoder_id,'destination_id',destination_id,'generation',generation,
              'sequence',coalesce(last_sequence,0),'position_ms',position_ms,'state',state,
-             'active',json(iif(active,'true','false')),'expired',json(iif(expired,'true','false')))
+             'active',json(iif(active,'true','false')),'expired',json(iif(expired,'true','false'))),expired,invalidated
              FROM playback_owner_sessions WHERE session_id=? AND principal_user_id=?
-             AND principal_scope=? AND offer_id=? AND grant_id=? AND offer_binding=? AND invalidated=0",
-            params![id, viewer, b.scope, b.offer, b.grant, b.encoded], |row| row.get::<_,String>(0)).optional()?;
-        let Some(state) = state else {
+             AND principal_scope=? AND offer_id=? AND grant_id=? AND offer_binding=?",
+            params![id, viewer, b.scope, b.offer, b.grant, b.encoded], |row| Ok((row.get::<_,String>(0)?,row.get::<_,bool>(1)?,row.get::<_,bool>(2)?))).optional()?;
+        let Some((state, expired, invalidated)) = state else {
             return Ok(rejection(404, "Playback session is unavailable"));
         };
+        if expired {
+            return Ok(rejection(409, "Playback session has expired"));
+        }
+        if invalidated {
+            return Ok(rejection(409, "Playback session is no longer active"));
+        }
         let state = serde_json::from_str(&state).map_err(|_| rusqlite::Error::InvalidQuery)?;
         tx.commit()?;
         Ok(state)

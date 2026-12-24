@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Synthetic local owner registry with live index authorization.
+mod bindings;
 mod recovery;
 use super::*;
 use crate::{
@@ -7,7 +8,7 @@ use crate::{
         parse_playback_event_request, parse_playback_open_request, PlaybackObservedState,
         PlaybackOpenResponse,
     },
-    playback_writer::{Acquisition, Event},
+    playback_writer::{Acquisition, Event, StoredLease, Writer as Registry},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -17,6 +18,53 @@ use std::{
 
 fn error(status: u16, message: &str) -> HttpResponse {
     HttpResponse::json(status, &json!({"detail":message}))
+}
+
+const AUTH_FAILURE: &str = "Media playback authorization is unavailable";
+const REGISTRY_FAILURE: &str = "Playback owner session is unavailable";
+type Denial = (u16, &'static str);
+
+fn authorize(
+    registry: &Registry,
+    live: &crate::shadow::ShadowSnapshot,
+    id: &str,
+    stored: Option<&StoredLease>,
+) -> Result<(Registry, String), Denial> {
+    let scope = &live.viewer.principal_scope;
+    let (offer, grant) = crate::shadow::authorize_delivery_offer(live, scope, id, live.now_ms)
+        .ok_or((404, "Playback media offer is unavailable"))?;
+    let mut bound = registry.clone().bind(offer, &grant.grant_id);
+    if let Some(lease) = stored {
+        if !bound
+            .matches_stored(lease)
+            .map_err(|_| (503, AUTH_FAILURE))?
+        {
+            return Err((409, "Playback session offer is stale"));
+        }
+    }
+    if grant.grant_id.chars().count() > 256 {
+        return Err((503, AUTH_FAILURE));
+    }
+    if stored.is_some_and(|s| s.grant != grant.grant_id) {
+        return Err((409, "Playback session grant is stale"));
+    }
+    if !crate::shadow::offer_grant_is_active(
+        live,
+        scope,
+        id,
+        &grant.grant_id,
+        &offer.offer_fingerprint,
+        live.now_ms,
+    ) {
+        return Err((403, "Playback grant is no longer active"));
+    }
+    Ok((bound, grant.grant_id.clone()))
+}
+
+enum CommandBody {
+    Open(crate::playback::PlaybackOpenRequest),
+    Read(String),
+    Record(Event),
 }
 
 pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResponse {
@@ -38,44 +86,22 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
     let Ok(raw) = std::str::from_utf8(&bytes) else {
         return error(422, "Playback request body is invalid");
     };
-    let unavailable = || error(503, "Playback owner session is unavailable");
+    let unavailable = || error(503, REGISTRY_FAILURE);
     if worker.verified(cx).is_err() {
         return unavailable();
     }
-    // Serialize grant changes against this registry operation. The fixture
-    // has one local viewer and one pinned offer revision for every session.
-    let mut index = ManuallyDrop::new(Scratch(worker.root.join("index"))).open();
-    let Ok(tx) = index.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
-        return unavailable();
+    let user = auth.principal_id;
+    let scope = match user.as_str() {
+        "alice" => "local",
+        "bob" => "viewer:bob",
+        _ => {
+            return error(
+                403,
+                "Media playback is not bound to this authenticated user",
+            )
+        }
     };
-    let viewer = crate::shadow::ShadowViewerBinding {
-        principal_scope: "local".into(),
-        principal_user_id: "alice".into(),
-    };
-    if auth.principal_id != viewer.principal_user_id {
-        return error(404, "Playback session is unavailable");
-    }
-    let Ok(snapshot) = crate::shadow::sqlite::authorization::load(&tx, &viewer) else {
-        return unavailable();
-    };
-    let Some((offer, grant)) = crate::shadow::authorize_delivery_offer(
-        &snapshot,
-        &viewer.principal_scope,
-        "offer",
-        snapshot.now_ms,
-    ) else {
-        return error(404, "Active media offer is unavailable");
-    };
-    let db = ManuallyDrop::new(Scratch(worker.root.join("registry")));
-    let Some(registry) = worker.registry.get() else {
-        return unavailable();
-    };
-    let registry = registry.clone().bind(offer, &grant.grant_id);
-    let now = fs::read_to_string(worker.root.join("playback-clock"))
-        .unwrap()
-        .parse()
-        .unwrap();
-    let result = match (request.route.as_str(), request.path.as_str()) {
+    let command = match (request.route.as_str(), request.path.as_str()) {
         ("media.playback.read", READ) => {
             let Some(id) = request.query.strip_prefix("session_id=").filter(|id| {
                 !id.is_empty()
@@ -86,7 +112,7 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
             }) else {
                 return error(422, "session_id is required");
             };
-            registry.observe(&mut db.open(), &auth.principal_id, id, now)
+            CommandBody::Read(id.into())
         }
         ("media.playback.open", OPEN) => {
             let body = match parse_playback_open_request(raw) {
@@ -101,45 +127,141 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
             {
                 return error(422, "Receiver ownership is reserved for configured devices");
             }
-            // The synthetic fixture supplies exactly one local offer/grant binding.
-            if body.offer_id != "offer" {
-                return error(404, "Active media offer is unavailable");
-            }
-            registry.acquire(
-                &mut db.open(),
-                &Acquisition {
-                    principal_scope: "local".into(),
-                    principal_user_id: auth.principal_id,
-                    owner_id: body.owner_id,
-                    encoder_id: body.encoder_id,
-                    destination_id: body.destination_id,
-                    offer_id: body.offer_id,
-                    grant_id: Some(grant.grant_id.clone()),
-                },
-                now,
-            )
+            CommandBody::Open(body)
         }
         ("media.playback.event", EVENT) => {
             let body = match parse_playback_event_request(raw) {
                 Ok(body) => body,
                 Err(e) => return error(e.status_code(), &e.message),
             };
-            registry.record(
-                &mut db.open(),
-                &Event {
-                    principal_scope: "local".into(),
-                    principal_user_id: auth.principal_id,
-                    session_id: body.session_id,
-                    generation: body.generation as i64,
-                    sequence: body.sequence as i64,
-                    lease_token: body.lease_token,
-                    position_ms: body.position_ms as i64,
-                    event: json!(body.event).as_str().unwrap().into(),
-                },
-                now,
-            )
+            CommandBody::Record(Event {
+                principal_scope: scope.into(),
+                principal_user_id: user.clone(),
+                session_id: body.session_id,
+                generation: body.generation as i64,
+                sequence: body.sequence as i64,
+                lease_token: body.lease_token,
+                position_ms: body.position_ms as i64,
+                event: json!(body.event).as_str().unwrap().into(),
+            })
         }
         _ => return error(404, "Unknown route"),
+    };
+    let Some(registry) = worker.registry.get() else {
+        return unavailable();
+    };
+    let Some(now) = fs::read_to_string(worker.root.join("playback-clock"))
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+    else {
+        return unavailable();
+    };
+    let open = |dir: &str| {
+        rusqlite::Connection::open_with_flags(
+            worker.root.join(dir).join("native.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+    };
+    let Ok(mut db) = open("registry") else {
+        return unavailable();
+    };
+    if db.busy_timeout(Duration::ZERO).is_err() {
+        return unavailable();
+    }
+    let id = match &command {
+        CommandBody::Read(id) => Some(id),
+        CommandBody::Record(e) => Some(&e.session_id),
+        CommandBody::Open(_) => None,
+    };
+    let stored = if let Some(id) = id {
+        match registry.lookup(&mut db, scope, &user, id, false, now) {
+            Ok(Some(s)) => Some(s),
+            Ok(None) => return error(404, "Playback session is unavailable"),
+            Err(_) => return unavailable(),
+        }
+    } else {
+        None
+    };
+    // Keep the index write reservation through reauthorization and registry commit.
+    let auth_failure = || error(503, AUTH_FAILURE);
+    let Ok(mut index) = open("index") else {
+        return auth_failure();
+    };
+    let Ok(tx) = index.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
+        return auth_failure();
+    };
+    let viewer = crate::shadow::ShadowViewerBinding {
+        principal_scope: scope.into(),
+        principal_user_id: user.clone(),
+    };
+    let Ok(live) = crate::shadow::sqlite::authorization::load(&tx, &viewer) else {
+        return auth_failure();
+    };
+    if worker.verified(cx).is_err() {
+        return unavailable();
+    }
+    let result = if let CommandBody::Open(body) = command {
+        let (bound, grant) = match authorize(registry, &live, &body.offer_id, None) {
+            Ok(pair) => pair,
+            Err((status, message)) => return error(status, message),
+        };
+        let acquisition = Acquisition {
+            principal_scope: scope.into(),
+            principal_user_id: user.clone(),
+            owner_id: body.owner_id,
+            encoder_id: body.encoder_id,
+            destination_id: body.destination_id,
+            offer_id: body.offer_id,
+            grant_id: Some(grant),
+        };
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            if worker.verified(cx).is_err() {
+                return unavailable();
+            }
+            let result = bound.acquire(&mut db, &acquisition, now);
+            if !matches!(&result, Ok(v) if v["status"] == 409) {
+                break result;
+            }
+            let active =
+                match registry.lookup(&mut db, scope, &user, &acquisition.owner_id, true, now) {
+                    Ok(active) => active,
+                    Err(_) => return unavailable(),
+                };
+            if let Some(active) = active {
+                match authorize(registry, &live, &active.offer, Some(&active)) {
+                    Ok(_) => break result,
+                    Err((503, message)) => return error(503, message),
+                    Err(_) => {
+                        let _ = registry.invalidate(&mut db, &active, None, now);
+                    }
+                }
+            }
+            if attempt == 3 {
+                break result;
+            }
+        }
+    } else {
+        let lease = stored.as_ref().unwrap();
+        let event = match &command {
+            CommandBody::Record(e) => Some(e),
+            _ => None,
+        };
+        let bound = match authorize(registry, &live, &lease.offer, Some(lease)) {
+            Ok((bound, _)) => bound,
+            Err((status, message)) => {
+                if status != 503 {
+                    let _ = registry.invalidate(&mut db, lease, event, now);
+                }
+                return error(status, message);
+            }
+        };
+        if let Some(event) = event {
+            bound.record(&mut db, event, now)
+        } else {
+            bound.observe(&mut db, &user, id.unwrap(), now)
+        }
     };
     let Ok(mut value) = result else {
         return unavailable();
@@ -347,11 +469,13 @@ impl Trace {
             assert_eq!(index.execute("UPDATE media_offer_grants SET revoked_at=? WHERE principal_scope='local' AND grant_id='grant'", [date]).unwrap(), 1);
         };
         set_revocation(Some("2020-01-01T00:00:00+00:00"));
-        assert_eq!(send_to(router, &path, Some(&reader), "").await.0, 404);
-        for (route, body) in [(OPEN, raw.clone()), (EVENT, playing.to_string())] {
+        // A mismatched credential cannot invalidate the Python trace's lease.
+        let mut forged = playing.clone();
+        forged["lease_token"] = json!("incorrect");
+        for (route, body) in [(OPEN, raw.clone()), (EVENT, forged.to_string())] {
             assert_eq!(
                 send_to(router, route, Some(&alice), &body).await,
-                (404, json!({"detail":"Active media offer is unavailable"}))
+                (404, json!({"detail":"Playback media offer is unavailable"}))
             );
             self.check(1);
         }
@@ -372,10 +496,10 @@ impl Trace {
             }
             db.execute(&sql, [value]).unwrap();
             assert_eq!(
-                send_to(router, EVENT, Some(&alice), &playing.to_string())
+                send_to(router, EVENT, Some(&alice), &forged.to_string())
                     .await
                     .0,
-                409
+                if field == "offer_binding" { 503 } else { 409 }
             );
             db.execute(&sql, [original]).unwrap();
             self.check(1);

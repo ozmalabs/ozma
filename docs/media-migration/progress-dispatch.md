@@ -338,17 +338,30 @@ The Unix test adds two write-scoped POST routes to the probe only:
 reads the first acquisition trace from `scripts/playback_write_fixture.py`,
 copies its marked synthetic backup into the private registry directory, and
 lets Python remove the originals. The child uses `playback_writer::Writer`
-with the fixture's 10-second TTL, capacity four and synthetic `local` scope.
-The fixture supplies one local viewer, offer, revision and grant. An immediate
-index transaction verifies that binding and excludes concurrent grant changes
-through the registry operation. Revoking the grant after acquisition denies
-both another open and a token-valid event without changing the lease. The
-fixture then restores the grant to continue the Python trace. Acquisition pins
-the eight Python offer fields and selected grant ID. Each event checks them
-inside the registry transaction. Altering the stored grant ID or serialized
-binding returns 409 without advancing the sequence. The two databases
-do not share an atomic commit. The registry checks its application
-marker in the transaction; storage evidence is checked before calling the writer.
+with the fixture's 10-second TTL and capacity four. The JWT maps Alice to
+`local` and Bob to `viewer:bob`. They can use the same owner and offer IDs
+without sharing a lease. Alice's `alternate` offer has two live grants;
+selection follows grant ID order even when insertion order is reversed.
+
+Open authorizes the requested offer. GET and event look up the session by
+scope, user and session ID in the marked registry before loading the live
+catalog. The worker compares all eight persisted offer fields and the selected
+grant ID. An immediate index transaction excludes concurrent catalog changes
+through the registry operation. The databases have separate commits.
+
+Run `cargo test --locked --offline --lib playback::bindings` for the TCP
+cases. An unavailable offer returns 404. A new live revision or a different
+selected grant returns 409. Following `controller/api.py`, definitive denials
+attempt to invalidate the exact lease. GET uses the stored generation; event
+also requires the supplied generation and token digest to match. A conflicting
+open reauthorizes the active owner's own offer, retaining a valid owner or
+retrying acquisition after definitive denial (three attempts maximum).
+
+Malformed authorization data or incomplete binding fields return 503 and
+preserve the lease. A rollback-journal reader blocks registry commits to test
+failed acquisition, event and invalidation. The original definitive denial
+survives failed invalidation. Reopened rows verify the generation, active
+owner and event sequence before the client explicitly retries.
 
 The strict playback parsers accept only wire fields. The verified JWT supplies
 the user ID. Anonymous, read-only and forged-principal opens fail. The test also
@@ -413,8 +426,8 @@ The client obtains the observed sequence from an authenticated loopback
 Independent SQLite and Python checks verify the result. The test route accepts
 only a single URL-safe ID, rejects another viewer and duplicate query fields,
 and exposes neither the token nor its digest. An opening session reports
-sequence zero. A revoked grant denies reads as well as writes. This fixture
-does not implement Python's invalidation on definitive grant denial.
+sequence zero. A revoked grant denies reads as well as writes. Restoring it
+does not reactivate an invalidated session.
 
 The disposable directory and sequential process ownership are test controls.
 Concurrent failover and exactly-once delivery remain untested. No production

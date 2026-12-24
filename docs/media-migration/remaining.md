@@ -130,8 +130,11 @@ flowchart LR
    and the original PlaybackInfo ticket remain usable across three worker
    generations. Both authenticated Stopped aliases detach only the owning
    login's package. After a crash between index retirement and unlink, startup
-   completes pending cleanup without replay or a clock tick. Integration still requires full offer
-   bindings and coverage of the remaining manifest operations.
+   completes pending cleanup without replay or a clock tick. Playback opens
+   resolve the requested offer. Reads and events recheck all eight persisted
+   fields and the selected grant. Definitive denials invalidate the matching
+   lease; transient failures preserve it. Remaining work includes the other
+   manifest operations and qualification outside the two synthetic catalogs.
 
 ## Wave 3 — release rehearsal and decision
 
