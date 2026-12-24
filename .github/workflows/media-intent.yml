@@ -6,6 +6,10 @@ name: Media intent
 on:
   pull_request:
     paths:
+      - 'scripts/qualify_media_loaded_rollback.py'
+      - 'tests/unit/test_media_loaded_rollback.py'
+      - 'scripts/review_media_inventory.py'
+      - 'tests/unit/test_review_media_inventory.py'
       - 'ozma-media-probe/**'
       - 'controller/routing/probe.py'
       - 'controller/routing/ffmpeg_provider.py'
@@ -48,6 +52,10 @@ on:
   push:
     branches: [main, 'release/**']
     paths:
+      - 'scripts/qualify_media_loaded_rollback.py'
+      - 'tests/unit/test_media_loaded_rollback.py'
+      - 'scripts/review_media_inventory.py'
+      - 'tests/unit/test_review_media_inventory.py'
       - 'ozma-media-probe/**'
       - 'controller/routing/probe.py'
       - 'controller/routing/ffmpeg_provider.py'
@@ -179,7 +187,9 @@ jobs:
           OZMA_SDK_COHERENCE: ${{ github.workspace }}/sdk-reference
           OZMA_CAPABILITY_VECTORS: ${{ github.workspace }}/sdk-reference/conformance/golden
         run: |
-          cargo test --locked -p ozma-capability --test client_negotiation --test forward_r8 --test abi16 --test vectors_r9 --test python_stdlib_wire --test media_storage_handoff
+          cargo test --locked -p ozma-capability --test client_negotiation --test forward_r8 \
+            --test abi16 --test vectors_r9 --test python_stdlib_wire \
+            --test media_storage_handoff --test media_storage_recovery
           cargo test --locked --manifest-path ozma-media-parity/Cargo.toml
           cargo test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml
 
@@ -212,6 +222,8 @@ jobs:
       - name: Playback authorization, recovery and lease regression tests
         run: |
           python -m pytest tests/unit/controller/test_playback_owner_api.py \
+            tests/unit/test_review_media_inventory.py \
+            tests/unit/test_media_loaded_rollback.py \
             tests/unit/test_packaged_media_owner.py \
             tests/unit/test_media_process_handoff.py \
             tests/unit/test_media_sustained.py \

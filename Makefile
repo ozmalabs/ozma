@@ -89,7 +89,7 @@ media-test:
 		tests/unit/controller/test_content_ticket_binding.py tests/unit/controller/test_hls_preparation.py \
 		tests/unit/controller/test_continue_watching.py \
 		tests/unit/test_ozma_media_service.py tests/unit/test_packaged_media_owner.py \
-		tests/unit/test_media_cutover.py \
+		tests/unit/test_media_cutover.py tests/unit/test_review_media_inventory.py \
 		tests/unit/test_manifest_gen_guard_scope.py
 
 media-desktop-test:
@@ -100,7 +100,7 @@ media-owner-test: media-client
 	$(PYTHON) -m pytest -q tests/unit/controller/test_playback_owner_api.py \
 		tests/unit/controller/test_playback_fencing.py tests/unit/controller/test_shared_playback_api.py \
 		tests/unit/controller/test_media_receiver_owner.py tests/unit/controller/test_media_receiver_api.py \
-		tests/unit/test_media_rollback.py \
+		tests/unit/test_media_rollback.py tests/unit/test_media_loaded_rollback.py \
 		tests/unit/test_media_sustained.py \
 		tests/unit/test_media_process_handoff.py \
 		tests/unit/test_media_handoff.py
@@ -111,7 +111,9 @@ media-owner-test: media-client
 media-parity-test:
 	$(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml
 	PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" $(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml -- --ignored
-	$(CARGO) test --locked -p ozma-capability --test client_negotiation --test forward_r8 --test abi16 --test vectors_r9 --test python_stdlib_wire --test media_storage_handoff
+	$(CARGO) test --locked -p ozma-capability --test client_negotiation --test forward_r8 \
+		--test abi16 --test vectors_r9 --test python_stdlib_wire \
+		--test media_storage_handoff --test media_storage_recovery
 	$(CARGO) test --locked --manifest-path ozma-media-parity/Cargo.toml
 	$(CARGO) test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml
 	$(PYTHON) docs/media-migration/m0/capture.py --check

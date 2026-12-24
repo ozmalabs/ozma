@@ -22,6 +22,13 @@ candidate](candidate.md) generates a different core and media pair on ABI 1.6.
 Its 133-route default and 136-route receiver variant must be reviewed separately.
 Do not mix generated candidate files with the checked-in fixture provenance.
 
+The [inventory comparison](inventory-review.md) expands routes into individual
+HTTP methods and checks both candidates against the tracked manifest. It
+identifies five additions in the default variant and three more for receivers.
+No existing operation changed scope or credential order. The comparison
+also lists the four additional GPU helpers and stale checklist claims.
+This evidence is tied to the reviewed inventory and sign-off file digests.
+
 ## Decisions before implementation ownership transfers
 
 1. **Core and host owners:** agree the exact ABI 1.6 revisions and how the
