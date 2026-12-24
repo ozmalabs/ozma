@@ -212,10 +212,14 @@ flowchart LR
    Identity and metadata PUTs match Python across eight tables on synthetic
    movies with a fixed review clock. Commit failures roll back; a lost reply
    after commit leaves one update without automatic replay.
-   The [route inventory](route-coverage.md) records 31 of 130 manifest
+   Watchlist GET, POST and DELETE and the two additional Python movie-watch
+   operations cover concurrent changes and lost replies. A foreign admin-only
+   token receives 403 from both implementations; Rust reports insufficient
+   scope while Python reports a movie-watch user mismatch.
+   The [route inventory](route-coverage.md) records 34 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   The remaining 99 comprise 24 native and 75 compatibility operations.
+   The remaining 96 comprise 21 native and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

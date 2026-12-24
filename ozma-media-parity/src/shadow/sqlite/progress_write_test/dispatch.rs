@@ -64,6 +64,13 @@ const LIBRARY: &str = "media.catalog.library-access.read";
 const CANDIDATES: &str = "media.catalog.identity-candidates.media_type.namespace..374c08b5";
 const IDENTITY: &str = "media.catalog.items.provider.provider_item_id.identity.write";
 const METADATA: &str = "media.catalog.items.provider.provider_item_id.metadata.write";
+const WATCHLIST: &str = "/api/v1/media/watchlist";
+const WATCH_READ: &str = "media.watchlist.read";
+const WATCH_WRITE: &str = "media.watchlist.write";
+const MOVIES: &str = "/api/v1/media/movie-watches";
+const CANCEL_MOVIE: &str = "/api/v1/media/movie-watches/{watch_id}/cancel";
+const MOVIE_READ: &str = "media.movie-watches.read";
+const MOVIE_CANCEL: &str = "media.movie-watches.watch_id.cancel.write";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -120,7 +127,9 @@ impl Capability for Progress {
 fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
     assert_eq!(
         request.method,
-        if matches!(request.route.as_str(), JOB_CANCEL | HLS_CLOSE) {
+        if matches!(request.route.as_str(), JOB_CANCEL | HLS_CLOSE)
+            || (request.route == WATCH_WRITE && request.method == Method::Delete)
+        {
             Method::Delete
         } else if matches!(request.route.as_str(), IDENTITY | METADATA) {
             Method::Put
@@ -143,6 +152,8 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
                     | MEMBERS
                     | LIBRARY
                     | CANDIDATES
+                    | WATCH_READ
+                    | MOVIE_READ
             )
         {
             Method::Get
@@ -352,6 +363,28 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
         assert_eq!(close["methods"], json!(["DELETE"]));
         assert_eq!(close["scope"], "write");
         routes.push(close.clone());
+        for (id, methods, scope) in [
+            (WATCH_READ, json!(["GET"]), "read"),
+            (WATCH_WRITE, json!(["POST", "DELETE"]), "write"),
+        ] {
+            let route = media["manifest"]["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap();
+            assert_eq!(route["path"], WATCHLIST);
+            assert_eq!(route["methods"], methods);
+            assert_eq!(route["scope"], scope);
+            routes.push(route.clone());
+        }
+        for (id, path, method, scope) in [
+            (MOVIE_READ, MOVIES, "GET", "read"),
+            (MOVIE_CANCEL, CANCEL_MOVIE, "POST", "write"),
+        ] {
+            routes
+                .push(json!({"id":id,"path":path,"methods":[method],"scope":scope,"kind":"http"}));
+        }
         // Python exposes status GET. Job DELETE is a fixture-only extension.
         for (id, method, scope) in [(JOB_GET, "GET", "read"), (JOB_CANCEL, "DELETE", "write")] {
             routes.push(json!({"id":id,"path":"/api/v1/media/hls-jobs/{job_id}","methods":[method],"scope":scope,"kind":"http"}));

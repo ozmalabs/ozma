@@ -140,6 +140,58 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Watchlist and movie watches (`94d6ee0ba`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib watchlist_and_movie_watches_match_python_over_tcp
+```
+
+Both signed four-store workers clone the native `watchlist` GET and shared
+POST/DELETE registrations. The fixtures also register Python's `movie-watches`
+GET and `movie-watches/{watch_id}/cancel` POST under `/api/v1/media/`.
+Those two routes are absent from the production manifest.
+
+The TCP client compares statuses and full JSON with the controller TestClient
+on a SQLite backup. `PendingMovies` and `MediaIndex` share the private leased
+index in this fixture. The voice configuration supplies a stable scope only;
+no provider, acquisition service, display or delivery loop runs. Both sides
+use fixed creation time and a deterministic sequence of test entry IDs. The
+test compares all columns of watchlist entries, movie occurrences and
+acquisition records for all scopes after each case.
+
+* A named JWT selects its own `user:` watchlist. Two users save the same work
+  independently. Tests cover query spoofing, malformed JSON, field validation,
+  page bounds and tie ordering, duplicate work with a changed title, distinct
+  works sharing a title, cross-user deletion and re-adding a deleted work.
+* Movie management binds one JWT user to one synthetic voice configuration.
+  A second configuration shares an occurrence ID. Listing filters terminal
+  states and attaches only that user's acquisition summary. Cancellation
+  clears the result for watching, ready, decision and approved occurrences.
+  Playing and result states reject cancellation. Acquisition records remain
+  unchanged. Malformed acquisition JSON makes listing unavailable.
+* Concurrent TCP pairs are compared with the two serialized Python responses
+  in either order: duplicate add (201/200), delete (200/404) and cancel
+  (200/409). A separate SQLite writer holds a playback claim until the
+  cancellation reaches the worker. After the claim commits, cancellation
+  returns 409 and the playing row survives.
+
+For a foreign admin-only JWT, the Rust edge returns 403 `insufficient_scope`
+before dispatch. Python returns 403 with the movie-watch user binding message.
+The test checks both responses separately. With explicit read or write scope
+added, both return the same binding denial.
+
+The test exercises missing, revoked and wrong-scope tokens, admin access,
+all four stale epochs and deferred commit failures. Each mutation uses an
+immediate transaction with checks before opening, after locking and before
+commit. For add, remove and cancel the worker also exits after commit before
+replying. The client receives 504, checks the rows, starts a replacement and
+lists again. An independent dispatch count detects automatic retries even
+when repeated effects would leave identical rows. This covers current
+synthetic tables and the configured runtime; legacy migration and live
+delivery are outside the fixture.
+
 ## Catalog item edits (`4f8662fd1`)
 
 From `ozma-media-parity` with the controller Python environment and FFmpeg on `PATH`:
