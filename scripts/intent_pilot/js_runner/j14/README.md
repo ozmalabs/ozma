@@ -26,3 +26,10 @@ results. Success requires reproducing the A1/B1 rejection and A2/B2 pass.
 The owned fixture permits an exact source contract and engine-owned output.
 Application eligibility is a separate question. A synthetic result cannot
 authorize a Copilot substitution. RC2 and its default remain unchanged.
+
+The [application inventory](inventory/README.md) examined 37,427 functions
+across the pinned npm loader, index and app bundles (9,921,703 bytes). None
+contained the reviewed reply format. The app bundle had four parser errors;
+raw byte checks also found no contiguous `ENDREPLY` or `const record_`.
+The provider builds the synthetic replies outside Copilot. This screen does
+not cover dynamically assembled equivalents or other potential operations.

@@ -1,0 +1,128 @@
+{
+  "files": {
+    "app.js": {
+      "bytes": 9904363,
+      "errors": 4,
+      "functions": 37314,
+      "has_error": true,
+      "literal": [
+        0,
+        0,
+        0,
+        70,
+        1
+      ],
+      "literal_segments": 145993,
+      "loop_return_candidates": 0,
+      "missing": 0,
+      "nodes": 4606754,
+      "ordered_functions": 0,
+      "parts": [
+        0,
+        0,
+        47,
+        0,
+        0,
+        0
+      ],
+      "raw": [
+        0,
+        0,
+        0,
+        73,
+        106
+      ],
+      "reference_matches": 0,
+      "root_span": [
+        0,
+        9904363
+      ],
+      "sha256": "4e546b0f9bd7fefaf70613fa6ab6fa970bef0690694a0e6d7a80791b8a0abc03"
+    },
+    "index.js": {
+      "bytes": 16030,
+      "errors": 0,
+      "functions": 108,
+      "has_error": false,
+      "literal": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "literal_segments": 243,
+      "loop_return_candidates": 0,
+      "missing": 0,
+      "nodes": 10115,
+      "ordered_functions": 0,
+      "parts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "raw": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "reference_matches": 0,
+      "root_span": [
+        0,
+        16030
+      ],
+      "sha256": "b2904b2bf518a96c1bd2222b1419fbee0214820534db430c8dac48849baa934d"
+    },
+    "npm-loader.js": {
+      "bytes": 1310,
+      "errors": 0,
+      "functions": 5,
+      "has_error": false,
+      "literal": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "literal_segments": 19,
+      "loop_return_candidates": 0,
+      "missing": 0,
+      "nodes": 501,
+      "ordered_functions": 0,
+      "parts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "raw": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "reference_matches": 0,
+      "root_span": [
+        0,
+        1310
+      ],
+      "sha256": "75608f8c286d520a1bec7296bcfbf3e19bc65a65d4ee75744ef0fc28325e479b"
+    }
+  },
+  "package": "@github/copilot",
+  "parser": {
+    "tree-sitter": "0.27.0",
+    "tree-sitter-typescript": "0.23.2"
+  },
+  "placement_enabled": false,
+  "version": "1.0.63"
+}
