@@ -2,6 +2,11 @@
 
 ## Cross-host JavaScript aperture
 
+[Browser wave 3](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#wave-3-host-results)
+passed the three-tab Linux host exercise at 512–4096 MiB with swap disabled.
+Forced Home churn preserved forms and one POST. Signed staging and private
+cgroup cleanup passed; production display admission and device tests remain open.
+
 [Browser wave 2](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#wave-2-results)
 qualified the owned memory formatter and optional pristine Home suspension
 on Linux. All four sessions preserved live forms and a single POST. Graphical
