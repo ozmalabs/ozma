@@ -43,10 +43,35 @@ slot. Exactly one succeeds and seven hit the per-viewer limit. Another race
 issues a ticket while revoking its login. Either order must leave no child
 ticket and no usable credential. Cross-runtime writes remain sequential.
 
+### Playback session lifecycle
+
+`cargo test --locked --offline --test jellyfin sessions::playback_session_lifecycle`
+uses the same marked writer and Python's `compat_sessions` table. Each explicit
+creation allocates a UUIDv4, captures the binding, truncates device fields to
+128 characters and starts in `created`. Only creation inserts a row. Playing
+and Progress both set `playing`, matching the Python handlers' `start=True`.
+Omitted fields retain their values. Positions clamp to the known duration;
+backward seeks are allowed because these events carry no sequence number.
+Stop is terminal. Missing, stopped, wrong-item and mismatched-login events
+return false. An event more than 12 hours after the last update retires the
+idle row and returns false. Each write checks the marked viewer and active
+login inside the same immediate transaction.
+
+Python maintains a separate reference session for comparison and checks Rust's
+row, ticket binding, active list and total row count after each event. Both
+runtimes update sessions created by the other. The test covers duplicate starts,
+pause, seek, repeated stop, late events, foreign users, another login for the
+same viewer, Python and Rust revocation and expired credentials. It also races
+progress against stop on two connections, checks the 32-session viewer limit
+and verifies rollback of idle retirement and 30-day stopped-row cleanup on an
+injected creation failure. No second session store or provider progress write
+is involved. This covers the compatibility runtime; HTTP event dispatch,
+catalog grant authorization and HLS teardown are outside this test.
+
 ### SIGKILL at the commit boundary
 
-`cargo test --locked --offline --test jellyfin crash::sigkill` runs eight
-disposable cases, four each in WAL and DELETE journal modes. The parent
+`cargo test --locked --offline --test jellyfin crash::sigkill` runs twenty
+disposable cases, ten each in WAL and DELETE journal modes. The parent
 checks the selected journal mode and starts the ignored `crash::writer_child`
 entry point explicitly in a separate process. Only that writer installs a
 barrier after all mutation SQL and immediately before `commit()`, or after
@@ -64,6 +89,9 @@ authorization. Each case preserves an unrelated viewer's login and ticket.
 | --- | --- | --- |
 | Login revocation | Login and both active tickets usable, revoked ticket retained, both sessions unchanged | Login denied, all three child rows gone, both sessions stopped at the login revocation timestamp |
 | Ticket issuance | Revoked ticket retained, no new row | Revoked ticket cleaned up, exactly one new hash with the requested binding and a future expiry |
+| PlaybackInfo | Neither ticket nor session added | One ticket and one session with the expected binding |
+| Progress | Both sessions unchanged | Only the requested session advances and pauses |
+| Stop | Both sessions unchanged | Only the requested session stops |
 
 The parent treats issuance without a reply as uncertain. It never retries or
 returns a replacement secret. The committed hash can occupy a slot until

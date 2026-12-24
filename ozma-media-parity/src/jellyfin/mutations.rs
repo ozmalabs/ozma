@@ -1,8 +1,10 @@
 //! Post-authentication compatibility writes. Only the synthetic Python peer
 //! creates the marker and supplies its random run ID and authenticated viewer.
 use super::digest;
+mod sessions;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
+pub use sessions::{NewSession, SessionEvent};
 use std::{
     fs,
     io::Read,
@@ -137,6 +139,40 @@ impl FixtureWriter {
         grant: &str,
         ttl: i64,
     ) -> Result<String> {
+        self.issue_with(token, item, offer, grant, ttl, |_, _, _, _, ticket| {
+            Ok(ticket)
+        })
+    }
+
+    /// Publish a ticket and its playback session in one SQLite transaction.
+    pub fn playback_info(
+        &mut self,
+        token: &str,
+        spec: NewSession<'_>,
+        ttl: i64,
+    ) -> Result<(String, String)> {
+        self.issue_with(
+            token,
+            spec.item,
+            spec.offer,
+            spec.grant,
+            ttl,
+            |tx, viewer, hash, now, ticket| {
+                let session = Self::insert_session(tx, viewer, hash, now, spec)?;
+                Ok((ticket, session))
+            },
+        )
+    }
+
+    fn issue_with<T>(
+        &mut self,
+        token: &str,
+        item: &str,
+        offer: &str,
+        grant: &str,
+        ttl: i64,
+        finish: impl FnOnce(&Transaction<'_>, &str, &str, i64, String) -> Result<T>,
+    ) -> Result<T> {
         if !(60..=14400).contains(&ttl)
             || [token, item, offer, grant]
                 .iter()
@@ -161,7 +197,7 @@ impl FixtureWriter {
             }
             tx.execute("INSERT INTO compat_stream_tickets(ticket_hash,token_hash,user_id,item_id,offer_id,grant_id,expires_at)
                 VALUES(?,?,?,?,?,?,?)", params![digest(&ticket), hash, viewer, item, offer, grant, now + ttl])?;
-            Ok(ticket)
+            finish(tx, viewer, &hash, now, ticket)
         })
     }
 

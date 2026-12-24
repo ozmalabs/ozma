@@ -6,6 +6,8 @@ mod crash;
 mod loopback;
 #[path = "jellyfin/mutations.rs"]
 mod mutations;
+#[path = "jellyfin/sessions.rs"]
+mod sessions;
 
 use ozma_media_parity::jellyfin::{authorize, Catalog, Decision, DirectStream};
 use rusqlite::Connection;

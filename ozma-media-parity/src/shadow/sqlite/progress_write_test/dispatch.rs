@@ -48,6 +48,14 @@ const EVENT: &str = "/api/v1/media/playback/event";
 const READ: &str = "/api/v1/media/playback";
 const HLS: &str = "/api/v1/media/hls/";
 const HLS_ROUTE: &str = "media.hls.session_id.asset_path.read";
+const INFO: [&str; 2] = [
+    "items.item_id.playbackinfo.public",
+    "emby.items.item_id.playbackinfo.public",
+];
+const LOGOUT: [&str; 2] = ["sessions.logout.public", "emby.sessions.logout.public"];
+fn jellyfin_routes() -> Vec<&'static str> {
+    DIRECT.into_iter().chain(INFO).chain(LOGOUT).collect()
+}
 const DIRECT: [&str; 2] = [
     "videos.item_id.stream.public",
     "emby.videos.item_id.stream.public",
@@ -147,7 +155,7 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
     assert_eq!(route["scope"], "write");
     let mut routes = vec![route.clone()];
     if process {
-        for id in DIRECT {
+        for id in jellyfin_routes() {
             let route = media["manifest"]["routes"]
                 .as_array()
                 .unwrap()
@@ -155,13 +163,14 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
                 .find(|r| r["id"] == id)
                 .unwrap();
             assert_eq!(route["auth"], "none");
-            assert_eq!(
-                route["credential"]["sources"],
-                json!([
-                    {"in":"query","name":"api_key"}, {"in":"header","name":"x-emby-token"},
-                    {"in":"header","name":"authorization"}
-                ])
-            );
+            let mut sources = vec![
+                json!({"in":"header","name":"x-emby-token"}),
+                json!({"in":"header","name":"authorization"}),
+            ];
+            if DIRECT.contains(&id) {
+                sources.insert(0, json!({"in":"query","name":"api_key"}));
+            }
+            assert_eq!(route["credential"]["sources"], json!(sources));
             routes.push(route.clone());
         }
         let hls = media["manifest"]["routes"]

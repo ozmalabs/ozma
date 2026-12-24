@@ -1,6 +1,6 @@
 //! Crash a distinct integration-test process, never the shared test runner.
 use super::*;
-use ozma_media_parity::jellyfin::mutations::FixtureWriter;
+use ozma_media_parity::jellyfin::mutations::{FixtureWriter, NewSession, SessionEvent};
 use serde_json::Value;
 use std::{io, os::unix::process::ExitStatusExt, path::Path, time::Duration};
 use tokio::{
@@ -33,6 +33,33 @@ fn writer_child() {
         }
         "issue" => {
             let _ = writer.issue_ticket(field("login"), field("item"), "offer", "grant", 300);
+        }
+        "playback_info" => {
+            let spec = NewSession {
+                item: field("item"),
+                offer: "offer",
+                grant: "grant",
+                device_id: "synthetic",
+                device_name: "fixture",
+                duration_ticks: None,
+            };
+            let _ = writer.playback_info(field("login"), spec, 300);
+        }
+        op @ ("progress" | "stop") => {
+            let event = if op == "stop" {
+                SessionEvent::Stop
+            } else {
+                SessionEvent::Progress {
+                    position: Some(12345678),
+                    paused: Some(true),
+                }
+            };
+            let _ = writer.playback_event(
+                field("login"),
+                seed["sessions"][0].as_str().unwrap(),
+                field("item"),
+                event,
+            );
         }
         _ => unreachable!(),
     }
@@ -106,7 +133,7 @@ async fn kill_writer(root: &Path, seed: &Value) {
 #[tokio::test]
 async fn sigkill_login_revocation_and_ticket_issue() {
     for mode in ["WAL", "DELETE"] {
-        for operation in ["revoke", "issue"] {
+        for operation in ["revoke", "issue", "progress", "stop", "playback_info"] {
             for after in [false, true] {
                 let stamp = SystemTime::now()
                     .duration_since(UNIX_EPOCH)

@@ -97,9 +97,8 @@ time: failed retirement retains all four reservations, and neither a partial
 snapshot nor a missing marker restores any reservation. With no writer running,
 restoring the original evidence permits complete readmission and retirement.
 
-The worker has read-only access in these checks. It does not issue Jellyfin
-credentials, mutate compatibility sessions, transcode on request, or publish
-or delete packages. Playback operations verify the grants before entering the registry;
+The worker reads the package and mapping in these checks. It does not transcode
+on request or publish or delete packages. Playback operations verify the grants before entering the registry;
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
@@ -108,8 +107,9 @@ does not establish atomic transactions across stores.
 Run `cargo test --locked --offline --lib direct_stream_aliases` to exercise
 `GET /Videos/{item_id}/stream` and `GET /emby/Videos/{item_id}/stream`.
 The signed Unix probe copies both credential routes from the media manifest.
-The Host permits credential forwarding only for those two routes. This test
-uses the controller split router's A4 error profile: the legacy profile applies
+The Host permits credential forwarding for those two GET routes and the four
+PlaybackInfo and Logout POST routes below. The Jellyfin tests
+use the controller split router's A4 error profile: the legacy profile applies
 a controller JWT check before dispatch. Jellyfin authentication belongs to the
 worker. The other tests continue to use the legacy profile.
 
@@ -117,7 +117,7 @@ The parent uses `FixtureWriter` on the marked private compatibility SQLite
 database to issue synthetic Alice and Bob logins and tickets. The worker
 receives credentials through the ABI 1.6 context in manifest order: query
 `api_key`, `X-Emby-Token`, then `Authorization: MediaBrowser`. It checks that
-the first credential matches the ordered list and that the raw query, login
+the first credential matches the ordered list and that the raw `api_key`, login
 headers, cookie and spoofed carrier are absent. The client checks responses
 for leaked credentials. Each request uses one TCP connection and no retries.
 A private dispatch log contains only an alias byte and a credential-source
@@ -132,9 +132,40 @@ read. Both aliases return 206 with exactly `56789a` for `bytes=5-10` on the
 logins, a revoked pinned grant, ticket and login revocation, a stale compatibility
 epoch, same-size source replacement and access after generation retirement.
 
-This case exercises a buffered synthetic range, not long-running Jellyfin
-delivery. The worker exposes no credential issuance, login or mutation route.
-No external Jellyfin server or production registration is involved.
+This case exercises a buffered synthetic range. No external Jellyfin server
+or production registration is involved.
+
+## Worker-issued Jellyfin tickets and logout
+
+Run `cargo test --locked --offline --lib direct::mutations` for the two TCP
+tests. Only the probe's local Host policy allows the canonical and `/emby`
+aliases of `POST /Items/{item_id}/PlaybackInfo` and `POST /Sessions/Logout`
+to use worker authentication on writes. The parent issues disposable login
+tokens. The Unix child authenticates the first ordered ABI credential against
+the leased SQLite token hash, expiry, revocation and bound user. It rejects
+anonymous requests, a different login, and a conflicting `UserId`.
+
+PlaybackInfo checks the selected grant and `DirectStream::begin` verifies the
+item and source while an immediate index transaction excludes grant changes.
+`FixtureWriter` issues a ticket and creates a playback session. The only
+response carrying the ticket is the private, no-store `DirectStreamUrl`.
+The client follows each returned URL unchanged for a six-byte range. Logout
+returns 204, revokes the login, deletes its tickets and stops its sessions.
+Both URLs return 401 immediately and after a new generation opens the stores.
+The tests check that stale storage evidence prevents issuance and logout,
+and that a revoked catalog grant blocks issuance.
+
+A separate test exits the child after committed PlaybackInfo and Logout
+operations, before replying. Both calls return 504. Reopened row counts and
+a log of operation, alias and credential-source mask verify one dispatch per
+request across three generations. Logout cleans up the unacknowledged ticket.
+
+This direct-only subset accepts `UserId` and `MediaSourceId` and the fixture's
+two header forms. It does not implement login, device profile negotiation,
+media probing or transcoding. Storage checks precede each writer call. Ticket
+and session creation share one immediate SQLite transaction. The lost-response
+test injects failure after that commit. The [crash matrix](jellyfin-reads.md)
+also kills the writer before commit and verifies neither row survives.
 
 ## Authenticated HLS delivery
 

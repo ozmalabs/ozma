@@ -35,6 +35,15 @@ def mutations(root, pipe):
     binding = (viewer.id, item, 'offer', 'grant')
     ticket = runtime.issue_stream_ticket(login, *binding)
     session = runtime.create_playback_session(login, *binding)
+    if sys.argv[1:] == ['sessions']:
+        sibling, _ = runtime.authenticate('viewer', password)
+        other_session = runtime.create_playback_session(foreign, other.id, item, 'offer', 'grant')
+        reference = runtime.create_playback_session(login, *binding, duration_ticks=100,
+                                                    device_id='é' * 140, device_name='screen')
+        send(run=run, viewer=viewer.id, item=item, login=login, foreign=foreign,
+             sibling=sibling, other_session=other_session, session=session)
+        return session_checks(runtime, login, binding, reference, session, ticket,
+                              foreign, other.id, other_session, send)
     if sys.argv[1:] == ['crash-seed']:
         second = runtime.issue_stream_ticket(login, *binding)
         another = runtime.create_playback_session(login, *binding)
@@ -81,6 +90,67 @@ def mutations(root, pipe):
     send(revoked=True)
 
 
+def session_checks(runtime, login, binding, reference, session, ticket,
+                   foreign, other, other_session, send):
+    import sqlite3
+    import uuid
+
+    viewer, item, _, _ = binding
+    rust = json.loads(sys.stdin.readline())['id']
+    assert uuid.UUID(rust).version == 4
+    authorized = runtime.authorize_stream_ticket(ticket, item)
+
+    def compare():
+        actual = runtime.playback_session(rust, viewer, login)
+        expected = runtime.playback_session(reference, viewer, login)
+        for key in ('token_hash', 'user_id', 'item_id', 'offer_id', 'grant_id', 'device_id',
+                    'device_name', 'duration_ticks', 'position_ticks', 'is_paused', 'state'):
+            assert actual[key] == expected[key]
+        assert actual['started_at'] <= actual['updated_at']
+        assert actual['stopped_at'] == (actual['updated_at'] if actual['state'] == 'stopped' else None)
+        assert runtime.playback_session_is_active_for_ticket(rust, item, authorized) == (actual['state'] != 'stopped')
+        assert runtime.playback_session(rust, other, foreign) is None
+        with sqlite3.connect(runtime.database_path) as conn:
+            assert conn.execute('SELECT count(*) FROM compat_sessions').fetchone() == (4,)
+
+    compare()
+    send(created=True)
+    for position, paused in ((10, False), (10, False), (140, True), (None, False), (4, None)):
+        assert sys.stdin.readline() == 'event\n'
+        assert runtime.update_playback_session(reference, viewer, login, position_ticks=position,
+                                               is_paused=paused, start=True)
+        compare()
+        assert {s['session_id'] for s in runtime.active_playback_sessions(viewer, login)} == {rust, reference}
+        send(matched=True)
+
+    # Mutate Rust's row in Python. Rust must retain both fields on an empty event.
+    assert runtime.update_playback_session(rust, viewer, login, position_ticks=42, is_paused=True)
+    assert runtime.update_playback_session(reference, viewer, login, position_ticks=42, is_paused=True)
+    send(updated=True)
+    assert sys.stdin.readline() == 'stop\n'
+    assert runtime.stop_playback_session(reference, viewer, login)
+    compare()
+    assert not runtime.update_playback_session(rust, viewer, login, position_ticks=90, is_paused=False, start=True)
+    assert not runtime.stop_playback_session(rust, viewer, login)
+    assert runtime.playback_session(session, viewer, login)['position_ticks'] == 123
+    idle = runtime.create_playback_session(login, *binding)
+    with sqlite3.connect(runtime.database_path) as conn:
+        conn.execute('UPDATE compat_sessions SET updated_at=1 WHERE session_id=?', (idle,))
+    send(idle=idle)
+    assert sys.stdin.readline() == 'idle\n'
+    # Check before runtime.playback_session can itself expire an idle row.
+    with sqlite3.connect(runtime.database_path) as conn:
+        assert conn.execute('SELECT state,position_ticks,stopped_at=updated_at FROM compat_sessions '
+                            'WHERE session_id=?', (idle,)).fetchone() == ('stopped', 0, 1)
+    assert runtime.revoke(login)
+    send(revoked=True)
+    assert sys.stdin.readline() == 'done\n'
+    assert runtime.playback_session(session, viewer, login)['state'] == 'stopped'
+    assert runtime.playback_session(other_session, other, foreign)['state'] == 'created'
+    assert not runtime.active_playback_sessions(viewer, login)
+    send(done=True)
+
+
 def crash_readback(root, pipe):
     """First SQLite opener after SIGKILL. Never issue or retry a credential."""
     import sqlite3
@@ -92,7 +162,8 @@ def crash_readback(root, pipe):
     login, viewer, item = seed['login'], seed['viewer'], seed['item']
     committed = seed['after']
     revoked = committed and seed['operation'] == 'revoke'
-    issued = committed and seed['operation'] == 'issue'
+    issued = committed and seed['operation'] in ('issue', 'playback_info')
+    allocated = committed and seed['operation'] == 'playback_info'
     db = root / 'compat.sqlite'
 
     def digest(value):
@@ -112,13 +183,26 @@ def crash_readback(root, pipe):
     parent = digest(login)
     [stamp] = [row[3] for row in tokens if row[:2] == (parent, viewer)]
     assert (stamp is not None) == revoked
-    assert {row[0] for row in sessions} == set(seed['sessions'])
+    ids = {row[0] for row in sessions}
+    assert set(seed['sessions']) <= ids and len(ids) == len(seed['sessions']) + int(allocated)
     with sqlite3.connect(db) as conn:
-        states = conn.execute('SELECT token_hash,user_id,state,updated_at,stopped_at FROM compat_sessions').fetchall()
-    for token_hash, user_id, state, updated, stopped in states:
+        if allocated:
+            [new] = ids - set(seed['sessions'])
+            assert conn.execute('SELECT item_id,offer_id,grant_id,device_id,device_name FROM compat_sessions '
+                                'WHERE session_id=?', (new,)).fetchone() == (item, 'offer', 'grant', 'synthetic', 'fixture')
+        states = conn.execute('SELECT session_id,token_hash,user_id,state,updated_at,stopped_at,'
+                              'position_ticks,is_paused FROM compat_sessions').fetchall()
+    for sid, token_hash, user_id, state, updated, stopped, position, paused in states:
         assert (token_hash, user_id) == (parent, viewer)
+        target = committed and sid == seed['sessions'][0]
+        progressed = target and seed['operation'] == 'progress'
+        assert (position, paused) == ((12345678, 1) if progressed else (0, 0))
         if revoked:
             assert state == 'stopped' and stopped == updated == stamp
+        elif target and seed['operation'] == 'stop':
+            assert state == 'stopped' and stopped == updated
+        elif progressed:
+            assert state == 'playing' and stopped is None
         else:
             assert state == 'created' and stopped is None
 
@@ -161,7 +245,7 @@ def capture(pipe):
     if sys.argv[1:] == ['crash-readback']:
         return crash_readback(root, pipe)
     assert not any(root.iterdir())
-    if sys.argv[1:] in (['mutations'], ['crash-seed']):
+    if sys.argv[1:] in (['mutations'], ['crash-seed'], ['sessions']):
         return mutations(root, pipe)
     from fastapi.testclient import TestClient
     from media_credential_edge import setup

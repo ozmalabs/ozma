@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Ordered Jellyfin credentials on both direct-stream aliases.
+pub(super) mod mutations;
 use super::*;
 use crate::jellyfin::{mutations::FixtureWriter, Catalog};
 use ozma_capability::manifest::CredentialIn::{Header, Query};
@@ -18,13 +19,9 @@ fn bound(worker: &Writer, cx: &Cx) -> bool {
             .is_ok_and(|p| p == worker.root.join("index/native.sqlite"))
 }
 
-pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResponse {
-    let unavailable = || HttpResponse::json(503, &json!({"detail":"storage unavailable"}));
-    let alias = request.path.starts_with("/emby/");
-    assert_eq!(request.route, DIRECT[usize::from(alias)]);
-    assert_eq!(request.method, Method::Get);
+fn credentials(request: &HttpRequest, kind: &str) -> u8 {
     assert!(request.context.principal.is_none() && request.context.scopes.is_none());
-    assert!(request.query.is_empty());
+    assert!(!request.query.to_ascii_lowercase().contains("api_key"));
     for name in [
         "x-emby-token",
         "authorization",
@@ -33,16 +30,15 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     ] {
         assert!(request.header(name).is_none());
     }
-    let credentials = request.context.credentials.unwrap_or_default();
+    let credentials = request.context.credentials.as_deref().unwrap_or_default();
     assert_eq!(request.context.credential.as_ref(), credentials.first());
-    let mut headers = request.headers;
-    let mut ticket = None;
     let mut previous = 0;
     let mut mask = 0u8;
     for credential in credentials {
-        assert_eq!(credential.kind, "jellyfin_stream");
+        assert!(!request.query.contains(&credential.value));
+        assert_eq!(credential.kind, kind);
         let rank = match (credential.in_, credential.name.as_str()) {
-            (Query, "api_key") => 1,
+            (Query, "api_key") if kind == "jellyfin_stream" => 1,
             (Header, "x-emby-token") => 2,
             (Header, "authorization") => 3,
             _ => panic!("unexpected credential source"),
@@ -50,7 +46,20 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
         assert!(rank > previous);
         previous = rank;
         mask |= 1 << (rank - 1);
-        if rank == 1 {
+    }
+    mask
+}
+
+pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResponse {
+    let unavailable = || HttpResponse::json(503, &json!({"detail":"storage unavailable"}));
+    let alias = request.path.starts_with("/emby/");
+    assert_eq!(request.route, DIRECT[usize::from(alias)]);
+    assert_eq!(request.method, Method::Get);
+    let mask = credentials(&request, "jellyfin_stream");
+    let mut headers = request.headers;
+    let mut ticket = None;
+    for credential in request.context.credentials.unwrap_or_default() {
+        if credential.name == "api_key" {
             ticket = Some(credential.value);
         } else {
             headers.push((credential.name, credential.value));
@@ -178,10 +187,7 @@ impl Client {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn direct_stream_aliases_use_only_ordered_credentials() {
-    let (scratch, _trace) = workspace(&capture_fixture());
-    let root = scratch.0.canonicalize().unwrap();
+fn logins(root: &Path) -> (String, String, String, FixtureWriter, FixtureWriter) {
     let compat = root.join("compat");
     let run = format!("{:x}", Sha256::digest(root.as_os_str().as_encoded_bytes()));
     let db = rusqlite::Connection::open(compat.join("compat.sqlite")).unwrap();
@@ -198,11 +204,20 @@ async fn direct_stream_aliases_use_only_ordered_credentials() {
     drop(db);
     let mut alice = FixtureWriter::open(&compat, &run, "alice").unwrap();
     let login = alice.issue_login(600).unwrap();
+    let mut bob = FixtureWriter::open(&compat, &run, "bob").unwrap();
+    let other = bob.issue_login(600).unwrap();
+    (item, login, other, alice, bob)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn direct_stream_aliases_use_only_ordered_credentials() {
+    let (scratch, _trace) = workspace(&capture_fixture());
+    let root = scratch.0.canonicalize().unwrap();
+    let compat = root.join("compat");
+    let (item, login, other, mut alice, mut bob) = logins(&root);
     let ticket = alice
         .issue_ticket(&login, &item, "direct", "direct-grant", 600)
         .unwrap();
-    let mut bob = FixtureWriter::open(&compat, &run, "bob").unwrap();
-    let other = bob.issue_login(600).unwrap();
     let foreign = bob
         .issue_ticket(&other, &item, "direct", "direct-grant", 600)
         .unwrap();
