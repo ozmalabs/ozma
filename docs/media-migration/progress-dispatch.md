@@ -140,6 +140,57 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Native provider and storage reads (`11a5063e6`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib native_gets_match_python_over_tcp
+```
+
+The signed `media` and `probe` workers clone five native GETs under
+`/api/v1/media/`. The test compares loopback TCP status, JSON or binary
+content and selected response headers with the controller TestClient on a
+private SQLite backup. The fake router supplies health and `MediaItem` inputs.
+Python runs `Seerr.find` with only its HTTP call replaced. That replacement
+checks the configured synthetic origin, API key, user and GET method. The
+workers use the same provider inputs and compare ordered calls, including
+the encoded Seerr search path and router query, kind and limit. No provider
+socket is opened and no acquisition or playback request is submitted.
+
+* `acquisitions` uses the named JWT's `user:` scope. Two users share a work
+  ID. The test checks ordering, work and limit filters, malformed records,
+  and omission of idempotency keys and private evidence.
+* `catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}`
+  checks current viewer-bound item and collection rows. The test compares
+  PNG bytes, MIME type, quoted ETag and `private, max-age=3600`. Missing,
+  stale or foreign records, invalid indices, unconfigured or public roots,
+  symlinks, a stored path escaping the artwork root, wrong sizes and
+  same-size digest mismatches are covered.
+* `discovery/seerr` checks movie-only matching, deduplication, optional year,
+  title normalization, stale catalog and offer revisions and expired,
+  missing and revoked grants. A fresh item remains visible after grant
+  revocation with `playback_authorized: false`. Provider errors, invalid
+  configuration and corrupt catalog projections return 503.
+* `health` requires admin scope. The response exposes only enabled flags
+  and provider `ok` values. `search` requires the configured viewer and
+  checks query validation, the ten-item limit, partial results and missing
+  or disabled configuration. Router exceptions produce generic 502 errors.
+
+All five reads run before and after replacement. Edge checks cover anonymous,
+revoked and insufficient-scope JWTs. The test invalidates each storage epoch,
+checks that denied requests never reach a provider, and checks SQLite data
+version for unexpected writes. It scans headers and bodies for JWTs, forged
+credential carriers, provider keys, raw errors, paths and private evidence.
+
+**Limits:** coverage uses synthetic Seerr acquisition records, Jellyfin movie
+rows with TMDB IDs, a fixed discovery response clock and small PNGs. Both
+runtimes check grant and evidence times at the seeded `fx-a` observation so
+the evidence window cannot expire during replacement. The
+fixture rejects linked artwork and unsupported catalog shapes. Arbitrary
+Unicode case folding, voice fallback, provider ranking, live credentials,
+network retries and large artwork transport remain unverified.
+
 ## Placement and optimization policies and placement jobs (`db8c7a567`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:

@@ -6,7 +6,7 @@ use rusqlite::{
     params, Connection, Error::InvalidQuery, OpenFlags, OptionalExtension, Result, Row,
     Transaction, TransactionBehavior,
 };
-mod movies;
+pub(super) mod movies;
 mod tests;
 
 const INDEX: &str = "index/native.sqlite";

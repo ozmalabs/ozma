@@ -84,6 +84,11 @@ const OPT_LIST: &str = "media.optimization-policies.read";
 const OPT_PUT: &str = "media.optimization-policies.policy_id.write";
 const PLACE_JOBS: &str = "media.placement-jobs.read";
 const PLACE_CANCEL: &str = "media.placement-jobs.job_id.cancel.write";
+const ACQUISITIONS: &str = "media.acquisitions.read";
+const ARTWORK: &str = "media.catalog.artwork.entity_type.entity_id.image_type..1cf2107a";
+const SEERR: &str = "media.discovery.seerr.read";
+const HEALTH: &str = "media.health.admin";
+const ROUTER_SEARCH: &str = "media.search.read";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -173,6 +178,11 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
                     | WF_LIST
                     | WF_GET
                     | PLACE_LIST
+                    | ACQUISITIONS
+                    | ARTWORK
+                    | SEERR
+                    | HEALTH
+                    | ROUTER_SEARCH
                     | OPT_LIST
                     | PLACE_JOBS
             )
@@ -391,6 +401,15 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
             (OPT_PUT, "optimization-policies/{policy_id}", "PUT"),
             (PLACE_JOBS, "placement-jobs", "GET"),
             (PLACE_CANCEL, "placement-jobs/{job_id}/cancel", "POST"),
+            (ACQUISITIONS, "acquisitions", "GET"),
+            (
+                ARTWORK,
+                "catalog/artwork/{entity_type}/{entity_id}/{image_type}/{image_index}",
+                "GET",
+            ),
+            (SEERR, "discovery/seerr", "GET"),
+            (HEALTH, "health", "GET"),
+            (ROUTER_SEARCH, "search", "GET"),
         ] {
             let route = media["manifest"]["routes"]
                 .as_array()
@@ -402,7 +421,13 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
             assert_eq!(route["methods"], json!([method]));
             assert_eq!(
                 route["scope"],
-                if method == "GET" { "read" } else { "write" }
+                if id == HEALTH {
+                    "admin"
+                } else if method == "GET" {
+                    "read"
+                } else {
+                    "write"
+                }
             );
             routes.push(route.clone());
         }

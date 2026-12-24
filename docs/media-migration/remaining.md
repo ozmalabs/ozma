@@ -225,10 +225,14 @@ flowchart LR
    and job cancellation. A rejected policy PUT can create a capacity row. Python
    commits the refresh separately; the fixture uses one transaction. Recovery
    between those commits and live copying or eviction remain unverified.
-   The [route inventory](route-coverage.md) records 47 of 130 manifest
+   Both workers register all native GETs. Acquisitions, artwork, Seerr discovery,
+   admin health and search match Python on synthetic inputs. Denied requests
+   never reached the fake providers. Live ranking and retries remain unverified.
+   The [route inventory](route-coverage.md) records 52 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   The remaining 83 comprise eight native and 75 compatibility operations.
+   The remaining 78 comprise three native POSTs (play, offer play and control)
+   and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

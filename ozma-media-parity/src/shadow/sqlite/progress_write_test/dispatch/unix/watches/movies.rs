@@ -7,13 +7,18 @@ const CONFIG: &str =
     r#"["http://127.0.0.1:5055", 7, "http://127.0.0.1:8096", "jf-7", "private/unconnected.sock"]"#;
 const ACTIVE: &str = "status NOT IN ('done','expired','cancelled','rejected')";
 
-fn acquisitions(tx: &Transaction, scope: &str) -> Result<HashMap<String, Value>> {
-    let mut attached = HashMap::new();
+pub(in super::super) fn records(
+    tx: &Transaction,
+    scope: &str,
+    work: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Value>> {
+    let mut records = Vec::new();
     let mut stmt = tx.prepare(
-        "SELECT acquisition_id,payload FROM media_acquisition_records
-        WHERE principal_scope=? ORDER BY updated_at DESC,acquisition_id LIMIT 100",
+        "SELECT acquisition_id,payload,work_id FROM media_acquisition_records
+        WHERE principal_scope=?1 AND (?2 IS NULL OR work_id=?2) ORDER BY updated_at DESC,acquisition_id LIMIT ?3",
     )?;
-    let mut rows = stmt.query([scope])?;
+    let mut rows = stmt.query(params![scope, work, limit])?;
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
         let record =
@@ -25,6 +30,7 @@ fn acquisitions(tx: &Transaction, scope: &str) -> Result<HashMap<String, Value>>
         let request = &record["provider_request_id"];
         if record["principal_scope"] != scope
             || record["acquisition_id"] != id
+            || record["work_id"] != row.get::<_, String>(2)?
             || record["provider"] != "seerr"
             || !matches!(
                 record["state"].as_str(),
@@ -46,13 +52,10 @@ fn acquisitions(tx: &Transaction, scope: &str) -> Result<HashMap<String, Value>>
         {
             return Err(InvalidQuery);
         }
-        attached.insert(
-            id,
-            json!({"state":record["state"],"provider":record["provider"],
-            "provider_request_id":request,"updated_at":record["updated_at"]}),
-        );
+        records.push(json!({"acquisition_id":id,"work_id":record["work_id"],"created_at":record["created_at"],
+            "state":record["state"],"provider":record["provider"],"provider_request_id":request,"updated_at":record["updated_at"]}));
     }
-    Ok(attached)
+    Ok(records)
 }
 
 fn movie(row: &Row<'_>) -> Result<Value> {
@@ -70,7 +73,11 @@ fn movie(row: &Row<'_>) -> Result<Value> {
 }
 
 pub(super) fn list(tx: &Transaction, scope: &str) -> Result<HttpResponse> {
-    let mut attached = acquisitions(tx, scope)?;
+    let mut attached = HashMap::new();
+    for record in records(tx, scope, None, 100)? {
+        attached.insert(record["acquisition_id"].as_str().ok_or(InvalidQuery)?.to_owned(),
+            json!({"state":record["state"],"provider":record["provider"],"provider_request_id":record["provider_request_id"],"updated_at":record["updated_at"]}));
+    }
     let mut stmt = tx.prepare(&format!(
         "SELECT occurrence,data,status FROM movie_occurrences
         WHERE scope=? AND {ACTIVE} ORDER BY occurrence"
