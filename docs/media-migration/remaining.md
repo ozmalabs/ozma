@@ -209,10 +209,13 @@ flowchart LR
    on the disposable catalog. Review the Python member response before release:
    populated entries swap `provider` and `provider_item_id`, affecting `edition_id`.
    The fixture reproduces this only for that response; ordered IDs are correct.
-   The [route inventory](route-coverage.md) records 29 of 130 manifest
+   Identity and metadata PUTs match Python across eight tables on synthetic
+   movies with a fixed review clock. Commit failures roll back; a lost reply
+   after commit leaves one update without automatic replay.
+   The [route inventory](route-coverage.md) records 31 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   The remaining 101 comprise 26 native and 75 compatibility operations.
+   The remaining 99 comprise 24 native and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

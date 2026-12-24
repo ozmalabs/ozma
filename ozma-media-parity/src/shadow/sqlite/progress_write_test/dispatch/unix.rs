@@ -78,7 +78,10 @@ async fn exchange(
     timeout(LIMIT, async {
         let mut socket = tokio::net::TcpStream::connect(router.addr).await.unwrap();
         let auth = token.map(|s| format!("Authorization: Bearer {s}\r\n")).unwrap_or_default();
-        let method = if matches!(path.split('?').next(), Some(READ | CONTINUE | "/api/v1/media/offers/select")) || path.starts_with("/api/v1/media/catalog/") || path.ends_with("/content") || path.ends_with("/tracks") || path.starts_with(HLS) || path.starts_with(&format!("{PATH}?")) { "GET" } else { "POST" };
+        let target = path.split('?').next().unwrap();
+        let method = if target.starts_with("/api/v1/media/catalog/items/") && target.split('/').count()==9 && (target.ends_with("/identity") || target.ends_with("/metadata")) {
+            "PUT"
+        } else if matches!(target, READ | CONTINUE | "/api/v1/media/offers/select") || path.starts_with("/api/v1/media/catalog/") || path.ends_with("/content") || path.ends_with("/tracks") || path.starts_with(HLS) || path.starts_with(&format!("{PATH}?")) { "GET" } else { "POST" };
         let request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Ozma-Legacy-Credential-Authorization: Bearer forged-carrier\r\n{auth}Content-Length: {}\r\n\r\n{raw}",router.addr,raw.len());
         socket.write_all(request.as_bytes()).await.unwrap();
         let mut bytes = Vec::new();
@@ -217,6 +220,13 @@ impl Capability for Writer {
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
+        if matches!(request.route.as_str(), IDENTITY | METADATA) {
+            let response = provider_sync::discovery::catalog::put(self, request, &cx).await;
+            if response.status == 200 && self.root.join("lose-response").exists() {
+                std::process::exit(LOST);
+            }
+            return Ok(response);
+        }
         if matches!(
             request.route.as_str(),
             SEARCH | ITEM | SELECT | COLLECTIONS | MEMBERS | LIBRARY | CANDIDATES

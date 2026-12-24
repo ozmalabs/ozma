@@ -26,9 +26,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(self.counts["manifest_operations"], 130)
         self.assertEqual(self.counts["python_operations"], 137)
         self.assertEqual(self.counts["media"], dict(
-            registered_routes=34, registered_operations=35, manifest_registered=29,
-            manifest_missing=101, python_registered_outside_manifest=5,
-            python_missing=103, fixture_only=1,
+            registered_routes=36, registered_operations=37, manifest_registered=31,
+            manifest_missing=99, python_registered_outside_manifest=5,
+            python_missing=101, fixture_only=1,
         ))
         for row in self.rows.values():
             if row["manifest"]:
@@ -40,13 +40,21 @@ class RouteCoverageTest(unittest.TestCase):
         offer = coverage.PREFIX + "offers/{offer_id}/content"
         self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
                          [("POST", offer + "-ticket")])
-        self.assertEqual(self.counts["probe"], dict(registered_routes=33, registered_operations=34,
-                         manifest_registered=28, manifest_missing=102, python_missing=104,
+        self.assertEqual(self.counts["probe"], dict(registered_routes=35, registered_operations=36,
+                         manifest_registered=30, manifest_missing=100, python_missing=102,
                          python_registered_outside_manifest=5, fixture_only=1))
         for verb in ("GET", "HEAD"):
             self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
         for prefix in ("", "/emby"):
             self.assertTrue(self.rows["GET", prefix + "/Videos/{item_id}/stream"]["media"])
+
+    def test_item_puts(self):
+        for field in ('identity', 'metadata'):
+            path = coverage.PREFIX + 'catalog/items/{provider}/{provider_item_id}/' + field
+            row = self.rows['PUT', path]
+            self.assertTrue(row['python'])
+            for key in ('manifest', 'media', 'probe'):
+                self.assertEqual(row[key], f'media.catalog.items.provider.provider_item_id.{field}.write')
 
     def test_imported_catalog_reads(self):
         for path, route in IMPORTED.items():
@@ -76,6 +84,11 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(report["counts"]["media"]["manifest_registered"], 21)
         self.assertEqual(report["counts"]["probe"]["manifest_registered"], 20)
         baseline = {(r["method"], r["path"]): r for r in report["operations"]}
+        for field in ('identity', 'metadata'):
+            key = 'PUT', coverage.PREFIX + 'catalog/items/{provider}/{provider_item_id}/' + field
+            self.assertEqual(baseline[key]['manifest'], self.rows[key]['manifest'])
+            self.assertIsNone(baseline[key]['media'])
+            self.assertIsNone(baseline[key]['probe'])
         for path in ("offers/{offer_id}/tracks", "offers/select", "catalog/search",
                      "catalog/items/{provider}/{provider_item_id}", *IMPORTED):
             key = "GET", coverage.PREFIX + path

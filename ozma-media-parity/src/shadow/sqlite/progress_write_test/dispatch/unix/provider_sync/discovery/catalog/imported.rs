@@ -103,9 +103,8 @@ pub(super) fn members(tx: &Transaction, path: &str, query: &str) -> Result<HttpR
         .collect::<Result<Vec<_>>>()?;
     // Preserve membership order, including stale rows and missing-item stubs.
     let mut lookup = tx.prepare(&format!(
-        "SELECT {},release_year,observed_at FROM provider_media_items
-        WHERE principal_scope=? AND provider='jellyfin' AND provider_item_id=?",
-        authorization::CATALOG_COLUMNS
+        "SELECT {FIELDS} FROM provider_media_items
+        WHERE principal_scope=? AND provider='jellyfin' AND provider_item_id=?"
     ))?;
     let mut items = Vec::new();
     for member in &ids {

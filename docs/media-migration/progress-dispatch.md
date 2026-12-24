@@ -140,6 +140,50 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Catalog item edits (`4f8662fd1`)
+
+From `ozma-media-parity` with the controller Python environment and FFmpeg on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib catalog_puts_match_python_over_tcp
+```
+
+Both signed Unix workers clone the write-scoped PUTs under
+`/api/v1/media/catalog/items/{provider}/{provider_item_id}/`. The TCP test
+registers one generated movie for two viewers on the private index, seeds
+HLS session rows and progress, and runs the actual Python handlers against
+a backup. Both runtimes use the same fixed review time. The comparison covers
+status, full JSON and every column in the item, scope revision, delivery offer,
+grant, HLS session, progress, placement job and optimization job tables.
+
+* `metadata` replaces or clears viewer overrides on Jellyfin or local movies.
+  The comparison covers all six fields, Unicode, rating conversion, invalid
+  values, unknown fields, stale source revisions and missing or stale items.
+* `identity` reviews a native movie against TMDB or IMDb. A successful review
+  preserves the edition, rewrites scoped offer and HLS payloads and moves
+  progress to the new work, retaining a newer destination row. Either kind
+  of job referencing the offer blocks the review. The test checks malformed
+  IDs, unsupported namespaces, provider restrictions and revision conflicts.
+
+The worker binds the viewer and reviewer to the authenticated JWT. Tests
+cover write and admin access, missing and revoked tokens, read-only tokens,
+foreign writers and forged scope fields. Each write uses `BEGIN IMMEDIATE`
+and checks the pinned index and all four leases before opening, after taking
+the write lock and just before commit. Each stale epoch is exercised both
+at entry and after staging the changes (503). A deferred foreign-key failure
+at commit returns the Python 409 and rolls back all changes for each PUT.
+
+For each route the worker also exits after commit before replying. The host
+returns 504. The test checks the committed rows, replaces the worker and
+reads the item by GET. The scope revision must advance exactly once; neither
+the host nor replacement retries the effect. An explicit repeat of the
+identity PUT after readback advances the scope revision again, as in Python.
+
+Coverage is limited to the synthetic movie shapes accepted by the fixture.
+The local response includes the scanned root index and relative filename.
+Playback authorization stays unchanged. Collection member responses retain
+the Python field ordering documented below.
+
 ## Imported catalog reads (`32586802f`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:

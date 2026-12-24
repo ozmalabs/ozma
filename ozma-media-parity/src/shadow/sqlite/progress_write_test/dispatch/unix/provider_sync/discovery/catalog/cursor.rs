@@ -22,7 +22,7 @@ pub(super) fn signer(tx: &Transaction) -> Result<Signer> {
     Signer::new_from_slice(&key).map_err(|_| InvalidQuery)
 }
 
-pub(super) fn encode(mut value: Value, mut signer: Signer) -> String {
+pub(super) fn compact(mut value: Value) -> String {
     value.sort_all_objects();
     let mut body = String::new();
     for unit in value.to_string().encode_utf16() {
@@ -32,6 +32,11 @@ pub(super) fn encode(mut value: Value, mut signer: Signer) -> String {
             write!(body, "\\u{unit:04x}").unwrap();
         }
     }
+    body
+}
+
+pub(super) fn encode(value: Value, mut signer: Signer) -> String {
+    let body = compact(value);
     signer.update(body.as_bytes());
     format!(
         "{}.{}",

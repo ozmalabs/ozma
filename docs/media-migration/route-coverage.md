@@ -1,8 +1,8 @@
 # DAG I: signed four-store worker route inventory
 
-With four catalog reads added at `32586802f`, the `media` process fixture
-registers **29 of 130 manifest HTTP operations**. The other 101 are absent
-from this registration. Across the wider Python surface, 103 operations have
+With catalog item PUTs added at `4f8662fd1`, the `media` process fixture
+registers **31 of 130 manifest HTTP operations**. The other 99 are absent
+from this registration. Across the wider Python surface, 101 operations have
 no registration here. These
 form the queue for [integration review](remaining.md). Other Rust implementations
 and tests can cover operations independently.
@@ -17,7 +17,7 @@ python3 -B -m unittest discover -s tests/unit -p test_media_route_coverage.py
 
 The first command reads all four inputs from `e4711a484` (requires local
 history). That baseline retains 21 manifest operations for `media` and 20
-for `probe`, with the four imported catalog reads, track discovery, search,
+for `probe`, with both item PUTs, the four imported catalog reads, track discovery, search,
 item lookup and offer selection absent from both. The second command uses
 the working tree. Tests check both inventories when local history permits.
 JSON rows are sorted
@@ -34,15 +34,16 @@ including `/emby`, count separately. No implicit HEAD or OPTIONS are added.
 
 | Signed process variant | Registered IDs | Operations | From manifest | Manifest operations absent | Extra Python operations | Fixture only |
 |---|---:|---:|---:|---:|---:|---:|
-| `media` | 34 | 35 | 29 | 101 | 5 | 1 |
-| `probe` | 33 | 34 | 28 | 102 | 5 | 1 |
+| `media` | 36 | 37 | 31 | 99 | 5 | 1 |
+| `probe` | 35 | 36 | 30 | 100 | 5 | 1 |
 
 Both clone catalog browse, search, item, collections, collection members,
-library access and identity candidates GET, offer selection GET,
+library access and identity candidates GET, item identity and metadata PUTs,
+offer selection GET,
 progress GET/POST, offer tracks GET, HLS creation, asset GET and session
 DELETE, and content GET/HEAD. Only `media` clones content-ticket POST. Both
 clone 12 compatibility operations: stream GET and PlaybackInfo, Logout,
-Playing, Progress and Stopped POSTs on both aliases. That leaves 26 native
+Playing, Progress and Stopped POSTs on both aliases. That leaves 24 native
 and 75 compatibility manifest operations outside the `media` fixture.
 
 Seven more Python operations bring the Python total to 137. Under
@@ -70,6 +71,10 @@ against the working-tree inventory. Run it from the repository root:
 ```sh
 cargo test --locked --manifest-path ozma-media-parity/Cargo.toml --lib inventory_matches_admitted_worker_routes
 ```
+
+The [catalog edit TCP test](progress-dispatch.md#catalog-item-edits-4f8662fd1)
+compares both PUTs with Python, including durable effects, rollback and
+readback after losing a committed response.
 
 The [imported catalog TCP test](progress-dispatch.md#imported-catalog-reads-32586802f)
 compares the four new handlers with Python across worker replacement, including

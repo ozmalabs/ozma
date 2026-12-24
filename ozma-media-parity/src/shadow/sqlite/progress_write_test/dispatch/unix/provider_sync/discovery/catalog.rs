@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Bound catalog reads for the disposable Jellyfin discovery peer.
+//! Bound catalog projections and edits on the disposable leased index.
 use super::super::super::{
-    authenticated, HttpRequest, HttpResponse, CANDIDATES, COLLECTIONS, ITEM, LIBRARY, MEMBERS,
-    SEARCH, SELECT,
+    authenticated, HttpRequest, HttpResponse, CANDIDATES, COLLECTIONS, IDENTITY, ITEM, LIBRARY,
+    MEMBERS, SEARCH, SELECT,
 };
 use super::*;
 use crate::shadow::{query_values, sqlite::authorization, ShadowViewerBinding};
 use rusqlite::{Row, Transaction};
 mod cursor;
+mod edit;
+pub(in super::super::super) use edit::put;
 mod imported;
 mod tests;
 
@@ -68,22 +70,74 @@ pub(in super::super::super) fn get(worker: &Writer, request: HttpRequest, cx: &C
     })
 }
 
+// Validate the original provider facts independently of the viewer edits.
+// Playback authorization continues to use its own unmodified column list.
+const FIELDS: &str = "provider,provider_item_id,title,media_type,provider_ids,source_revision,freshness,
+    raw_reference,1,'{}',release_year,observed_at,title_key,metadata_overrides,
+    identity_review_namespace,identity_review_value,identity_review_source_revision,identity_reviewed_by,identity_reviewed_at";
+
+fn project(row: &Row<'_>) -> Result<Value> {
+    let mut item = original(row)?;
+    let overrides = edit::validate(authorization::json(row, 13)?).map_err(|_| InvalidQuery)?;
+    item["metadata"]
+        .as_object_mut()
+        .ok_or(InvalidQuery)?
+        .extend(overrides.as_object().ok_or(InvalidQuery)?.clone());
+    item["metadata_overrides"] = overrides;
+    let review = (14..19)
+        .map(|i| row.get::<_, Option<String>>(i))
+        .collect::<Result<Vec<_>>>()?;
+    if review.iter().any(Option::is_some) {
+        if item["provider"] != "ozma-local" {
+            return Err(InvalidQuery);
+        }
+        let [Some(ns), Some(value), Some(rev), Some(by), Some(at)] = review.as_slice() else {
+            return Err(InvalidQuery);
+        };
+        if item["source_revision"] == *rev {
+            if !edit::valid_id(ns, value)
+                || ns == "tvdb"
+                || by != "fixture-user-1"
+                || DateTime::parse_from_rfc3339(at).is_err()
+            {
+                return Err(InvalidQuery);
+            }
+            item["reviewed_identity"] = json!({"namespace":ns,"external_id":value,
+                "source_revision":rev,"reviewed_by":by,"reviewed_at":at});
+            item["media_identity"] = json!({"work_id":format!("movie:{ns}:{value}"),
+                "edition_id":item["media_identity"]["edition_id"],"identity_namespace":ns,
+                "identity_value":value,"identity_source":"reviewed"});
+        }
+    }
+    Ok(item)
+}
+
 // The sync stage stores a larger reference than the browse fixture. Admit
 // only the exact public movie fields, including this viewer's progress.
-fn project(row: &Row<'_>) -> Result<Value> {
+fn original(row: &Row<'_>) -> Result<Value> {
     let c = authorization::catalog(row, ALICE_SCOPE)?;
     let ids = authorization::json(row, 4)?;
     let raw = authorization::json(row, 7)?;
     let observed: String = row.get(11)?;
     let year: Option<i64> = row.get(10)?;
-    if c.provider != "jellyfin"
-        || c.provider_item_id.is_empty()
+    if c.provider_item_id.is_empty()
         || c.title.trim().is_empty()
         || c.source_revision.is_empty()
         || !matches!(c.freshness.as_str(), "fresh" | "stale")
         || DateTime::parse_from_rfc3339(&observed).is_err()
     {
         return Err(InvalidQuery);
+    }
+    if c.provider == "ozma-local" {
+        let mut metadata = raw.clone();
+        metadata["Name"] = json!(c.title);
+        return Ok(
+            json!({"provider":c.provider,"provider_item_id":c.provider_item_id,"principal_scope":ALICE_SCOPE,
+          "title":c.title,"media_type":c.media_type,"release_year":year,"provider_ids":ids,"raw_reference":raw,
+          "metadata":metadata,"source_revision":c.source_revision,"observed_at":observed,"freshness":c.freshness,
+          "reviewed_identity":null,"media_identity":{"work_id":c.work_id,"edition_id":c.edition_id,
+          "identity_namespace":"ozma-asset","identity_value":c.provider_item_id}}),
+        );
     }
     let mut safe = json!({"Id":c.provider_item_id});
     if raw.get("Name").is_some() {
@@ -127,9 +181,8 @@ fn item(tx: &Transaction, path: &str) -> Result<HttpResponse> {
         .ok_or(InvalidQuery)?;
     let component = |s: &str| crate::shadow::percent_decode_query_component(&s.replace('+', "%2B"));
     let sql = format!(
-        "SELECT {},release_year,observed_at FROM main.provider_media_items
-        WHERE principal_scope=? AND provider=? AND provider_item_id=? AND freshness='fresh'",
-        authorization::CATALOG_COLUMNS
+        "SELECT {FIELDS} FROM main.provider_media_items
+        WHERE principal_scope=? AND provider=? AND provider_item_id=? AND freshness='fresh'"
     );
     let found = tx
         .query_row(
@@ -208,10 +261,10 @@ fn search(tx: &Transaction, query: &str) -> Result<HttpResponse> {
         .replace('%', "\\%")
         .replace('_', "\\_");
     let pattern = format!("{}{needle}%", if mode == "substring" { "%" } else { "" });
-    let mut stmt=tx.prepare(&format!("SELECT {},release_year,observed_at,title_key FROM main.provider_media_items
+    let mut stmt=tx.prepare(&format!("SELECT {FIELDS} FROM main.provider_media_items
         WHERE principal_scope=?1 AND title_key LIKE ?2 ESCAPE '\\' AND (?3 IS NULL OR provider=?3)
         AND (?4 OR freshness='fresh') AND (?5 IS NULL OR (title_key COLLATE NOCASE,provider,provider_item_id)>(?5,?6,?7))
-        ORDER BY title_key COLLATE NOCASE,provider,provider_item_id LIMIT ?8",authorization::CATALOG_COLUMNS))?;
+        ORDER BY title_key COLLATE NOCASE,provider,provider_item_id LIMIT ?8"))?;
     let mut rows = stmt.query(params![
         ALICE_SCOPE,
         pattern,

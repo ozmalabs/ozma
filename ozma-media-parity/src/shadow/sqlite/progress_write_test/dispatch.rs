@@ -62,6 +62,8 @@ const COLLECTIONS: &str = "media.catalog.collections.read";
 const MEMBERS: &str = "media.catalog.collections.collection_id.members.read";
 const LIBRARY: &str = "media.catalog.library-access.read";
 const CANDIDATES: &str = "media.catalog.identity-candidates.media_type.namespace..374c08b5";
+const IDENTITY: &str = "media.catalog.items.provider.provider_item_id.identity.write";
+const METADATA: &str = "media.catalog.items.provider.provider_item_id.metadata.write";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -120,6 +122,8 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
         request.method,
         if matches!(request.route.as_str(), JOB_CANCEL | HLS_CLOSE) {
             Method::Delete
+        } else if matches!(request.route.as_str(), IDENTITY | METADATA) {
+            Method::Put
         } else if request.route == CONTENT_ROUTE && request.method == Method::Head {
             Method::Head
         } else if request.path == READ
@@ -269,6 +273,14 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
         for (id, path) in [
             (SEARCH, "/api/v1/media/catalog/search"),
             (
+                IDENTITY,
+                "/api/v1/media/catalog/items/{provider}/{provider_item_id}/identity",
+            ),
+            (
+                METADATA,
+                "/api/v1/media/catalog/items/{provider}/{provider_item_id}/metadata",
+            ),
+            (
                 ITEM,
                 "/api/v1/media/catalog/items/{provider}/{provider_item_id}",
             ),
@@ -291,8 +303,9 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
                 .find(|r| r["id"] == id)
                 .unwrap();
             assert_eq!(route["path"], path);
-            assert_eq!(route["methods"], json!(["GET"]));
-            assert_eq!(route["scope"], "read");
+            let put = matches!(id, IDENTITY | METADATA);
+            assert_eq!(route["methods"], json!([if put { "PUT" } else { "GET" }]));
+            assert_eq!(route["scope"], if put { "write" } else { "read" });
             routes.push(route.clone());
         }
         let content = media["manifest"]["routes"]
