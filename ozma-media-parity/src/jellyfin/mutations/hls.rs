@@ -22,6 +22,22 @@ impl HlsFixture {
         let writer = FixtureWriter::open(root, run, viewer)?;
         let root = root.canonicalize().map_err(|_| Error::Invalid)?;
         let path = root.join("catalog.sqlite");
+        Self::marked(writer, root, path)
+    }
+
+    /// Only the Unix test child runs in the disposable four-store workspace.
+    #[cfg(test)]
+    pub(crate) fn open_worker(run: &str, viewer: &str) -> Result<Self> {
+        let root = std::env::current_dir().map_err(|_| Error::Invalid)?;
+        for dir in ["", "compat", "index", "registry", "hls"] {
+            private_dir(&root.join(dir))?;
+        }
+        let writer = FixtureWriter::open(&root.join("compat"), run, viewer)?;
+        let path = root.join("index/native.sqlite");
+        Self::marked(writer, root, path)
+    }
+
+    fn marked(writer: FixtureWriter, root: PathBuf, path: PathBuf) -> Result<Self> {
         let meta = path.symlink_metadata().map_err(|_| Error::Invalid)?;
         if !meta.is_file() || meta.nlink() != 1 || meta.mode() & 0o077 != 0 {
             return Err(Error::Unmarked);
@@ -30,7 +46,7 @@ impl HlsFixture {
             path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
-        check(&index, run, viewer)?;
+        check(&index, &writer.run, &writer.viewer)?;
         Ok(Self {
             writer,
             index,

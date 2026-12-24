@@ -221,11 +221,17 @@ to reclaim and performs no provider writeback.
 ## Compatibility FFmpeg expiry in the Unix worker
 
 Run `cargo test --locked --offline --lib leased_ffmpeg_schedule`. The parent
-uses `jellyfin_fixture.py hls-expiry` to create real synthetic FFmpeg VOD
-packages and revokes the disposable owner's login. `HlsFixture` requires
-regular marked SQLite files, so its catalog, compatibility database and
-packages live together under the private `hls/compat-vod` directory. The
-existing delivery package and direct-stream catalog remain separate.
+uses `schedule.py` to publish three synthetic FFmpeg VOD packages directly
+under the leased `hls/` directory alongside the existing delivery package.
+Their index rows, inventories and schedule share `index/native.sqlite` with
+the direct-play catalog. `FixtureWriter` creates disposable logins and sessions
+in `compat/compat.sqlite`. The parent binds the packages and revokes the login
+for the two due sessions. The later session belongs to a separate login.
+
+The test-only `HlsFixture::open_worker` uses fixed names relative to the
+worker's private working directory. It opens the index directly, bypassing the
+direct reader's catalog symlink, and requires matching run and viewer markers
+in both databases. Standalone `HlsFixture::open` keeps its original layout.
 
 Only this test provides a launcher clock socket. On Serve the worker opens
 the fixture with its synthetic run ID and viewer. The clock accepts UTC
@@ -236,13 +242,19 @@ wait and joins the task alongside stream producers. A synchronous tick already
 in progress finishes before the join; the lease check occurs at tick entry.
 
 Generation 1 checks the instant before expiry and refuses a due tick with
-each epoch independently stale. It then exits after committing index deletion
+each epoch independently stale. Removing the first live compatibility binding
+also prevents expiry and rolls back the schedule update. After the parent
+restores the binding, the worker exits after committing index deletion
 and before unlink. Generation 2 refuses recovery with the old HLS epoch, then
 finishes that pending deletion at the same injected time. A clean retirement
 and restart preserve `next_tick`: generation 3 skips the repeated timestamp
 and removes the second due package one second later. The test checks the
 durable schedule and package rows, shutdown acknowledgments, and unchanged
-segment bytes for the later expiry.
+segment bytes for the later expiry. Across all three generations the client
+reads the unrelated authenticated HLS playlists and segment and requests
+bytes 5–10 with the original PlaybackInfo ticket. The retired route returns
+503. Both direct aliases serve 206 on the final generation. Reopened rows
+confirm that the direct session and all three compatibility attachments remain.
 
 ## Authenticated HLS delivery
 

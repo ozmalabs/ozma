@@ -336,7 +336,7 @@ async fn get(worker: &Generation, asset: &str, token: Option<&str>) -> (u16, Str
     .await
 }
 
-async fn delivered(worker: &Generation, token: &str) {
+pub(super) async fn delivered(worker: &Generation, token: &str) {
     for asset in ASSETS {
         let (status, headers, body) = get(worker, asset, Some(token)).await;
         assert_eq!(status, 200, "{asset}");

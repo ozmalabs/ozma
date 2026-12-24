@@ -229,7 +229,7 @@ async fn exchange(
     (head.into(), body.into())
 }
 
-struct Peer {
+pub(in super::super) struct Peer {
     item: String,
     login: String,
     other: String,
@@ -237,7 +237,7 @@ struct Peer {
 }
 
 impl Peer {
-    fn new(root: &Path) -> Self {
+    pub(in super::super) fn new(root: &Path) -> Self {
         let (item, login, other, _, _) = logins(root);
         Self {
             item,
@@ -246,7 +246,7 @@ impl Peer {
             attempts: vec![],
         }
     }
-    async fn post(
+    pub(in super::super) async fn post(
         &mut self,
         worker: &Generation,
         alias: bool,
@@ -328,7 +328,7 @@ impl Peer {
     }
 }
 
-async fn range(worker: &Generation, url: &str, status: u16) {
+pub(in super::super) async fn range(worker: &Generation, url: &str, status: u16) {
     let (head, body) = exchange(worker, "GET", url, "Range: bytes=5-10\r\n", "", status).await;
     let ticket = url.split_once("api_key=").unwrap().1;
     assert!(!head.contains(ticket) && !body.contains(ticket));
