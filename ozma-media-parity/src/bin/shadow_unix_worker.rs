@@ -5,7 +5,7 @@
 //! integration test signs a temporary test manifest, writes a synthetic
 //! read-only snapshot into a temporary directory, starts this binary, and
 //! points it at the test host's private Unix socket. The worker reads only
-//! the temporary signed manifest and snapshot, connects with
+//! the temporary signed manifest, snapshot and optional synthetic index, connects with
 //! `ozma_capability::client::CapabilityRuntime::connect_unix`, and exits when
 //! the host closes the connection. It never reads controller/provider
 //! credentials or registers with a real controller.
@@ -26,6 +26,8 @@ use ozma_media_parity::shadow::{
 };
 
 struct ShadowUnixWorker {
+    #[cfg(unix)]
+    index: Option<ozma_media_parity::shadow::sqlite::SyntheticIndex>,
     snapshot: ShadowSnapshot,
     delay: Duration,
 }
@@ -100,7 +102,17 @@ impl Capability for ShadowUnixWorker {
         let projected = match request.route.as_str() {
             "media.shadow.continue-watching" => project_continue_watching(&self.snapshot, &auth),
             "media.shadow.playback" => project_playback(&self.snapshot, &auth, &request.query),
-            "media.shadow.progress" => project_progress(&self.snapshot, &auth, &request.query),
+            "media.shadow.progress" => {
+                #[cfg(unix)]
+                if let Some(index) = &self.index {
+                    return Ok(projected_response(index.project_progress(
+                        &self.snapshot,
+                        &auth,
+                        &request.query,
+                    )));
+                }
+                project_progress(&self.snapshot, &auth, &request.query)
+            }
             _ => {
                 return Ok(HttpResponse::json(
                     404,
@@ -157,6 +169,19 @@ async fn run() -> Result<(), String> {
         .unwrap_or(0);
 
     let capability: Arc<dyn Capability> = Arc::new(ShadowUnixWorker {
+        #[cfg(unix)]
+        index: if std::env::var_os("OZMA_SHADOW_INDEX_INODE").is_some() {
+            Some(ozma_media_parity::shadow::sqlite::SyntheticIndex::new(
+                required_env("OZMA_SHADOW_INDEX_DEVICE")?
+                    .parse()
+                    .map_err(|_| "invalid device")?,
+                required_env("OZMA_SHADOW_INDEX_INODE")?
+                    .parse()
+                    .map_err(|_| "invalid inode")?,
+            ))
+        } else {
+            None
+        },
         snapshot,
         delay: Duration::from_millis(delay_ms),
     });

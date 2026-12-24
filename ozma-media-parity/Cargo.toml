@@ -17,6 +17,9 @@ ozma-capability = { path = "../ozma-capability" }
 async-trait = "0.1"
 tokio = { version = "1", features = ["full"] }
 
+[target.'cfg(unix)'.dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+
 [target.'cfg(unix)'.dev-dependencies]
 axum = "0.7"
 ozma-controller = { path = "../ozma-controller" }

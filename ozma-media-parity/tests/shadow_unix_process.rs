@@ -11,6 +11,9 @@
 #[path = "shadow_unix/edge.rs"]
 mod edge;
 
+#[path = "shadow_unix/index.rs"]
+mod index;
+
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -163,6 +166,15 @@ struct UnixShadowProcess {
 
 impl UnixShadowProcess {
     async fn spawn(snapshot: &ShadowSnapshot, public_key: Vec<u8>, delay_ms: Option<u64>) -> Self {
+        Self::spawn_with_index(snapshot, public_key, delay_ms, None).await
+    }
+
+    async fn spawn_with_index(
+        snapshot: &ShadowSnapshot,
+        public_key: Vec<u8>,
+        delay_ms: Option<u64>,
+        index: Option<&std::path::Path>,
+    ) -> Self {
         let workspace = TempWorkspace::new();
         let manifest_path = workspace.path.join("manifest.json");
         let snapshot_path = workspace.path.join("snapshot.json");
@@ -207,6 +219,15 @@ impl UnixShadowProcess {
             .stderr(Stdio::from(log_file));
         if let Some(delay_ms) = delay_ms {
             command.env("OZMA_SHADOW_HTTP_DELAY_MS", delay_ms.to_string());
+        }
+        if let Some(root) = index {
+            use std::os::unix::fs::MetadataExt;
+            let db = fs::symlink_metadata(root.join("progress.sqlite")).unwrap();
+            assert!(db.is_file());
+            command
+                .current_dir(root)
+                .env("OZMA_SHADOW_INDEX_DEVICE", db.dev().to_string())
+                .env("OZMA_SHADOW_INDEX_INODE", db.ino().to_string());
         }
         let child = command.spawn().expect("spawn test-only shadow worker");
         host.activate(&ticket).await.unwrap_or_else(|error| {

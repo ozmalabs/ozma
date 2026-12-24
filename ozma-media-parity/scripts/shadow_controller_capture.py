@@ -811,6 +811,9 @@ def scenario_provider_progress_and_viewer_scope(
         tmpdir, tmpdir / "progress.sqlite", keypair, "progress",
     )
     _seed_provider_progress_scenario(harness, now)
+    return _observe_progress(harness, now)
+
+def _observe_progress(harness: ControllerHarness, now: datetime) -> dict:
     snapshot = collect_snapshot(harness, now)
     read_auth = harness.auth(scopes=("read",))
     admin_auth = harness.auth(scopes=("admin",))
@@ -1567,8 +1570,51 @@ def build_reference_read(spec: object) -> dict:
     }
 
 
+def qualify_progress_index() -> None:
+    """Keep one synthetic WAL index alive across the Unix worker's reads."""
+    from contextlib import closing
+
+    with tempfile.TemporaryDirectory(prefix="ozma-shadow-index-") as temp:
+        root = Path(temp)
+        now = datetime.now(timezone.utc)
+        harness = ControllerHarness(
+            root, root / "progress.sqlite", IdentityKeyPair.from_seed(SEED), "index",
+        )
+        _seed_provider_progress_scenario(harness, now)
+        work, edition = _work_edition("fx-pp-edge", "3001")
+        with closing(sqlite3.connect(harness.db_path)) as writer:
+            assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            scenario = _observe_progress(harness, now)
+            scenario["snapshot"]["progress"] = []
+            print(json.dumps([temp, scenario]), flush=True)
+            for command in sys.stdin:
+                action = command.strip()
+                if action == "save":
+                    harness.index.save_playback_progress(SCOPE, work, edition, 6000, 12000)
+                elif action == "pending":
+                    writer.execute("BEGIN IMMEDIATE")
+                    assert writer.execute(
+                        "UPDATE media_playback_progress SET position_ms=12000,watched=1,updated_at=? "
+                        "WHERE principal_scope=? AND work_id=? AND edition_id=?",
+                        (datetime.now(timezone.utc).isoformat(), SCOPE, work, edition),
+                    ).rowcount == 1
+                elif action == "commit":
+                    writer.commit()
+                elif action == "malformed":
+                    writer.execute("ALTER TABLE media_playback_progress RENAME COLUMN watched TO broken")
+                    print("null", flush=True)
+                    continue
+                else:
+                    raise ValueError("unknown fixture action")
+                observation = harness.observe(
+                    action, "GET", "/api/v1/media/progress", auth=harness.auth(),
+                    params=[("work_id", work), ("edition_id", edition), ("provider_item_id", "fx-pp-edge")],
+                )
+                print(json.dumps(observation), flush=True)
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--progress-index", action="store_true")
     parser.add_argument("--output", type=Path, help="write fixture JSON to this path")
     parser.add_argument(
         "--reference-read",
@@ -1576,6 +1622,11 @@ def main() -> int:
         help="read one disposable reference-read JSON spec from stdin",
     )
     args = parser.parse_args()
+    if args.progress_index:
+        if args.output or args.reference_read:
+            parser.error("--progress-index must be used alone")
+        qualify_progress_index()
+        return 0
     if args.reference_read:
         if args.output:
             parser.error("--reference-read cannot be combined with --output")

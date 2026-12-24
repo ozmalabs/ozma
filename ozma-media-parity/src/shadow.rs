@@ -18,7 +18,11 @@
 //! continue-watching ordering, observed session state without lease tokens,
 //! native playback progress and fresh Jellyfin provider progress. It does not
 //! model writes, mutations, placement jobs, HLS, provider I/O, byte delivery,
-//! real timestamps/clock progression or SQLite storage.
+//! real clock progression. The Unix worker can substitute a synthetic SQLite
+//! reader for the native progress lookup only.
+
+#[cfg(unix)]
+pub mod sqlite;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -979,6 +983,33 @@ pub fn project_progress(
     auth: &ShadowCallAuth,
     query: &str,
 ) -> ShadowProjectedResponse {
+    project_progress_with(snapshot, auth, query, |scope, work, edition| {
+        Ok(snapshot
+            .progress
+            .iter()
+            .find(|p| p.principal_scope == scope && p.work_id == work && p.edition_id == edition)
+            .map(|p| NativeProgress {
+                position_ms: p.position_ms,
+                duration_ms: p.duration_ms,
+                watched: p.watched,
+                updated_at: p.updated_at.clone(),
+            }))
+    })
+}
+
+struct NativeProgress {
+    position_ms: u64,
+    duration_ms: u64,
+    watched: bool,
+    updated_at: String,
+}
+
+fn project_progress_with(
+    snapshot: &ShadowSnapshot,
+    auth: &ShadowCallAuth,
+    query: &str,
+    lookup: impl FnOnce(&str, &str, &str) -> Result<Option<NativeProgress>, ()>,
+) -> ShadowProjectedResponse {
     if validate_snapshot(snapshot).is_err() {
         return ShadowProjectedResponse::detail(503, "Media progress is unavailable");
     }
@@ -1025,26 +1056,19 @@ pub fn project_progress(
         );
     }
     let scope = snapshot.viewer.principal_scope.as_str();
-    let progress = snapshot
-        .progress
-        .iter()
-        .find(|progress| {
-            progress.principal_scope == scope
-                && progress.work_id == work_id
-                && progress.edition_id == edition_id
-        })
-        .map(|progress| {
-            json!({
-                "principal_scope": progress.principal_scope,
-                "work_id": progress.work_id,
-                "edition_id": progress.edition_id,
-                "position_ms": progress.position_ms,
-                "duration_ms": progress.duration_ms,
-                "watched": progress.watched,
-                "updated_at": progress.updated_at,
-            })
-        })
-        .unwrap_or(Value::Null);
+    let progress = match lookup(scope, &work_id, &edition_id) {
+        Err(()) => return ShadowProjectedResponse::detail(503, "Media progress is unavailable"),
+        Ok(None) => Value::Null,
+        Ok(Some(progress)) => json!({
+            "principal_scope": scope,
+            "work_id": work_id,
+            "edition_id": edition_id,
+            "position_ms": progress.position_ms,
+            "duration_ms": progress.duration_ms,
+            "watched": progress.watched,
+            "updated_at": progress.updated_at,
+        }),
+    };
     let provider_progress = if provider_item_id.is_empty() {
         Value::Null
     } else {
