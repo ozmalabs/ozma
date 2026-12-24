@@ -1,5 +1,26 @@
 # J13 · Copilot context membership
 
+## Reproduce the offline checks
+
+From this directory, run `cargo test --locked --manifest-path compare/Cargo.toml`
+and `cargo test --locked --manifest-path history/Cargo.toml`. Both use the
+archived J12 reports. No Copilot installation or account is required.
+
+For the native fixtures use Linux x86-64, Rust, Python with `pexpect` and
+`psutil`, and an absolute `ENGINE` path to the embedded Node 24 `ozma-js`
+from the [conversation build](../conversation/demo/README.md). In a disposable
+checkout, build the external control first. The test runner rewrites local
+test reports; `--skip-benchmark` preserves the recorded benchmark.
+
+```sh
+cd direct
+bash build.sh
+cd copy_control
+python3 tests/run_all.py --engine "$ENGINE" --skip-benchmark
+```
+
+## Research question
+
 The [J12 confirmation](../j12/README.md) found a 55,145-byte difference in
 one outbound request. Both arms showed the same visible reply markers and
 the same number of truncations. The saved sizes cannot tell which earlier
