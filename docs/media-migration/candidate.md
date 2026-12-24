@@ -41,24 +41,24 @@ Outputs below `$OUT`: `report.json` / `report.md`, `candidate/` (default),
 
 ## Verified snapshot and source hashes
 
-Verified run generated at `2026-12-24T04:10:38.656834+00:00` (as-of
+Verified run generated at `2026-12-24T05:58:13.167374+00:00` (as-of
 `2026-12-24`). The snapshot was pinned at run start; a 379-file controller
 inventory hash was computed from those exact bytes:
 
 | Item | Observed value |
 |---|---|
-| Git HEAD | `93347de39f2779624e0264cce11cbde1d118eeed` |
-| Controller inventory (`controller/**/*.py`, 379 files) | `a28e885b0c1e5c8b5741d8c5cbed55c34920ee5ea7c15918b0138c0e73513d81` |
-| Default candidate A3 inventory | `a28e885b0c1e5c8b5741d8c5cbed55c34920ee5ea7c15918b0138c0e73513d81` |
-| Opt-in candidate A3 inventory | `a28e885b0c1e5c8b5741d8c5cbed55c34920ee5ea7c15918b0138c0e73513d81` |
+| Git HEAD | `da0813a58b5395b4e233fe102df41e673bcdfdaa` |
+| Controller inventory (`controller/**/*.py`, 379 files) | `456310251ba8b4f8dd8dc2987a2b60e7682207c7b75b57b1cfd51948e0b515dd` |
+| Default candidate A3 inventory | `456310251ba8b4f8dd8dc2987a2b60e7682207c7b75b57b1cfd51948e0b515dd` |
+| Opt-in candidate A3 inventory | `456310251ba8b4f8dd8dc2987a2b60e7682207c7b75b57b1cfd51948e0b515dd` |
 | Source `controller/api.py` | `685022d45ddd906bf6ce0a34bbbd29952be36fa712b1490cebf1aa7d629ca95c` |
 | Source `controller/graphql_api.py` | `5896d62158adfb1cc3a6df586dd25137bb242cc408c99212f87d73211144f78b` |
 | Source `controller/gql/subscriptions.py` | `3f64168abd66fcaa4cebc80b23dff9dc481ecc8471d52d03946518073d598e81` |
-| Source `controller/media_playback_config.py` | `3b56c4e1ca7fb99a0662abc666643618cb8471d83a5456d94cc74d6c7e9fb32d` |
+| Source `controller/media_playback_config.py` | `534f5fd9088e598029bb4b791226395a53de4e1dc7d35aac5b987056f92e1ef7` |
 | Source `controller/media_receiver_api.py` | `bd820bcafa035835a644bfc8a92734463869a11be1ac8aef8def0065c9d37197` |
 | Source `controller/media_receiver_owner.py` | `2ef3d940932696bed7d80b0725d03d2791e6ca695f0c68decfe6e42f1b59424d` |
 | Source `controller/media_playback.py` | `94f1793d6a6a645564597cf01cd697ec2bf28488b47d06fd7fc167d1cd77266c` |
-| Source `controller/media_playback_sqlite.py` | `3ae20fa001d203f0656ad12858b42fb823583da9e5f994e741c542fc7dfc7162` |
+| Source `controller/media_playback_sqlite.py` | `4d9fc012265bbeb9d63236e475978ea72c80edebae4cdf3f6aba0829305be7af` |
 | Source `controller/media_discovery_config.py` | `2ef1a39cb4642989736f568fb59b90b0b79a127c2a3c46843490b608116ff267` |
 | Source `controller/media_hls_jobs.py` | `333f87956349cf9303f8776e929298742a803bf37181751cccc8aefc95161be5` |
 | Source M0 `capture.py` | `474ef97b9b8b69b28692901d97f3a6ade5f573873583887fff474cfedb516458` |
@@ -70,11 +70,12 @@ inventory hash was computed from those exact bytes:
 | Existing repo `capabilities/media/SIGNOFF.md` | `e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980` |
 
 At the time this note was refreshed, the working-tree controller inventory was
-recomputed and matched the run snapshot exactly (`a28e885b...`, 379 files; 0
+recomputed and matched the run snapshot exactly (`45631025...`, 379 files; 0
 changed, added, or removed controller files). This snapshot includes the final
 GraphQL bridge edits in `controller/graphql_api.py` and
 `controller/gql/subscriptions.py`, plus the completed controller event pump
-wiring in `controller/api.py`. Any later controller or GraphQL-bridge edit
+wiring in `controller/api.py` and the media sidecar retry updates in
+`controller/media_playback_config.py` and `controller/media_playback_sqlite.py`. Any later controller or GraphQL-bridge edit
 changes the inventory hash; rerun into a fresh `mktemp` directory and refresh
 this note rather than reusing earlier output.
 
@@ -158,22 +159,22 @@ Candidate output hashes from this run:
 
 | Candidate output | Default | Opt-in |
 |---|---|---|
-| `docs/controller-migration/openapi-working-tree.json` | `6c690d8b830a30afa4b7b6f9f9a0b7944dd13ffa2af0ca8523ee6952209edc80` | `6978e81aa6ddc110ac8b0fa02a2a21b0e19a071d391fd67465e871259c1915ed` |
-| `docs/controller-migration/ownership-map.json` | `d85e53c09957fb735c6999e30009508475b7de0039edf83e211e3ef4ab8eea01` | `a403be5c97f5d19d7124eedd38e5194db2ae6b03428d5e38ce62277f33121d7a` |
-| `docs/controller-migration/ownership-map.md` | `c22fe458ccf88383952f13feef48e277eba4f679eae5a7bb2cd85b0b606fc603` | `28a548a338199dcd6f6ae94059b49680daf135d1debd6bf6b57208de350e1950` |
-| `docs/controller-migration/capability-map.json` | `5d9a08996780998c9fa170807ce654bddaac95ebaceca6a44074cc9077d86118` | `1acdb1e3a826d2060362103b7dadedb5eca8edc9fb87e3433e20036a7336bab0` |
-| `docs/controller-migration/capability-map.md` | `7aca59fa71f4e2388958f70ba3fd00c9d4a6afcee289ac3272125e7898edd396` | `49766f15b518327c4c9ade243e65150d71aae69d01f96c4cb7c5b08245bbcc3a` |
-| `docs/controller-migration/callback-graph.json` | `98a57e82522a51019145da835ce3a74b707cf4234036f68ed6fee28f28e1c97f` | `1019a0b9c17e3c8de83da7f98039bfb2537a752f89e5b839512cba70462965ec` |
+| `docs/controller-migration/openapi-working-tree.json` | `6c690d8b830a30afa4b7b6f9f9a0b7944dd13ffa2af0ca8523ee6952209edc80` | `547f4a6269ff6f0ff39f1eef94e4ee973384cb707a0e9ffaf04d855d990f8007` |
+| `docs/controller-migration/ownership-map.json` | `db4627dd9b262f8549a1950d66c7218baf5ee94b70f1f2703a63ed33e4a63047` | `dfe388fb4b36f607071790cab1e8d974e33725fb561dc4bb295e6d25675cb50a` |
+| `docs/controller-migration/ownership-map.md` | `c3f05787c92d8e05facf4a2ea84bf6afbf5d3c08fa608f19f2098df0a9cc7d0f` | `0b4f25853f2a85bb889a83c5ca52ea868ae576688a31dfef7b4b1b993532b2f9` |
+| `docs/controller-migration/capability-map.json` | `05e51b9043e8ea887d846302fe622998a88a720d486061d9fb09544b4eb7d6dd` | `7b3c948294fd2a89bef5b95c109f1adbbf4e47bbed7dd07408b3f3d3d23b77f3` |
+| `docs/controller-migration/capability-map.md` | `aa905995a7dfa2b0c7acc6f19459b9c62798ee32b824f78d4ff1b5c22d512f27` | `23ffe2469b616c29de8195173ab37c976a07395f6007a68f2ecdc6125a03f5a3` |
+| `docs/controller-migration/callback-graph.json` | `4cf10eda1c3c674808c005392a2a83dd13db6a8eb4c6c26ba6d9c307fa3bca06` | `18c57de500dc71f3aba74ea0af847a38ba21422f88ae97292b65db586007acc5` |
 | `docs/controller-migration/callback-graph.md` | `20843251463747fc794ab24ca81ff8d04ec7109eb99c4ee60aba9c7d262b56d2` | `20843251463747fc794ab24ca81ff8d04ec7109eb99c4ee60aba9c7d262b56d2` |
 | `capabilities/media/manifest.json` | `7bcbdcbcd7dc6c96bf34acae8aa8e54549bd9dfacefc909e1e905400fd9d987e` | `c9cb3b49d8bd82613fe5de99d5d09854fdb0d83d80e0055d85816a6abd26bffa` |
-| `capabilities/media/contract.md` | `386f19ed1d4ba4cc1b5c2a8b412f5bf6b6c085fc7800c1ff5f8e70caa6630678` | `95262c64258b3250a2019f1c2ee55f7713cde94294728f30e8545d073ee92869` |
-| `capabilities/media/contract.schema.json` | `2ccb2e198bb1dbe4fecfd300b1c262502904a0007a3e90633f215d9289090f67` | `f0d9c7e4fc46a38a7b7a6735cb25e85c21b120d70b704502cd7c4fafb8447a34` |
-| `capabilities/media/inventory.json` | `c51bb072bf5098dab365528acfe657b27514f78e311e3f65907c7b476796d825` | `55246249b0fcee98c9cf586b87a00329c685c2b17d824ac95ddb93f27dbdf7e6` |
-| `capabilities/media/fixtures/PROVENANCE.json` | `9a933b7507368f5789ac146ef21f55c526efde4d6bb62e0acba7e9511553ea8b` | `1c80787a1a3b3bd35e762d4561f1064fe78a9887efc030b76f9c4b33825e46c2` |
-| `capabilities/index.json` | `e19da329e0d60f55033c4d162aefd0a0983ce3e136846735b2ceb6f6395af568` | `33d8b9ca4b4063d1f9aa36641d159b86770c7986c591695dae79c4785401119b` |
-| `capabilities/core/core.json` | `7a86bc07addbd54ccbaf0fcd5e8dd95b67cc5b74a759dcf9057cd66119a151e4` | `7a86bc07addbd54ccbaf0fcd5e8dd95b67cc5b74a759dcf9057cd66119a151e4` |
-| `capabilities/core/contract.md` | `d9ab7e972982418bedf084a612bd19697a78e947285c6e90e083180d56a4e5c1` | `d9ab7e972982418bedf084a612bd19697a78e947285c6e90e083180d56a4e5c1` |
-| `capabilities/core/contract.schema.json` | `0da55a74a8a74e53d51a1f0e9f22900f5781084fb712c6bcae5f2c5cfc22669e` | `0da55a74a8a74e53d51a1f0e9f22900f5781084fb712c6bcae5f2c5cfc22669e` |
+| `capabilities/media/contract.md` | `e7b249ff8c6f082342550f406cb338f5fa7cb276a3de12897e7e99b9b03a3b1a` | `0be2c37cd096938121c500b1bfdd4a801c7a63d4fb0d4af8f66222bd5ea41195` |
+| `capabilities/media/contract.schema.json` | `14c92927ebf29e5abe76e8b300b61bcd8678ce3faff40c9d195f3af31da4c651` | `766907838b14aa0a15d0da1168ad568fdcd067d215c9fb53b43d5322b763e2d0` |
+| `capabilities/media/inventory.json` | `69fa32d3862c9af8678bcf01c325cd2f46ba83036c0c442b0041ed02bc3f7998` | `d8a759dd59cdcbfedb8245c800a3dd9973a93f1b098ca8671be9305108d9829b` |
+| `capabilities/media/fixtures/PROVENANCE.json` | `af2608ae77e88df5c7bce8db776c29425ab7a6ad67847c8a9a42a8e181fd28b3` | `18f94b913a653eccc708529ae0546be16e9fc35bdcd3cf26dd72ec89ef48e983` |
+| `capabilities/index.json` | `89879ac98705e706e7bf1b912c3f0a26049ec45c7390139da33c2910cb885c13` | `f43b97c50a5f9c94adb8ff9d21e8a4c890308333f5977a92442fd9b61b169610` |
+| `capabilities/core/core.json` | `2d63d3162f6c8db9d2e4250b40b7fa8ac723fa9042ff26c20ef72165744d1aa1` | `2d63d3162f6c8db9d2e4250b40b7fa8ac723fa9042ff26c20ef72165744d1aa1` |
+| `capabilities/core/contract.md` | `cf8823c77f4179e1a277869415cd9b44d638afbb326f269b6fc961c152cdaeb7` | `cf8823c77f4179e1a277869415cd9b44d638afbb326f269b6fc961c152cdaeb7` |
+| `capabilities/core/contract.schema.json` | `61493ad989bea957c042c0d4a7f270f375e4a06f7216d996c1e2eef6ff41b496` | `61493ad989bea957c042c0d4a7f270f375e4a06f7216d996c1e2eef6ff41b496` |
 
 ## M0 provenance and isolated recapture
 
@@ -186,8 +187,8 @@ isolated candidate copies:
 
 | Variant | Capture rc | `--check` rc | Verified | Final provenance SHA-256 | Inventory matches candidate A3 |
 |---|---|---|---|---|---|
-| `default` | `0` | `0` | `true` | `9a933b7507368f5789ac146ef21f55c526efde4d6bb62e0acba7e9511553ea8b` | `true` (`a28e885b...`) |
-| `opt-in` | `0` | `0` | `true` | `1c80787a1a3b3bd35e762d4561f1064fe78a9887efc030b76f9c4b33825e46c2` | `true` (`a28e885b...`) |
+| `default` | `0` | `0` | `true` | `af2608ae77e88df5c7bce8db776c29425ab7a6ad67847c8a9a42a8e181fd28b3` | `true` (`45631025...`) |
+| `opt-in` | `0` | `0` | `true` | `18f94b913a653eccc708529ae0546be16e9fc35bdcd3cf26dd72ec89ef48e983` | `true` (`45631025...`) |
 
 Both `--check` runs printed `M0 fixtures up to date`. Default and opt-in
 recapture differ as expected in `coverage.json` / `inventory.json` route
@@ -296,8 +297,8 @@ candidate ABI `1.6`; no generic ABI claim is made. Fresh blockers rows report
 `| ozma-media-probe | ... | yes |` in both variants, so
 `establishes_library_edge=true` and `blockers_report_generated=true`; fresh
 blockers SHA-256 values are
-`af195a2001615f672f26865e5d2e58c30b65e5d5da78ae8cf92f5a110a26b81c` (default)
-and `724f621e80585e9f4b10130a9c3257352c4e04040271c1a33479433412915835`
+`5c009efe78b14b8ecb62452be93faff9faae4c28b30afc6971fa18dedf5e57c5` (default)
+and `ac5ddfbd8cf9e656106c6ce6a5e4ffa479ecd30ccea0605f2895417a5ee0c38d`
 (opt-in), copied under `candidate/generic-all/` and
 `candidate/opt-in/generic-all/`. The temp working copy's original copied
 `BLOCKERS.md` was restored unchanged and tracked `capabilities/BLOCKERS.md`
