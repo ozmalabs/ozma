@@ -5,9 +5,10 @@ Bounded, temporary-state-only run of the existing C0 core replay harness
 against the integrated Rust core plus legacy capability, covering
 registration, heartbeat, focus, token rotation and restart. This note records
 the state-export fix, its focused tests, the rebuilt debug binaries, the
-rerun results and the exact remaining differences/gaps. No live provider,
+rerun results, the separate strict proxy-difference check and synthetic
+proxy scenario, and the exact remaining differences/gaps. No live provider,
 production state, baseline/acceptance edit, plan edit, sign-off or commit was
-made; no production code changed.
+made by this work; no production code changed.
 
 ## Changes made for the measurement gap
 
@@ -157,12 +158,104 @@ each node:
   FAIL pending an owner decision/expectation update. No unexplained non-proxy
   difference remains.
 
+## Separate strict proxy-difference check
+
+Added `ozma-controller/gate/int1/check_proxy_differences.py` (executable,
+stdlib only). It is deliberately separate from `judge.py`, baselines,
+acceptance files and production code:
+
+```sh
+cd /applications/data/projects/ozmadev/ozma-integration-20261218
+./ozma-controller/gate/int1/check_proxy_differences.py \
+  --gate /tmp/opencode/core-replay-targeted-20261224-r2
+# PASS: exact 13 proxy steps / 17 stream_url fields verified; 3 known D4 steps / 6 fields validated
+```
+
+It tracks the actual unique expected scenario/step and field sets verified
+(not hardcoded counts) and fails absent or duplicate expected steps/fields on
+either side (including duplicate step indices and duplicate JSON keys). Each
+candidate value must equal the exact per-node safe proxy
+`/api/v1/streams/<quote(node_id, safe='')>/hls/stream.m3u8` and pass the
+predicate: relative path only, no scheme/netloc/direct origin, no
+query/fragment, no traversal `..`, backslash or double slash, exact encoded
+node segment matching the node identity at that field path. Each baseline
+value must be the matching direct node HLS origin. Every expected step is also
+compared in full after removing only those exact `stream_url` paths, so no
+status/events/state/body drift is allowed there.
+
+Outside the 13 expected steps, arbitrary `stream_url` drift is rejected even
+when the step has unrelated changes. Only the exact enumerated known D4
+persisted-node changes are allowed, by scenario/step/path with node identity
+and value validation: `11-restart-recovery` steps 13 and 30 (`/nodes/0` and
+`/nodes/2` exact proxy URLs), and step 14 status node keys for `hw-1` and
+`desk-1` (exact direct node origins); any extra, missing or unsafe URL there
+fails.
+
+New `ozma-controller/gate/int1/test_check_proxy_differences.py` has 18
+positive/negative tests (exact positive fixture; rejection of direct origin,
+traversal, wrong node, query, extra path, missing expected change, extra
+proxy-only drift, arbitrary URL drift alongside unrelated changes, absent
+expected step on both sides, duplicate expected step, duplicate expected JSON
+field, missing expected field on both sides, unrelated change in a target
+step, wrong node identity, unsafe/extra/missing known D4 drift, and URL
+quoting predicate). Combined with the 7 export tests:
+
+```sh
+/applications/data/projects/ozma/.venv/bin/python -m unittest -q \
+  ozma-controller/gate/int1/test_export_state.py \
+  ozma-controller/gate/int1/test_check_proxy_differences.py
+# Ran 26 tests in 1.144s - OK
+```
+
+## Separate synthetic scenario proving intentional behavior
+
+Added `ozma-controller/gate/int1/proxy-stream-url-scenario.json` and
+executable `ozma-controller/gate/int1/proxy_stream_url_scenario.py`. It runs
+the synthetic scenario against the actual Python controller API in direct
+mode and capability mode (`state.core_node_http` set, exercising
+`_core_proxy_stream_url`), and against the actual integrated Rust gateway
+(`target/debug/ozma-controller` plus legacy capability) in an isolated
+temporary state directory on loopback:
+
+Required environment: `OZMA_GATE_SDK` must point at the `ozma_capability`
+source directory when the standard path
+`REPO.parent/sdk-b2/python/ozma-capability/src` is absent (this checkout
+needs it); optionally `OZMA_GATE_EDGE` / `OZMA_GATE_TOOL` override the default
+`target/debug/ozma-controller` / `target/debug/ozma-controller-auth`
+binaries. A missing Rust binary fails unless `--python-only` is passed
+explicitly. The local gateway/tool receive only a minimal whitelisted
+environment (no inherited secrets), and archive extraction uses
+`filter="data"` where supported.
+
+```sh
+OZMA_GATE_SDK=/applications/data/projects/ozma-wt/sdk-b2/python/ozma-capability/src \
+/applications/data/projects/ozma/.venv/bin/python \
+  ozma-controller/gate/int1/proxy_stream_url_scenario.py
+# PASS: synthetic proxy stream_url scenario (python-direct, python-capability, rust-gateway)
+```
+
+The scenario registers one proxyable HLS node (`stream_path=/stream/stream.m3u8`,
+`api_port == stream_port`) plus port-mismatch and path-mismatch nodes, then
+checks node list and detail responses. Python direct baseline exposes the
+direct node origin; Python capability mode and the Rust gateway expose the
+exact safe proxy URL for the proxyable node and omit `stream_url` for the
+non-proxyable nodes, with no direct origin in node list/get responses.
+Registration responses remain unchanged baseline behavior (not a proxy
+differential field). Missing Rust binary fails with a clear error unless
+`--python-only` explicitly skips it (verified both paths). This provides the
+separate scenario step evidence for the intentional behavior required by the
+migration plan without modifying the saved baselines, judge, acceptance files
+or production code.
+
 ## Gaps and limits
 
-1. **Proxy URL acceptance gap remains open.** All 13 unexplained differences
-   are the classified exact safe proxy values above; they were not suppressed
-   and baselines/acceptance were not edited. The existing judge verdict is
-   therefore FAIL.
+1. **Proxy URL acceptance gap remains open in the saved judge.** All 13
+   unexplained judge differences are now verified by the separate strict
+   check and synthetic Python/Rust scenario as the exact safe proxy values
+   above; they were not suppressed and baselines/acceptance/judge/production
+   were not edited. The saved `judge.py` verdict is therefore still FAIL
+   pending an owner acceptance/expectation decision, and G-core remains open
+   and not passed.
 2. **Replay provenance is still stale** relative to the saved
    `baseline/provenance.json`: the baseline records 369 controller files and
    inventory `5b504329d0912e4873310925a8513af1de88dab55656b89b7a00d068fad3839e`;

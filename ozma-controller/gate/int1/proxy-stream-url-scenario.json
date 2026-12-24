@@ -1,0 +1,76 @@
+{
+  "name": "proxy-stream-url-synthetic",
+  "profile": "open",
+  "description": "Separate synthetic scenario for the intentional client-safe proxy stream_url behavior: a proxyable HLS node (stream_path=/stream/stream.m3u8 and api_port==stream_port) gets the exact safe controller proxy URL in capability/gateway mode and the direct node origin in the Python-only legacy baseline; port-mismatch and path-mismatch nodes get no stream_url in capability/gateway mode.",
+  "steps": [
+    {
+      "name": "register proxyable HLS synthetic node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "id": "hls-proxy-synthetic._ozma._udp.local.",
+        "host": "192.0.2.51",
+        "stream_port": "7382",
+        "stream_path": "/stream/stream.m3u8",
+        "api_port": "7382",
+        "api_token": null
+      }
+    },
+    {
+      "name": "register port-mismatch synthetic node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "id": "port-mismatch-synthetic._ozma._udp.local.",
+        "host": "192.0.2.52",
+        "stream_port": "7381",
+        "stream_path": "/stream/stream.m3u8",
+        "api_port": "7382",
+        "api_token": null
+      }
+    },
+    {
+      "name": "register path-mismatch synthetic node",
+      "do": "http",
+      "method": "POST",
+      "path": "/api/v1/nodes/register",
+      "body_ref": "hardware",
+      "body_patch": {
+        "id": "path-mismatch-synthetic._ozma._udp.local.",
+        "host": "192.0.2.53",
+        "stream_port": "7382",
+        "stream_path": "/private/stream.m3u8",
+        "api_port": "7382",
+        "api_token": null
+      }
+    },
+    {
+      "name": "list synthetic nodes",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes"
+    },
+    {
+      "name": "get proxyable HLS synthetic node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/hls-proxy-synthetic._ozma._udp.local."
+    },
+    {
+      "name": "get port-mismatch synthetic node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/port-mismatch-synthetic._ozma._udp.local."
+    },
+    {
+      "name": "get path-mismatch synthetic node",
+      "do": "http",
+      "method": "GET",
+      "path": "/api/v1/nodes/path-mismatch-synthetic._ozma._udp.local."
+    }
+  ]
+}
