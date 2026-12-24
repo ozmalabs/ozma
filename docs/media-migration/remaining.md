@@ -109,9 +109,10 @@ flowchart LR
    The recovered package passes authenticated loopback delivery, viewer
    isolation and mid-segment revocation checks. A fresh process recovers after
    queue-owner loss using independent supervisor authorization. English and
-   French [subtitle bundles](hls-subtitles.md) pass authenticated HTTP checks.
-   The Unix worker verifies compatibility and HLS resources read-only. It
-   still needs their mutation and delivery operations, full offer
+   French [subtitle bundles](hls-subtitles.md) pass authenticated HTTP discovery
+   and Chromium cue checks. The Unix worker serves bounded HLS assets across
+   retirement and verifies the compatibility store read-only. It still needs
+   compatibility delivery, mutations, large HLS streaming, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

@@ -2,7 +2,7 @@
 #![cfg(unix)]
 
 use ozma_media_parity::hls_jobs::{
-    subtitles::{Error, Fixture, MAX_BUNDLE},
+    subtitles::{captioned_master, Error, Fixture, MAX_BUNDLE},
     Grant,
 };
 use std::{
@@ -16,6 +16,47 @@ fn clean(fixture: &Fixture) {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(files, ["source.mkv"]);
+}
+
+#[tokio::test]
+async fn master_binds_both_renditions_to_the_same_grant() {
+    let (fixture, _) = Fixture::synthetic().await.unwrap();
+    let grant = Grant::issue();
+    let mut captions = Vec::new();
+    for language in ["fra", "eng"] {
+        captions.push(
+            fixture
+                .prepare(&grant, None, Some(language), MAX_BUNDLE)
+                .await
+                .unwrap()
+                .publish()
+                .unwrap(),
+        );
+    }
+    let raw = b"#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS=\"avc1.64001f,mp4a.40.2\"\n720p/index.m3u8\n";
+    let master = String::from_utf8(captioned_master(raw, &captions, &grant).unwrap()).unwrap();
+    assert_eq!(
+        master
+            .matches("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\"")
+            .count(),
+        2
+    );
+    assert_eq!(master.matches("DEFAULT=YES").count(), 1);
+    assert!(master.contains("NAME=\"English\",LANGUAGE=\"en\",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI=\"subtitles/eng/index.m3u8\""));
+    assert!(master.contains("NAME=\"French\",LANGUAGE=\"fr\",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,URI=\"subtitles/fra/index.m3u8\""));
+    assert!(
+        master.ends_with("CODECS=\"avc1.64001f,mp4a.40.2\",SUBTITLES=\"subs\"\n720p/index.m3u8\n")
+    );
+    assert!(captioned_master(master.as_bytes(), &captions, &grant).is_err());
+    assert!(captioned_master(raw, &captions[..1], &grant).is_err());
+    let unsafe_uri = std::str::from_utf8(raw).unwrap().replace("720p/", "../");
+    assert!(captioned_master(unsafe_uri.as_bytes(), &captions, &grant).is_err());
+    assert_eq!(
+        captioned_master(raw, &captions, &Grant::issue()),
+        Err(Error::Denied)
+    );
+    grant.revoke();
+    assert_eq!(captioned_master(raw, &captions, &grant), Err(Error::Denied));
 }
 
 #[tokio::test]

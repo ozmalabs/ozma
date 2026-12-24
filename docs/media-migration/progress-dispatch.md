@@ -1,4 +1,4 @@
-# Authenticated progress and playback POST dispatch
+# Authenticated progress, playback and HLS dispatch
 
 Run from `ozma-media-parity` on Linux with the controller Python environment
 and FFmpeg with `libx264` on `PATH`:
@@ -97,13 +97,38 @@ time: failed retirement retains all four reservations, and neither a partial
 snapshot nor a missing marker restores any reservation. With no writer running,
 restoring the original evidence permits complete readmission and retirement.
 
-These resources are read-only checks in the worker. The probe does not issue
-Jellyfin credentials, mutate compatibility sessions, transcode on request,
-publish or delete packages, or serve HLS assets. The package is synthetic;
-the check does not establish source provenance or detect same-size content
-changes. Playback operations verify the grants before entering the registry;
+The worker has read-only access in these checks. It does not issue Jellyfin
+credentials, mutate compatibility sessions, transcode on request, or publish
+or delete packages. Playback operations verify the grants before entering the registry;
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
+
+## Authenticated HLS delivery
+
+`leased_hls_delivery_across_retirement` copies the media manifest's read-scoped
+`GET /api/v1/media/hls/{session_id}/{asset_path:path}` route into the signed
+Unix probe. The TCP client compares the master playlist, 240p variant playlist
+and MPEG-TS segment byte for byte with the leased package. It also checks MIME
+type, content length, `Cache-Control: private, no-store` and `nosniff`.
+
+The edge rejects anonymous and write-only requests. The worker requires the
+bound viewer's JWT identity and checks the ready session, expiry, package path,
+original offer payload, catalog revision and exact playback grant. It walks
+the three allowed asset paths from the verified `hls-packages` grant using
+directory descriptors and `O_NOFOLLOW`. Each response must match the SHA-256
+digest recorded during private fixture setup. The worker checks authorization
+and storage evidence again after reading, before releasing any bytes.
+
+The retired generation returns 503. The replacement serves the same package
+with the original viewer JWT. Restoring the previous HLS epoch causes 503;
+revoking the grant causes 404 on all three assets. The test also denies a
+different viewer, an expired session, unexpected paths and a same-length
+segment substitution. Repairing the fixture restores delivery.
+
+This test buffers one asset at a time, capped at 32 KiB. It does not cover
+large or multi-block streaming, revocation after response transmission starts,
+range requests, arbitrary packages or source provenance. The compatibility
+stream routes and production registration are unchanged.
 
 ## Playback owner sessions across the same handoff
 

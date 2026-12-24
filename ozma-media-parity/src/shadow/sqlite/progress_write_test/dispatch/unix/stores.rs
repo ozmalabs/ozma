@@ -5,7 +5,8 @@ use ozma_capability::leases::{Holder, EPOCH_FILE, MARKER_FILE};
 use rusqlite::{Connection, OpenFlags};
 use std::os::unix::fs::MetadataExt;
 
-const SESSION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+pub(super) const SESSION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+pub(super) const ASSETS: [&str; 3] = ["master.m3u8", "240p/index.m3u8", "240p/segment_00000.ts"];
 
 pub(super) fn seed(root: &Path) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -33,7 +34,7 @@ fn private(path: &Path, directory: bool) -> bool {
     })
 }
 
-fn read(path: &Path) -> rusqlite::Result<Connection> {
+pub(super) fn read(path: &Path) -> rusqlite::Result<Connection> {
     Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -60,7 +61,7 @@ pub(super) fn valid(root: &Path) -> bool {
         return false;
     }
     let mut size = 0;
-    for asset in ["master.m3u8", "240p/index.m3u8", "240p/segment_00000.ts"] {
+    for asset in ASSETS {
         let path = package.join(asset);
         if !private(&path, false) {
             return false;

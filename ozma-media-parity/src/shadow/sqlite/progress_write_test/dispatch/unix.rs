@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Real Unix transport, private storage grants and a lost POST response.
+mod hls;
 mod playback;
 mod stores;
 use super::*;
@@ -53,22 +54,35 @@ async fn send(router: &Loopback, token: Option<&str>, raw: &str) -> (u16, Value)
 }
 
 async fn send_to(router: &Loopback, path: &str, token: Option<&str>, raw: &str) -> (u16, Value) {
+    let (status, headers, body) = exchange(router, path, token, raw).await;
+    if path != PATH && status == 200 {
+        assert!(headers
+            .lines()
+            .any(|h| h.eq_ignore_ascii_case("cache-control: no-store")));
+    }
+    (status, serde_json::from_slice(&body).unwrap())
+}
+
+async fn exchange(
+    router: &Loopback,
+    path: &str,
+    token: Option<&str>,
+    raw: &str,
+) -> (u16, String, Vec<u8>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     timeout(LIMIT, async {
         let mut socket = tokio::net::TcpStream::connect(router.addr).await.unwrap();
         let auth = token.map(|s| format!("Authorization: Bearer {s}\r\n")).unwrap_or_default();
-        let method = if path.split('?').next() == Some(READ) { "GET" } else { "POST" };
+        let method = if path.split('?').next() == Some(READ) || path.starts_with(HLS) { "GET" } else { "POST" };
         let request = format!("{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Ozma-Legacy-Credential-Authorization: Bearer forged-carrier\r\n{auth}Content-Length: {}\r\n\r\n{raw}",router.addr,raw.len());
         socket.write_all(request.as_bytes()).await.unwrap();
         let mut bytes = Vec::new();
         socket.take(65537).read_to_end(&mut bytes).await.unwrap();
         assert!(bytes.len() <= 65536);
-        let (headers, body) = std::str::from_utf8(&bytes).unwrap().split_once("\r\n\r\n").unwrap();
+        let end = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let headers = std::str::from_utf8(&bytes[..end]).unwrap();
         let status = headers.split_whitespace().nth(1).unwrap().parse::<u16>().unwrap();
-        if path != PATH && status == 200 {
-            assert!(headers.lines().any(|h| h.eq_ignore_ascii_case("cache-control: no-store")));
-        }
-        (status, serde_json::from_str(body).unwrap())
+        (status, headers.to_owned(), bytes[end+4..].to_vec())
     }).await.unwrap()
 }
 
@@ -168,6 +182,9 @@ impl Capability for Writer {
                 503,
                 &json!({"detail":"storage unavailable"}),
             ));
+        }
+        if request.route == HLS_ROUTE {
+            return Ok(hls::dispatch(self, request, &cx));
         }
         if request.route != ROUTE {
             return Ok(playback::dispatch(self, request, &cx).await);

@@ -345,6 +345,68 @@ pub struct Bundle {
     hash: [u8; 32],
 }
 
+/// Project the fixed single-variant FFmpeg master without changing the sealed
+/// package. Only known renditions and session-relative locations are emitted.
+pub fn captioned_master(raw: &[u8], captions: &[Bundle], grant: &Grant) -> Result<Vec<u8>> {
+    if !grant.active() {
+        return Err(Error::Denied);
+    }
+    if raw.len() > MAX_BUNDLE {
+        return Err(Error::TooLarge);
+    }
+    let text = std::str::from_utf8(raw).map_err(|_| Error::Invalid)?;
+    let mut lines = text.lines().filter(|line| !line.is_empty());
+    if lines.next() != Some("#EXTM3U") {
+        return Err(Error::Invalid);
+    }
+    let version = lines
+        .next()
+        .filter(|line| matches!(*line, "#EXT-X-VERSION:3" | "#EXT-X-VERSION:6"))
+        .ok_or(Error::Invalid)?;
+    let variant = lines
+        .next()
+        .filter(|line| {
+            line.starts_with("#EXT-X-STREAM-INF:BANDWIDTH=")
+                && !line.contains("SUBTITLES=")
+                && !line.contains("URI=")
+                && !line.contains(char::is_control)
+        })
+        .ok_or(Error::Invalid)?;
+    if lines.next() != Some("720p/index.m3u8") || lines.next().is_some() || captions.len() != 2 {
+        return Err(Error::Invalid);
+    }
+    let mut master = format!("#EXTM3U\n{version}\n");
+    for (tag, language, name, default) in [
+        ("eng", "en", "English", "YES"),
+        ("fra", "fr", "French", "NO"),
+    ] {
+        let bundle = captions
+            .iter()
+            .find(|b| b.track.language == tag)
+            .ok_or(Error::Missing)?;
+        if bundle.grant.id != grant.id || bundle.grant.revision != grant.revision {
+            return Err(Error::Denied);
+        }
+        bundle.read("index.m3u8")?;
+        bundle.read("captions.vtt")?;
+        master.push_str(&format!(
+            concat!(
+                "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"{}\",LANGUAGE=\"{}\",",
+                "DEFAULT={},AUTOSELECT=YES,FORCED=NO,URI=\"subtitles/{}/index.m3u8\"\n"
+            ),
+            name, language, default, tag
+        ));
+    }
+    master.push_str(&format!("{variant},SUBTITLES=\"subs\"\n720p/index.m3u8\n"));
+    if master.len() > MAX_BUNDLE {
+        return Err(Error::TooLarge);
+    }
+    if !grant.active() {
+        return Err(Error::Denied);
+    }
+    Ok(master.into_bytes())
+}
+
 impl Bundle {
     pub fn read(&self, name: &str) -> Result<Vec<u8>> {
         if !self.grant.active() {

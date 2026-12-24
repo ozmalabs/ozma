@@ -46,6 +46,8 @@ const ROUTE: &str = "media.progress.write";
 const OPEN: &str = "/api/v1/media/playback/open";
 const EVENT: &str = "/api/v1/media/playback/event";
 const READ: &str = "/api/v1/media/playback";
+const HLS: &str = "/api/v1/media/hls/";
+const HLS_ROUTE: &str = "media.hls.session_id.asset_path.read";
 
 struct Progress {
     db: Arc<Scratch>,
@@ -69,7 +71,7 @@ impl Capability for Progress {
 fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
     assert_eq!(
         request.method,
-        if request.path == READ {
+        if request.path == READ || request.route == HLS_ROUTE {
             Method::Get
         } else {
             Method::Post
@@ -141,6 +143,15 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
     assert_eq!(route["scope"], "write");
     let mut routes = vec![route.clone()];
     if process {
+        let hls = media["manifest"]["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == HLS_ROUTE)
+            .unwrap();
+        assert_eq!(hls["methods"], json!(["GET"]));
+        assert_eq!(hls["scope"], "read");
+        routes.push(hls.clone());
         routes.push(json!({"id":"media.playback.read","path":READ,"methods":["GET"],"scope":"read","kind":"http"}));
         for (id, path) in [
             ("media.playback.open", OPEN),

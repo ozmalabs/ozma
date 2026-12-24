@@ -75,10 +75,10 @@ fn authentication(root: &Path) -> CoreAuth {
     )
 }
 
-use ozma_media_parity::hls_jobs::subtitles::{Bundle, Fixture, MAX_BUNDLE};
+use ozma_media_parity::hls_jobs::subtitles::{captioned_master, Bundle, Fixture, MAX_BUNDLE};
 
 struct Worker {
-    captions: Vec<Bundle>,
+    captions: Arc<Vec<Bundle>>,
     queue: Arc<Queue>,
     grant: Grant,
     session: String,
@@ -151,6 +151,7 @@ impl Capability for Worker {
             return Ok(denied(404, GRANT));
         };
         let package = package.to_owned();
+        let captions = self.captions.clone();
         let asset = asset.to_owned();
         let queue = self.queue.clone();
         let grant = self.grant.clone();
@@ -160,7 +161,19 @@ impl Capability for Worker {
             let current = || queue.published(&grant).is_ok();
             let root = queue.directory();
             if !asset.ends_with(".ts") {
-                let reply = match read_package(root, &package, &asset, current, |_| {}) {
+                let file = if asset == "raw-master.m3u8" {
+                    "master.m3u8"
+                } else {
+                    &asset
+                };
+                let bytes = read_package(root, &package, file, current, |_| {}).and_then(|raw| {
+                    if asset == "master.m3u8" {
+                        captioned_master(&raw, &captions, &grant).map_err(|_| ASSET)
+                    } else {
+                        Ok(raw)
+                    }
+                });
+                let reply = match bytes {
                     Ok(bytes) => {
                         let mut response = success(PLAYLIST, bytes.len());
                         response.body = ResponseBody::Full(bytes.into());
@@ -286,9 +299,121 @@ async fn get(addr: SocketAddr, path: &str, token: Option<&str>, status: u16) -> 
     }
 }
 
+// Parse just the quoted attributes in the fixed subtitle rendition profile.
+fn attribute<'a>(line: &'a str, key: &str) -> &'a str {
+    let prefix = format!("{key}=\"");
+    let mut values = line
+        .split(',')
+        .filter_map(|field| field.strip_prefix(&prefix)?.strip_suffix('"'));
+    let value = values.next().unwrap();
+    assert!(values.next().is_none());
+    value
+}
+
+async fn player(root: &Path, input: &str, subtitles: bool) -> Vec<u8> {
+    let mut command = tokio::process::Command::new("ffmpeg");
+    command
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .current_dir(root)
+        .kill_on_drop(true)
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-protocol_whitelist",
+            "file",
+            "-allowed_extensions",
+            "m3u8,ts,vtt",
+            "-i",
+            input,
+        ]);
+    if subtitles {
+        command.args(["-map", "0:s:0", "-c:s", "webvtt", "-f", "webvtt", "pipe:1"]);
+    } else {
+        command.args(["-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"]);
+    }
+    let result = timeout(WAIT, command.output()).await.unwrap().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    result.stdout
+}
+
+async fn discover(addr: SocketAddr, base: &str, viewer: &str, other: &str, root: &Path) {
+    let response = get(addr, &format!("{base}master.m3u8"), Some(viewer), 200).await;
+    response.header("content-type", PLAYLIST);
+    response.header("cache-control", CACHE);
+    response.header("x-content-type-options", "nosniff");
+    let master = String::from_utf8(response.body().await).unwrap();
+    assert!(master.starts_with("#EXTM3U\n"));
+    assert!(!master.contains(viewer));
+    let variant = master
+        .lines()
+        .find(|l| l.starts_with("#EXT-X-STREAM-INF:"))
+        .unwrap();
+    let group = attribute(variant, "SUBTITLES");
+    let tracks: Vec<_> = master
+        .lines()
+        .filter(|l| {
+            l.starts_with("#EXT-X-MEDIA:TYPE=SUBTITLES,") && attribute(l, "GROUP-ID") == group
+        })
+        .collect();
+    assert_eq!(tracks.len(), 2);
+    fs::write(root.join("master.m3u8"), &master).unwrap();
+    for (language, name, first, last) in [
+        ("fr", "French", "Bonjour", "Café à Paris"),
+        ("en", "English", "Good morning", "Line one\nLine two"),
+    ] {
+        let track = tracks
+            .iter()
+            .find(|l| attribute(l, "LANGUAGE") == language)
+            .unwrap();
+        assert_eq!(attribute(track, "NAME"), name);
+        let uri = attribute(track, "URI");
+        assert!(matches!(
+            uri,
+            "subtitles/eng/index.m3u8" | "subtitles/fra/index.m3u8"
+        ));
+        let path = format!("{base}{uri}");
+        let playlist = get(addr, &path, Some(viewer), 200).await;
+        playlist.header("content-type", PLAYLIST);
+        playlist.header("cache-control", CACHE);
+        playlist.header("x-content-type-options", "nosniff");
+        let bytes = playlist.body().await;
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let segments: Vec<_> = text
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .collect();
+        assert_eq!(segments, ["captions.vtt"]);
+        let dir = uri.rsplit_once('/').unwrap().0;
+        fs::create_dir_all(root.join(dir)).unwrap();
+        fs::write(root.join(uri), &bytes).unwrap();
+        let segment = format!("{base}{dir}/{}", segments[0]);
+        for url in [&path, &segment] {
+            get(addr, url, None, 401).await;
+            get(addr, url, Some(other), 403).await;
+        }
+        let response = get(addr, &segment, Some(viewer), 200).await;
+        response.header("content-type", "text/vtt; charset=utf-8");
+        response.header("cache-control", CACHE);
+        response.header("x-content-type-options", "nosniff");
+        let vtt = response.body().await;
+        let cues = std::str::from_utf8(&vtt).unwrap();
+        assert!(cues.contains(first) && cues.contains(last));
+        fs::write(root.join(dir).join(segments[0]), &vtt).unwrap();
+        assert_eq!(player(root, uri, true).await, vtt);
+    }
+}
+
 async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &Path) {
     let base = format!("/api/v1/media/hls/{}/", worker.session);
     let master = format!("{base}master.m3u8");
+    let raw_master = format!("{base}raw-master.m3u8");
     let segment = format!("{base}720p/segment_00000.ts");
     let viewer = auth.issue(VIEWER, &[Scope::Read]);
     let other = auth.issue(OTHER, &[Scope::Read]);
@@ -303,7 +428,7 @@ async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &
     get(addr, &master, Some(&no_scope), 403).await;
     assert_eq!(worker.calls.load(Ordering::SeqCst), 0);
     let variant = format!("{base}720p/index.m3u8");
-    for path in [&master, &variant, &segment] {
+    for path in [&master, &raw_master, &variant, &segment] {
         let denial = get(addr, path, Some(&other), 403).await;
         denial.header("cache-control", CACHE);
         assert_eq!(
@@ -311,22 +436,10 @@ async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &
             json!({"detail":"HLS session is not bound to this authenticated user"})
         );
     }
-    assert_eq!(worker.calls.load(Ordering::SeqCst), 3);
-    for bundle in &worker.captions {
-        for (name, mime) in [
-            ("index.m3u8", PLAYLIST),
-            ("captions.vtt", "text/vtt; charset=utf-8"),
-        ] {
-            let path = format!("{base}subtitles/{}/{name}", bundle.track.language);
-            get(addr, &path, None, 401).await;
-            get(addr, &path, Some(&other), 403).await;
-            let response = get(addr, &path, Some(&viewer), 200).await;
-            response.header("content-type", mime);
-            response.header("cache-control", CACHE);
-            response.header("x-content-type-options", "nosniff");
-            assert_eq!(response.body().await, bundle.read(name).unwrap());
-        }
-    }
+    assert_eq!(worker.calls.load(Ordering::SeqCst), 4);
+    let playback = worker.queue.directory().join("playback");
+    fs::create_dir_all(playback.join("720p")).unwrap();
+    discover(addr, &base, &viewer, &other, &playback).await;
     for path in [
         format!("{base}private.txt"),
         format!("{base}subtitles/jpn/captions.vtt"),
@@ -345,7 +458,12 @@ async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &
         "720p/segment_00001.ts",
     ] {
         let expected = fs::read(package.join(asset)).unwrap();
-        let reply = get(addr, &format!("{base}{asset}"), Some(&viewer), 200).await;
+        let raw = if asset == "master.m3u8" {
+            "raw-master.m3u8"
+        } else {
+            asset
+        };
+        let reply = get(addr, &format!("{base}{raw}"), Some(&viewer), 200).await;
         reply.header("cache-control", CACHE);
         reply.header(
             "content-type",
@@ -357,8 +475,27 @@ async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &
         );
         reply.header("content-length", &expected.len().to_string());
         reply.header("x-content-type-options", "nosniff");
-        assert!(reply.body().await == expected, "body mismatch: {asset}");
+        let actual = reply.body().await;
+        assert!(actual == expected, "body mismatch: {asset}");
+        fs::write(playback.join(raw), actual).unwrap();
     }
+    player(&playback, "master.m3u8", false).await;
+    if std::env::var_os("OZMA_TEST_CHROMIUM_CAPTIONS").is_some() {
+        let script =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/check_browser_captions.py");
+        let mut child = tokio::process::Command::new("/usr/bin/python3");
+        child
+            .args(["-EPB"])
+            .arg(script)
+            .current_dir(&playback)
+            .kill_on_drop(true);
+        assert!(timeout(Duration::from_secs(25), child.status())
+            .await
+            .unwrap()
+            .unwrap()
+            .success());
+    }
+    fs::remove_dir_all(playback).unwrap();
     let (resume, gate) = mpsc::channel();
     *worker.pause.lock().unwrap() = Some(gate);
     let mut response = get(addr, &segment, Some(&viewer), 200).await;
@@ -381,7 +518,7 @@ async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &
         err.kind(),
         std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
     ));
-    for path in [&master, &variant, &segment] {
+    for path in [&master, &raw_master, &variant, &segment] {
         let denial = get(addr, path, Some(&viewer), 404).await;
         denial.header("cache-control", CACHE);
         assert_eq!(
@@ -418,7 +555,7 @@ async fn recovered_hls_over_authenticated_host() {
         );
     }
     let worker = Arc::new(Worker {
-        captions,
+        captions: Arc::new(captions),
         queue: Arc::new(queue),
         grant,
         session: package.file_name().unwrap().to_str().unwrap().to_owned(),

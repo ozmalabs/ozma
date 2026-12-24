@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 """Populate only the test's newly created, private four-store workspace."""
+import hashlib
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -32,6 +34,10 @@ subprocess.run([
 (package / 'master.m3u8').write_text('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000\n240p/index.m3u8\n')
 size = sum(p.stat().st_size for p in package.rglob('*') if p.is_file())
 assert len(inspect_published_hls_vod(package, expected_total_bytes=size)) == 1
+(root / 'private/hls-digests.json').write_text(json.dumps({
+    p.relative_to(package).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+    for p in package.rglob('*') if p.is_file()
+}))
 with sqlite3.connect('file:index/native.sqlite?mode=rw', uri=True) as db:
     updated = db.execute("UPDATE media_hls_sessions SET package_root=?,total_bytes=?,reserved_bytes=? "
                          "WHERE session_id=? AND state='ready'", (str(package), size, size, session))
