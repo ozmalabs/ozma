@@ -63,6 +63,7 @@ from controller.transport import IdentityKeyPair  # noqa: E402
 SCOPE = "viewer:fixture-user-1"
 USER_ID = "fixture-user-1"
 OTHER_USER_ID = "fixture-user-2"
+OTHER_SCOPE = f"viewer:{OTHER_USER_ID}"
 OWNER_ID = "owner:fixture-living-room"
 ENCODER_ID = "encoder:fixture-h264"
 DESTINATION_ID = "destination:fixture-hdmi"
@@ -72,9 +73,15 @@ TOKEN_NEVER_EMIT = "lease_token"
 SCHEMA = "org.ozma.media.shadow-read-observations/1"
 REFERENCE_READ_SCHEMA = "org.ozma.media.shadow-reference-read/1"
 REFERENCE_READ_SCENARIO = "active-continue-watching-and-playback"
+PROGRESS_SCENARIO = "provider-progress-and-viewer-scope"
+REFERENCE_READ_SCENARIOS = frozenset({
+    REFERENCE_READ_SCENARIO,
+    PROGRESS_SCENARIO,
+})
 REFERENCE_READ_PATHS = frozenset({
     "/api/v1/media/continue-watching",
     "/api/v1/media/playback",
+    "/api/v1/media/progress",
 })
 PROVENANCE_SOURCES = (
     "controller/api.py",
@@ -105,17 +112,32 @@ def _fingerprint(payload: object) -> str:
     return hashlib.sha256(_canonical_bytes(payload)).hexdigest()
 
 
-def _item(item_id: str, title: str, tmdb: str, revision: str = "r1") -> ProviderMediaItem:
+def _item(
+    item_id: str,
+    title: str,
+    tmdb: str,
+    revision: str = "r1",
+    *,
+    scope: str = SCOPE,
+    user_data: dict | None = None,
+    runtime_ticks: int | None = None,
+    observed_at: str = "2026-12-20T00:00:00+00:00",
+) -> ProviderMediaItem:
+    raw_reference: dict = {"Id": item_id}
+    if user_data is not None:
+        raw_reference["UserData"] = dict(user_data)
+    if runtime_ticks is not None:
+        raw_reference["RunTimeTicks"] = runtime_ticks
     return ProviderMediaItem(
         provider=PROVIDER,
         provider_item_id=item_id,
-        principal_scope=SCOPE,
+        principal_scope=scope,
         title=title,
         media_type="movie",
         source_revision=revision,
         provider_ids={"tmdb": tmdb},
-        raw_reference={"Id": item_id},
-        observed_at="2026-12-20T00:00:00+00:00",
+        raw_reference=raw_reference,
+        observed_at=observed_at,
     )
 
 
@@ -293,9 +315,12 @@ def collect_snapshot(
             provider_ids_json,
             source_revision,
             freshness,
+            observed_at,
+            raw_reference_json,
         ) in db.execute(
             "SELECT provider,principal_scope,provider_item_id,title,media_type,"
-            "provider_ids,source_revision,freshness FROM provider_media_items "
+            "provider_ids,source_revision,freshness,observed_at,raw_reference "
+            "FROM provider_media_items "
             "WHERE principal_scope=? ORDER BY provider,provider_item_id",
             (scope,),
         ):
@@ -305,6 +330,26 @@ def collect_snapshot(
             )
             if identity is None:
                 continue
+            provider_user_data = None
+            provider_runtime_ticks = None
+            raw_reference = json.loads(raw_reference_json) if raw_reference_json else None
+            if isinstance(raw_reference, dict):
+                user_data = raw_reference.get("UserData")
+                if (
+                    isinstance(user_data, dict)
+                    and isinstance(user_data.get("Played"), bool)
+                ):
+                    position_ticks = user_data.get("PlaybackPositionTicks")
+                    if isinstance(position_ticks, bool) or not isinstance(position_ticks, int):
+                        position_ticks = None
+                    provider_user_data = {
+                        "played": user_data["Played"],
+                        "position_ticks": position_ticks,
+                    }
+                runtime_ticks = raw_reference.get("RunTimeTicks")
+                if isinstance(runtime_ticks, bool) or not isinstance(runtime_ticks, int):
+                    runtime_ticks = None
+                provider_runtime_ticks = runtime_ticks
             catalog_items.append({
                 "provider": provider,
                 "provider_item_id": provider_item_id,
@@ -315,6 +360,9 @@ def collect_snapshot(
                 "edition_id": identity["edition_id"],
                 "source_revision": source_revision,
                 "freshness": freshness,
+                "observed_at": observed_at,
+                "provider_user_data": provider_user_data,
+                "provider_runtime_ticks": provider_runtime_ticks,
             })
 
         delivery_offers = []
@@ -672,6 +720,313 @@ def scenario_active(tmpdir: Path, keypair: IdentityKeyPair, now: datetime) -> di
     }
 
 
+def _seed_provider_progress_scenario(harness: ControllerHarness, now: datetime) -> None:
+    items = [
+        _item(
+            "fx-pp-edge", "Fixture Provider Edge", "3001", revision="r7",
+            user_data={"Played": False, "PlaybackPositionTicks": 12_345_678},
+            runtime_ticks=120_000_000,
+        ),
+        _item(
+            "fx-pp-played", "Fixture Provider Played", "3002", revision="r2",
+            user_data={"Played": True, "PlaybackPositionTicks": 5_000_000},
+            runtime_ticks=120_000_000,
+        ),
+        _item(
+            "fx-pp-played-empty", "Fixture Provider Played Empty", "3003",
+            user_data={"Played": True},
+        ),
+        _item(
+            "fx-pp-zero", "Fixture Provider Zero", "3004",
+            user_data={"Played": False, "PlaybackPositionTicks": 0},
+            runtime_ticks=120_000_000,
+        ),
+        _item(
+            "fx-pp-stale", "Fixture Provider Stale", "3005",
+            user_data={"Played": False, "PlaybackPositionTicks": 5_000_000},
+            runtime_ticks=120_000_000,
+        ),
+        _item(
+            "fx-pp-clamp", "Fixture Provider Clamp", "3006",
+            user_data={"Played": False, "PlaybackPositionTicks": 500_000_000},
+            runtime_ticks=120_000_000,
+        ),
+        _item("fx-pp-bad-userdata", "Fixture Provider Bad UserData", "3007"),
+        _item(
+            "fx-pp-negative", "Fixture Provider Negative Ticks", "3008",
+            user_data={"Played": False, "PlaybackPositionTicks": -10},
+            runtime_ticks=120_000_000,
+        ),
+    ]
+    harness.index.sync(
+        PROVIDER, SCOPE, items, cursor="fixture-progress",
+        completed=True, full_scan=True, checked_at=now,
+    )
+    with sqlite3.connect(harness.db_path) as db:
+        cursor = db.execute(
+            "UPDATE provider_media_items SET freshness='stale' "
+            "WHERE provider=? AND principal_scope=? AND provider_item_id=?",
+            (PROVIDER, SCOPE, "fx-pp-stale"),
+        )
+        assert cursor.rowcount == 1
+    work_id, edition_id = _work_edition("fx-pp-edge", "3001")
+    saved = harness.index.save_playback_progress(
+        SCOPE, work_id, edition_id, 4_200, 12_000,
+        at=now - timedelta(minutes=1),
+    )
+    assert saved["position_ms"] == 4_200
+
+    other_items = [
+        _item(
+            "fx-pp-edge", "Other Viewer Provider Edge", "3001", revision="r7",
+            scope=OTHER_SCOPE,
+            user_data={"Played": True, "PlaybackPositionTicks": 9_000_000},
+            runtime_ticks=60_000_000,
+        ),
+        _item(
+            "fx-pp-other", "Other Viewer Only", "3999", scope=OTHER_SCOPE,
+            user_data={"Played": False, "PlaybackPositionTicks": 2_000_000},
+            runtime_ticks=20_000_000,
+        ),
+    ]
+    harness.index.sync(
+        PROVIDER, OTHER_SCOPE, other_items, cursor="fixture-progress-other",
+        completed=True, full_scan=True, checked_at=now,
+    )
+    harness.index.save_playback_progress(
+        OTHER_SCOPE, work_id, edition_id, 9_900, 12_000,
+        at=now - timedelta(seconds=30),
+    )
+    other_work_id, other_edition_id = _work_edition("fx-pp-other", "3999")
+    harness.index.save_playback_progress(
+        OTHER_SCOPE, other_work_id, other_edition_id, 2_000, 20_000,
+        at=now - timedelta(seconds=20),
+    )
+
+
+def scenario_provider_progress_and_viewer_scope(
+    tmpdir: Path, keypair: IdentityKeyPair, now: datetime,
+) -> dict:
+    harness = ControllerHarness(
+        tmpdir, tmpdir / "progress.sqlite", keypair, "progress",
+    )
+    _seed_provider_progress_scenario(harness, now)
+    snapshot = collect_snapshot(harness, now)
+    read_auth = harness.auth(scopes=("read",))
+    admin_auth = harness.auth(scopes=("admin",))
+    write_auth = harness.auth(scopes=("write",))
+    wrong_user = harness.auth(user_id=OTHER_USER_ID, scopes=("read",))
+    too_long = "x" * 257
+    progress_path = "/api/v1/media/progress"
+    edge_params = [
+        ("work_id", "movie:tmdb:3001"),
+        ("edition_id", "jellyfin:fx-pp-edge"),
+        ("provider_item_id", "fx-pp-edge"),
+    ]
+    observations = [
+        harness.observe(
+            "progress-native-and-provider", "GET", progress_path,
+            auth=read_auth, params=edge_params,
+        ),
+        harness.observe(
+            "progress-native-only-without-provider-id", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3001"),
+                ("edition_id", "jellyfin:fx-pp-edge"),
+            ],
+        ),
+        harness.observe(
+            "progress-provider-only-missing-native-edition", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3001"),
+                ("edition_id", "jellyfin:fx-pp-missing"),
+                ("provider_item_id", "fx-pp-edge"),
+            ],
+        ),
+        harness.observe(
+            "progress-provider-wrong-work", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3001"),
+                ("edition_id", "jellyfin:fx-pp-edge"),
+                ("provider_item_id", "fx-pp-played"),
+            ],
+        ),
+        harness.observe(
+            "progress-played-provider", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3002"),
+                ("edition_id", "jellyfin:fx-pp-played"),
+                ("provider_item_id", "fx-pp-played"),
+            ],
+        ),
+        harness.observe(
+            "progress-played-empty-provider", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3003"),
+                ("edition_id", "jellyfin:fx-pp-played-empty"),
+                ("provider_item_id", "fx-pp-played-empty"),
+            ],
+        ),
+        harness.observe(
+            "progress-min-clamped-provider", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3006"),
+                ("edition_id", "jellyfin:fx-pp-clamp"),
+                ("provider_item_id", "fx-pp-clamp"),
+            ],
+        ),
+        harness.observe(
+            "progress-zero-provider-hidden", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3004"),
+                ("edition_id", "jellyfin:fx-pp-zero"),
+                ("provider_item_id", "fx-pp-zero"),
+            ],
+        ),
+        harness.observe(
+            "progress-negative-ticks-provider-hidden", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3008"),
+                ("edition_id", "jellyfin:fx-pp-negative"),
+                ("provider_item_id", "fx-pp-negative"),
+            ],
+        ),
+        harness.observe(
+            "progress-stale-provider-hidden", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3005"),
+                ("edition_id", "jellyfin:fx-pp-stale"),
+                ("provider_item_id", "fx-pp-stale"),
+            ],
+        ),
+        harness.observe(
+            "progress-missing-userdata-provider-hidden", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3007"),
+                ("edition_id", "jellyfin:fx-pp-bad-userdata"),
+                ("provider_item_id", "fx-pp-bad-userdata"),
+            ],
+        ),
+        harness.observe(
+            "progress-other-viewer-data-isolated", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3999"),
+                ("edition_id", "jellyfin:fx-pp-other"),
+                ("provider_item_id", "fx-pp-other"),
+            ],
+        ),
+        harness.observe(
+            "progress-whitespace-trimmed", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "  movie:tmdb:3001  "),
+                ("edition_id", "  jellyfin:fx-pp-edge  "),
+                ("provider_item_id", "  fx-pp-edge  "),
+            ],
+        ),
+        harness.observe(
+            "progress-duplicate-query-last-wins", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3002"),
+                ("work_id", "movie:tmdb:3001"),
+                ("edition_id", "jellyfin:fx-pp-edge"),
+                ("provider_item_id", "fx-pp-played"),
+                ("provider_item_id", "fx-pp-edge"),
+            ],
+        ),
+        harness.observe(
+            "progress-admin-allowed", "GET", progress_path,
+            auth=admin_auth, params=edge_params,
+        ),
+        harness.observe(
+            "progress-unauthenticated", "GET", progress_path,
+            auth=None, params=edge_params,
+        ),
+        harness.observe(
+            "progress-write-only", "GET", progress_path,
+            auth=write_auth, params=edge_params,
+        ),
+        harness.observe(
+            "progress-wrong-user", "GET", progress_path,
+            auth=wrong_user, params=edge_params,
+        ),
+        harness.observe(
+            "progress-missing-work-id", "GET", progress_path,
+            auth=read_auth,
+            params=[("edition_id", "jellyfin:fx-pp-edge")],
+        ),
+        harness.observe(
+            "progress-missing-edition-id", "GET", progress_path,
+            auth=read_auth,
+            params=[("work_id", "movie:tmdb:3001")],
+        ),
+        harness.observe(
+            "progress-empty-work-id", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", ""),
+                ("edition_id", "jellyfin:fx-pp-edge"),
+            ],
+        ),
+        harness.observe(
+            "progress-whitespace-work-id", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "   "),
+                ("edition_id", "jellyfin:fx-pp-edge"),
+            ],
+        ),
+        harness.observe(
+            "progress-work-id-too-long", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", too_long),
+                ("edition_id", "jellyfin:fx-pp-edge"),
+            ],
+        ),
+        harness.observe(
+            "progress-provider-item-id-too-long", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:3001"),
+                ("edition_id", "jellyfin:fx-pp-edge"),
+                ("provider_item_id", too_long),
+            ],
+        ),
+        harness.observe(
+            "progress-unknown-work", "GET", progress_path,
+            auth=read_auth,
+            params=[
+                ("work_id", "movie:tmdb:5555"),
+                ("edition_id", "jellyfin:fx-pp-unknown"),
+                ("provider_item_id", "fx-pp-unknown"),
+            ],
+        ),
+    ]
+    return {
+        "id": PROGRESS_SCENARIO,
+        "description": (
+            "Native playback progress plus fresh Jellyfin UserData projection, "
+            "clamping/played edge semantics, cross-viewer scope isolation, "
+            "authenticated viewer binding and bounded query failures."
+        ),
+        "snapshot": snapshot,
+        "observations": observations,
+    }
+
+
 def scenario_revoked_grant(tmpdir: Path, keypair: IdentityKeyPair, now: datetime) -> dict:
     harness = ControllerHarness(tmpdir, tmpdir / "revoked.sqlite", keypair, "revoked")
     offer, grant = _seed_single(harness.index, now)
@@ -956,6 +1311,7 @@ def build_fixture() -> dict:
         tmpdir = Path(temp)
         scenarios = [
             scenario_active(tmpdir, keypair, now),
+            scenario_provider_progress_and_viewer_scope(tmpdir, keypair, now),
             scenario_revoked_grant(tmpdir, keypair, now),
             scenario_expired_grant(tmpdir, keypair, now),
             scenario_stale_grant(tmpdir, keypair, now),
@@ -1094,7 +1450,7 @@ def build_reference_read(spec: object) -> dict:
     if not isinstance(nonce, str) or not nonce.strip() or len(nonce) > 256:
         raise ValueError("reference read nonce must be a bounded non-empty string")
     scenario = record["scenario"]
-    if scenario != REFERENCE_READ_SCENARIO:
+    if scenario not in REFERENCE_READ_SCENARIOS:
         raise ValueError(f"unsupported reference scenario: {scenario!r}")
     now = _reference_now(record)
     changes = record.get("changes", [])
@@ -1142,16 +1498,19 @@ def build_reference_read(spec: object) -> dict:
             IdentityKeyPair.from_seed(SEED),
             "reference",
         )
-        offers = _seed_active_catalog(harness.index, now)
-        _open_and_event(
-            harness,
-            offers["a"].offer_id,
-            alias="session-active-1",
-            events=[
-                {"sequence": 1, "event": "playing", "position_ms": 5_000},
-                {"sequence": 2, "event": "paused", "position_ms": 7_500},
-            ],
-        )
+        if scenario == REFERENCE_READ_SCENARIO:
+            offers = _seed_active_catalog(harness.index, now)
+            _open_and_event(
+                harness,
+                offers["a"].offer_id,
+                alias="session-active-1",
+                events=[
+                    {"sequence": 1, "event": "playing", "position_ms": 5_000},
+                    {"sequence": 2, "event": "paused", "position_ms": 7_500},
+                ],
+            )
+        else:
+            _seed_provider_progress_scenario(harness, now)
         for change in changes:
             _apply_reference_change(harness, change, now)
 

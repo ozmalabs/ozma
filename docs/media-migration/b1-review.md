@@ -46,7 +46,7 @@ Do not mix generated candidate files with the checked-in fixture provenance.
 
 Run `make media-parity-test` with the [external SDK inputs](../media-intent.md#local-acceptance-evidence-2026-12-24)
 and regenerate both isolated candidates as described in `candidate.md`.
-The Unix worker currently projects two reads. Its results cannot qualify
+The Unix worker projects Continue Watching, playback and progress. These reads cannot qualify
 provider writes, ownership of the compatibility database, package storage,
 or live Jellyfin rollback. A production change also requires G-core,
 complete worker parity and an exercised stop-then-start transfer under load.

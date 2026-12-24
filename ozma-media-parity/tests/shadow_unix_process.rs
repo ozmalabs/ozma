@@ -107,6 +107,14 @@ fn manifest_json(contract_minor: u32) -> Value {
                 "auth": "required",
                 "scope": "read",
                 "kind": "http"
+            },
+            {
+                "id": "media.shadow.progress",
+                "path": "/api/v1/media/progress",
+                "methods": ["GET"],
+                "auth": "required",
+                "scope": "read",
+                "kind": "http"
             }
         ],
         "events": {"publish": [], "subscribe": []},
@@ -516,7 +524,7 @@ fn load_fixture() -> ShadowObservationsFixture {
     ))
     .expect("checked-in shadow fixture parses strictly");
     assert_eq!(fixture.schema, SHADOW_OBSERVATIONS_SCHEMA);
-    assert_eq!(fixture.scenarios.len(), 7);
+    assert_eq!(fixture.scenarios.len(), 8);
     fixture
 }
 
@@ -528,6 +536,16 @@ fn active_scenario(
         .iter()
         .find(|scenario| scenario.id == "active-continue-watching-and-playback")
         .expect("active scenario present")
+}
+
+fn progress_scenario(
+    fixture: &ShadowObservationsFixture,
+) -> &ozma_media_parity::shadow::ShadowScenario {
+    fixture
+        .scenarios
+        .iter()
+        .find(|scenario| scenario.id == "provider-progress-and-viewer-scope")
+        .expect("progress scenario present")
 }
 
 fn observation<'a>(
@@ -569,6 +587,10 @@ fn reference_body_without_fresh_timestamps(path: &str, body: &Value) -> Value {
                     object.remove("updated_at");
                 }
             }
+        }
+    } else if path == "/api/v1/media/progress" {
+        if let Some(progress) = body.get_mut("progress").and_then(Value::as_object_mut) {
+            progress.remove("updated_at");
         }
     }
     body
@@ -672,7 +694,7 @@ async fn unix_process_abi16_serves_paired_gets_and_refuses_mutations() {
         .iter()
         .map(|scenario| scenario.observations.len())
         .sum();
-    assert_eq!(observation_total, 27);
+    assert_eq!(observation_total, 52);
 
     for scenario in &fixture.scenarios {
         let process = UnixShadowProcess::spawn(&scenario.snapshot, public_key.clone(), None).await;
@@ -682,7 +704,7 @@ async fn unix_process_abi16_serves_paired_gets_and_refuses_mutations() {
             .expect("serving manifest present");
         assert_eq!(manifest.contract.major, 1);
         assert_eq!(manifest.contract.minor, 6);
-        assert_eq!(manifest.routes.len(), 2);
+        assert_eq!(manifest.routes.len(), 3);
         for route in &manifest.routes {
             assert_eq!(route.methods, vec![Method::Get]);
             assert_eq!(route.scope, Some(Scope::Read));
@@ -725,6 +747,8 @@ async fn unix_worker_disconnect_falls_back_to_disposable_python_reference_reads(
     let fixture = load_fixture();
     let scenario = active_scenario(&fixture);
     let scenario_id = scenario.id.as_str();
+    let progress_fixture = progress_scenario(&fixture);
+    let progress_obs = observation(progress_fixture, "progress-native-and-provider");
     let continue_obs = observation(scenario, "continue-watching-allowed");
     let playback_obs = observation(scenario, "playback-allowed");
     let (_, public_key) = signed_manifest_bytes(6);
@@ -780,10 +804,23 @@ async fn unix_worker_disconnect_falls_back_to_disposable_python_reference_reads(
     // Each unavailable read invokes a fresh disposable Python reference
     // process with its own temporary SQLite index, then tears it down.
     let mut fallback_count = 0;
-    for (request_id, obs) in [
-        ("shadow-unix-after-disconnect-cw", continue_obs),
-        ("shadow-unix-after-disconnect-playback", playback_obs),
-        ("shadow-unix-after-disconnect-cw-retry", continue_obs),
+    for (request_id, scenario_id, obs) in [
+        ("shadow-unix-after-disconnect-cw", scenario_id, continue_obs),
+        (
+            "shadow-unix-after-disconnect-playback",
+            scenario_id,
+            playback_obs,
+        ),
+        (
+            "shadow-unix-after-disconnect-cw-retry",
+            scenario_id,
+            continue_obs,
+        ),
+        (
+            "shadow-unix-after-disconnect-progress",
+            progress_fixture.id.as_str(),
+            progress_obs,
+        ),
     ] {
         let decision = qualified_read_with_python_fallback(
             process.host(),
@@ -815,7 +852,7 @@ async fn unix_worker_disconnect_falls_back_to_disposable_python_reference_reads(
             "{request_id}: no request left in flight or replayed"
         );
     }
-    assert_eq!(fallback_count, 3);
+    assert_eq!(fallback_count, 4);
 
     // A changed reference state is respected by a fresh disposable Python
     // read rather than cloning the checked-in captured response.
@@ -894,6 +931,54 @@ async fn unix_worker_disconnect_falls_back_to_disposable_python_reference_reads(
     assert!(!process
         .host()
         .request_in_flight(CAPABILITY_ID, process.generation, changed_pb_id));
+
+    // Progress reads also reflect changed disposable reference state rather
+    // than cloning the captured progress observation.
+    let changed_progress = vec![json!({
+        "op": "save_progress",
+        "work_id": "movie:tmdb:3001",
+        "edition_id": "jellyfin:fx-pp-edge",
+        "position_ms": 6_000,
+        "duration_ms": 12_000,
+        "at_offset_ms": -10_000,
+    })];
+    let changed_progress_id = "shadow-unix-after-disconnect-progress-changed-state";
+    match qualified_read_with_python_fallback(
+        process.host(),
+        &progress_obs.request,
+        &progress_obs.response,
+        changed_progress_id,
+        progress_fixture.id.as_str(),
+        &changed_progress,
+    )
+    .await
+    {
+        QualifiedRead::PythonReferenceFallback(reference) => {
+            assert_eq!(reference.response.status, 200);
+            assert_eq!(reference.response.cache_control, None);
+            assert_eq!(
+                reference.response.body["progress"]["position_ms"], 6_000,
+                "changed native progress is read from fresh disposable Python state"
+            );
+            assert_eq!(reference.response.body["progress"]["watched"], false);
+            assert_eq!(
+                reference.response.body["provider_progress"]["position_ms"],
+                1_234
+            );
+            assert_ne!(
+                reference.response.body["progress"]["position_ms"],
+                progress_obs.response.body["progress"]["position_ms"]
+            );
+        }
+        QualifiedRead::HostProjection => {
+            panic!("{changed_progress_id}: dead worker must not serve or replay a projection")
+        }
+    }
+    assert!(!process.host().request_in_flight(
+        CAPABILITY_ID,
+        process.generation,
+        changed_progress_id
+    ));
 
     // Mutation routes remain refused and are never forwarded to fallback or
     // replayed against the dead worker.

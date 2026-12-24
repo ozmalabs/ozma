@@ -26,8 +26,9 @@ use ozma_capability::signing::{sign_with_seed, ManifestKey, ManifestVerifier};
 use ozma_media_parity::fixture::{harness_path, parse_json_file};
 use ozma_media_parity::shadow::{
     assert_projected_matches_observed, project_continue_watching, project_playback,
-    validate_snapshot, ShadowCallAuth, ShadowObservationsFixture, ShadowObservedResponse,
-    ShadowOfferGrant, ShadowProjectedResponse, ShadowRequest, ShadowScenario, ShadowSnapshot,
+    project_progress, validate_snapshot, ShadowAuthDescriptor, ShadowCallAuth,
+    ShadowObservationsFixture, ShadowObservedResponse, ShadowOfferGrant, ShadowProjectedResponse,
+    ShadowProviderUserData, ShadowRequest, ShadowScenario, ShadowSnapshot,
     SHADOW_OBSERVATIONS_SCHEMA,
 };
 use ozma_media_parity::wire::strict_parse;
@@ -71,6 +72,14 @@ fn manifest_json(contract_minor: u32) -> Value {
             {
                 "id": "media.shadow.playback",
                 "path": "/api/v1/media/playback",
+                "methods": ["GET"],
+                "auth": "required",
+                "scope": "read",
+                "kind": "http"
+            },
+            {
+                "id": "media.shadow.progress",
+                "path": "/api/v1/media/progress",
                 "methods": ["GET"],
                 "auth": "required",
                 "scope": "read",
@@ -184,6 +193,10 @@ impl Capability for ShadowReadWorker {
             "media.shadow.playback" => {
                 self.handler_calls.fetch_add(1, Ordering::SeqCst);
                 project_playback(&self.snapshot, &auth, &request.query)
+            }
+            "media.shadow.progress" => {
+                self.handler_calls.fetch_add(1, Ordering::SeqCst);
+                project_progress(&self.snapshot, &auth, &request.query)
             }
             _ => {
                 self.mutation_attempts.fetch_add(1, Ordering::SeqCst);
@@ -616,6 +629,123 @@ fn assert_captured_statuses(fixture: &ShadowObservationsFixture) {
         .clone();
     assert_eq!(restarted_items.len(), 1);
     assert_eq!(restarted_items[0]["position_ms"], 7500);
+
+    let progress = scenario(fixture, "provider-progress-and-viewer-scope");
+    let baseline = response_for(progress, "progress-native-and-provider");
+    assert_eq!(baseline.status, 200);
+    assert_eq!(baseline.cache_control, None);
+    assert_eq!(baseline.body["progress"]["position_ms"], 4200);
+    assert_eq!(baseline.body["progress"]["duration_ms"], 12000);
+    assert_eq!(baseline.body["progress"]["watched"], false);
+    assert_eq!(
+        baseline.body["progress"]["principal_scope"],
+        "viewer:fixture-user-1"
+    );
+    assert_eq!(baseline.body["provider_progress"]["source"], "jellyfin");
+    assert_eq!(baseline.body["provider_progress"]["position_ms"], 1234);
+    assert_eq!(baseline.body["provider_progress"]["duration_ms"], 12000);
+    assert_eq!(baseline.body["provider_progress"]["watched"], false);
+    assert_eq!(baseline.body["provider_progress"]["source_revision"], "r7");
+    assert_eq!(
+        baseline.body["provider_progress"]["observed_at"],
+        "2026-12-20T00:00:00+00:00"
+    );
+    let native_only = response_for(progress, "progress-native-only-without-provider-id");
+    assert_eq!(native_only.status, 200);
+    assert_eq!(native_only.cache_control, None);
+    assert_eq!(native_only.body["progress"]["position_ms"], 4200);
+    assert_eq!(native_only.body["provider_progress"], Value::Null);
+    let provider_only = response_for(progress, "progress-provider-only-missing-native-edition");
+    assert_eq!(provider_only.status, 200);
+    assert_eq!(provider_only.cache_control, None);
+    assert_eq!(provider_only.body["progress"], Value::Null);
+    assert_eq!(provider_only.body["provider_progress"]["position_ms"], 1234);
+    let wrong_work = response_for(progress, "progress-provider-wrong-work");
+    assert_eq!(wrong_work.body["progress"]["position_ms"], 4200);
+    assert_eq!(wrong_work.body["provider_progress"], Value::Null);
+    let played = response_for(progress, "progress-played-provider");
+    assert_eq!(played.body["progress"], Value::Null);
+    assert_eq!(played.body["provider_progress"]["watched"], true);
+    assert_eq!(played.body["provider_progress"]["position_ms"], 12000);
+    assert_eq!(played.body["provider_progress"]["duration_ms"], 12000);
+    let played_empty = response_for(progress, "progress-played-empty-provider");
+    assert_eq!(played_empty.body["provider_progress"]["watched"], true);
+    assert_eq!(played_empty.body["provider_progress"]["position_ms"], 0);
+    assert_eq!(
+        played_empty.body["provider_progress"]["duration_ms"],
+        Value::Null
+    );
+    let clamped = response_for(progress, "progress-min-clamped-provider");
+    assert_eq!(clamped.body["provider_progress"]["position_ms"], 12000);
+    assert_eq!(clamped.body["provider_progress"]["duration_ms"], 12000);
+    assert_eq!(clamped.body["provider_progress"]["watched"], false);
+    for id in [
+        "progress-zero-provider-hidden",
+        "progress-negative-ticks-provider-hidden",
+        "progress-stale-provider-hidden",
+        "progress-missing-userdata-provider-hidden",
+        "progress-other-viewer-data-isolated",
+        "progress-unknown-work",
+    ] {
+        let hidden = response_for(progress, id);
+        assert_eq!(hidden.status, 200, "{id}");
+        assert_eq!(hidden.cache_control, None, "{id}");
+        assert_eq!(hidden.body["progress"], Value::Null, "{id}");
+        assert_eq!(hidden.body["provider_progress"], Value::Null, "{id}");
+    }
+    for id in [
+        "progress-whitespace-trimmed",
+        "progress-duplicate-query-last-wins",
+        "progress-admin-allowed",
+    ] {
+        let response = response_for(progress, id);
+        assert_eq!(response.status, 200, "{id}");
+        assert_eq!(response.cache_control, None, "{id}");
+        assert_eq!(response.body, baseline.body, "{id}");
+    }
+    for id in [
+        "progress-unauthenticated",
+        "progress-write-only",
+        "progress-wrong-user",
+        "progress-missing-work-id",
+        "progress-missing-edition-id",
+        "progress-empty-work-id",
+        "progress-whitespace-work-id",
+        "progress-work-id-too-long",
+        "progress-provider-item-id-too-long",
+    ] {
+        assert_eq!(response_for(progress, id).cache_control, None, "{id}");
+    }
+    assert_eq!(
+        response_for(progress, "progress-unauthenticated").status,
+        401
+    );
+    assert_eq!(response_for(progress, "progress-write-only").status, 403);
+    let wrong_user = response_for(progress, "progress-wrong-user");
+    assert_eq!(wrong_user.status, 403);
+    assert_eq!(
+        wrong_user.body,
+        json!({"detail": "Media progress is not bound to this authenticated user"})
+    );
+    let invalid_bounds =
+        json!({"detail": "work_id and edition_id must contain 1 to 256 characters"});
+    for id in [
+        "progress-missing-work-id",
+        "progress-missing-edition-id",
+        "progress-empty-work-id",
+        "progress-whitespace-work-id",
+        "progress-work-id-too-long",
+    ] {
+        let response = response_for(progress, id);
+        assert_eq!(response.status, 422, "{id}");
+        assert_eq!(response.body, invalid_bounds, "{id}");
+    }
+    let too_long_provider = response_for(progress, "progress-provider-item-id-too-long");
+    assert_eq!(too_long_provider.status, 422);
+    assert_eq!(
+        too_long_provider.body,
+        json!({"detail": "provider_item_id must contain at most 256 characters"})
+    );
 }
 
 #[tokio::test]
@@ -624,18 +754,18 @@ async fn checked_in_shadow_observations_match_real_host_abi16_projection() {
     let fixture = parse_json_file::<ShadowObservationsFixture>(&fixture_path)
         .expect("checked-in shadow fixture parses strictly");
     assert_valid_fixture_envelope(&fixture);
-    assert_eq!(fixture.scenarios.len(), 7);
+    assert_eq!(fixture.scenarios.len(), 8);
     assert_eq!(
         fixture
             .scenarios
             .iter()
             .map(|scenario| scenario.observations.len())
             .sum::<usize>(),
-        27
+        52
     );
     assert_captured_statuses(&fixture);
     let dispatched = assert_fixture_matches_host(&fixture).await;
-    assert_eq!(dispatched, 25, "unauthenticated calls never dispatch");
+    assert_eq!(dispatched, 49, "unauthenticated calls never dispatch");
 }
 
 #[tokio::test]
@@ -653,7 +783,152 @@ async fn checked_in_provenance_hashes_are_informational_not_behavior_keys() {
         .insert("controller/api.py".to_string(), "0".repeat(64));
     assert_valid_fixture_envelope(&fixture);
     let dispatched = assert_fixture_matches_host(&fixture).await;
-    assert_eq!(dispatched, 25);
+    assert_eq!(dispatched, 49);
+}
+
+#[tokio::test]
+async fn progress_cross_viewer_isolation_binding_and_malformed_snapshot_fail_closed() {
+    let fixture = parse_json_file::<ShadowObservationsFixture>(&harness_path(
+        "fixtures/shadow-read-observations.json",
+    ))
+    .expect("checked-in shadow fixture parses strictly");
+    let progress = scenario(&fixture, "provider-progress-and-viewer-scope");
+    let obs = &progress
+        .observations
+        .iter()
+        .find(|observation| observation.id == "progress-native-and-provider")
+        .unwrap();
+    let query = obs.request.query.clone();
+    let auth_desc = obs.request.auth.as_ref().unwrap();
+    let current_auth = ShadowCallAuth {
+        authenticated: true,
+        principal_kind: Some(auth_desc.principal_kind.clone()),
+        principal_id: Some(auth_desc.principal_id.clone()),
+        auth_method: Some(auth_desc.auth_method.clone()),
+        scopes: auth_desc.scopes.clone(),
+    };
+
+    // Inject another viewer's native progress, provider item with the same
+    // provider item id, and a provider-only item into the snapshot. The
+    // configured viewer must still see only its own rows.
+    let mut snapshot = progress.snapshot.clone();
+    let other_scope = "viewer:fixture-user-2";
+    let mut other_progress = snapshot
+        .progress
+        .iter()
+        .find(|row| row.work_id == "movie:tmdb:3001" && row.edition_id == "jellyfin:fx-pp-edge")
+        .unwrap()
+        .clone();
+    other_progress.principal_scope = other_scope.to_string();
+    other_progress.position_ms = 9_999;
+    other_progress.updated_at = "2026-12-24T05:44:00.000000+00:00".to_string();
+    other_progress.updated_at_ms = 1;
+    snapshot.progress.push(other_progress);
+    let current_item = snapshot
+        .catalog_items
+        .iter()
+        .find(|item| item.provider == "jellyfin" && item.provider_item_id == "fx-pp-edge")
+        .unwrap()
+        .clone();
+    let mut other_item = current_item.clone();
+    other_item.principal_scope = other_scope.to_string();
+    other_item.provider_user_data = Some(ShadowProviderUserData {
+        played: true,
+        position_ticks: Some(9_000_000),
+    });
+    snapshot.catalog_items.push(other_item.clone());
+    let mut other_only_item = current_item;
+    other_only_item.principal_scope = other_scope.to_string();
+    other_only_item.provider_item_id = "fx-pp-other".to_string();
+    other_only_item.work_id = "movie:tmdb:3999".to_string();
+    other_only_item.edition_id = "jellyfin:fx-pp-other".to_string();
+    other_only_item.title = "Other Viewer Only".to_string();
+    other_only_item.provider_user_data = Some(ShadowProviderUserData {
+        played: false,
+        position_ticks: Some(20_000_000),
+    });
+    other_only_item.provider_runtime_ticks = Some(200_000_000);
+    snapshot.catalog_items.push(other_only_item);
+    validate_snapshot(&snapshot).expect("scoped keys remain unique and valid");
+
+    let projected = project_progress(&snapshot, &current_auth, &query);
+    assert_projected_matches_observed(&projected, &obs.response, "cross-viewer current scope");
+    let (host, worker, _generation) = host_with_worker(snapshot.clone(), 6).await;
+    let via_host = call_host_with_request(&host, &obs.request).await;
+    assert_projected_matches_observed(&via_host, &obs.response, "cross-viewer host projection");
+    assert_eq!(worker.calls(), 1);
+    assert_eq!(worker.mutations(), 0);
+
+    let other_query = "work_id=movie%3Atmdb%3A3999&edition_id=jellyfin%3Afx-pp-other&provider_item_id=fx-pp-other";
+    let other_project = project_progress(&snapshot, &current_auth, other_query);
+    assert_eq!(other_project.status, 200);
+    assert_eq!(other_project.cache_control, None);
+    assert_eq!(
+        other_project.body,
+        json!({"progress": null, "provider_progress": null})
+    );
+    let other_request = ShadowRequest {
+        method: "GET".to_string(),
+        path: "/api/v1/media/progress".to_string(),
+        query: other_query.to_string(),
+        auth: obs.request.auth.clone(),
+    };
+    let other_host = call_host_with_request(&host, &other_request).await;
+    assert_eq!(other_host.status, 200);
+    assert_eq!(other_host.cache_control, None);
+    assert_eq!(
+        other_host.body,
+        json!({"progress": null, "provider_progress": null})
+    );
+    assert_eq!(worker.calls(), 2);
+
+    let wrong_auth = ShadowCallAuth {
+        authenticated: true,
+        principal_kind: Some("user".to_string()),
+        principal_id: Some("fixture-user-2".to_string()),
+        auth_method: Some("jwt".to_string()),
+        scopes: vec!["read".to_string()],
+    };
+    let denied = project_progress(&snapshot, &wrong_auth, &query);
+    assert_eq!(denied.status, 403);
+    assert_eq!(denied.cache_control, None);
+    assert_eq!(
+        denied.body,
+        json!({"detail": "Media progress is not bound to this authenticated user"})
+    );
+    let mut wrong_request = obs.request.clone();
+    wrong_request.auth = Some(ShadowAuthDescriptor {
+        principal_kind: "user".to_string(),
+        principal_id: "fixture-user-2".to_string(),
+        scopes: vec!["read".to_string()],
+        auth_method: "jwt".to_string(),
+    });
+    let wrong_host = call_host_with_request(&host, &wrong_request).await;
+    assert_eq!(wrong_host.status, 403);
+    assert_eq!(wrong_host.cache_control, None);
+    assert_eq!(
+        wrong_host.body,
+        json!({"detail": "Media progress is not bound to this authenticated user"})
+    );
+    assert_eq!(worker.calls(), 3);
+    assert_eq!(worker.mutations(), 0);
+
+    // A malformed progress snapshot fails closed with 503, not a fabricated 200.
+    let mut malformed = snapshot.clone();
+    let edge = malformed
+        .catalog_items
+        .iter_mut()
+        .find(|item| item.provider_item_id == "fx-pp-edge" && item.principal_scope != other_scope)
+        .unwrap();
+    edge.observed_at = None;
+    assert!(validate_snapshot(&malformed).is_err());
+    let failed = project_progress(&malformed, &current_auth, &query);
+    assert_eq!(failed.status, 503);
+    assert_eq!(failed.cache_control, None);
+    assert_eq!(
+        failed.body,
+        json!({"detail": "Media progress is unavailable"})
+    );
 }
 
 #[tokio::test]
@@ -1056,7 +1331,7 @@ async fn deterministic_negative_snapshot_and_projection_fixtures_fail_closed() {
 #[tokio::test]
 async fn abi16_host_rejects_all_mutation_routes_without_worker_effects() {
     let fixture = load_negative_fixture();
-    assert_eq!(fixture.mutation_routes.len(), 23);
+    assert_eq!(fixture.mutation_routes.len(), 25);
     let (host, worker, generation) = host_with_worker(fixture.base_snapshot.clone(), 6).await;
     assert_eq!(
         host.negotiated_minor(CAPABILITY_ID, generation),
@@ -1066,7 +1341,7 @@ async fn abi16_host_rejects_all_mutation_routes_without_worker_effects() {
     let manifest = host.serving_manifest(CAPABILITY_ID, generation).unwrap();
     assert_eq!(manifest.contract.major, 1);
     assert_eq!(manifest.contract.minor, 6);
-    assert_eq!(manifest.routes.len(), 2);
+    assert_eq!(manifest.routes.len(), 3);
     for route in &manifest.routes {
         assert_eq!(route.methods, vec![Method::Get]);
         assert_eq!(route.scope, Some(Scope::Read));

@@ -17,7 +17,13 @@
         "work_id": "movie:tmdb:9001",
         "edition_id": "jellyfin:fx-neg",
         "source_revision": "r1",
-        "freshness": "fresh"
+        "freshness": "fresh",
+        "observed_at": "2026-12-20T00:00:00+00:00",
+        "provider_user_data": {
+          "played": false,
+          "position_ticks": 12345678
+        },
+        "provider_runtime_ticks": 120000000
       }
     ],
     "delivery_offers": [
@@ -1553,15 +1559,29 @@
       "id": "post-progress",
       "method": "POST",
       "path": "/api/v1/media/progress",
-      "expected_route_lookup": "not_found",
-      "expected_status": 404
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
     },
     {
       "id": "put-progress",
       "method": "PUT",
       "path": "/api/v1/media/progress",
-      "expected_route_lookup": "not_found",
-      "expected_status": 404
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "patch-progress",
+      "method": "PATCH",
+      "path": "/api/v1/media/progress",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "delete-progress",
+      "method": "DELETE",
+      "path": "/api/v1/media/progress",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
     },
     {
       "id": "post-legacy-play",

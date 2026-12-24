@@ -21,8 +21,8 @@ use ozma_capability::manifest::Method;
 use ozma_capability::{CapabilityRuntime, ManifestDocument};
 use ozma_media_parity::fixture::parse_json_file;
 use ozma_media_parity::shadow::{
-    project_continue_watching, project_playback, validate_snapshot, ShadowCallAuth,
-    ShadowProjectedResponse, ShadowSnapshot,
+    project_continue_watching, project_playback, project_progress, validate_snapshot,
+    ShadowCallAuth, ShadowProjectedResponse, ShadowSnapshot,
 };
 
 struct ShadowUnixWorker {
@@ -85,6 +85,7 @@ impl Capability for ShadowUnixWorker {
         let projected = match request.route.as_str() {
             "media.shadow.continue-watching" => project_continue_watching(&self.snapshot, &auth),
             "media.shadow.playback" => project_playback(&self.snapshot, &auth, &request.query),
+            "media.shadow.progress" => project_progress(&self.snapshot, &auth, &request.query),
             _ => {
                 return Ok(HttpResponse::json(
                     404,

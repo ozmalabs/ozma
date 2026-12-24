@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Offline, read-only shadow qualification projection for the Python media
-//! playback/session GET routes.
+//! playback/session and progress GET routes.
 //!
 //! This module models only the read projection of
-//! `GET /api/v1/media/continue-watching` and `GET /api/v1/media/playback` from
-//! an independent, sanitized point-in-time snapshot. It is deliberately not
+//! `GET /api/v1/media/continue-watching`, `GET /api/v1/media/playback` and
+//! `GET /api/v1/media/progress` from an independent, sanitized point-in-time
+//! snapshot. It is deliberately not
 //! `R-media.impl`, not a controller worker and not production wiring. The
 //! integration test attaches a test-only worker implementing this projection
 //! to the real `ozma-capability` host at negotiated ABI 1.6.
@@ -14,9 +15,10 @@
 //! `controller/media_playback.py` for the fixture subdomain covered here:
 //! authenticated named JWT viewer bound to one media principal, fresh catalog
 //! identity, active `playback.read` grant, selected offer evidence, bounded
-//! continue-watching ordering, and observed session state without lease
-//! tokens. It does not model writes, mutations, placement jobs, HLS, provider
-//! I/O, byte delivery, real timestamps/clock progression or SQLite storage.
+//! continue-watching ordering, observed session state without lease tokens,
+//! native playback progress and fresh Jellyfin provider progress. It does not
+//! model writes, mutations, placement jobs, HLS, provider I/O, byte delivery,
+//! real timestamps/clock progression or SQLite storage.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -125,6 +127,26 @@ pub struct ShadowCatalogItem {
     pub edition_id: String,
     pub source_revision: String,
     pub freshness: String,
+    /// Sanitized provider item observation time, needed only for provider
+    /// playback progress projection.
+    #[serde(default)]
+    pub observed_at: Option<String>,
+    /// Sanitized subset of provider `UserData` used by the read-only provider
+    /// progress projection; absent when the provider had no usable `UserData`.
+    #[serde(default)]
+    pub provider_user_data: Option<ShadowProviderUserData>,
+    /// Sanitized provider `RunTimeTicks`; non-positive values are ignored by
+    /// the Python reference read.
+    #[serde(default)]
+    pub provider_runtime_ticks: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShadowProviderUserData {
+    pub played: bool,
+    #[serde(default)]
+    pub position_ticks: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,6 +340,18 @@ pub fn validate_snapshot(snapshot: &ShadowSnapshot) -> Result<(), String> {
                 item.freshness
             ));
         }
+        if let Some(observed_at) = &item.observed_at {
+            if !valid_token_text(observed_at) {
+                return Err("catalog item observed_at is invalid".to_string());
+            }
+        }
+        if item.provider_user_data.is_some()
+            && item.observed_at.as_deref().is_none_or(str::is_empty)
+        {
+            return Err(
+                "catalog item provider observed_at is required for provider progress".to_string(),
+            );
+        }
         if !catalog_keys.insert((
             item.provider.clone(),
             item.principal_scope.clone(),
@@ -490,11 +524,24 @@ pub fn scope_allows_read(scopes: &[String]) -> bool {
         .any(|scope| matches!(scope.as_str(), "read" | "admin"))
 }
 
-/// Shared auth/binding gate for both GET routes, mirroring the controller's
-/// middleware + `_media_playback_context` order.
+/// Shared auth/binding gate for the two media playback GET routes, mirroring
+/// the controller's middleware + `_media_playback_context` order.
 fn authorize_viewer(
     snapshot: &ShadowSnapshot,
     auth: &ShadowCallAuth,
+) -> Result<(), ShadowProjectedResponse> {
+    authorize_bound_viewer(
+        snapshot,
+        auth,
+        "Media playback is not bound to this authenticated user",
+    )
+}
+
+/// Shared auth/binding gate with the route-specific binding failure message.
+fn authorize_bound_viewer(
+    snapshot: &ShadowSnapshot,
+    auth: &ShadowCallAuth,
+    unbound_message: &str,
 ) -> Result<(), ShadowProjectedResponse> {
     if !auth.authenticated {
         return Err(ShadowProjectedResponse::unauthenticated());
@@ -506,10 +553,7 @@ fn authorize_viewer(
         && auth.principal_kind.as_deref() == Some("user")
         && auth.principal_id.as_deref() == Some(snapshot.viewer.principal_user_id.as_str());
     if !bound {
-        return Err(ShadowProjectedResponse::detail(
-            403,
-            "Media playback is not bound to this authenticated user",
-        ));
+        return Err(ShadowProjectedResponse::detail(403, unbound_message));
     }
     Ok(())
 }
@@ -871,6 +915,151 @@ pub fn project_playback(
         "active": session.active,
         "expired": session.expired,
     }))
+}
+
+fn provider_playback_progress(
+    snapshot: &ShadowSnapshot,
+    scope: &str,
+    work_id: &str,
+    provider_item_id: &str,
+) -> Value {
+    let Some(item) = snapshot.catalog_items.iter().find(|item| {
+        item.provider == "jellyfin"
+            && item.principal_scope == scope
+            && item.provider_item_id == provider_item_id
+            && item.freshness == "fresh"
+    }) else {
+        return Value::Null;
+    };
+    if item.work_id != work_id {
+        return Value::Null;
+    }
+    let Some(user_data) = &item.provider_user_data else {
+        return Value::Null;
+    };
+    let played = user_data.played;
+    let ticks = user_data.position_ticks.filter(|ticks| *ticks >= 0);
+    let runtime_ticks = item.provider_runtime_ticks.filter(|ticks| *ticks > 0);
+    let mut position_ms = ticks.map(|ticks| ticks / 10_000);
+    let duration_ms = runtime_ticks.map(|ticks| ticks / 10_000);
+    if let (Some(position), Some(duration)) = (position_ms, duration_ms) {
+        if position > duration {
+            position_ms = Some(duration);
+        }
+    }
+    if played {
+        if duration_ms.is_some() {
+            position_ms = duration_ms;
+        } else if position_ms.is_none() {
+            position_ms = Some(0);
+        }
+    } else if position_ms.is_none_or(|position| position <= 0) {
+        return Value::Null;
+    }
+    let Some(observed_at) = item.observed_at.as_deref() else {
+        return Value::Null;
+    };
+    json!({
+        "source": "jellyfin",
+        "principal_scope": scope,
+        "work_id": work_id,
+        "edition_id": item.edition_id,
+        "position_ms": position_ms,
+        "duration_ms": duration_ms,
+        "watched": played,
+        "source_revision": item.source_revision,
+        "observed_at": observed_at,
+    })
+}
+
+/// Project `GET /api/v1/media/progress` from the snapshot, caller identity
+/// and raw query string only.
+pub fn project_progress(
+    snapshot: &ShadowSnapshot,
+    auth: &ShadowCallAuth,
+    query: &str,
+) -> ShadowProjectedResponse {
+    if validate_snapshot(snapshot).is_err() {
+        return ShadowProjectedResponse::detail(503, "Media progress is unavailable");
+    }
+    if let Err(response) = authorize_bound_viewer(
+        snapshot,
+        auth,
+        "Media progress is not bound to this authenticated user",
+    ) {
+        return response;
+    }
+    // Starlette QueryParams.get returns the last repeated value.
+    let work_id = query_values(query, "work_id")
+        .into_iter()
+        .last()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let edition_id = query_values(query, "edition_id")
+        .into_iter()
+        .last()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let provider_item_id = query_values(query, "provider_item_id")
+        .into_iter()
+        .last()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if work_id.is_empty()
+        || work_id.chars().count() > MAX_IDENTIFIER_LENGTH
+        || edition_id.is_empty()
+        || edition_id.chars().count() > MAX_IDENTIFIER_LENGTH
+    {
+        return ShadowProjectedResponse::detail(
+            422,
+            "work_id and edition_id must contain 1 to 256 characters",
+        );
+    }
+    if provider_item_id.chars().count() > MAX_IDENTIFIER_LENGTH {
+        return ShadowProjectedResponse::detail(
+            422,
+            "provider_item_id must contain at most 256 characters",
+        );
+    }
+    let scope = snapshot.viewer.principal_scope.as_str();
+    let progress = snapshot
+        .progress
+        .iter()
+        .find(|progress| {
+            progress.principal_scope == scope
+                && progress.work_id == work_id
+                && progress.edition_id == edition_id
+        })
+        .map(|progress| {
+            json!({
+                "principal_scope": progress.principal_scope,
+                "work_id": progress.work_id,
+                "edition_id": progress.edition_id,
+                "position_ms": progress.position_ms,
+                "duration_ms": progress.duration_ms,
+                "watched": progress.watched,
+                "updated_at": progress.updated_at,
+            })
+        })
+        .unwrap_or(Value::Null);
+    let provider_progress = if provider_item_id.is_empty() {
+        Value::Null
+    } else {
+        provider_playback_progress(snapshot, scope, &work_id, &provider_item_id)
+    };
+    ShadowProjectedResponse {
+        status: 200,
+        // The Python progress GET returns its JSON object without setting
+        // Cache-Control, unlike the continue-watching/playback GETs.
+        cache_control: None,
+        body: json!({
+            "progress": progress,
+            "provider_progress": provider_progress,
+        }),
+    }
 }
 
 /// Compare one projected Rust read response with a Python observation. Both
