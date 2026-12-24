@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -185,7 +186,7 @@ def inspect_compat(path, state, user, *, stopped=False):
 
 
 def refusal(command, env, *, rust):
-    result = subprocess.run(command, env=env, capture_output=True, timeout=6)
+    result = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=6)
     if rust:
         check(result.returncode == 75, 'Rust did not report lock contention')
     else:
@@ -194,17 +195,48 @@ def refusal(command, env, *, rust):
 
 
 def fixture_refusal(command, env):
-    result = subprocess.run(command, env=env, capture_output=True, timeout=6)
+    result = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=6)
     check(result.returncode == 1 and result.stderr == b'fixture refused\n',
           'Expected Rust fixture rejection')
 
 
-def rust_turn(command, python, env, *, committed):
+@contextmanager
+def canaries(root, command, env, base):
+    foreign = root / 'foreign'
+    foreign.mkdir(mode=0o700)
+    snapshots = {}
+    for directory in (root, foreign):
+        target = directory / 'sentinel'
+        data = secrets.token_bytes(32)
+        base._write_private_new_file(target, data)
+        stat = base._require_private_file(target, 'sentinel')
+        snapshots[target] = (stat.st_dev, stat.st_ino, stat.st_ctime_ns, data)
+    # Prove a leaked writable descriptor causes refusal, then exercise close_fds
+    # with the same descriptor intentionally inheritable during the real launch.
+    with (foreign / 'sentinel').open('r+b') as canary:
+        fd = canary.fileno()
+        result = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                                pass_fds=(fd,), timeout=6)
+        check(result.returncode == 76 and not result.stdout and not result.stderr,
+              'Rust inherited descriptor check failed')
+        os.set_inheritable(fd, True)
+        yield
+    for target, snapshot in snapshots.items():
+        stat = base._require_private_file(target, 'sentinel')
+        check((stat.st_dev, stat.st_ino, stat.st_ctime_ns, target.read_bytes()) == snapshot
+              and not os.path.lexists(target.parent / 'forbidden'), 'Outside-state mutation')
+
+
+def rust_turn(command, python, env, *, committed, confined=False):
     phase = b'committed\n' if committed else b'updated-uncommitted\n'
-    child = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if confined:
+        phase = b'landlock-denied:control+foreign ' + phase
+    child = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, close_fds=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         check(select.select([child.stdout], [], [], 6)[0] and
-              child.stdout.read1(64) == phase, 'Unexpected Rust transaction phase')
+              child.stdout.read1(64) == phase, 'Missing Landlock denial proof or unexpected transaction phase'
+              if confined else 'Unexpected Rust transaction phase')
         refusal(python, env, rust=False)
         check(child.poll() is None, 'Rust owner exited early')
         child.kill()
@@ -214,6 +246,7 @@ def rust_turn(command, python, env, *, committed):
             child.kill()
             child.wait(timeout=5)
         child.stdout.close()
+        child.stderr.close()
 
 
 def loaded_reads(fetch, expected):
@@ -230,7 +263,7 @@ def loaded_reads(fetch, expected):
         return sum(f.result() for f in workers)
 
 
-def run_case(helper, *, committed):
+def run_case(helper, *, committed, confined=False):
     if __package__:
         from .qualify_media_loaded_rollback import base, body, owner
     else:
@@ -265,6 +298,8 @@ def run_case(helper, *, committed):
         env = dict(base._isolated_env(), HOME=str(root), TMPDIR=str(root))
         python = [sys.executable, str(base.SERVICE_SCRIPT), 'run', '--root', str(root)]
         rust = [str(helper.resolve(strict=True)), nonce]
+        if confined:
+            rust.append('--confined')
         fixture_refusal(rust, env)  # No disposable marker yet.
         expected = progress(item, committed=True)
         work, edition = expected['work_id'], expected['edition_id']
@@ -280,7 +315,7 @@ def run_case(helper, *, committed):
             stat = base._require_private_file(index, 'index')
             marker = dict(disposable_cross_owner_v1=nonce, device=stat.st_dev, inode=stat.st_ino,
                           digest=digest, item=item, updated_at=seed['updated_at'],
-                          hold_before_commit=not committed)
+                          hold_before_commit=not committed, confined=confined)
             base._write_private_new_file(root / '.disposable-cross-owner', json.dumps(marker).encode())
             refusal(rust, env, rust=True)
             exact(body(base._get_progress(client, token, work, edition))['progress'], seed)
@@ -295,7 +330,11 @@ def run_case(helper, *, committed):
         audit_compat(compat)
         snapshot = inspect_compat(compat, state, user)
         before = inspect(index, original, clean_seed=True, package=package)
-        rust_turn(rust, python, env, committed=committed)
+        if confined:
+            with canaries(root, rust, env, base):
+                rust_turn(rust, python, env, committed=committed, confined=True)
+        else:
+            rust_turn(rust, python, env, committed=committed)
         if not committed:
             expected = original
         after = inspect(index, expected, package=package)
@@ -327,23 +366,26 @@ def run_case(helper, *, committed):
         inspect_compat(compat, state, user, stopped=True)
         check(inspect(index, expected, package=package, stopped=True)[1] == after[1], 'Cleanup index drift')
     return dict(rust_contender_refused=True, python_contender_refused=True,
+                landlock_denials_verified=confined, inherited_fd_refused=confined,
                 rust_commits=int(before != after), rust_sigkill=True,
                 compat_user_recovered=True, existing_hls_recovered=True, invalid_credentials_denied=True,
                 missing_package_checked=committed, hls_cleaned=True, duplicate_compat_mutations=False,
                 successor_gets=reads, position_ms=expected['position_ms'], sqlite_integrity=True)
 
 
-def run_rehearsal(helper=DEFAULT_HELPER):
+def run_rehearsal(helper=DEFAULT_HELPER, *, confined=False):
     return dict(ok=True, scope='synthetic-linux-same-root', rust_writer_qualified=False,
-                after_commit=run_case(helper, committed=True),
-                before_commit=run_case(helper, committed=False))
+                after_commit=run_case(helper, committed=True, confined=confined),
+                before_commit=run_case(helper, committed=False, confined=confined))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--helper', type=Path, default=DEFAULT_HELPER)
+    parser.add_argument('--confined', action='store_true', help='require Linux Landlock ABI >= 3')
     try:
-        print(json.dumps(run_rehearsal(parser.parse_args().helper), sort_keys=True))
+        args = parser.parse_args()
+        print(json.dumps(run_rehearsal(args.helper, confined=args.confined), sort_keys=True))
     except Exception as exc:
         reason = str(exc) if isinstance(exc, RehearsalError) else type(exc).__name__
         print(json.dumps({'ok': False, 'error': reason}), file=sys.stderr)

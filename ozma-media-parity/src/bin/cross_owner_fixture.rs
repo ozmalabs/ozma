@@ -19,6 +19,7 @@ mod fixture {
     use serde::Deserialize;
     use std::fs::{self, File, Metadata, TryLockError};
     use std::io::{self, Write};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::fs::MetadataExt;
     use std::path::{Path, PathBuf};
     use std::time::Duration;
@@ -35,6 +36,8 @@ mod fixture {
         item: String,
         updated_at: String,
         hold_before_commit: bool,
+        #[serde(default)]
+        confined: bool,
     }
 
     fn require(ok: bool) -> Result<()> {
@@ -62,6 +65,97 @@ mod fixture {
                 .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
     }
 
+    // Landlock does not revoke inherited handles. Require the driver's null
+    // input and two pipes, plus only read_dir's own transient descriptor.
+    fn clean_stdio() -> io::Result<bool> {
+        let fds = Path::new("/proc/self/fd");
+        Ok(fs::read_link(fds.join("0"))? == Path::new("/dev/null")
+            && fs::read_link(fds.join("1"))?
+                .as_os_str()
+                .as_encoded_bytes()
+                .starts_with(b"pipe:[")
+            && fs::read_link(fds.join("2"))?
+                .as_os_str()
+                .as_encoded_bytes()
+                .starts_with(b"pipe:[")
+            && fs::read_dir(fds)?.collect::<io::Result<Vec<_>>>()?.len() == 4)
+    }
+
+    // Linux UAPI syscall numbers for these LP64 targets only. Fail closed
+    // elsewhere. ABI 3 includes path-based truncate; also mediate REFER.
+    fn confine(root: &Path) -> Result<()> {
+        require(cfg!(all(
+            target_pointer_width = "64",
+            any(
+                target_arch = "x86_64",
+                target_arch = "aarch64",
+                target_arch = "riscv64"
+            )
+        )))?;
+        use std::ffi::{c_long, CString};
+        unsafe extern "C" {
+            fn syscall(number: c_long, ...) -> c_long;
+            fn prctl(option: i32, ...) -> i32;
+            fn truncate(path: *const std::ffi::c_char, length: i64) -> i32;
+        }
+        const CREATE: c_long = 444;
+        const ADD: c_long = 445;
+        const RESTRICT: c_long = 446;
+        const WRITE: u64 = 1 << 1;
+        const REMOVE_FILE: u64 = 1 << 5;
+        const MAKE_REG: u64 = 1 << 8;
+        const TRUNCATE: u64 = 1 << 14;
+        // All filesystem mutations through ABI 3; reads/exec remain unhandled.
+        const HANDLED: u64 = 0x7ff0 | WRITE;
+        #[repr(C, packed)]
+        struct PathBeneath {
+            allowed_access: u64,
+            parent_fd: i32,
+        }
+        let state = File::open(root.join("state"))?;
+        let rule = PathBeneath {
+            allowed_access: WRITE | REMOVE_FILE | MAKE_REG | TRUNCATE,
+            parent_fd: state.as_raw_fd(),
+        };
+        // SAFETY: VERSION takes NULL/0. The ruleset prefix and packed rule
+        // reference live storage and a live directory; create returns a new fd.
+        unsafe {
+            require(syscall(CREATE, 0usize, 0usize, 1usize) >= 3)?;
+            let fd = syscall(CREATE, &HANDLED as *const u64, size_of::<u64>(), 0usize);
+            require(fd >= 0)?;
+            let set = OwnedFd::from_raw_fd(fd as i32);
+            require(
+                syscall(
+                    ADD,
+                    set.as_raw_fd(),
+                    1usize,
+                    &rule as *const PathBeneath,
+                    0usize,
+                ) == 0,
+            )?;
+            require(prctl(38, 1usize, 0usize, 0usize, 0usize) == 0)?; // PR_SET_NO_NEW_PRIVS
+            require(syscall(RESTRICT, set.as_raw_fd(), 0usize) == 0)?;
+        }
+        fn denied<T>(result: io::Result<T>) -> Result<()> {
+            require(result.err().and_then(|e| e.raw_os_error()) == Some(13)) // EACCES
+        }
+        for dir in [root.to_owned(), root.join("foreign")] {
+            private(&dir, true)?;
+            let target = dir.join("sentinel");
+            private(&target, false)?;
+            denied(File::options().write(true).open(&target))?;
+            denied(File::create_new(dir.join("forbidden")))?;
+            let name = CString::new(target.as_os_str().as_encoded_bytes())?;
+            // SAFETY: name is a live NUL-terminated path on LP64 Linux.
+            require(
+                unsafe { truncate(name.as_ptr(), 0) } == -1
+                    && io::Error::last_os_error().raw_os_error() == Some(13),
+            )?;
+            denied(fs::remove_file(target))?;
+        }
+        Ok(())
+    }
+
     pub fn run() -> Result<()> {
         let mut args = std::env::args_os().skip(1);
         let id = args
@@ -69,12 +163,21 @@ mod fixture {
             .ok_or("missing id")?
             .into_string()
             .map_err(|_| "id")?;
+        let confined = match args.next() {
+            None => false,
+            Some(arg) if arg == "--confined" => true,
+            _ => return Err("unexpected argument".into()),
+        };
+        if confined && !clean_stdio().unwrap_or(false) {
+            std::process::exit(76); // Never write diagnostics to unverified stderr.
+        }
         require(hex(&id, 32) && args.next().is_none())?;
         let root = PathBuf::from(format!("/tmp/ozma-cross-owner-{id}"));
         let before = private(&root, true)?;
         let marker = root.join(".disposable-cross-owner");
         require(private(&marker, false)?.len() <= 1024)?;
         let m: Marker = serde_json::from_slice(&fs::read(marker)?)?;
+        require(m.confined == confined)?;
         require(m.disposable_cross_owner_v1 == id && hex(&m.digest, 64) && hex(&m.item, 64))?;
         let owner = File::open(&root)?;
         match owner.try_lock() {
@@ -101,6 +204,12 @@ mod fixture {
                              Err(e) if e.kind() == io::ErrorKind::NotFound),
             )?;
         }
+        let proof = if confined {
+            confine(&root)?;
+            "landlock-denied:control+foreign "
+        } else {
+            ""
+        };
         let mut db = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -130,7 +239,7 @@ mod fixture {
         verify()?;
         if m.hold_before_commit {
             require(!tx.is_autocommit())?;
-            println!("updated-uncommitted");
+            println!("{proof}updated-uncommitted");
             io::stdout().flush()?;
             std::thread::sleep(Duration::from_secs(15));
             // A missed SIGKILL is a failure. Never fall through to commit.
@@ -139,7 +248,7 @@ mod fixture {
         }
         tx.commit()?;
         db.close().map_err(|(_, err)| err)?;
-        println!("committed");
+        println!("{proof}committed");
         io::stdout().flush()?;
         std::thread::sleep(Duration::from_secs(15));
         drop(owner);

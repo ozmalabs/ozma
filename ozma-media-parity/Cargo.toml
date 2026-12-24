@@ -18,6 +18,8 @@ async-trait = "0.1"
 tokio = { version = "1", features = ["full"] }
 
 [target.'cfg(unix)'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+sha2 = "0.10"
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [target.'cfg(unix)'.dev-dependencies]

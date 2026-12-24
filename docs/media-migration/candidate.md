@@ -8,12 +8,12 @@ only under a fresh temporary output directory.
 
 ## Reproducible command
 
-From the integration checkout, `TMPDIR=/tmp/opencode PATH=../ozma/.venv/bin:$PATH make media-contract-review`
+From the integration checkout, `TMPDIR=/tmp/opencode PATH=$PWD/../ozma/.venv/bin:$PATH make media-contract-review`
 creates a fresh directory and runs the equivalent of:
 
 ```sh
-OUT="$(mktemp -d /tmp/opencode/media-review.XXXXXXXX)"
-../ozma/.venv/bin/python scripts/prepare_media_contract.py \
+OUT="$(mktemp -d /tmp/opencode/ozma-media-review.XXXXXXXX)"
+../ozma/.venv/bin/python -B scripts/prepare_media_contract.py \
   --out "$OUT" \
   --as-of 2026-12-24 \
   --recapture-m0 \
@@ -45,18 +45,19 @@ Outputs below `$OUT`: `report.json` / `report.md`, `candidate/` (default),
 
 ## Verified snapshot and source hashes
 
-Verified run generated at `2026-12-24T08:20:19.708987+00:00` (as-of
+Verified run generated at `2026-12-24T09:13:44.832822+00:00` (as-of
 `2026-12-24`). The snapshot was pinned at run start; a 379-file controller
 inventory hash was computed from those exact bytes:
 
 | Item | Observed value |
 |---|---|
-| Git HEAD | `55797abf53e89a6722d68b1c26b0626252595fa0` |
+| Git HEAD | `2866c3ebfa9c41a79e8048216a8bda0d25365c25` |
 | Source `scripts/check_media_cutover.py` | `5f18396b1e0b065558196e3ef6cb35b123c14a41c47ad729460cf97e2812ced3` |
-| Controller inventory (`controller/**/*.py`, 379 files) | `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f` |
-| Default candidate A3 inventory | `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f` |
-| Opt-in candidate A3 inventory | `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f` |
-| Source `controller/api.py` | `685022d45ddd906bf6ce0a34bbbd29952be36fa712b1490cebf1aa7d629ca95c` |
+| Controller inventory (`controller/**/*.py`, 379 files) | `7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910` |
+| Default candidate A3 inventory | `7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910` |
+| Opt-in candidate A3 inventory | `7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910` |
+| Source `controller/api.py` | `63dd8c693da91ab1255f000f123cdef36f7f5243df3e9489320da8de79030cf8` |
+| Source `controller/media_delivery.py` | `e2a32a451d35ac260406d6c3d750c01bbe6ac9f5b303cac57e65284087482d05` |
 | Source `controller/graphql_api.py` | `5896d62158adfb1cc3a6df586dd25137bb242cc408c99212f87d73211144f78b` |
 | Source `controller/gql/subscriptions.py` | `3f64168abd66fcaa4cebc80b23dff9dc481ecc8471d52d03946518073d598e81` |
 | Source `controller/media_playback_config.py` | `534f5fd9088e598029bb4b791226395a53de4e1dc7d35aac5b987056f92e1ef7` |
@@ -78,10 +79,13 @@ inventory hash was computed from those exact bytes:
 | Existing repo `capabilities/media/SIGNOFF.md` | `e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980` |
 
 At the time this note was refreshed, the working-tree controller inventory was
-recomputed and matched the run snapshot exactly (`abdccf84…`, 379 files; 0
-changed, added, or removed controller files). The SQLite fix in `e3dc22691`
-serializes playback initialization with runtime transactions through the WAL
-checkpoint. After any controller edit, rerun into a fresh `mktemp` directory
+recomputed and matched the run snapshot exactly (`7c756630…`, 379 files; 0
+changed, added, or removed controller files). `git diff 5b42395d5..2866c3ebf -- controller`
+shows only ETag precondition handling in `api.py` and `media_delivery.py`.
+The first 2,866 lines of `api.py`, including `_require_scope` and its node
+lookup at line 1324, are byte-identical. The five other `_NODE_LOOKUP_INPUTS`
+files match their previous pins. The five handler locations below moved down
+nine lines. After any controller edit, rerun into a fresh `mktemp` directory
 and refresh the inventory pin and evidence.
 
 ## Included modules
@@ -131,11 +135,11 @@ Default manifest has **133** routes, adding the five playback/HLS routes:
 
 | Route | Scope | Handler | Location |
 |---|---|---|---|
-| `GET /api/v1/media/continue-watching` | `read` | `list_media_continue_watching` | `controller/api.py:3428` |
-| `GET /api/v1/media/hls-jobs/{job_id}` | `read` | `get_media_hls_job` | `controller/api.py:3689` |
-| `GET /api/v1/media/playback` | `read` | `read_media_playback_session` | `controller/api.py:3378` |
-| `POST /api/v1/media/playback/open` | `write` | `open_media_playback_session` | `controller/api.py:3230` |
-| `POST /api/v1/media/playback/event` | `write` | `record_media_playback_event` | `controller/api.py:3310` |
+| `GET /api/v1/media/continue-watching` | `read` | `list_media_continue_watching` | `controller/api.py:3437` |
+| `GET /api/v1/media/hls-jobs/{job_id}` | `read` | `get_media_hls_job` | `controller/api.py:3698` |
+| `GET /api/v1/media/playback` | `read` | `read_media_playback_session` | `controller/api.py:3387` |
+| `POST /api/v1/media/playback/open` | `write` | `open_media_playback_session` | `controller/api.py:3239` |
+| `POST /api/v1/media/playback/event` | `write` | `record_media_playback_event` | `controller/api.py:3319` |
 
 All five new routes are present with matching scope and handler. Opt-in
 manifest has **136** routes = default 133 + the 3 receiver routes. Its
@@ -196,21 +200,21 @@ Candidate output hashes from this run:
 | Candidate output | Default | Opt-in |
 |---|---|---|
 | `docs/controller-migration/openapi-working-tree.json` | `8badfd43a82740a4b2d872d1f56708dd95517f106834176fe83271d168164a82` | `acf82ad110f1bd18989814e8c45e072336a7303f9f98b1effd43436b4c46d20c` |
-| `docs/controller-migration/ownership-map.json` | `1d87df4488d2031a55026ef50e9647684a6a74481e1f2ce8153e0bfb20264114` | `b8e28080ff464f5ff66b0078a7580f59025fcafd7a866fde6a68203419c8536e` |
-| `docs/controller-migration/ownership-map.md` | `4f84b3375a59d6d8a167b90eddbe83861ccc2899a7353d875ec0f7ef547f04dc` | `887cd57a26f3fac2c83362f158c7992d5148750c3ead0832a319bfcc90c0505b` |
-| `docs/controller-migration/capability-map.json` | `1f96acffb69cf280172b52138aaabbb5a78c4bf60bb9aa7f5fd12ce2e08855f9` | `9e7292b138cc0a356f561ae137928830e17bdc4be27748beeae1f4465c622726` |
-| `docs/controller-migration/capability-map.md` | `35007dcaa3b3beeebcae2a94a3b846bb5d94dd4eb3da288967ef93304f43e4b1` | `d9b8e3ea7e82e9ac4e6bbda10bab0ef5886bd27df58ff7c3f546cdde7cf58b3f` |
-| `docs/controller-migration/callback-graph.json` | `b07b218f7e134053abbf8331ecfaca8657df2914caef3b46546f1ea4be2b1172` | `10bb736e5c185e565dd20af00238e7515ea8d39561a2897eed9abae4eabe8680` |
-| `docs/controller-migration/callback-graph.md` | `20843251463747fc794ab24ca81ff8d04ec7109eb99c4ee60aba9c7d262b56d2` | `20843251463747fc794ab24ca81ff8d04ec7109eb99c4ee60aba9c7d262b56d2` |
+| `docs/controller-migration/ownership-map.json` | `2ebdf4998a4745b37d4e9d09c946e09fd80f4406b7a855d1b57dd0688c56e012` | `73171d6eb692c6e89e61b22a6638e53b4283c3d7fd3597bf6c9036923c9c0dab` |
+| `docs/controller-migration/ownership-map.md` | `ca5495b277bbfbab4a565a53679db769c75d6072f04d4c69c5106db6fb0a5ab8` | `16aa40ffdeeae4e60d3e34e1121c417cf65cfbb3a493f2c6e3516d557895a96a` |
+| `docs/controller-migration/capability-map.json` | `5ca27bcfd997851c986d694da4b7a68c3d3da65a6abe623f0a463df1bd3063cd` | `39c01f6c1a69c21886356ca8b8391894d282cfbc0cd0755e012771f5e0f4f736` |
+| `docs/controller-migration/capability-map.md` | `554b0b2e0d49bf11726d982c5907db670445a3f999088ace67145e10498f4054` | `d4b07b0e15785ec169650a86407c210336480513075e3fccdb9e666d0baefdb2` |
+| `docs/controller-migration/callback-graph.json` | `568d1f07ad8227199a7d9e4058518d011b4cc80f2c31166d645f7b206c53f836` | `29a7614186ff1e324420a7705b29fde27c0267b92f875191af212a788a03aa87` |
+| `docs/controller-migration/callback-graph.md` | `90edfae79af939ebe3cfdceb65b083b32f128ba1725f37db838692e8732d035b` | `90edfae79af939ebe3cfdceb65b083b32f128ba1725f37db838692e8732d035b` |
 | `capabilities/media/manifest.json` | `7bcbdcbcd7dc6c96bf34acae8aa8e54549bd9dfacefc909e1e905400fd9d987e` | `c9cb3b49d8bd82613fe5de99d5d09854fdb0d83d80e0055d85816a6abd26bffa` |
-| `capabilities/media/contract.md` | `09202a827b396f3f95f1b41bf22c6a4b5c81896aab6a5884de25ac0282eeb090` | `ccc513649bf19248346e4aaea15a6b1708f4c716a44d580a84364f80aad771b3` |
-| `capabilities/media/contract.schema.json` | `ef1bb85bbeeb42b460d197c8afa3e99562f7de35e52da64e7e15391d20173124` | `4375d1e0a034d3dc4d181f3b4e37035de08c362ce75922536c4223bc61bfd18b` |
-| `capabilities/media/inventory.json` | `eee9b9eee3703469b477044483208f867081829f1f10dbad40c323a5c0505aca` | `bd27d289eba24166d81d7a4a57c61514b77cfcdca1f318fdd5c7a176f33b072b` |
-| `capabilities/media/fixtures/PROVENANCE.json` | `2c9f827068318f4ac9996476cb21253d54980cfa4cbb6218030259e3121b35d3` | `052b3c1ccc63ac67bae9a8b59fb6c4522eb2b0602804bf5f0aa5ef402103ab1a` |
-| `capabilities/index.json` | `780410fe790d1fb6aa7b57d9fc77719dadf07a0747d41b9be55fa2ba093c97b4` | `50fdbf8638615d5c0fc2c9cc418bc79914728d246095642ac11a7e507cd6479a` |
-| `capabilities/core/core.json` | `32213ea7f7b02b66daae5ebde22ab3f4f7823344f7be09f17859c31401e0c72b` | `32213ea7f7b02b66daae5ebde22ab3f4f7823344f7be09f17859c31401e0c72b` |
-| `capabilities/core/contract.md` | `bcbd09aeb417b5455ff32e2bca98859f5c8f117cdf7c33a13ad78f752bd4ec71` | `bcbd09aeb417b5455ff32e2bca98859f5c8f117cdf7c33a13ad78f752bd4ec71` |
-| `capabilities/core/contract.schema.json` | `fc933af404a35e98612d21ce32f81fd78c23ccd956d6df77cf57a0f5e79bd813` | `fc933af404a35e98612d21ce32f81fd78c23ccd956d6df77cf57a0f5e79bd813` |
+| `capabilities/media/contract.md` | `2704a0496dc834f0141b7f85aed4bdd3aca25b60a6878914438b67fff36565da` | `cb2abf678c3726d6c9286a35a668a16065a36db9d76e085ec8209f446ee53046` |
+| `capabilities/media/contract.schema.json` | `8705b45ef2ba673a879783c15fd3158de6127def3434feddfd6caec320e2d73d` | `736839a6ddffc8eca6b4351fe7477e5d20f5d4e2b714be7701dd8b9607dd79a1` |
+| `capabilities/media/inventory.json` | `3956c15bf52570b0ff03d5a611952ce4e7fc1a2e129be175a5c3fad531d3cc8b` | `b5162d7dc9627485069effc83162246049f8e619aef7d80a00c5c95c65002f11` |
+| `capabilities/media/fixtures/PROVENANCE.json` | `3ec674431ef2ace48c2f932d0a2d22c8a1748144ced41591c601676a0bd419df` | `5e70d3d76602d8501fd98cff86be741646ec3ec36af18ea3c9a93bf833f365df` |
+| `capabilities/index.json` | `ec6a2a99322f25235cc5b96f00b20957e0b9b9fa35a93cbf18809a261e35f001` | `224df4899a7c697502e4ddc530487bf991c5c59e55afd51c0343387c8274bccb` |
+| `capabilities/core/core.json` | `386fda181624a1123bbb96d7b50ef517b8b584e2c9eb71597874cff7d06775cf` | `386fda181624a1123bbb96d7b50ef517b8b584e2c9eb71597874cff7d06775cf` |
+| `capabilities/core/contract.md` | `9342161755dfe2d4f58556fbd804176f919fb1f95929613efe8b8f4b8e58223b` | `9342161755dfe2d4f58556fbd804176f919fb1f95929613efe8b8f4b8e58223b` |
+| `capabilities/core/contract.schema.json` | `82bcf08694c34bfdf47528760fd0a8e2a952627d8a26547e4c6681c32c1504cc` | `82bcf08694c34bfdf47528760fd0a8e2a952627d8a26547e4c6681c32c1504cc` |
 
 ## M0 provenance and isolated recapture
 
@@ -223,12 +227,15 @@ isolated candidate copies:
 
 | Variant | Capture rc | `--check` rc | Verified | Final provenance SHA-256 | Inventory matches candidate A3 |
 |---|---|---|---|---|---|
-| `default` | `0` | `0` | `true` | `2c9f827068318f4ac9996476cb21253d54980cfa4cbb6218030259e3121b35d3` | `true` (`abdccf84…`) |
-| `opt-in` | `0` | `0` | `true` | `052b3c1ccc63ac67bae9a8b59fb6c4522eb2b0602804bf5f0aa5ef402103ab1a` | `true` (`abdccf84…`) |
+| `default` | `0` | `0` | `true` | `3ec674431ef2ace48c2f932d0a2d22c8a1748144ced41591c601676a0bd419df` | `true` (`7c756630…`) |
+| `opt-in` | `0` | `0` | `true` | `5e70d3d76602d8501fd98cff86be741646ec3ec36af18ea3c9a93bf833f365df` | `true` (`7c756630…`) |
 
 Both M0 `--check` runs printed `M0 fixtures up to date`. Compared with the
-capture before the SQLite fix, 13 fixtures per variant changed only in their embedded
+`55797abf5` capture, 12 fixtures per variant changed only in their embedded
 `controller_inventory_sha256`; `rust-wire-parity.json` was byte-identical.
+`inventory.json` also moved 17 `api.py` references across 14 location fields
+down nine lines in each variant. Both media manifests and both working-tree
+OpenAPI documents remained byte-identical to that capture.
 Default and opt-in
 recapture differ as expected in `coverage.json` / `inventory.json` route
 coverage (133 vs 136 routes); recaptured copies are under
@@ -365,8 +372,8 @@ candidate ABI `1.6`; no generic ABI claim is made. Fresh blockers rows report
 `| ozma-media-probe | ... | yes |` in both variants, so
 `establishes_library_edge=true` and `blockers_report_generated=true`; fresh
 blockers SHA-256 values are
-`816c8ca8dc3eeb3fdef2b82ed080590d4022e07ff1d388e5d4e0f4eee60788ef` (default)
-and `136ff1c63752dc1439cb0f78fea4f0537af947e6e6743e30106f54881ea1a420`
+`842759ddbb16f36964108393f1eb1069678061d6d86b7561744c1b337057c686` (default)
+and `67c3df9e0ef90aa118b3e166871c99b2cfe2c6b710db3f6d18b5651ce8bf2bca`
 (opt-in), copied under `candidate/generic-all/` and
 `candidate/opt-in/generic-all/`. The temp working copy's original copied
 `BLOCKERS.md` was restored unchanged and tracked `capabilities/BLOCKERS.md`
@@ -433,14 +440,12 @@ requires manual owner verification (`manual.signoff_required`).
 
 ## Validation and overwrite boundaries
 
-- `review_media_inventory.py` returned 0 for the fresh pair, with no unexpected
-  inventory differences. All 379 controller and 61 other recorded input hashes
-  matched the checkout. The updated reviewer verified both variants' maps and
-  recaptured ownership copies. The `2026-12-24T07:40:27.208877+00:00`
-  run passed the earlier CLI but was superseded because HEAD advanced from
-  `4a4affa03` (default) to `51f91dc12` (receiver) during generation.
+- `make media-contract-review` returned 0 in `/tmp/opencode/ozma-media-review.iaDL2F3s`.
+  `inventory-review.json` reported `unexpected=[]`. All 440 recorded digests
+  (379 controller and 61 other inputs) matched the checkout on rehash. The
+  reviewer verified both variants' maps and recaptured ownership copies.
 
-- `../ozma/.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_review_media_inventory.py tests/unit/test_prepare_media_contract.py tests/unit/test_media_cutover.py tests/unit/test_manifest_gen_guard_scope.py` → **161 passed**, including missing, duplicate, additional and changed node callbacks, source drift, isolated patch evidence and a relative virtualenv path.
+- `TMPDIR=/tmp/opencode ../ozma/.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_review_media_inventory.py tests/unit/test_prepare_media_contract.py tests/unit/test_media_cutover.py tests/unit/test_manifest_gen_guard_scope.py` → **161 passed** in 36.97s, including missing, duplicate, additional and changed node callbacks, source drift, isolated patch evidence and a relative virtualenv path.
 
 Earlier validation:
 

@@ -15,6 +15,47 @@ pointing to the trusted binary just built. There is no root, data source, SQL,
 credential or workload option. The binary is auto-discovered in the offline
 parity crate only. No production service loads or registers it.
 
+## Optional Landlock confinement
+
+After the build above, run both crash paths with the actual Rust SQLite writer
+confined to the disposable `state/` directory for filesystem writes:
+
+```sh
+python scripts/qualify_media_cross_owner.py --confined
+```
+
+This requires Linux Landlock ABI 3 or newer, procfs and a supported 64-bit
+target (x86-64, AArch64 or RISC-V). The fixture uses Linux syscall numbers
+for these targets. A missing or blocked syscall, unsupported ABI or missing
+denial proof fails the run. No elevated privileges or fallback are used.
+The default command runs without Landlock. The marker binds the requested mode.
+
+Landlock leaves previously opened descriptors usable. The driver first passes
+a writable foreign sentinel descriptor deliberately and requires silent exit
+76. For the real launch the descriptor remains inheritable in Python, but
+`close_fds=True` removes it. Rust checks `/proc/self/fd` before opening the
+fixture: only null stdin and the two output pipes may be inherited.
+
+Under the owner lock, before opening SQLite, the single-threaded Rust helper
+sets `no_new_privs` and applies a Landlock rule allowing file writes, regular
+file creation, truncation and file removal only under `state/`. This permits
+SQLite journals, WAL and shared-memory sidecars. The same process must get
+`EACCES` for writable open, creation, path truncation and unlink in **each**
+of the control root and its `foreign/` sibling of `state/`. Only then can it
+open the index and report the denial proof with the expected transaction
+phase. After SIGKILL the driver checks both sentinels' identity, change time
+and contents and the absence of both attempted creations. Each passing case
+reports `landlock_denials_verified` and `inherited_fd_refused` as true.
+
+The boundary covers Landlock ABI 3 filesystem write rights for the Rust turn.
+It leaves reads, metadata operations such as chmod, networking and the Python
+owners outside its scope. The compatibility store shares `state/` and is
+within the grant; the existing SQL and compatibility audits still apply.
+The policy persists until process death; the lock and confirmed SIGKILL
+remain necessary for handoff.
+
+## Transfer and recovery checks
+
 Each invocation runs `after_commit` and `before_commit` once each, with separate
 roots, users, clips and indexes. There is no write retry or replay. The JSON
 report gives the results for each case separately. Both follow these steps:

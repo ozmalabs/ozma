@@ -18,7 +18,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = Path('capabilities/media')
-INVENTORY = 'abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f'
+INVENTORY = '7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910'
 SIGNOFF = 'e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980'
 ABI = {'major': 1, 'minor': 6}
 # Recorded inputs of snapshot_repo for this pinned review. Keep optional

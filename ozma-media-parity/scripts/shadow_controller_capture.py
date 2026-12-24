@@ -1570,6 +1570,12 @@ def build_reference_read(spec: object) -> dict:
     }
 
 
+def _index_launch(viewer: dict, root: Path) -> None:
+    # Leave no authorization or identity material for the worker to replay.
+    print(json.dumps([str(root), dict(viewer=viewer, now_ms=0, catalog_items=[],
+                                      delivery_offers=[], offer_grants=[], progress=[],
+                                      playback_sessions=[])]), flush=True)
+
 def qualify_playback_registry() -> None:
     """Keep a private controller registry alive while the worker reads its WAL."""
     from contextlib import closing
@@ -1579,7 +1585,7 @@ def qualify_playback_registry() -> None:
     with tempfile.TemporaryDirectory(prefix="ozma-shadow-owner-") as temp:
         root = Path(temp)
         now = datetime.now(timezone.utc)
-        harness = ControllerHarness(root, root / "catalog.sqlite", IdentityKeyPair.from_seed(SEED), "owner")
+        harness = ControllerHarness(root, root / "progress.sqlite", IdentityKeyPair.from_seed(SEED), "owner")
         offer, grant = _seed_single(harness.index, now)
         path = root / "playback.sqlite"
         clock = [1040.0]
@@ -1601,7 +1607,8 @@ def qualify_playback_registry() -> None:
                 sequence=sequence, event=name, position_ms=position,
             )
 
-        with closing(sqlite3.connect(path)) as writer:
+        with closing(sqlite3.connect(path)) as writer, closing(sqlite3.connect(harness.db_path)) as media:
+            assert media.execute("PRAGMA journal_mode").fetchone() == ("wal",)
             assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",)
             expired = start("expiry")
             first = start(OWNER_ID)
@@ -1613,8 +1620,7 @@ def qualify_playback_registry() -> None:
             stale = start("old-grant", grant_id="grant:fixture:old")
             revised = start("old-revision", bound=_offer("fx-one", "2001", revision="r0", observed_at=now))
             clock[0] = 1100.0
-            snapshot = collect_snapshot(harness, now, include_sessions=False)
-            print(json.dumps([temp, snapshot]), flush=True)
+            _index_launch(dict(principal_scope=SCOPE, principal_user_id=USER_ID), root)
 
             def compare(label, session, user=USER_ID):
                 # Rust goes first: Python GET can expire or invalidate rows.
@@ -1638,10 +1644,85 @@ def qualify_playback_registry() -> None:
             replacement = start(OWNER_ID)
             compare("replaced", first)
             compare("opening", replacement)
+            # Each definitive denial may invalidate its lease. Use independent
+            # owners and preserve the same index inode and worker throughout.
+            def update(sql, *params):
+                assert media.execute(sql, params).rowcount == 1
+                media.commit()
+
+            def permissions(value):
+                update("UPDATE media_offer_grants SET permissions=? WHERE principal_scope=?", value, SCOPE)
+
+            permissions('["catalog.read"]')
+            compare("permission", start("permission"))
+            permissions('private-corruption')
+            compare("corrupt-grant", start("corrupt-grant"))
+            permissions('["playback.read"]')
+            update("UPDATE media_offer_grants SET valid_until=?", (now - timedelta(seconds=1)).isoformat())
+            compare("expired-grant", start("expired-grant"))
+            update("UPDATE media_offer_grants SET valid_until=?", grant.valid_until.isoformat())
+            update("UPDATE provider_media_items SET freshness='stale'")
+            compare("stale-catalog", start("stale-catalog"))
+            update("UPDATE provider_media_items SET freshness='fresh'")
+            payload = media.execute("SELECT payload FROM media_delivery_offers").fetchone()[0]
+            update("UPDATE media_delivery_offers SET payload='private-corruption'")
+            compare("corrupt-offer", start("corrupt-offer"))
+            stale_payload = json.loads(payload)
+            stale_payload["verified_readiness_evidence"]["observed_at"] = (now - timedelta(minutes=6)).isoformat()
+            update("UPDATE media_delivery_offers SET payload=?", json.dumps(stale_payload))
+            compare("aged-evidence", start("aged-evidence"))
+            update("UPDATE media_delivery_offers SET payload=?", payload)
+            from dataclasses import replace
+            other = replace(offer, principal_scope=OTHER_SCOPE)
+            assert harness.index.put_delivery_offer(other)
+            harness.index.put_offer_grant(replace(grant, principal_scope=OTHER_SCOPE))
+            assert harness.index.revoke_offer_grant(SCOPE, grant.grant_id)
+            compare("revoked", start("revoked"))
+            renewed = replace(grant, grant_id="grant:fixture:renewed")
+            harness.index.put_offer_grant(renewed)
+            compare("grant-replaced", start("grant-replaced"))
+            update("DELETE FROM media_offer_grants WHERE grant_id=?", renewed.grant_id)
+            update("UPDATE media_offer_grants SET revoked_at=NULL WHERE principal_scope=?", SCOPE)
+            changed = _offer("fx-one", "2001", revision="r2", observed_at=now)
+            assert harness.index.put_delivery_offer(changed)
+            compare("stale-revision", start("stale-revision"))
+            update("UPDATE provider_media_items SET source_revision='r2'")
+            compare("offer-replaced", start("offer-replaced"))
+            update("UPDATE provider_media_items SET source_revision='r1'")
+            assert harness.index.put_delivery_offer(offer)
+
+            # Commit after Rust selected the grant, then repeat the same race
+            # inside FastAPI immediately before its real active-grant lookup.
+            import socket
+            race = start("race")
+            barrier = root / "recheck.sock"
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.settimeout(10)
+                sock.bind(str(barrier))
+                sock.listen()
+                print(json.dumps(["race", race.session_id, USER_ID]), flush=True)
+                with sock.accept()[0] as peer:
+                    assert harness.index.revoke_offer_grant(SCOPE, grant.grant_id)
+                    peer.sendall(b"1")
+            barrier.unlink()
+            assert sys.stdin.readline().strip() == "read"
+            update("UPDATE media_offer_grants SET revoked_at=NULL WHERE principal_scope=?", SCOPE)
+            active = harness.index.offer_grant_is_active
+
+            def revoke_then_check(*args, **kwargs):
+                assert harness.index.revoke_offer_grant(SCOPE, grant.grant_id)
+                return active(*args, **kwargs)
+
+            with patch.object(harness.index, "offer_grant_is_active", revoke_then_check):
+                obs = harness.observe("race", "GET", "/api/v1/media/playback", auth=harness.auth(),
+                                      params=[("session_id", race.session_id)])
+                print(json.dumps(obs["response"]), flush=True)
+            update("UPDATE media_offer_grants SET revoked_at=NULL WHERE principal_scope=?", SCOPE)
         # The registry closes raw identity descriptors during GETs. POSIX
         # closes release process-wide locks; acquire a fresh SQLite handle
         # before holding a writer lock across the independent Rust read.
-        with closing(sqlite3.connect(path)) as writer:
+        with closing(sqlite3.connect(path)) as writer, closing(sqlite3.connect(harness.db_path)) as media:
+            assert media.execute("PRAGMA journal_mode").fetchone() == ("wal",)
             writer.execute("BEGIN IMMEDIATE")
             assert writer.execute(
                 "UPDATE playback_owner_sessions SET last_sequence=1,state='paused',position_ms=6000 WHERE session_id=?",
@@ -1695,10 +1776,9 @@ def qualify_continue_index() -> None:
         index.save_playback_progress(OTHER_SCOPE, work, edition, 8888, 10000, at=now)
         with closing(sqlite3.connect(harness.db_path)) as writer:
             assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",)
-            snapshot = collect_snapshot(harness, now, include_sessions=False)
-            snapshot["progress"] = []
-            print(json.dumps([temp, snapshot]), flush=True)
-            for action in ("initial", "wrong-user", "save", "pending", "commit", "malformed"):
+            _index_launch(dict(principal_scope=SCOPE, principal_user_id=USER_ID), root)
+            for action in ("initial", "wrong-user", "save", "pending", "commit", "pending-revoke",
+                           "revoke", "renew", "stale", "corrupt-grant", "malformed"):
                 if action == "save":
                     index.save_playback_progress(SCOPE, work, edition, 6000, 12000)
                 elif action == "pending":
@@ -1709,8 +1789,27 @@ def qualify_continue_index() -> None:
                     ).rowcount == 2
                 elif action == "commit":
                     writer.commit()
+                elif action == "pending-revoke":
+                    writer.execute("BEGIN IMMEDIATE")
+                    assert writer.execute(
+                        "UPDATE media_offer_grants SET revoked_at=? WHERE principal_scope=? AND grant_id=?",
+                        (datetime.now(timezone.utc).isoformat(), SCOPE, "grant:fixture:fx-b"),
+                    ).rowcount == 1
+                elif action == "revoke":
+                    writer.commit()
+                elif action == "renew":
+                    index.put_offer_grant(_grant(offers["b"], now=now, grant_id="grant:fixture:renewed"))
+                elif action == "stale":
+                    writer.execute("UPDATE provider_media_items SET source_revision='r2' WHERE provider_item_id='fx-c'")
+                    writer.commit()
+                elif action == "corrupt-grant":
+                    writer.execute("UPDATE media_offer_grants SET permissions='private-corruption' WHERE grant_id='grant:fixture:renewed'")
+                    writer.commit()
                 elif action == "malformed":
+                    writer.execute("UPDATE media_offer_grants SET permissions=? WHERE grant_id='grant:fixture:renewed'",
+                                   ('["playback.read"]',))
                     writer.execute("ALTER TABLE media_playback_progress RENAME COLUMN watched TO broken")
+                    writer.commit()
                 obs = harness.observe(
                     action, "GET", "/api/v1/media/continue-watching",
                     auth=harness.auth(user_id=OTHER_USER_ID if action == "wrong-user" else USER_ID),

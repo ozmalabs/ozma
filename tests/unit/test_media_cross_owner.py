@@ -54,13 +54,59 @@ def test_wrong_phase_reaps_rust_without_starting_python(monkeypatch, committed, 
     child.wait.assert_called_once_with(timeout=5)
 
 
-def test_default_runs_both_once(monkeypatch):
+@pytest.mark.parametrize('confined', [False, True])
+def test_runs_both_once(monkeypatch, confined):
     cases = Mock(side_effect=[{'rust_commits': 1}, {'rust_commits': 0}])
     monkeypatch.setattr(drill, 'run_case', cases)
-    result = drill.run_rehearsal()
+    result = drill.run_rehearsal(confined=confined)
+    assert all(call.kwargs['confined'] is confined for call in cases.call_args_list)
     assert [call.kwargs['committed'] for call in cases.call_args_list] == [True, False]
     assert result['after_commit']['rust_commits'] == 1
     assert result['before_commit']['rust_commits'] == 0
+
+
+@pytest.mark.parametrize('committed', [True, False])
+@pytest.mark.parametrize('proof', [b'', b'landlock-denied:control ', b'landlock-denied:control+foreign '])
+def test_confined_requires_both_denials_with_phase(monkeypatch, committed, proof):
+    child = Mock()
+    child.stdout.read1.return_value = proof + (b'committed\n' if committed else b'updated-uncommitted\n')
+    child.poll.side_effect = [None, -9]
+    child.wait.return_value = -9
+    launch = Mock(return_value=child)
+    monkeypatch.setattr(drill.subprocess, 'Popen', launch)
+    monkeypatch.setattr(drill.select, 'select', Mock(return_value=([child.stdout], [], [])))
+    contender = Mock()
+    monkeypatch.setattr(drill, 'refusal', contender)
+    if proof == b'landlock-denied:control+foreign ':
+        drill.rust_turn([], [], {}, committed=committed, confined=True)
+        contender.assert_called_once()
+    else:
+        with pytest.raises(drill.RehearsalError, match='Landlock'):
+            drill.rust_turn([], [], {}, committed=committed, confined=True)
+        contender.assert_not_called()
+    assert launch.call_args.kwargs['close_fds'] is True
+    assert launch.call_args.kwargs['stdin'] == subprocess.DEVNULL
+    child.kill.assert_called_once()
+    child.wait.assert_called_once_with(timeout=5)
+
+
+@pytest.mark.parametrize('failure', ['fd', 'overwrite', 'create'])
+def test_confined_checks_descriptor_refusal_and_sentinels(tmp_path, monkeypatch, failure):
+    base = Mock()
+    base._write_private_new_file.side_effect = lambda path, data: path.write_bytes(data)
+    base._require_private_file.side_effect = lambda path, label: path.stat()
+    run = Mock(return_value=subprocess.CompletedProcess([], 1 if failure == 'fd' else 76, b'', b''))
+    monkeypatch.setattr(drill.subprocess, 'run', run)
+    with pytest.raises(drill.RehearsalError, match='descriptor' if failure == 'fd' else 'Outside-state'):
+        with drill.canaries(tmp_path, [], {}, base):
+            fd, = run.call_args.kwargs['pass_fds']
+            assert drill.os.get_inheritable(fd)
+            if failure == 'overwrite':
+                (tmp_path / 'foreign/sentinel').write_bytes(b'changed')
+            elif failure == 'create':
+                (tmp_path / 'forbidden').touch()
+            else:
+                pytest.fail('descriptor leak accepted')
 
 
 def test_rollback_requires_original_timestamp_and_unchanged_other_tables(tmp_path):

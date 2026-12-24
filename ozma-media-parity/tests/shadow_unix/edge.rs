@@ -163,6 +163,11 @@ async fn sqlite_continue_watching() {
     let (root, snapshot): (PathBuf, ShadowSnapshot) =
         serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
     assert!(snapshot.progress.is_empty());
+    assert!(
+        snapshot.delivery_offers.is_empty()
+            && snapshot.offer_grants.is_empty()
+            && snapshot.catalog_items.is_empty()
+    );
     let process = UnixShadowProcess::spawn_with_index(
         &snapshot,
         signed_manifest_bytes(6).1,
@@ -185,6 +190,11 @@ async fn sqlite_continue_watching() {
         "save",
         "pending",
         "commit",
+        "pending-revoke",
+        "revoke",
+        "renew",
+        "stale",
+        "corrupt-grant",
         "malformed",
     ] {
         let obs: ShadowObservation =
@@ -199,7 +209,7 @@ async fn sqlite_continue_watching() {
         assert_projected_matches_observed(&actual, &obs.response, label);
         match label {
             "wrong-user" => assert_eq!(actual.status, 403),
-            "malformed" => assert_eq!(actual.status, 503),
+            "corrupt-grant" | "malformed" => assert_eq!(actual.status, 503),
             _ => {
                 let items = actual.body["items"].as_array().unwrap();
                 assert_eq!(items.len(), 20);
@@ -229,7 +239,9 @@ async fn sqlite_continue_watching() {
                         saved = Some(actual.body);
                     }
                     "pending" => assert_eq!(actual.body, saved.take().unwrap()),
-                    "commit" => {
+                    "revoke" => assert!(!ids.contains(&"fx-b")),
+                    "stale" => assert!(!ids.contains(&"fx-c")),
+                    "commit" | "pending-revoke" | "renew" => {
                         assert_eq!(&ids[..3], &["fx-b", "fx-c", "tail-00"]);
                         assert_eq!(ids[19], "tail-17");
                     }
@@ -239,7 +251,7 @@ async fn sqlite_continue_watching() {
         }
         input.write_all(b"done\n").await.unwrap();
     }
-    check_dispatches(&process, 7);
+    check_dispatches(&process, 12);
     drop((router, auth));
     process.assert_files_unchanged();
     process.graceful_shutdown().await;
@@ -264,6 +276,11 @@ async fn sqlite_playback_registry() {
     let (root, snapshot): (PathBuf, ShadowSnapshot) =
         serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
     assert!(snapshot.playback_sessions.is_empty());
+    assert!(
+        snapshot.delivery_offers.is_empty()
+            && snapshot.offer_grants.is_empty()
+            && snapshot.catalog_items.is_empty()
+    );
     let process = UnixShadowProcess::spawn_with_index(
         &snapshot,
         signed_manifest_bytes(6).1,
@@ -291,6 +308,17 @@ async fn sqlite_playback_registry() {
         ("closed", 200),
         ("replaced", 409),
         ("opening", 200),
+        ("permission", 404),
+        ("corrupt-grant", 503),
+        ("expired-grant", 404),
+        ("stale-catalog", 404),
+        ("corrupt-offer", 503),
+        ("aged-evidence", 404),
+        ("revoked", 404),
+        ("grant-replaced", 409),
+        ("stale-revision", 404),
+        ("offer-replaced", 409),
+        ("race", 403),
         ("pending", 200),
         ("committed", 200),
         ("bad-state", 503),
@@ -303,8 +331,17 @@ async fn sqlite_playback_registry() {
         let jwt = auth.issue(&user, &[Scope::Read]);
         let uri = format!("/api/v1/media/playback?session_id={id}&principal_user_id=fixture-user-1&principal_scope=viewer%3Afixture-user-1&db_path=other.sqlite");
         let before = contents();
+        let media = root.join("progress.sqlite");
+        let index_bytes = || {
+            [
+                fs::read(&media).unwrap(),
+                fs::read(root.join("progress.sqlite-wal")).unwrap(),
+            ]
+        };
+        let initial = index_bytes();
         let actual = send(&router, "GET", &uri, Some(&jwt)).await;
         assert!(before == contents(), "worker changed registry or WAL");
+        assert_eq!(initial != index_bytes(), label == "race", "{label}");
         if label == "heartbeat" {
             let moved = root.join("offline");
             fs::rename(&db, &moved).unwrap();
@@ -316,6 +353,16 @@ async fn sqlite_playback_registry() {
             );
             assert!(!db.exists());
             fs::rename(moved, &db).unwrap();
+            let offline = root.join("media-offline");
+            fs::rename(&media, &offline).unwrap();
+            fs::copy(&offline, &media).unwrap();
+            let failed = send(&router, "GET", &uri, Some(&jwt)).await;
+            assert_eq!(failed.status, 503);
+            assert_eq!(
+                failed.body,
+                json!({"detail":"Media playback authorization is unavailable"})
+            );
+            fs::rename(offline, &media).unwrap();
         }
         input.write_all(b"read\n").await.unwrap();
         // Python GET needs BEGIN IMMEDIATE; compare the pending read to the
@@ -331,7 +378,7 @@ async fn sqlite_playback_registry() {
             opening = Some(observed);
         }
     }
-    check_dispatches(&process, cases.len() + 1);
+    check_dispatches(&process, cases.len() + 2);
     drop((router, auth));
     process.assert_files_unchanged();
     process.graceful_shutdown().await;

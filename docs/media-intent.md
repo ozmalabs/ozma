@@ -168,7 +168,8 @@ synthetic. These are local checks, not an installed household deployment.
 | `ozma-media-native/tests/real_controller.rs` | Headless mpv played direct and HLS content through the real controller. A second CLI process recovered saved progress. |
 | `tests/unit/test_ozma_media_service.py` | The isolated service authenticated a named user, served ranges and packaged HLS. A separate browser check loaded the scanned catalog and WASM through the service. |
 | `make media-parity-test` | 142 passed: 4 controller, 23 probe, 49 capability, 43 parity and 23 intent qualification tests with external SDK inputs enabled. M0 source fixtures reproduced. The [isolated descriptor check](media-migration/descriptor.md) requires a generated input and runs separately; both candidate tables were rejected. |
-| `make media-cross-owner-test` | 22 tests and two crash rehearsals passed. Python recovered the committed progress, original Jellyfin viewer and existing HLS session. The Rust test writer changed only the synthetic progress record. |
+| `make media-cross-owner-test` | 32 tests and two crash rehearsals passed. Python recovered the committed progress, original Jellyfin viewer and existing HLS session. The Rust test writer changed only the synthetic progress record. |
+| `make media-confined-owner-test` | The Rust SQLite writer refused inherited file descriptors and verified kernel denials outside the state directory. After termination, Python recovered 500 ms before commit and 1750 ms after commit. The state directory includes compatibility data, so this policy alone cannot separate writes within that directory. |
 | `make media-storage-isolation-test` | The Linux Landlock test passed on ABI 4. It denies writes outside a worker's root. The old process must exit before its own writable state can be transferred. |
 
 To repeat the external checks, point `OZMA_SDK_COHERENCE` and `OZMA_B5_SDK`

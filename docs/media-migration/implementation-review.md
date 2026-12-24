@@ -18,10 +18,11 @@ is a disposable build; its evidence applies only to the inventory it names.
 
 The [disposable delivery listener](delivery-listener.md) verified GET, HEAD,
 byte ranges and grant revocation with separate test keys. `If-Range` selected
-the expected partial or full response. Matching `If-None-Match` and stale
-`If-Match` both returned 200. Before deploying a separate origin, decide how
-to handle those preconditions and verify the browser and Kodi credential
-flow. A host-only cookie does not isolate two listeners on different ports.
+the expected partial or full response. Once the file and grant are verified,
+a stale `If-Match` returns 412 and a matching `If-None-Match` returns 304
+before range processing. Verify the browser and Kodi credential flow before
+deploying a separate origin. A host-only cookie does not isolate two listeners
+on different ports.
 
 ## Provider access
 
@@ -59,6 +60,11 @@ steps per target. Python matched the C0 baseline. The judge explained 43 of
 checks verified 21 response URL fields and 41 event URLs. The baseline and
 approved differences have not changed. G-core remains open.
 
+The [focus latency check](focus-latency.md) ran all 27 steps on the core
+test server. A separate run against the integrated HTTP edge observed no
+stale immediate status reads across 500 switches. The integrated binary
+still lacks the recorder interface used by the last scenario step.
+
 The [shared probe qualification](probe-qualification.md) exercised all 18
 declared exports, including the four GPU helpers omitted from the older
 generated contract. Python and Rust agreed on the synthetic presentations
@@ -94,15 +100,22 @@ The [credential edge test](credential-edge.md) checks all 12 canonical and
 `/emby` fallback vectors through Axum and an ABI 1.6 recording worker. A
 separate 38-request comparison exercises Python compatibility validation
 through that edge, including expired and revoked credentials. The stock
-controller still advertises ABI 1.5. The [descriptor comparison](descriptor.md)
-identifies additional route and topic differences that block deployment.
+controller still advertises ABI 1.5. The isolated ABI 1.6 descriptor retains
+the existing runtime routes and topics. The [descriptor comparison](descriptor.md)
+identifies additional route and topic differences that block replacing it
+with the generated tables.
 
 The [parity crate](../../ozma-media-parity/README.md) compares Continue
 Watching, playback and progress reads with a temporary Python controller.
 It covers 52 observations across eight scenarios, including cross-viewer
 denial and stale provider data. Additional tests query native progress and
 playback sessions from private Python-created SQLite stores for all three
-routes. The catalog and grant inputs remain synthetic. The separate-process
+routes. In SQLite mode, playback and Continue Watching load the current
+catalog, offers and grants from the synthetic Python-created index. Playback
+rechecks authorization after reading the separate session store. Those reads
+cannot provide an atomic snapshot across databases. The reader currently
+supports the Jellyfin movie and TMDB identity format used by the fixtures.
+The separate-process
 tests use a private Unix socket and a test manifest. They exercise ABI 1.6 admission, mutation
 refusal, disconnect and fencing of an in-flight read. On worker loss the test
 issues a fresh GET to a disposable Python controller. Marking one edition

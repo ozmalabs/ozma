@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-use super::SyntheticIndex;
+use super::{authorization, SyntheticIndex};
 use crate::shadow::{
     project_playback_with, valid_identifier, valid_token_text, ShadowCallAuth,
     ShadowPlaybackSession, ShadowProjectedResponse, ShadowSnapshot,
@@ -14,6 +14,70 @@ const BOOT: &str = "11111111-1111-4111-8111-111111111111";
 
 impl SyntheticIndex {
     pub fn project_playback(
+        &self,
+        index: &Self,
+        snapshot: &ShadowSnapshot,
+        auth: &ShadowCallAuth,
+        query: &str,
+    ) -> ShadowProjectedResponse {
+        if let Err(response) = crate::shadow::authorize_viewer(snapshot, auth) {
+            return response;
+        }
+        self.checked_playback(index, snapshot, auth, query)
+            .unwrap_or_else(|_| {
+                ShadowProjectedResponse::detail(503, "Media playback authorization is unavailable")
+            })
+    }
+
+    fn checked_playback(
+        &self,
+        index: &Self,
+        snapshot: &ShadowSnapshot,
+        auth: &ShadowCallAuth,
+        query: &str,
+    ) -> Result<ShadowProjectedResponse> {
+        let mut db = index.open("progress.sqlite")?;
+        let version = Self::version(&db)?;
+        let tx = db.transaction()?;
+        let live = authorization::load(&tx, &snapshot.viewer)?;
+        tx.commit()?;
+        let response = self.project_owner(&live, auth, query);
+        if response.status != 200 {
+            return Ok(response);
+        }
+        // A private test rendezvous can force a commit between selection and
+        // revalidation. Neither the path nor the decision comes from HTTP.
+        if std::path::Path::new("recheck.sock")
+            .try_exists()
+            .map_err(|_| Error::InvalidQuery)?
+        {
+            use std::io::Read;
+            let mut barrier = std::os::unix::net::UnixStream::connect("recheck.sock")
+                .map_err(|_| Error::InvalidQuery)?;
+            barrier
+                .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                .map_err(|_| Error::InvalidQuery)?;
+            barrier
+                .read_exact(&mut [0])
+                .map_err(|_| Error::InvalidQuery)?;
+        }
+        // A second transaction sees a fresh clock and any intervening WAL
+        // commit. data_version also detects a change followed by restoration.
+        let mut fresh = index.open("progress.sqlite")?;
+        let tx = fresh.transaction()?;
+        let current = authorization::load(&tx, &snapshot.viewer)?;
+        tx.commit()?;
+        let checked = self.project_owner(&current, auth, query);
+        if Self::version(&db)? != version || checked != response {
+            return Ok(ShadowProjectedResponse::detail(
+                403,
+                "Playback grant is no longer active",
+            ));
+        }
+        Ok(response)
+    }
+
+    fn project_owner(
         &self,
         snapshot: &ShadowSnapshot,
         auth: &ShadowCallAuth,

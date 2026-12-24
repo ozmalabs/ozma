@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Synthetic databases in the test launcher's private working directory.
+mod authorization;
 mod playback;
 
 use super::{
@@ -43,6 +44,7 @@ impl SyntheticIndex {
             return response;
         }
         self.read_progress(|tx| {
+            let live = authorization::load(tx, &snapshot.viewer)?;
             // Limit eligible editions, not raw rows: newer entries may have stale offers.
             let mut statement = tx.prepare(
                 "SELECT position_ms,duration_ms,watched,updated_at,work_id,edition_id
@@ -54,7 +56,7 @@ impl SyntheticIndex {
             while let Some(row) = rows.next()? {
                 let work: String = row.get(4)?;
                 let edition: String = row.get(5)?;
-                append_continue_item(snapshot, &mut entries, &work, &edition, &Self::decode_progress(row)?);
+                append_continue_item(&live, &mut entries, &work, &edition, &Self::decode_progress(row)?);
                 if entries.len() == MAX_CONTINUE_WATCHING {
                     break;
                 }
@@ -68,11 +70,19 @@ impl SyntheticIndex {
         read: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
         let mut db = self.open("progress.sqlite")?;
+        let version = Self::version(&db)?;
         let tx = db.transaction()?;
         Self::check_progress_schema(&tx)?;
         let result = read(&tx)?;
         tx.commit()?;
+        if Self::version(&db)? != version {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         Ok(result)
+    }
+
+    fn version(db: &Connection) -> rusqlite::Result<i64> {
+        db.query_row("PRAGMA main.data_version", [], |row| row.get(0))
     }
 
     fn open(&self, db_name: &'static str) -> rusqlite::Result<Connection> {

@@ -30,7 +30,6 @@ use ozma_capability::host::{
 };
 use ozma_capability::manifest::{ManifestDocument, Method};
 use ozma_capability::scopes::Scope;
-use ozma_capability::set::CoreDescriptor;
 use ozma_capability::signing::{sign_with_seed, ManifestKey, ManifestVerifier};
 use ozma_media_parity::fixture::{harness_path, parse_json_file};
 use ozma_media_parity::shadow::{
@@ -75,16 +74,6 @@ impl Drop for TempWorkspace {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
-}
-
-fn core_at(minor: u32) -> CoreDescriptor {
-    CoreDescriptor::from_value(&json!({
-        "contract": {"major": 1, "minor": minor},
-        "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 0}],
-        "topics": [],
-        "reserved_routes": []
-    }))
-    .unwrap()
 }
 
 fn manifest_json(contract_minor: u32) -> Value {
@@ -195,7 +184,7 @@ impl UnixShadowProcess {
             public_key,
         }])
         .unwrap();
-        let mut config = HostConfig::new(core_at(6));
+        let mut config = HostConfig::new(ozma_controller::legacy::media_abi16_descriptor());
         config.connect_timeout = Duration::from_secs(5);
         let host = Host::new(config, verifier, Arc::new(NoCoreService));
         let listener = host
@@ -228,6 +217,13 @@ impl UnixShadowProcess {
                 .current_dir(root)
                 .env(format!("OZMA_SHADOW_{kind}_DEVICE"), db.dev().to_string())
                 .env(format!("OZMA_SHADOW_{kind}_INODE"), db.ino().to_string());
+            if kind == "PLAYBACK" {
+                let media = fs::symlink_metadata(root.join("progress.sqlite")).unwrap();
+                assert!(media.is_file());
+                command
+                    .env("OZMA_SHADOW_INDEX_DEVICE", media.dev().to_string())
+                    .env("OZMA_SHADOW_INDEX_INODE", media.ino().to_string());
+            }
         }
         let child = command.spawn().expect("spawn test-only shadow worker");
         host.activate(&ticket).await.unwrap_or_else(|error| {

@@ -39,6 +39,7 @@ help:
 	@echo "  make media-desktop-test test the Tk presentation under Xvfb"
 	@echo "  make media-owner-test   test ownership, handoff and local recovery"
 	@echo "  make media-cross-owner-test  rehearse Python/Rust transfer on temporary storage"
+	@echo "  make media-confined-owner-test  repeat transfer with Linux filesystem confinement"
 	@echo "  make media-parity-test  compare Rust with the Python media reference"
 	@echo "  make media-contract-review  generate and verify both isolated ABI 1.6 candidates"
 	@echo "  make media-storage-isolation-test  check Linux Landlock writer confinement"
@@ -81,7 +82,7 @@ ui:
 	cd controller/ui && npm run build
 
 .PHONY: media-client media-test media-desktop-test media-owner-test media-parity-test
-.PHONY: media-cross-owner-test media-contract-review media-storage-isolation-test
+.PHONY: media-cross-owner-test media-confined-owner-test media-contract-review media-storage-isolation-test
 media-storage-isolation-test:
 	@test "$$(uname -s)" = Linux || { echo 'Linux with Landlock ABI 3 or later required' >&2; exit 1; }
 	$(CARGO) test --locked -p ozma-capability --test media_storage_isolation --no-run
@@ -103,6 +104,10 @@ media-cross-owner-test:
 	$(CARGO) build --locked --manifest-path ozma-media-parity/Cargo.toml --bin cross_owner_fixture
 	$(PYTHON) -m pytest -q tests/unit/test_media_cross_owner.py
 	$(PYTHON) scripts/qualify_media_cross_owner.py --helper "$${CARGO_TARGET_DIR:-ozma-media-parity/target}/debug/cross_owner_fixture"
+
+media-confined-owner-test: media-storage-isolation-test
+	$(CARGO) build --locked --manifest-path ozma-media-parity/Cargo.toml --bin cross_owner_fixture
+	$(PYTHON) scripts/qualify_media_cross_owner.py --confined --helper "$${CARGO_TARGET_DIR:-ozma-media-parity/target}/debug/cross_owner_fixture"
 
 media-client: ui
 	$(CARGO) build --locked --release --manifest-path ozma-media-native/Cargo.toml

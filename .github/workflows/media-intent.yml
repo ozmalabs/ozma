@@ -234,8 +234,8 @@ jobs:
       - name: Rehearse Python and Rust ownership transfer on disposable storage
         run: make media-cross-owner-test
 
-      - name: Verify kernel-enforced storage isolation on Linux
-        run: make media-storage-isolation-test
+      - name: Verify Linux storage isolation and confined SQLite ownership transfer
+        run: make media-confined-owner-test
 
       - name: Verify Rust controller ticket audience isolation
         run: |

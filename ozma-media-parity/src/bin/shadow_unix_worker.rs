@@ -113,8 +113,9 @@ impl Capability for ShadowUnixWorker {
             }
             "media.shadow.playback" => {
                 #[cfg(unix)]
-                if let Some(db) = &self.playback {
+                if let (Some(db), Some(index)) = (&self.playback, &self.index) {
                     return Ok(projected_response(db.project_playback(
+                        index,
                         &self.snapshot,
                         &auth,
                         &request.query,
@@ -204,11 +205,17 @@ async fn run() -> Result<(), String> {
             ),
         ))
     };
+    #[cfg(unix)]
+    let (index, playback) = (database("INDEX")?, database("PLAYBACK")?);
+    #[cfg(unix)]
+    if playback.is_some() && index.is_none() {
+        return Err("SQLite playback requires a pinned media index".into());
+    }
     let capability: Arc<dyn Capability> = Arc::new(ShadowUnixWorker {
         #[cfg(unix)]
-        index: database("INDEX")?,
+        index,
         #[cfg(unix)]
-        playback: database("PLAYBACK")?,
+        playback,
         snapshot,
         delay: Duration::from_millis(delay_ms),
     });
