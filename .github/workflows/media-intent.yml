@@ -6,6 +6,9 @@ name: Media intent
 on:
   pull_request:
     paths:
+      - 'tests/unit/test_media_process_handoff.py'
+      - 'tests/unit/test_media_sustained.py'
+      - 'scripts/qualify_media_sustained.py'
       - 'tests/unit/controller/test_media_*.py'
       - 'tests/unit/controller/test_auth.py'
       - 'controller/auth.py'
@@ -39,6 +42,9 @@ on:
   push:
     branches: [main, 'release/**']
     paths:
+      - 'tests/unit/test_media_process_handoff.py'
+      - 'tests/unit/test_media_sustained.py'
+      - 'scripts/qualify_media_sustained.py'
       - 'tests/unit/controller/test_media_*.py'
       - 'tests/unit/controller/test_auth.py'
       - 'controller/auth.py'
@@ -165,6 +171,8 @@ jobs:
       - name: Playback authorization, recovery and lease regression tests
         run: |
           python -m pytest tests/unit/controller/test_playback_owner_api.py \
+            tests/unit/test_media_process_handoff.py \
+            tests/unit/test_media_sustained.py \
             tests/unit/controller/test_auth.py \
             tests/unit/controller/test_media_compat_reopen.py \
             tests/unit/controller/test_content_ticket_binding.py \

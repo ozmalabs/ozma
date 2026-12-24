@@ -101,6 +101,7 @@ media-owner-test: media-client
 		tests/unit/controller/test_media_receiver_owner.py tests/unit/controller/test_media_receiver_api.py \
 		tests/unit/test_media_rollback.py \
 		tests/unit/test_media_sustained.py \
+		tests/unit/test_media_process_handoff.py \
 		tests/unit/test_media_handoff.py
 	$(PYTHON) scripts/qualify_media_handoff.py
 	$(PYTHON) scripts/qualify_media_receiver.py

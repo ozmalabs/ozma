@@ -122,6 +122,13 @@ Rust rollback, and wire-vector parity cannot approve a deployment contract.
 
 ### Local results, 2026-12-24
 
+The [two-process contention test](media-migration/process-handoff.md)
+opens the same owner from independent Python processes. One wins. After
+that process is killed, the other must still wait for the lease to expire.
+The replacement has a fresh generation and the old token cannot update
+its progress. The test advances a shared clock and checks SQLite integrity
+on reopen. It covers the player registry only.
+
 The [sustained playback run](media-migration/sustained.md) used the SQLite
 registry and headless mpv. Direct playback lasted 130 seconds with six
 heartbeats. CPU-encoded HLS ran for 45 seconds with two heartbeats. All four
