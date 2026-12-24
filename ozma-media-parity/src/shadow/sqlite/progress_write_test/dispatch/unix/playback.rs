@@ -6,7 +6,7 @@ use crate::{
         parse_playback_event_request, parse_playback_open_request, PlaybackObservedState,
         PlaybackOpenResponse,
     },
-    playback_writer::{Acquisition, Event, Writer as Registry},
+    playback_writer::{Acquisition, Event},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -62,7 +62,10 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
         return error(404, "Active media offer is unavailable");
     };
     let db = ManuallyDrop::new(Scratch(worker.root.join("registry")));
-    let registry = Registry::new(10.0, 4).unwrap().bind(offer, &grant.grant_id);
+    let Some(registry) = worker.registry.get() else {
+        return unavailable();
+    };
+    let registry = registry.clone().bind(offer, &grant.grant_id);
     let now = fs::read_to_string(worker.root.join("playback-clock"))
         .unwrap()
         .parse()
@@ -267,6 +270,28 @@ impl Trace {
         fs::write(&marker, "99").unwrap();
         assert_eq!(send_to(router, OPEN, Some(&alice), &raw).await.0, 503);
         fs::write(&marker, "1").unwrap();
+        let boot: String = self
+            .db()
+            .query_row("SELECT boot_epoch FROM playback_owner_meta", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            boot,
+            fs::read_to_string("/proc/sys/kernel/random/boot_id")
+                .unwrap()
+                .trim()
+        );
+        self.db()
+            .execute(
+                "UPDATE playback_owner_meta SET boot_epoch='00000000-0000-4000-8000-000000000001'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(send_to(router, OPEN, Some(&alice), &raw).await.0, 503);
+        self.db()
+            .execute("UPDATE playback_owner_meta SET boot_epoch=?", [boot])
+            .unwrap();
         let app_id: i64 = self
             .db()
             .query_row("PRAGMA application_id", [], |r| r.get(0))

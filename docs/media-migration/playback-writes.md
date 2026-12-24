@@ -3,8 +3,9 @@
 Run from `ozma-media-parity` on Linux with the project Python environment on `PATH`:
 
 ```sh
-CARGO_BUILD_JOBS=2 cargo test --locked --offline --test playback_write
-CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --test playback_write -- -D warnings
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --test playback_write --test receiver
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unix_progress_handoff
+CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --test playback_write --test receiver -- -D warnings
 ```
 
 `src/playback_writer.rs` exposes `Writer::acquire` and `Writer::record` for
@@ -14,6 +15,33 @@ database path. It checks the fixture's application ID (`0x4f5a5057`) before the
 expiry sweep. The test removes that marker and verifies both entry points refuse
 the copy without changing either table. This marker guards against accidents;
 it does not authenticate a database.
+
+## Synthetic reboot and registry faults
+
+`Writer::reopen(&mut db, epoch)` takes a synthetic boot UUID. It validates the
+marked copy and commits initialization separately from the first event. If the
+metadata epoch changes, every session becomes inactive and expired, the metadata
+adopts the new epoch, and the generation counter stays intact. On the same boot
+only rows from another epoch expire during initialization. Monotonic timestamps
+stay untouched. After a successful reopen the writer checks that epoch on every
+transaction. An older pinned writer fails if another writer changes the epoch.
+Callers that omit `reopen` keep using the fixture's stored epoch.
+
+The separate `reboot` pipe request patches the Python registry's boot source and
+resets the clock from 900 to 1. Nine operations compare both tables after each
+reopen, stale callback, replacement acquisition and renewal. Python returns 503
+for the prior registry instance; Rust reports a storage error. The new registry
+rejects the expired token's heartbeat with 409. The existing `fixture` request
+and traces remain unchanged.
+
+Eleven disposable copies exercise unexpected schema objects, a changed column,
+missing index, unsupported version, regressed generation, bad epoch identifiers,
+malformed digest or binding, and inconsistent lease flags. Python must reject
+each copy with 503. Rust checks the exact v1 definitions, metadata and session
+rows inside the write transaction. Reopen, acquisition and event attempts must
+each fail with both tables unchanged. A separate rollback-journal reader blocks
+commit after the reboot updates run. The test checks rollback through another
+connection, releases the lock and verifies a successful retry.
 
 ## Acquisition and fencing
 
@@ -68,10 +96,11 @@ the lease. Separate owners reject heartbeats after `failed`, `ended`, `lost` and
 invalidation. The trace supplies both generation and token to `invalidate_session`.
 A mismatch returns false and still commits the expiry sweep, as verified at 112.
 
-This Linux integration test assumes valid typed requests, a healthy registry and
-one boot. Its registry-only trace uses ASCII identifiers and an offer-ID-only
+This Linux integration test assumes valid typed requests and the Python v1
+fixture schema. Its registry-only trace uses ASCII identifiers and an offer-ID-only
 binding. The [Unix dispatch test](progress-dispatch.md) binds all eight fields
-from the media index and verifies them through Python after each retirement.
-Optional invalidation credentials, reboot handling, filesystem
-and schema defenses and production routing remain
-outside this check.
+from the media index, pins the Linux boot ID at activation and verifies
+the bindings through Python after each retirement.
+The validator supports string-valued binding pairs. Optional invalidation
+credentials, filesystem defenses and production routing
+remain outside this check.

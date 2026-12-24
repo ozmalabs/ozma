@@ -89,6 +89,8 @@ flowchart LR
    separate index and registry leases, including playback across retirement
    and rejection after grant revocation. Python can pause and close both
    generations of Rust-issued sessions on private registry backups.
+   Linux worker activation pins the kernel boot ID. The separate reboot trace
+   checks previous-boot expiry, malformed registries and failed-commit rollback.
    Epoch drift before commit rolled back the row and audit trigger. Losing a
    response after commit returned 504 with no automatic replay.
    [Recovery](progress-recovery.md) covers grant races and four SIGKILL cases.
@@ -102,7 +104,8 @@ flowchart LR
    response cases. An 8 MiB loopback transfer covers slow clients and gated
    interruption on ticket, grant or file changes. SQLite reservations
    survive HLS queue recreation and publisher SIGKILL on either side of commit.
-   The recovered package passes delivery and revocation checks. These components
+   The recovered package passes authenticated loopback delivery, viewer
+   isolation and mid-segment revocation checks. These components
    still need a common authenticated worker with recovery after loss of the
    parent process, full offer
    bindings and coverage of the remaining manifest operations.

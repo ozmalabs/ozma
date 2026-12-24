@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Test-only dispatch of the progress POST corpus.
+#[cfg(target_os = "linux")]
 mod unix;
 use super::{capture_fixture, progress_rows, seeded, Fixture, Scratch, ShadowAuthDescriptor};
 use async_trait::async_trait;

@@ -1,6 +1,6 @@
 # Authenticated progress and playback POST dispatch
 
-Run from `ozma-media-parity` on Unix with the controller Python environment on `PATH`:
+Run from `ozma-media-parity` on Linux with the controller Python environment on `PATH`:
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib progress_write_test::dispatch
@@ -48,6 +48,9 @@ connects to the Host's private Unix socket through `CapabilityRuntime`. The
 `playback-registry` leases. `DurableStorageLeases` publishes both grants. At
 register, serve and before each write, the child checks the ABI and both grants against the fixed
 directory policy and live generation evidence. A read-only JWT returns 403.
+At serve time each Linux child reopens the marked registry against the kernel
+boot ID from `/proc/sys/kernel/random/boot_id`. It pins that boot ID across
+requests. Changing the metadata boot ID after activation causes a 503 on open.
 Changing the epoch file after activation causes a 503 before `post` runs.
 The progress writer checks again immediately before commit. Injecting epoch drift after
 the upsert returns 503 and rolls back both the row and its audit trigger.

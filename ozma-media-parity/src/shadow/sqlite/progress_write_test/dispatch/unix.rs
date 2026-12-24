@@ -99,6 +99,7 @@ fn evidence(root: &Path) -> StorageEvidence {
 }
 
 struct Writer {
+    registry: std::sync::OnceLock<crate::playback_writer::Writer>,
     root: PathBuf,
     manifest: Arc<Manifest>,
     generation: u64,
@@ -134,6 +135,17 @@ impl Capability for Writer {
     async fn lifecycle(&self, phase: Phase, cx: &Cx) -> Result<Option<String>, HandlerError> {
         if matches!(phase, Phase::Register | Phase::Serve) {
             self.verified(cx)?;
+        }
+        if matches!(phase, Phase::Serve) {
+            let denied = || FaultError::new(Fault::Conflict, "playback registry unavailable");
+            let boot =
+                fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(|_| denied())?;
+            let db = ManuallyDrop::new(Scratch(self.root.join("registry")));
+            let mut registry = crate::playback_writer::Writer::new(10.0, 4).unwrap();
+            registry
+                .reopen(&mut db.open(), boot.trim())
+                .map_err(|_| denied())?;
+            self.registry.set(registry).map_err(|_| denied())?;
         }
         Ok(None)
     }
@@ -182,6 +194,7 @@ async fn worker() {
     let generation = generation.parse().unwrap();
     let manifest = Arc::new(signed(true).0.manifest);
     let writer = Arc::new(Writer {
+        registry: std::sync::OnceLock::new(),
         root: env::current_dir().unwrap(),
         manifest: manifest.clone(),
         generation,

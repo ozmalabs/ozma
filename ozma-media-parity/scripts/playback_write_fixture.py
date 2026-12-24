@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from controller.media_playback import PlaybackError
@@ -181,10 +182,101 @@ def fixture(directory):
     ])
 
 
+def reboot_fixture(directory):
+    old = "11111111-1111-4111-8111-111111111111"
+    new = "22222222-2222-4222-8222-222222222222"
+    reference = directory / "reference.sqlite"
+    copy = directory / "reboot.sqlite"
+    viewer = dict(principal_scope="local", principal_user_id="alice")
+    request = dict(**viewer, owner_id="screen", encoder_id="enc",
+                   destination_id="dest", offer_id="offer")
+    now = 900.0
+
+    def reopen(path, epoch):
+        with patch("controller.media_playback_sqlite._current_boot_epoch", return_value=epoch):
+            return SqlitePlaybackOwnerRegistry(path, ttl_seconds=10, clock=lambda: now)
+
+    registry = reopen(reference, old)
+    seed = asdict(registry.open_session(**request))
+    other = asdict(registry.open_session(**(request | {"owner_id": "other"})))
+    event = dict(**viewer, **seed, event="heartbeat", sequence=1, position_ms=0)
+    # A row already bearing the next epoch is stale relative to current metadata.
+    with closing(sqlite3.connect(reference)) as db:
+        db.execute("UPDATE playback_owner_sessions SET boot_epoch=? WHERE generation=2", (new,))
+        db.commit()
+    backup(reference, copy)
+    locked = directory / "locked.sqlite"
+    backup(reference, locked)
+    faults = []
+    for name, mutation in {
+        "extra": "CREATE TABLE unexpected (id INTEGER)",
+        "column": "ALTER TABLE playback_owner_sessions ADD COLUMN unexpected TEXT",
+        "index": "DROP INDEX playback_owner_sessions_active_owner_idx",
+        "trigger": "CREATE TRIGGER deny BEFORE UPDATE ON playback_owner_meta BEGIN SELECT RAISE(ABORT,'deny'); END",
+        "version": "UPDATE playback_owner_meta SET schema_version=2",
+        "counter": "UPDATE playback_owner_meta SET generation=1",
+        "epoch": "UPDATE playback_owner_meta SET boot_epoch='bad'",
+        "row_epoch": "UPDATE playback_owner_sessions SET boot_epoch='bad' WHERE generation=2",
+        "digest": "UPDATE playback_owner_sessions SET token_digest=x'00' WHERE generation=2",
+        "binding": "UPDATE playback_owner_sessions SET offer_binding='{}' WHERE generation=2",
+        "flags": "UPDATE playback_owner_sessions SET expired=1 WHERE generation=2",
+    }.items():
+        broken = directory / f"{name}.sqlite"
+        backup(reference, broken)
+        with closing(sqlite3.connect(broken)) as db:
+            db.execute(mutation)
+            db.commit()
+        before = snapshot(broken)
+        try:
+            reopen(broken, new)
+        except PlaybackError as exc:
+            if exc.status_code != 503 or snapshot(broken) != before:
+                raise RuntimeError(f"unexpected fault outcome: {name}") from None
+        else:
+            raise RuntimeError(f"unexpectedly accepted {name}")
+        faults.append(dict(name=name, copy=str(broken), before=before))
+
+    steps = []
+
+    def capture(op, body, result):
+        steps.append(dict(now=now, op=op, request=body, result=result, persisted=snapshot(reference)))
+
+    def heartbeat(registry, body):
+        try:
+            result = registry.record_event(**body).to_dict()
+        except PlaybackError as exc:
+            result = dict(status=exc.status_code, message=exc.message)
+        capture("event", body, result)
+
+    registry = reopen(reference, old)
+    capture("reopen", old, None)
+    heartbeat(registry, event | other)
+    heartbeat(registry, event)
+    now = 1.0  # new monotonic origin, far below the prior deadline
+    prior = registry
+    registry = reopen(reference, new)
+    capture("reopen", new, None)
+    heartbeat(prior, event | {"sequence": 2})
+    steps[-1]["op"] = "stale_writer"
+    heartbeat(registry, event | {"sequence": 2})
+    fresh = asdict(registry.open_session(**request))
+    capture("open", request, fresh)
+    registry = reopen(reference, new)
+    capture("reopen", new, None)
+    heartbeat(registry, event | fresh)
+    return dict(trace=dict(copy=str(copy), steps=steps), faults=faults,
+                locked=str(locked), epoch=new, event=event, acquisition=request)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 1 or sys.stdin.readline() != "fixture\n":
+    mode = sys.stdin.readline() if len(sys.argv) == 1 else ""
+    if mode not in ("fixture\n", "reboot\n"):
         raise SystemExit("run via cargo test --test playback_write")
     with TemporaryDirectory(prefix="ozma-playback-write-") as tmp:
+        if mode == "reboot\n":
+            print(json.dumps(reboot_fixture(Path(tmp).resolve())), flush=True)
+            sys.stdin.read()
+            raise SystemExit(0)
         data = fixture(Path(tmp).resolve())
         print(json.dumps(data), flush=True)
         if sys.stdin.readline() == "verify\n":

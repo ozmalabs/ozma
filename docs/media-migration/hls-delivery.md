@@ -5,7 +5,10 @@ Python environment, FFmpeg (lavfi, libx264, AAC), ffprobe and cached Cargo depen
 
 ```sh
 PATH=/applications/data/projects/ozmadev/ozma/.venv/bin:$PATH CARGO_BUILD_JOBS=2 cargo test --locked --offline --test hls_delivery
+PATH=/applications/data/projects/ozmadev/ozma/.venv/bin:$PATH CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --test hls_delivery -- -D warnings
 ```
+
+## Python handler comparison
 
 `tests/hls_delivery.rs` starts `scripts/hls_delivery_fixture.py` with only PATH
 inherited and Python isolated mode enabled. The script accepts no arguments.
@@ -53,5 +56,36 @@ checks.
 interrupts the queue, reopens its reservations and feeds the recovered package
 through the same reader. Both playlists and both segments match the published
 bytes. Revoking the synthetic grant after the first 64 KiB interrupts the next
-segment read and denies a fresh master request. Network delivery, independent
-process discovery and Rust authentication of HLS requests remain open.
+segment read and denies a fresh master request.
+
+## Authenticated loopback delivery
+
+`loopback::recovered_hls_over_authenticated_host` publishes a synthetic Rust
+package, interrupts and reopens the queue, and obtains the package through
+`Queue::published`. The test signs a temporary ABI 1.6 manifest containing the
+media manifest's HLS GET route. An isolated capability Host admits and activates
+the in-process worker. Axum serves the capability Edge on `127.0.0.1` with an
+OS-assigned port. The controller's `CoreAuthenticator` uses temporary users,
+JWT keys and a revocation list in the private fixture. Nothing is registered
+with a running controller.
+
+A TCP client sends HTTP/1.1 requests with a forged viewer header. Missing,
+invalid and revoked bearer tokens receive 401. A JWT without read scope receives
+403. The test checks that none reach the worker. A second authenticated reader
+reaches the worker but receives 403 because the verified principal differs from
+the fixture's bound viewer. The worker receives no Authorization header. An
+unknown session, unlisted asset and missing segment receive 404.
+
+For the bound viewer, both playlists and both segments must match the recovered
+files byte for byte. Responses must carry the correct MIME type, Content-Length,
+`Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
+Worker-generated denials also require the private cache policy.
+
+The same checked reader buffers playlists and sends segment blocks through a
+one-slot channel to the Host. A test-only gate holds the reader after one 64 KiB
+block. Once the client confirms those bytes, the test revokes the playback grant
+and releases the gate. The client must observe EOF or reset before another byte,
+short of the declared length. New master, variant and segment requests then
+receive 404. JWT revocation is tested at request admission; the mid-response
+check concerns the queue grant. The gate establishes a specific interleaving
+and does not measure how much a freely running connection could buffer.

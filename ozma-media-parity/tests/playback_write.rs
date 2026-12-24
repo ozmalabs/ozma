@@ -179,13 +179,24 @@ fn race(
 }
 
 fn acquisitions(trace: &Trace) -> TestResult {
-    let writer = Writer::new(10.0, 4).unwrap();
+    let mut writer = Writer::new(10.0, 4).unwrap();
+    let mut prior = Writer::new(10.0, 4).unwrap();
     // The registries mint independent secrets. Translate only random fields;
     // generation, identity, binding, timestamps and all flags must match exactly.
     let mut leases: Vec<(&Value, Value)> = Vec::new();
     for (index, step) in trace.steps.iter().enumerate() {
         let open = || Connection::open_with_flags(&trace.copy, OpenFlags::SQLITE_OPEN_READ_WRITE);
-        if step.op == "event" {
+        if step.op == "reopen" {
+            let epoch = step.request.as_str().unwrap();
+            writer.reopen(&mut open()?, epoch)?;
+            if index == 0 {
+                prior.reopen(&mut open()?, epoch)?;
+            }
+        } else if step.op == "stale_writer" {
+            assert_eq!(step.result["status"], 503);
+            let event = serde_json::from_value(step.request.clone())?;
+            assert!(prior.record(&mut open()?, &event, step.now).is_err());
+        } else if step.op == "event" {
             let mut event: Event = serde_json::from_value(step.request.clone())?;
             let mut expected = step.result.clone();
             if let Some((_, rust)) = leases
@@ -233,6 +244,107 @@ fn acquisitions(trace: &Trace) -> TestResult {
         let db = Connection::open_with_flags(&trace.copy, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         assert!(snapshot(&db)? == expected, "acquisition snapshot {index}");
     }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Reboot {
+    trace: Trace,
+    faults: Vec<Fault>,
+    locked: PathBuf,
+    epoch: String,
+    event: Event,
+    acquisition: Acquisition,
+}
+
+#[derive(Deserialize)]
+struct Fault {
+    name: String,
+    copy: PathBuf,
+    before: Value,
+}
+
+#[test]
+fn reboot_and_registry_faults() -> TestResult {
+    let mut child = Command::new("python3")
+        .args(["-I", "-B", "scripts/playback_write_fixture.py"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    child.stdin.as_mut().unwrap().write_all(b"reboot\n")?;
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line)?;
+    let data: Reboot = serde_json::from_str(&line)?;
+    assert_eq!(data.trace.steps.len(), 9);
+    acquisitions(&data.trace)?;
+    assert_eq!(data.faults.len(), 11);
+    let mut writer = Writer::new(10.0, 4).unwrap();
+    for fault in &data.faults {
+        let open = || Connection::open_with_flags(&fault.copy, OpenFlags::SQLITE_OPEN_READ_WRITE);
+        assert!(
+            writer.reopen(&mut open()?, &data.epoch).is_err(),
+            "{}",
+            fault.name
+        );
+        assert!(
+            snapshot(&open()?)? == fault.before,
+            "reopen: {}",
+            fault.name
+        );
+        assert!(
+            writer
+                .acquire(&mut open()?, &data.acquisition, 1000.0)
+                .is_err(),
+            "{}",
+            fault.name
+        );
+        assert!(
+            snapshot(&open()?)? == fault.before,
+            "acquire: {}",
+            fault.name
+        );
+        assert!(
+            writer.record(&mut open()?, &data.event, 900.0).is_err(),
+            "{}",
+            fault.name
+        );
+        assert!(snapshot(&open()?)? == fault.before, "event: {}", fault.name);
+    }
+
+    // In rollback-journal mode an existing reader lets BEGIN IMMEDIATE and
+    // both UPDATEs run but prevents the exclusive lock required for commit.
+    let open = || Connection::open_with_flags(&data.locked, OpenFlags::SQLITE_OPEN_READ_WRITE);
+    {
+        let mut db = open()?;
+        db.pragma_update(None, "journal_mode", "DELETE")?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        let before = snapshot(&db)?;
+        assert!(writer.reopen(&mut db, "invalid").is_err());
+        let reader = open()?;
+        reader.execute_batch("BEGIN")?;
+        assert!(snapshot(&reader)? == before);
+        let changes = db.total_changes();
+        let err = writer.reopen(&mut db, &data.epoch).unwrap_err();
+        assert_eq!(
+            err.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy)
+        );
+        assert_eq!(db.total_changes() - changes, 3);
+        assert!(db.is_autocommit());
+        drop(reader);
+        assert!(snapshot(&open()?)? == before);
+        writer.reopen(&mut db, &data.epoch)?;
+        let after = snapshot(&open()?)?;
+        assert_eq!(after["meta"]["boot_epoch"], data.epoch);
+        assert!(after["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["expired"] == 1 && s["active"] == 0));
+    }
+    assert!(child.wait()?.success());
+    assert!(!data.locked.exists());
     Ok(())
 }
 

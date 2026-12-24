@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Offline, single-boot parity writer. Only marked synthetic backups are eligible.
+//! Offline parity writer. Only marked synthetic backups are eligible.
+
+mod registry;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use hmac::digest::CtOutput;
@@ -20,12 +22,15 @@ pub struct Acquisition {
     pub grant_id: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct Writer {
     ttl: f64,
     capacity: i64,
     binding: Option<Binding>,
+    epoch: Option<String>,
 }
 
+#[derive(Clone)]
 struct Binding {
     scope: String,
     offer: String,
@@ -51,31 +56,47 @@ fn rejection(status: u16, message: &str) -> Value {
     json!({"status": status, "message": message})
 }
 
-fn begin(db: &mut Connection, now: f64) -> rusqlite::Result<Transaction<'_>> {
-    // Dropping the transaction on rejection rolls back the sweep as well.
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let marker: i64 = tx.query_row("PRAGMA main.application_id", [], |r| r.get(0))?;
-    if marker != 0x4f5a5057 || !now.is_finite() {
-        return Err(rusqlite::Error::InvalidQuery);
-    }
-    tx.query_row("SELECT 1 FROM playback_owner_meta WHERE singleton=1 AND schema_version=1
-                  AND generation >= COALESCE((SELECT MAX(generation) FROM playback_owner_sessions),0)",
-                  [], |_| Ok(()))?;
-    tx.execute(
-        "UPDATE playback_owner_sessions SET expired=1, active=0
+impl Writer {
+    fn begin<'a>(
+        &self,
+        db: &'a mut Connection,
+        now: f64,
+        pinned_session: Option<&str>,
+    ) -> rusqlite::Result<Transaction<'a>> {
+        // Dropping the transaction on rejection rolls back the sweep as well.
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let epoch = registry::validate(&tx, pinned_session)?;
+        if self
+            .epoch
+            .as_ref()
+            .is_some_and(|expected| expected != &epoch)
+            || !now.is_finite()
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        tx.execute(
+            "UPDATE playback_owner_sessions SET expired=1, active=0
          WHERE expired=0 AND (expires_at <= ? OR boot_epoch !=
              (SELECT boot_epoch FROM playback_owner_meta WHERE singleton=1))",
-        [now],
-    )?;
-    Ok(tx)
-}
+            [now],
+        )?;
+        Ok(tx)
+    }
 
-impl Writer {
+    /// Simulate registry initialization on a supplied synthetic boot. Commit
+    /// independently of the first request, even when that request is rejected.
+    pub fn reopen(&mut self, db: &mut Connection, epoch: &str) -> rusqlite::Result<()> {
+        registry::reopen(db, epoch)?;
+        self.epoch = Some(epoch.into());
+        Ok(())
+    }
+
     pub fn new(ttl: f64, capacity: i64) -> Option<Self> {
         (ttl > 0.0 && ttl <= 60.0 && capacity > 0).then_some(Self {
             ttl,
             capacity,
             binding: None,
+            epoch: None,
         })
     }
 
@@ -131,7 +152,7 @@ impl Writer {
         {
             return Ok(rejection(422, "grant identity is invalid"));
         }
-        let tx = begin(db, now)?;
+        let tx = self.begin(db, now, None)?;
         let owner = params![a.principal_scope, a.principal_user_id, a.owner_id];
         let busy: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM playback_owner_sessions
@@ -210,7 +231,9 @@ impl Writer {
         {
             return Ok(rejection(422, "Invalid playback event"));
         }
-        let tx = begin(db, now)?;
+        let pinned =
+            (self.binding.is_some() && e.event != "invalidate").then_some(e.session_id.as_str());
+        let tx = self.begin(db, now, pinned)?;
         let token_hash = Sha256::digest(e.lease_token.as_bytes());
         if e.event == "invalidate" {
             // The fully fenced invalidate_session form returns false on mismatch,

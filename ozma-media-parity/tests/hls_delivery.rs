@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 #![cfg(unix)]
 
+#[path = "hls_delivery/loopback.rs"]
+mod loopback;
+
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -125,6 +128,22 @@ fn read_package(
     current: impl Fn() -> bool,
     mut on_block: impl FnMut(usize),
 ) -> Result<Vec<u8>, &'static str> {
+    let mut body = Vec::new();
+    read_blocks(root, package, asset, current, |_, block| {
+        body.extend_from_slice(block);
+        on_block(block.len());
+        Ok(())
+    })?;
+    Ok(body)
+}
+
+fn read_blocks(
+    root: &Path,
+    package: &Path,
+    asset: &str,
+    current: impl Fn() -> bool,
+    mut emit: impl FnMut(usize, &[u8]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
     if !allowed(asset) {
         return Err(ASSET);
     }
@@ -170,21 +189,29 @@ fn read_package(
         }
         Ok(())
     };
-    let mut body = vec![0; info.len() as usize];
-    for block in body.chunks_mut(64 * 1024) {
+    let length = info.len() as usize;
+    let mut buffer = vec![0; length.min(64 * 1024)];
+    let mut remaining = length;
+    while remaining > 0 {
+        let n = remaining.min(buffer.len());
+        let block = &mut buffer[..n];
         if asset.ends_with(".ts") && !current() {
             return Err(GRANT);
         }
         validate(&file)?;
         file.read_exact(block).map_err(|_| ASSET)?;
         validate(&file)?;
-        on_block(block.len());
+        if !current() {
+            return Err(GRANT);
+        }
+        emit(length, block)?;
+        remaining -= n;
     }
     validate(&file)?;
     if !current() {
         return Err(GRANT);
     }
-    Ok(body)
+    Ok(())
 }
 
 #[tokio::test]
