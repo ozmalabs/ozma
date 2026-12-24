@@ -416,6 +416,16 @@ def create_router(
         graphql_ide=None,  # Custom GraphiQL route is added below
     )
 
+    # Opt in the legacy capability's direct core-event bridge only when the
+    # GraphQL router is actually enabled. Do not start a second consumer of
+    # AppState.events here: api.py's event pump remains its sole reader for
+    # WebSocket and control-surface delivery.
+    try:
+        from .gql.subscriptions import route_core_event
+    except ImportError:
+        from gql.subscriptions import route_core_event
+    app_state.core_event_dispatch = route_core_event
+
     return graphql_router
 
 

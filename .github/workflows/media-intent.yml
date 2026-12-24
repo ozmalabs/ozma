@@ -1,0 +1,185 @@
+name: Media intent
+
+# Focused gate for the shared playback-intent reducer (WASM), the native
+# player, the controller UI build, and playback-lease regression tests.
+# Read-only: no secrets and no live providers; only package registries.
+on:
+  pull_request:
+    paths:
+      - 'tests/unit/controller/test_media_*.py'
+      - 'tests/unit/controller/test_auth.py'
+      - 'controller/auth.py'
+      - 'ozma-controller-auth/**'
+      - 'ozma-controller/src/auth.rs'
+      - 'tests/unit/controller/test_hls_preparation.py'
+      - 'tests/unit/controller/test_content_ticket_binding.py'
+      - 'scripts/qualify_media_receiver.py'
+      - 'ozma-capability/**'
+      - 'ozma-media-parity/**'
+      - 'docs/media-migration/**'
+      - 'tests/unit/controller/test_playback_fencing.py'
+      - 'tests/unit/controller/test_shared_playback_api.py'
+      - 'tests/unit/controller/test_media_receiver_owner.py'
+      - 'ozma-media-desktop/**'
+      - 'scripts/ozma_media_service.py'
+      - 'scripts/qualify_media_intent.py'
+      - 'ozma-media-intent/**'
+      - 'ozma-media-native/**'
+      - 'controller/ui/**'
+      - 'controller/media_playback.py'
+      - 'controller/media_*.py'
+      - 'controller/api.py'
+      - 'controller/delivery_offers.py'
+      - 'controller/requirements.txt'
+      - 'pytest.ini'
+      - 'tests/unit/controller/test_playback_owner_api.py'
+      - 'tests/unit/controller/test_continue_watching.py'
+      - 'Makefile'
+      - '.github/workflows/media-intent.yml'
+  push:
+    branches: [main, 'release/**']
+    paths:
+      - 'tests/unit/controller/test_media_*.py'
+      - 'tests/unit/controller/test_auth.py'
+      - 'controller/auth.py'
+      - 'ozma-controller-auth/**'
+      - 'ozma-controller/src/auth.rs'
+      - 'tests/unit/controller/test_hls_preparation.py'
+      - 'tests/unit/controller/test_content_ticket_binding.py'
+      - 'scripts/qualify_media_receiver.py'
+      - 'ozma-capability/**'
+      - 'ozma-media-parity/**'
+      - 'docs/media-migration/**'
+      - 'tests/unit/controller/test_playback_fencing.py'
+      - 'tests/unit/controller/test_shared_playback_api.py'
+      - 'tests/unit/controller/test_media_receiver_owner.py'
+      - 'ozma-media-desktop/**'
+      - 'scripts/ozma_media_service.py'
+      - 'scripts/qualify_media_intent.py'
+      - 'ozma-media-intent/**'
+      - 'ozma-media-native/**'
+      - 'controller/ui/**'
+      - 'controller/media_playback.py'
+      - 'controller/media_*.py'
+      - 'controller/api.py'
+      - 'controller/delivery_offers.py'
+      - 'controller/requirements.txt'
+      - 'pytest.ini'
+      - 'tests/unit/controller/test_playback_owner_api.py'
+      - 'tests/unit/controller/test_continue_watching.py'
+      - 'Makefile'
+      - '.github/workflows/media-intent.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: media-intent-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  media-intent:
+    name: Media intent (WASM, native, UI, playback lease)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout public sdk submodule
+        run: git submodule update --init --recursive sdk
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: controller/ui/package-lock.json
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            ozma-media-parity -> target
+            ozma-media-intent/qualification -> target
+            ozma-media-intent -> target
+            ozma-media-native -> target
+          key: media-intent
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v4
+
+      - name: Install fixture and controller test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mpv ffmpeg xvfb xauth tk libpam0g-dev
+          uv pip install --system pytest pytest-timeout pytest-asyncio sqlalchemy fonttools cryptography jsonschema -r controller/requirements.txt
+
+      # Mirrors the standalone-manifest commands in Makefile's media targets.
+      - name: Build WASM player
+        run: cargo build --locked --release --manifest-path ozma-media-intent/Cargo.toml --target wasm32-unknown-unknown
+
+      - name: Test shared player reducer on native host and in Node WASM
+        run: cargo test --locked --manifest-path ozma-media-intent/Cargo.toml
+
+      - name: Exercise the negotiated media wire and Python reference traces
+        run: |
+          cargo test --locked -p ozma-capability --test client_negotiation --test forward_r8 --test abi16 --test vectors_r9 --test python_stdlib_wire
+          cargo test --locked --manifest-path ozma-media-parity/Cargo.toml
+          cargo test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml
+
+      - name: Build native player
+        run: cargo build --locked --release --manifest-path ozma-media-native/Cargo.toml
+
+      - name: Test native player
+        run: cargo test --locked --manifest-path ozma-media-native/Cargo.toml -- --test-threads=1
+
+      - name: Install UI dependencies
+        run: npm ci --prefix controller/ui
+
+      - name: Build controller UI
+        run: npm run build --prefix controller/ui
+
+      - name: Test browser playback and WASM bindings
+        run: npm test --prefix controller/ui
+
+      - name: Test graphical media client
+        run: make media-desktop-test
+
+      - name: Verify Rust controller ticket audience isolation
+        run: |
+          cargo test --locked -p ozma-controller-auth --lib
+          cargo test --locked -p ozma-controller --lib
+
+      - name: Playback authorization, recovery and lease regression tests
+        run: |
+          python -m pytest tests/unit/controller/test_playback_owner_api.py \
+            tests/unit/controller/test_auth.py \
+            tests/unit/controller/test_media_compat_reopen.py \
+            tests/unit/controller/test_content_ticket_binding.py \
+            tests/unit/controller/test_hls_preparation.py \
+            tests/unit/controller/test_media_discovery_config.py \
+            tests/unit/controller/test_playback_fencing.py \
+            tests/unit/controller/test_shared_playback_api.py \
+            tests/unit/controller/test_media_receiver_owner.py \
+            tests/unit/controller/test_media_receiver_api.py \
+            tests/unit/controller/test_continue_watching.py \
+            --timeout 30 -v -p no:cacheprovider
+
+      - name: Qualify direct playback, HLS and resume on loopback
+        run: |
+          uv pip install --system playwright
+          python -m playwright install --with-deps chromium
+          python scripts/qualify_media_intent.py
+          python scripts/qualify_media_receiver.py

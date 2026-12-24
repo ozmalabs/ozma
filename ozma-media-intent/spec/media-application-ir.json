@@ -1,0 +1,183 @@
+{
+  "schema": "org.ozma.application/1",
+  "app_id": "org.ozma.media",
+  "revision": "media-app-r1",
+  "state": {
+    "library": {
+      "owner": "service",
+      "value": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["library_id", "title"],
+          "properties": {
+            "library_id": {"type": "string", "minLength": 1},
+            "title": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "browse": {
+      "owner": "service",
+      "value": {
+        "type": "object",
+        "required": ["library_id", "items", "next_cursor"],
+        "properties": {
+          "library_id": {"type": "string", "minLength": 1},
+          "items": {"type": "array", "items": {"type": "object"}},
+          "next_cursor": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "searchQuery": {
+      "owner": "local",
+      "value": {
+        "type": "object",
+        "required": ["library_id", "query"],
+        "properties": {
+          "library_id": {"type": "string", "minLength": 1},
+          "query": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "searchResults": {
+      "owner": "service",
+      "value": {
+        "type": "object",
+        "required": ["query", "items", "next_cursor"],
+        "properties": {
+          "query": {"type": "string"},
+          "items": {"type": "array", "items": {"type": "object"}},
+          "next_cursor": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "details": {
+      "owner": "service",
+      "value": {
+        "type": "object",
+        "required": ["work_id", "edition_id", "offers", "resume_position_ms"],
+        "properties": {
+          "work_id": {"type": "string", "minLength": 1},
+          "edition_id": {"type": "string", "minLength": 1},
+          "offers": {"type": "array", "items": {"type": "object"}},
+          "resume_position_ms": {"type": ["integer", "null"], "minimum": 0}
+        },
+        "additionalProperties": false
+      }
+    },
+    "trackSelection": {
+      "owner": "local",
+      "value": {
+        "type": "object",
+        "required": ["offer_id", "audio_track_id", "subtitle_track_id"],
+        "properties": {
+          "offer_id": {"type": "string", "minLength": 1},
+          "audio_track_id": {"type": ["string", "null"]},
+          "subtitle_track_id": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "playback": {
+      "owner": "service",
+      "value": {
+        "type": "object",
+        "required": ["offer_id", "state", "position_ms", "generation", "sequence"],
+        "properties": {
+          "offer_id": {"type": "string", "minLength": 1},
+          "state": {"enum": ["unknown", "ready", "playing", "paused", "ended", "failed"]},
+          "position_ms": {"type": "integer", "minimum": 0},
+          "generation": {"type": "integer", "minimum": 1},
+          "sequence": {"type": "integer", "minimum": 1}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "tasks": {
+    "media.library": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "library",
+      "permissions": ["media.catalog.read"],
+      "confirmation": false,
+      "updates": "library"
+    },
+    "media.browse": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "browse",
+      "permissions": ["media.catalog.read"],
+      "confirmation": false,
+      "updates": "browse"
+    },
+    "media.search": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "search",
+      "permissions": ["media.catalog.read"],
+      "confirmation": false,
+      "updates": "searchResults"
+    },
+    "media.details": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "details",
+      "permissions": ["media.catalog.read"],
+      "confirmation": false,
+      "updates": "details"
+    },
+    "media.track.select": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "track.select",
+      "permissions": ["media.playback.write"],
+      "confirmation": false
+    },
+    "media.resume": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "resume",
+      "permissions": ["media.playback.write"],
+      "confirmation": true,
+      "updates": "playback"
+    },
+    "media.play": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "play",
+      "permissions": ["media.playback.write"],
+      "confirmation": true,
+      "updates": "playback"
+    },
+    "media.seek": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "seek",
+      "permissions": ["media.playback.write"],
+      "confirmation": false,
+      "updates": "playback"
+    },
+    "media.pause": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "pause",
+      "permissions": ["media.playback.write"],
+      "confirmation": false,
+      "updates": "playback"
+    },
+    "media.stop": {
+      "contract": "media",
+      "revision": "1",
+      "operation": "stop",
+      "permissions": ["media.playback.write"],
+      "confirmation": false,
+      "updates": "playback"
+    }
+  }
+}

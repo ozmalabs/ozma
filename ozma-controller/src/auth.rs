@@ -14,7 +14,9 @@
 //! * `Authorization: Bearer <JWT>`: `auth.verify_jwt`, Ed25519 (`EdDSA`)
 //!   over `header.payload` with the controller's JWT key, `exp` not passed,
 //!   `sub` and `scopes` present. Scopes other than `read`, `write`,
-//!   `admin` are dropped (the A4 context has only these).
+//!   `admin` are dropped (the A4 context has only these). Tokens designating
+//!   the media content audience are refused: this is a generic bearer path,
+//!   not the content verifier.
 //!
 //! Not reproduced, because no grid path reaches them: auth-exempt paths,
 //! share grant tokens, node bearer tokens and the app-host credential.
@@ -141,6 +143,15 @@ impl LegacyJwt {
         if exp < now || claims.get("sub").is_none() || claims.get("scopes").is_none() {
             return None;
         }
+        let media_audience = ozma_controller_auth::jwt::MEDIA_CONTENT_AUDIENCE;
+        let media_designated = match claims.get("aud") {
+            Some(Value::String(a)) => a == media_audience,
+            Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some(media_audience)),
+            _ => false,
+        };
+        if media_designated {
+            return None;
+        }
         Some(claims)
     }
 
@@ -261,6 +272,13 @@ mod tests {
         let other = ed25519_dalek::SigningKey::from_bytes(&[8u8; 32]);
         assert!(shim.verify(&token(&other, &serde_json::json!({"sub": "u", "scopes": [], "exp": 2_000_000_000})), 0.0).is_none());
         assert!(shim.verify(&token(&key, &serde_json::json!({"sub": "u", "exp": 2_000_000_000})), 0.0).is_none(), "no scopes");
+        let media = ozma_controller_auth::jwt::MEDIA_CONTENT_AUDIENCE;
+        for aud in [serde_json::json!(media), serde_json::json!(["other", media])] {
+            let media_token = token(&key, &serde_json::json!({"sub": "u1", "scopes": ["read"], "exp": 2_000_000_000, "aud": aud}));
+            assert!(shim.verify(&media_token, 1_900_000_000.0).is_none(), "media audience {aud} accepted by generic bearer");
+        }
+        let non_media = token(&key, &serde_json::json!({"sub": "u1", "scopes": ["read"], "exp": 2_000_000_000, "aud": "other"}));
+        assert_eq!(shim.verify(&non_media, 1_900_000_000.0).unwrap()["sub"], "u1");
         let mut tampered = good.clone();
         tampered.insert(good.find('.').unwrap() + 2, 'x');
         assert!(shim.verify(&tampered, 0.0).is_none());

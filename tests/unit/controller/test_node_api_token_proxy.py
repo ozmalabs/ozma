@@ -4897,9 +4897,22 @@ def test_capability_stream_discovery_omits_unproxyable_node_urls(
     assert listing.json()["streams"] == []
     assert single.status_code == 404
     assert nodes.status_code == 200, nodes.text
-    assert "stream_url" not in nodes.json()["nodes"][0]
     assert detail.status_code == 200, detail.text
-    assert "stream_url" not in detail.json()
+    expected_proxy = (
+        f"/api/v1/streams/{NODE_ID}/hls/stream.m3u8"
+        if stream_path == "/stream/stream.m3u8" and api_port_matches
+        else None
+    )
+    if expected_proxy is None:
+        assert "stream_url" not in nodes.json()["nodes"][0]
+        assert "stream_url" not in detail.json()
+    else:
+        # Core node list/detail use the pure node-field predicate from the Rust
+        # core, independent of the legacy StreamManager capture cache/gateway.
+        assert nodes.json()["nodes"][0]["stream_url"] == expected_proxy
+        assert detail.json()["stream_url"] == expected_proxy
+    for body in (nodes.json(), detail.json()):
+        assert "http://127.0.0.1" not in json.dumps(body)
     if not gateway_attached:
         unavailable = client.get(f"/api/v1/streams/{NODE_ID}/hls/stream.m3u8")
         assert unavailable.status_code == 503, unavailable.text
@@ -4919,6 +4932,98 @@ def test_direct_python_stream_discovery_retains_advertised_node_url(fake_node, t
     assert single.json()["url"] == expected
     assert nodes.json()["nodes"][0]["stream_url"] == expected
     assert detail.json()["stream_url"] == expected
+
+
+def test_capability_node_stream_proxy_encodes_id_like_rust_core(fake_node, tmp_path):
+    from urllib.parse import quote
+
+    app, state = _build_app(fake_node.server_port, tmp_path)
+    node = state.nodes.pop(NODE_ID)
+    special_id = "vm 1+ü._-~"
+    node.id = special_id
+    state.nodes[special_id] = node
+    state.core_node_http = lambda *_args, **_kwargs: pytest.fail("must not fetch node HTTP")
+    client = _client(app)
+    expected = f"/api/v1/streams/{quote(special_id, safe='')}/hls/stream.m3u8"
+    assert quote(special_id, safe="") == "vm%201%2B%C3%BC._-~"
+
+    nodes = client.get("/api/v1/nodes")
+    detail = client.get(f"/api/v1/nodes/{quote(special_id, safe='')}")
+    assert nodes.status_code == 200, nodes.text
+    assert detail.status_code == 200, detail.text
+    assert nodes.json()["nodes"][0]["stream_url"] == expected
+    assert detail.json()["stream_url"] == expected
+    assert "http://127.0.0.1" not in json.dumps(nodes.json())
+    assert "http://127.0.0.1" not in json.dumps(detail.json())
+
+
+@pytest.mark.parametrize("stream_port,api_port", [(1, 1), (65535, 65535)])
+def test_capability_node_stream_proxy_accepts_valid_port_bounds(
+    fake_node, tmp_path, stream_port, api_port
+):
+    app, state = _build_app(fake_node.server_port, tmp_path)
+    node = state.nodes[NODE_ID]
+    node.stream_port = stream_port
+    node.api_port = api_port
+    state.core_node_http = lambda *_args, **_kwargs: pytest.fail("must not fetch node HTTP")
+    client = _client(app)
+    expected = f"/api/v1/streams/{NODE_ID}/hls/stream.m3u8"
+    assert client.get("/api/v1/nodes").json()["nodes"][0]["stream_url"] == expected
+    assert client.get(f"/api/v1/nodes/{NODE_ID}").json()["stream_url"] == expected
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda n: setattr(n, "stream_path", "/private/live.m3u8"),
+        lambda n: setattr(n, "stream_path", "/stream/stream.m3u8/"),
+        lambda n: setattr(n, "stream_path", "/stream/stream.m3u8?x=1"),
+        lambda n: setattr(n, "stream_path", None),
+        lambda n: setattr(n, "stream_port", 0),
+        lambda n: setattr(n, "stream_port", 65536),
+        lambda n: setattr(n, "stream_port", -1),
+        lambda n: (setattr(n, "stream_port", True), setattr(n, "api_port", True)),
+        lambda n: (setattr(n, "stream_port", 1), setattr(n, "api_port", True)),
+        lambda n: (setattr(n, "stream_port", "1234"), setattr(n, "api_port", "1234")),
+        lambda n: (
+            setattr(n, "stream_port", float(n.stream_port)),
+            setattr(n, "api_port", float(n.stream_port)),
+        ),
+        lambda n: setattr(n, "api_port", n.api_port + 1),
+        lambda n: setattr(n, "api_port", str(n.stream_port)),
+        lambda n: setattr(n, "api_port", None),
+    ],
+)
+def test_capability_node_stream_proxy_refuses_non_rust_predicate_metadata(
+    fake_node, tmp_path, mutate
+):
+    app, state = _build_app(fake_node.server_port, tmp_path)
+    node = state.nodes[NODE_ID]
+    mutate(node)
+    state.core_node_http = lambda *_args, **_kwargs: pytest.fail("must not fetch node HTTP")
+    client = _client(app)
+
+    nodes = client.get("/api/v1/nodes")
+    detail = client.get(f"/api/v1/nodes/{NODE_ID}")
+    assert nodes.status_code == 200, nodes.text
+    assert detail.status_code == 200, detail.text
+    assert "stream_url" not in nodes.json()["nodes"][0]
+    assert "stream_url" not in detail.json()
+    for body in (nodes.json(), detail.json()):
+        assert "http://127.0.0.1" not in json.dumps(body)
+
+
+def test_legacy_direct_node_stream_url_is_not_changed_by_gateway_predicate(
+    fake_node, tmp_path
+):
+    app, state = _build_app(fake_node.server_port, tmp_path)
+    node = state.nodes[NODE_ID]
+    node.stream_path = "/private/live.m3u8"
+    node.api_port = node.api_port + 1
+    client = _client(app)
+    expected = f"http://127.0.0.1:{fake_node.server_port}/private/live.m3u8"
+    assert client.get("/api/v1/nodes").json()["nodes"][0]["stream_url"] == expected
+    assert client.get(f"/api/v1/nodes/{NODE_ID}").json()["stream_url"] == expected
 
 
 def test_hls_proxy_forwards_a_per_console_playlist_path(fake_node, tmp_path):

@@ -44,6 +44,7 @@ SCOPE_READ = "read"
 SCOPE_WRITE = "write"
 SCOPE_ADMIN = "admin"
 ALL_SCOPES = [SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN]
+MEDIA_CONTENT_AUDIENCE = "ozma-media-content"
 
 
 @dataclass
@@ -192,7 +193,8 @@ def _b64url_decode(s: str) -> bytes:
 def create_jwt(keypair: IdentityKeyPair, scopes: list[str],
                expiry_seconds: int = 86400, subject: str = "admin",
                audience: str | None = None,
-               issuer: str | None = None) -> str:
+               issuer: str | None = None,
+               extra_claims: dict | None = None) -> str:
     """
     Create a JWT signed with Ed25519.
 
@@ -203,6 +205,7 @@ def create_jwt(keypair: IdentityKeyPair, scopes: list[str],
         subject: The subject of the token (user ID or "admin")
         audience: Optional audience claim (aud)
         issuer: Optional issuer claim (iss)
+        extra_claims: Optional non-reserved claims to bind the token
 
     Returns:
         The signed JWT token string
@@ -220,6 +223,14 @@ def create_jwt(keypair: IdentityKeyPair, scopes: list[str],
         payload["aud"] = audience
     if issuer is not None:
         payload["iss"] = issuer
+    if extra_claims is not None:
+        if not isinstance(extra_claims, dict):
+            raise ValueError("extra_claims must be a mapping")
+        reserved = {"sub", "scopes", "iat", "exp", "aud", "iss"}
+        for key, value in extra_claims.items():
+            if not isinstance(key, str) or not key or key in reserved:
+                raise ValueError("extra_claims cannot override reserved JWT claims")
+            payload[key] = value
     header_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode())
     payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode())
     signing_input = f"{header_b64}.{payload_b64}".encode()
@@ -265,8 +276,17 @@ def verify_jwt(token: str, public_key: bytes,
             return None
 
         # Validate audience if expected
+        payload_audience = payload.get("aud")
+        designates_media = payload_audience == MEDIA_CONTENT_AUDIENCE or (
+            isinstance(payload_audience, list)
+            and MEDIA_CONTENT_AUDIENCE in payload_audience
+        )
+        if designates_media and expected_audience != MEDIA_CONTENT_AUDIENCE:
+            # Media content tickets are scoped cookie credentials only. Never
+            # accept them as bearer/WebSocket/session or other-audience API
+            # credentials, even when the audience list includes another value.
+            return None
         if expected_audience is not None:
-            payload_audience = payload.get("aud")
             if isinstance(payload_audience, list):
                 if expected_audience not in payload_audience:
                     return None

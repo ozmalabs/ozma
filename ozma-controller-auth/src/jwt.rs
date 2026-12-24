@@ -12,11 +12,13 @@
 //!
 //! Verification follows `verify_jwt`: three segments, `alg == "EdDSA"`, a
 //! valid signature, `exp` not in the past, `sub` and `scopes` present, and
-//! `aud`/`iss` when expected. It is stricter in two places that only affect
-//! malformed tokens: base64url must be clean (padding allowed), and `sub`
-//! must be a string and `scopes` a list of strings. [`verify_ring`] checks
-//! the key the header's `kid` names, or every published key for a token
-//! without one.
+//! `aud`/`iss` when expected. Tokens designating the media content audience
+//! are accepted only by a verifier explicitly expecting that exact audience,
+//! never by a generic bearer verifier. It is stricter in two places that only
+//! affect malformed tokens: base64url must be clean (padding allowed), and
+//! `sub` must be a string and `scopes` a list of strings. [`verify_ring`]
+//! checks the key the header's `kid` names, or every published key for a
+//! token without one.
 
 use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -39,6 +41,19 @@ pub struct Claims {
 
 /// Subject of the legacy password-only admin token.
 pub const LEGACY_ADMIN_SUBJECT: &str = "admin";
+
+/// Audience of short-lived media content tickets. Only a verifier explicitly
+/// expecting this exact audience (the content endpoint) may accept a token
+/// that designates it; generic bearer authentication must refuse it.
+pub const MEDIA_CONTENT_AUDIENCE: &str = "ozma-media-content";
+
+fn has_audience(raw: &Map<String, Value>, want: &str) -> bool {
+    match raw.get("aud") {
+        Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some(want)),
+        Some(Value::String(a)) => a == want,
+        _ => false,
+    }
+}
 
 pub fn b64url(data: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(data)
@@ -146,13 +161,14 @@ pub fn verify(
         .iter()
         .map(|v| v.as_str().map(str::to_string))
         .collect::<Option<Vec<_>>>()?;
+    // A media-content ticket is scoped to its content verifier even when its
+    // `aud` is a list: a generic bearer verifier (no expected audience) or one
+    // expecting a different audience must never accept it.
+    if has_audience(&raw, MEDIA_CONTENT_AUDIENCE) && expected_audience != Some(MEDIA_CONTENT_AUDIENCE) {
+        return None;
+    }
     if let Some(want) = expected_audience {
-        let ok = match raw.get("aud") {
-            Some(Value::Array(a)) => a.iter().any(|x| x.as_str() == Some(want)),
-            Some(Value::String(a)) => a == want,
-            _ => false,
-        };
-        if !ok {
+        if !has_audience(&raw, want) {
             return None;
         }
     }
@@ -221,6 +237,7 @@ mod tests {
         let owner = verify(&t("owner_user"), &pk, None, None, now).unwrap();
         assert_eq!(owner.sub, fx["subject_user"].as_str().unwrap());
         assert!(verify(&t("expired"), &pk, None, None, now).is_none());
+        assert!(verify(&t("with_aud_iss"), &pk, None, None, now).is_some(), "non-media audience stays bearer-compatible");
         assert!(verify(&t("with_aud_iss"), &pk, Some("ozma-test"), Some("https://ctrl.example"), now).is_some());
         assert!(verify(&t("with_aud_iss"), &pk, Some("other"), None, now).is_none());
         // Tampered payload and wrong key.
@@ -268,6 +285,43 @@ mod tests {
         let mut parts: Vec<String> = new.split('.').map(str::to_string).collect();
         parts[0] = b64url(br#"{"alg":"EdDSA","typ":"JWT","kid":"0000000000000000"}"#);
         assert!(verify_ring(&parts.join("."), &ring, None, None, now as f64).is_none());
+    }
+
+    #[test]
+    fn media_content_audience_requires_explicit_exact_verifier() {
+        let (_, ring, _d) = fixture();
+        let pk = ring.current_public_key();
+        let now = now_secs();
+        let now_i = now as i64;
+        let sign_aud = |aud: Value| {
+            let payload = json!({
+                "sub": "viewer",
+                "scopes": ["read"],
+                "iat": now_i,
+                "exp": now_i + 600,
+                "aud": aud,
+            });
+            ring.sign_token(&b64url(payload.to_string().as_bytes()), false).unwrap()
+        };
+        let media = MEDIA_CONTENT_AUDIENCE;
+        for aud in [
+            json!(media),
+            json!([media]),
+            json!(["other", media]),
+        ] {
+            let tok = sign_aud(aud.clone());
+            assert!(verify(&tok, &pk, None, None, now).is_none(), "generic verify accepted aud {aud}");
+            assert!(verify(&tok, &pk, Some("other"), None, now).is_none(), "other verifier accepted aud {aud}");
+            assert!(verify_ring(&tok, &ring, None, None, now).is_none(), "generic ring accepted aud {aud}");
+            assert!(verify_ring(&tok, &ring, Some("other"), None, now).is_none(), "other ring accepted aud {aud}");
+            assert!(verify_ring(&tok, &ring, Some(media), None, now).is_some(), "content verifier refused aud {aud}");
+        }
+        for aud in [json!("ozma-test"), json!(["other", "ozma-test"])] {
+            let tok = sign_aud(aud.clone());
+            assert!(verify_ring(&tok, &ring, None, None, now).is_some(), "non-media aud {aud} was refused");
+            assert!(verify_ring(&tok, &ring, Some("ozma-test"), None, now).is_some(), "non-media exact aud {aud} was refused");
+            assert!(verify_ring(&tok, &ring, Some("unrelated"), None, now).is_none(), "wrong aud {aud} was accepted");
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use ozma_capability::capability::{Capability, Cx, HandlerError, HttpRequest, HttpResponse};
+use ozma_capability::client::CLIENT_MINOR;
 use ozma_capability::lifecycle::LifecycleState;
 use ozma_capability::manifest::ManifestDocument;
 use ozma_capability::wire::Phase;
@@ -139,11 +140,13 @@ async fn main() {
     // After a lost ABI 1.1 connection of a registered generation, reconnect
     // with hello.readmit (the controller restarted).
     let mut readmit: Option<ozma_capability::wire::Readmit> = None;
+    let mut offer_minor = CLIENT_MINOR;
     loop {
         match tokio::net::UnixStream::connect(&socket).await {
             Ok(stream) => {
                 SOCKET_FD.store(stream.as_raw_fd(), Ordering::SeqCst);
                 let endpoint = ozma_capability::transport::unix::framed(stream, &doc.manifest.id);
+                runtime.set_offer_minor(offer_minor);
                 let connected = match readmit {
                     Some(r) => runtime.reconnect_endpoint(endpoint, &handle, r).await,
                     None => runtime.connect_endpoint(endpoint, &handle).await,
@@ -151,6 +154,7 @@ async fn main() {
                 match connected {
                     Ok(mut conn) => {
                         eprintln!("worker: bound generation {}{}", conn.generation, if readmit.is_some() { " (readmitted)" } else { "" });
+                        offer_minor = CLIENT_MINOR;
                         let minor = conn.core.minor();
                         conn.closed().await;
                         let state = conn.state();
@@ -174,8 +178,13 @@ async fn main() {
                         lost_at = Instant::now();
                     }
                     Err(e) if e.fault == ozma_capability::Fault::Unsupported => {
-                        eprintln!("worker: core refused the contract minor; offering 1.0");
-                        runtime.set_offer_minor(0);
+                        let floor = doc.manifest.contract.minor.max(if readmit.is_some() { 1 } else { 0 });
+                        if offer_minor > floor {
+                            offer_minor -= 1;
+                            eprintln!("worker: core refused contract minor; retrying with 1.{offer_minor}");
+                        } else {
+                            eprintln!("worker: hello refused: {e}");
+                        }
                     }
                     Err(e) => eprintln!("worker: hello refused: {e}"),
                 }

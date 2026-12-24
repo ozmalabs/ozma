@@ -1,0 +1,108 @@
+# Shared native/WASM playback-intent trace.
+# Columns: action generation sequence expected_return expected_state
+# action is an op number 1..11, "state" (read only) or "reset" (clear local player).
+# expected_return "-" means the action has no return value.
+#
+# Unbound player refuses every request and observation.
+state 0 0 - 0
+3 1 1 0 0
+7 1 1 0 0
+2 1 1 0 0
+# Bind requires generation > 0 and strictly newer generations.
+1 0 0 0 0
+1 1 0 3 1
+1 1 0 0 1
+1 0 0 0 1
+state 0 0 - 1
+# Sequence is reset to 0 by bind, so 0 is stale; first accepted sequence is 1.
+3 1 0 0 1
+7 1 0 0 1
+3 1 1 1 1
+3 1 1 0 1
+# A newer request supersedes the pending one; its sequence must be fresh.
+3 1 2 1 1
+7 1 2 0 1
+# Unrelated seeked observation is accepted but does not acknowledge pending play.
+9 1 3 2 1
+7 1 3 0 1
+# Matching observed playing acknowledges pending play.
+7 1 4 2 2
+7 1 4 0 2
+state 0 0 - 2
+# Pending pause ignores unrelated seeked/playing observations until paused.
+4 1 5 1 2
+9 1 6 2 2
+7 1 7 2 2
+8 1 8 2 3
+# Pending seek ignores observed playing, then is acknowledged by seeked.
+5 1 9 1 3
+7 1 10 2 2
+9 1 11 2 2
+# Pending stop ignores unrelated playing and is acknowledged by paused or ended.
+6 1 12 1 2
+7 1 13 2 2
+8 1 14 2 3
+6 1 15 1 3
+10 1 16 2 4
+# Ended is terminal for generation 1: requests and observations are refused.
+3 1 17 0 4
+5 1 17 0 4
+7 1 17 0 4
+9 1 18 0 4
+11 1 19 0 4
+2 2 16 0 4
+state 0 0 - 4
+# Unbind current generation is still allowed after a terminal release.
+2 1 16 3 0
+state 0 0 - 0
+3 1 17 0 0
+7 1 17 0 0
+1 1 14 0 0
+1 0 0 0 0
+7 1 14 0 0
+1 2 0 3 1
+7 2 1 2 2
+7 2 2 2 2
+# Failed is terminal for generation 2, including for further observations.
+11 2 3 2 5
+3 2 4 0 5
+8 2 4 0 5
+10 2 4 0 5
+2 2 3 3 0
+state 0 0 - 0
+# Rebind after terminal release requires a strictly newer generation.
+1 3 0 3 1
+3 3 1 1 1
+# Rebinding with a newer generation cancels pending work and resets sequence.
+1 4 0 3 1
+7 3 1 0 1
+7 4 1 2 2
+2 4 1 3 0
+1 5 0 3 1
+3 5 1 1 1
+7 5 2 2 2
+# Rebinding while playing starts unconfirmed (Ready) on the new owner.
+1 6 0 3 1
+# A terminal failed release cancels an unmatched pending play.
+3 6 1 1 1
+11 6 2 2 5
+3 6 3 0 5
+10 6 3 0 5
+2 6 2 3 0
+# A newer bind can also leave a terminal generation directly.
+1 7 0 3 1
+3 7 1 1 1
+10 7 2 2 4
+1 8 0 3 1
+state 0 0 - 1
+# Unknown op codes are refused without changing state or sequence.
+0 8 1 0 1
+12 8 2 0 1
+3 8 1 1 1
+7 8 2 2 2
+# Reset clears the local player, including highest bound generation.
+reset 0 0 - 0
+state 0 0 - 0
+1 1 0 3 1
+3 1 1 1 1
+7 1 2 2 2

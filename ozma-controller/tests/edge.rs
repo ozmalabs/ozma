@@ -15,11 +15,13 @@
 //! node registry state there and under `--state-dir`.
 
 use std::path::PathBuf;
+use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use clap::Parser;
 use futures_util::{SinkExt, StreamExt};
 use ozma_controller::{Config, Controller};
+use ozma_controller_keystore::{KeyPaths, KeyStore, KeyStoreOptions};
 use serde_json::Value;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -57,7 +59,28 @@ async fn start(state: &std::path::Path) -> Option<Controller> {
         fixtures.join("edge_app.py"),
     )
     .unwrap();
-    std::env::remove_var("OZMA_AUTH");
+    // Ephemeral state for this test only, as in `tests/core_auth.rs`: the
+    // controller directory owns its generated master key and JWT signing key.
+    KeyStore::open(KeyPaths::for_controller(&fixtures), KeyStoreOptions::default())
+        .expect("fixture key store");
+    // Clear operator overrides once before any test reads the shared process
+    // environment; this binary never sets them afterwards.
+    static ENV_INIT: Once = Once::new();
+    ENV_INIT.call_once(|| {
+        for k in [
+            "OZMA_AUTH",
+            "OZMA_AUTH_PASSWORD",
+            "OZMA_AUTH_PASSWORD_HASH",
+            "OZMA_JWT_KEY_FILE",
+            "OZMA_CONTROLLER_MASTER_KEY_FILE",
+            "OZMA_CONTROLLER_KEY_PASSPHRASE_FILE",
+            "OZMA_NODE_TOKEN_STORE",
+            "OZMA_NODE_API_TOKEN",
+            "OZMA_IDP",
+        ] {
+            std::env::remove_var(k);
+        }
+    });
     let config = Config::try_parse_from([
         "ozma-controller".into(),
         "--listen".into(),

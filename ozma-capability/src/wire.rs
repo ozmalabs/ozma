@@ -32,8 +32,8 @@ pub const ENV_SOCKET: &str = "OZMA_CAPABILITY_SOCKET";
 pub const ENV_LAUNCH_HANDLE: &str = "OZMA_CAPABILITY_LAUNCH_HANDLE";
 /// The contract ABI this crate implements (revision 4).
 pub const ABI_1_1: Abi = Abi { major: 1, minor: 1 };
-/// The contract ABI this crate implements (revision 8).
-pub const ABI: Abi = Abi { major: 1, minor: 5 };
+/// The contract ABI this crate implements (revision 9).
+pub const ABI: Abi = Abi { major: 1, minor: 6 };
 /// Liveness probe defaults (ABI 1.1, `lifecycle.ping_interval_ms` and
 /// `ping_timeout_ms`), and how many consecutive misses make a connection hung.
 pub const PING_INTERVAL_MS: u64 = 10_000;
@@ -1357,9 +1357,13 @@ pub fn abi_features(request: &Request) -> Vec<&'static str> {
 /// minor 0.
 pub fn check_abi(request: &Request, minor: u32) -> Result<(), FaultError> {
     let as_strings = |v: Vec<&'static str>| v.into_iter().map(String::from).collect::<Vec<_>>();
-    for (needs, used) in
-        [(1, as_strings(abi_features(request))), (2, abi12_features(request)), (4, as_strings(abi14_features(request))), (5, as_strings(abi15_features(request)))]
-    {
+    for (needs, used) in [
+        (1, as_strings(abi_features(request))),
+        (2, abi12_features(request)),
+        (4, as_strings(abi14_features(request))),
+        (5, as_strings(abi15_features(request))),
+        (6, as_strings(abi16_features(request))),
+    ] {
         if minor < needs && !used.is_empty() {
             return Err(invalid(format!("{} needs contract ABI 1.{needs}", used.join(", "))));
         }
@@ -1392,6 +1396,14 @@ pub fn abi12_features(request: &Request) -> Vec<String> {
 pub fn abi15_features(request: &Request) -> Vec<&'static str> {
     match request {
         Request::Http(p) if p.context.authenticated_at_ms.is_some() => vec!["http context authenticated_at_ms"],
+        _ => Vec::new(),
+    }
+}
+
+/// The ABI 1.6 wire field: all present HTTP credential sources.
+pub fn abi16_features(request: &Request) -> Vec<&'static str> {
+    match request {
+        Request::Http(p) if p.context.credentials.is_some() => vec!["http context credentials"],
         _ => Vec::new(),
     }
 }

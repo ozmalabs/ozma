@@ -1,0 +1,391 @@
+{
+  "$comment": "Sanitized vendored subset of the SDK revision 9 wire vector (ABI 1.6). Only revision_9.credential_context is included; token values are synthetic test fixtures, not secrets.",
+  "attribution": {
+    "repository": "ozma-sdk-coherence",
+    "source_commit": "1a6d8b17a5648444d4183239435e6ebd10055fe8",
+    "source_commit_subject": "feat(spec): draft ABI 1.6 credentials",
+    "vector_path": "conformance/golden/capability-wire-v1.json",
+    "vector_section": "revision_9.credential_context",
+    "vector_sha256": "bf99aa9e2f8850806089f8a15e8022b8519d1b718bf1469b30082a2163e86d77",
+    "spec_path": "spec/prose/core/controller-capability.md",
+    "spec_sha256": "f7870041cf6d5fb09bd0ee3ad62663f35ef10ded4f6b2673741876589f4c3566",
+    "pinned_gitlink": "549db9beb5949d2d99e502ddca838de88d7c43fd"
+  },
+  "revision_9": {
+    "credential_context": {
+      "route": {
+        "id": "jellyfin-stream",
+        "path": "/Videos/{item_id}/stream",
+        "methods": [
+          "GET"
+        ],
+        "auth": "none",
+        "credential": {
+          "kind": "jellyfin_stream",
+          "sources": [
+            {
+              "in": "query",
+              "name": "api_key"
+            },
+            {
+              "in": "header",
+              "name": "x-emby-token"
+            },
+            {
+              "in": "header",
+              "name": "authorization"
+            }
+          ]
+        }
+      },
+      "cases": [
+        {
+          "name": "invalid ticket then valid header sources preserve all present values",
+          "headers": [
+            [
+              "X-Emby-Token",
+              "valid-header"
+            ],
+            [
+              "Authorization",
+              "valid-auth"
+            ],
+            [
+              "Accept",
+              "application/json"
+            ]
+          ],
+          "query": "api_key=invalid%2Dticket&mediaSourceId=source-1",
+          "expect_credentials": [
+            {
+              "kind": "jellyfin_stream",
+              "in": "query",
+              "name": "api_key",
+              "value": "invalid-ticket"
+            },
+            {
+              "kind": "jellyfin_stream",
+              "in": "header",
+              "name": "x-emby-token",
+              "value": "valid-header"
+            },
+            {
+              "kind": "jellyfin_stream",
+              "in": "header",
+              "name": "authorization",
+              "value": "valid-auth"
+            }
+          ],
+          "expect_headers": [
+            [
+              "accept",
+              "application/json"
+            ]
+          ],
+          "expect_query": "mediaSourceId=source-1"
+        },
+        {
+          "name": "ticket plus authorization fallback omits absent middle source",
+          "headers": [
+            [
+              "Authorization",
+              "valid-auth"
+            ],
+            [
+              "X-Trace",
+              "trace-1"
+            ]
+          ],
+          "query": "api_key=invalid-ticket&other=kept",
+          "expect_credentials": [
+            {
+              "kind": "jellyfin_stream",
+              "in": "query",
+              "name": "api_key",
+              "value": "invalid-ticket"
+            },
+            {
+              "kind": "jellyfin_stream",
+              "in": "header",
+              "name": "authorization",
+              "value": "valid-auth"
+            }
+          ],
+          "expect_headers": [
+            [
+              "x-trace",
+              "trace-1"
+            ]
+          ],
+          "expect_query": "other=kept"
+        },
+        {
+          "name": "header fallback is preserved when ticket is absent",
+          "headers": [
+            [
+              "X-Emby-Token",
+              "valid-header"
+            ],
+            [
+              "Accept",
+              "video/*"
+            ]
+          ],
+          "query": "other=kept",
+          "expect_credentials": [
+            {
+              "kind": "jellyfin_stream",
+              "in": "header",
+              "name": "x-emby-token",
+              "value": "valid-header"
+            }
+          ],
+          "expect_headers": [
+            [
+              "accept",
+              "video/*"
+            ]
+          ],
+          "expect_query": "other=kept"
+        },
+        {
+          "name": "authorization source is preserved when earlier sources are absent",
+          "headers": [
+            [
+              "Authorization",
+              "valid-auth"
+            ],
+            [
+              "Cookie",
+              "private-session"
+            ]
+          ],
+          "query": "mediaSourceId=source-2",
+          "expect_credentials": [
+            {
+              "kind": "jellyfin_stream",
+              "in": "header",
+              "name": "authorization",
+              "value": "valid-auth"
+            }
+          ],
+          "expect_headers": [
+            [
+              "cookie",
+              "private-session"
+            ]
+          ],
+          "expect_query": "mediaSourceId=source-2"
+        },
+        {
+          "name": "no source leaves an empty list and strips no unrelated fields",
+          "headers": [
+            [
+              "Accept",
+              "application/json"
+            ]
+          ],
+          "query": "mediaSourceId=source-3",
+          "expect_credentials": [],
+          "expect_headers": [
+            [
+              "accept",
+              "application/json"
+            ]
+          ],
+          "expect_query": "mediaSourceId=source-3"
+        }
+      ],
+      "valid_context": {
+        "credential": {
+          "kind": "jellyfin_stream",
+          "in": "query",
+          "name": "api_key",
+          "value": "invalid-ticket"
+        },
+        "credentials": [
+          {
+            "kind": "jellyfin_stream",
+            "in": "query",
+            "name": "api_key",
+            "value": "invalid-ticket"
+          },
+          {
+            "kind": "jellyfin_stream",
+            "in": "header",
+            "name": "x-emby-token",
+            "value": "valid-header"
+          },
+          {
+            "kind": "jellyfin_stream",
+            "in": "header",
+            "name": "authorization",
+            "value": "valid-auth"
+          }
+        ]
+      },
+      "invalid_contexts": [
+        {
+          "name": "source order is declaration order",
+          "context": {
+            "credential": {
+              "kind": "jellyfin_stream",
+              "in": "query",
+              "name": "api_key",
+              "value": "invalid-ticket"
+            },
+            "credentials": [
+              {
+                "kind": "jellyfin_stream",
+                "in": "header",
+                "name": "authorization",
+                "value": "valid-auth"
+              },
+              {
+                "kind": "jellyfin_stream",
+                "in": "header",
+                "name": "x-emby-token",
+                "value": "valid-header"
+              },
+              {
+                "kind": "jellyfin_stream",
+                "in": "query",
+                "name": "api_key",
+                "value": "invalid-ticket"
+              }
+            ]
+          },
+          "expect": "invalid_request"
+        },
+        {
+          "name": "no source occurs twice",
+          "context": {
+            "credential": {
+              "kind": "jellyfin_stream",
+              "in": "query",
+              "name": "api_key",
+              "value": "invalid-ticket"
+            },
+            "credentials": [
+              {
+                "kind": "jellyfin_stream",
+                "in": "query",
+                "name": "api_key",
+                "value": "invalid-ticket"
+              },
+              {
+                "kind": "jellyfin_stream",
+                "in": "query",
+                "name": "api_key",
+                "value": "invalid-ticket"
+              }
+            ]
+          },
+          "expect": "invalid_request"
+        },
+        {
+          "name": "every source is declared",
+          "context": {
+            "credential": {
+              "kind": "jellyfin_stream",
+              "in": "query",
+              "name": "api_key",
+              "value": "invalid-ticket"
+            },
+            "credentials": [
+              {
+                "kind": "jellyfin_stream",
+                "in": "query",
+                "name": "api_key",
+                "value": "invalid-ticket"
+              },
+              {
+                "kind": "jellyfin_stream",
+                "in": "header",
+                "name": "x-unknown",
+                "value": "other"
+              }
+            ]
+          },
+          "expect": "invalid_request"
+        },
+        {
+          "name": "all sources use the declared kind",
+          "context": {
+            "credential": {
+              "kind": "jellyfin_stream",
+              "in": "query",
+              "name": "api_key",
+              "value": "invalid-ticket"
+            },
+            "credentials": [
+              {
+                "kind": "jellyfin_stream",
+                "in": "query",
+                "name": "api_key",
+                "value": "invalid-ticket"
+              },
+              {
+                "kind": "other",
+                "in": "header",
+                "name": "x-emby-token",
+                "value": "valid-header"
+              }
+            ]
+          },
+          "expect": "invalid_request"
+        },
+        {
+          "name": "compatibility credential is the first entry",
+          "context": {
+            "credential": {
+              "kind": "jellyfin_stream",
+              "in": "header",
+              "name": "x-emby-token",
+              "value": "valid-header"
+            },
+            "credentials": [
+              {
+                "kind": "jellyfin_stream",
+                "in": "query",
+                "name": "api_key",
+                "value": "invalid-ticket"
+              },
+              {
+                "kind": "jellyfin_stream",
+                "in": "header",
+                "name": "x-emby-token",
+                "value": "valid-header"
+              }
+            ]
+          },
+          "expect": "invalid_request"
+        },
+        {
+          "name": "multi-source route without array is invalid on ABI 1.6",
+          "context": {
+            "credential": {
+              "kind": "jellyfin_stream",
+              "in": "query",
+              "name": "api_key",
+              "value": "invalid-ticket"
+            }
+          },
+          "expect": "invalid_request"
+        }
+      ],
+      "log": {
+        "text": "{\"protocol_version\":1,\"request_id\":\"http-r9\",\"operation\":\"http\",\"payload\":{\"route\":\"jellyfin-stream\",\"method\":\"GET\",\"path\":\"/Videos/00000000-0000-4000-8000-000000000001/stream\",\"query\":\"\",\"headers\":[],\"timeout_ms\":30000,\"context\":{\"credential\":{\"kind\":\"jellyfin_stream\",\"in\":\"query\",\"name\":\"api_key\",\"value\":\"invalid-ticket\"},\"credentials\":[{\"kind\":\"jellyfin_stream\",\"in\":\"query\",\"name\":\"api_key\",\"value\":\"invalid-ticket\"},{\"kind\":\"jellyfin_stream\",\"in\":\"header\",\"name\":\"x-emby-token\",\"value\":\"valid-header\"},{\"kind\":\"jellyfin_stream\",\"in\":\"header\",\"name\":\"authorization\",\"value\":\"valid-auth\"}]}}}",
+        "secrets": [
+          "invalid-ticket",
+          "valid-header",
+          "valid-auth"
+        ]
+      },
+      "abi": {
+        "with_credentials": 6,
+        "without_credentials": 5
+      }
+    }
+  }
+}

@@ -1,0 +1,209 @@
+{
+  "$comment": "Minimal required SDK revision 9 (ABI 1.6) excerpts used as the offline default. Values are verbatim from the authoritative sibling SDK checkout; the full optional check is gated by OZMA_SDK_COHERENCE. No full SDK blobs are duplicated here.",
+  "schema": "org.ozma.media.sdk-revision9-excerpts/1",
+  "provenance": {
+    "repository": "ozma-sdk-coherence",
+    "source_commit": "1a6d8b17a5648444d4183239435e6ebd10055fe8",
+    "source_commit_subject": "feat(spec): draft ABI 1.6 credentials",
+    "wire_schema_path": "spec/schemas/core/capability-wire-v1.schema.json",
+    "wire_schema_sha256": "66f37abe354c8aa2dbfb577bc90024c0b7163d6a20568a1039a4eb10bc14b2b4",
+    "capability_schema_path": "spec/schemas/core/controller-capability-v1.schema.json",
+    "capability_schema_sha256": "4341ca2fd1e6e675183577be884cbe64f77e72f0866c4caa3672f2d0f2559d33",
+    "prose_path": "spec/prose/core/controller-capability.md",
+    "prose_sha256": "f7870041cf6d5fb09bd0ee3ad62663f35ef10ded4f6b2673741876589f4c3566",
+    "vector_path": "conformance/golden/capability-wire-v1.json",
+    "vector_sha256": "bf99aa9e2f8850806089f8a15e8022b8519d1b718bf1469b30082a2163e86d77",
+    "vector_section": "revision_9.credential_context",
+    "excerpt_scope": "wire_schema: $defs.credential and $defs.httpContext verbatim; capability_schema: the route credential declaration object verbatim; prose_revision9: the '## Revision 9' section through the revision summary table, trimmed."
+  },
+  "wire_schema": {
+    "$defs": {
+      "credential": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "in",
+          "name",
+          "value"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "in": {
+            "enum": [
+              "header",
+              "query"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._~-]{1,64}$"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Secret. Never logged, by the core, the edge or the SDK; logs show kind, in and name only."
+          }
+        },
+        "description": "ABI 1.2. A credential the route's handler verifies itself, taken by the edge from the source the route declares."
+      },
+      "httpContext": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "principal": {
+            "$ref": "#/$defs/principal"
+          },
+          "scopes": {
+            "$ref": "#/$defs/scopes"
+          },
+          "session": {
+            "$ref": "#/$defs/text"
+          },
+          "auth_method": {
+            "$ref": "#/$defs/authMethod"
+          },
+          "client_cert": {
+            "$ref": "#/$defs/clientCert"
+          },
+          "credential": {
+            "$ref": "#/$defs/credential"
+          },
+          "credentials": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "$ref": "#/$defs/credential"
+            },
+            "description": "ABI 1.6. Every present value from a credential route's declared sources, in declaration order. Omitted when no source is present. The first entry is also supplied as credential for source compatibility."
+          },
+          "auth_failed": {
+            "const": true,
+            "description": "ABI 1.4, only on a route with browser_session optional: the request carried an ozma_session cookie that names no valid session (unknown, expired or revoked, a user without scopes, or several different values). Never with a principal. The handler decides; the edge answered nothing itself."
+          }
+        },
+        "description": "Set by the core. The only source of authority for a forwarded request. On a route with auth none it is empty, except for client_cert on a client_cert route; otherwise principal and the scopes granted to it, which the route scope is checked against through the hierarchy admin > write > read, and on ABI 1.1 auth_method. On ABI 1.2, a credential route adds credential, the first present token from the route's declared source, beside a principal or alone on an auth none route. On ABI 1.6, credentials also contains every present declared source in order, so the handler can validate fallback sources after rejecting an earlier value; credential remains the first entry for compatibility. On ABI 1.4, a route with browser_session optional is auth none and may still carry a browser-session user principal (with scopes, session and auth_method browser_session), or auth_failed without one.",
+        "dependentRequired": {
+          "principal": [
+            "scopes"
+          ],
+          "scopes": [
+            "principal"
+          ],
+          "session": [
+            "principal"
+          ],
+          "auth_method": [
+            "principal"
+          ]
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "auth_failed"
+              ]
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "principal"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "scopes"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "session"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "auth_method"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "capability_credential_declaration": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "kind",
+      "sources"
+    ],
+    "properties": {
+      "kind": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+        "description": "The capability's name for the credential type, for example mesh_enrollment or share_grant. Copied to context.credential.kind."
+      },
+      "sources": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 4,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "in",
+            "name"
+          ],
+          "properties": {
+            "in": {
+              "enum": [
+                "header",
+                "query"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._~-]{1,64}$",
+              "description": "Header name (lowercase) or query parameter name."
+            },
+            "scheme": {
+              "const": "bearer",
+              "description": "Header sources only: the value must start with the Bearer scheme (case-insensitive), which the edge removes; a value without it counts as absent."
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "in": {
+                    "const": "query"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "required": [
+                    "scheme"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "description": "Where the edge looks, in order; the first present source is forwarded, and every listed source is removed from the forwarded request."
+      }
+    },
+    "description": "ABI 1.2. A credential the capability's handler verifies itself (one-time enrollment, share grant, component or publisher token). The edge forwards it only as context.credential, never as a header or query parameter, and never logs it. Admitted only when local policy credential_routes lists the route."
+  },
+  "prose_revision9": "## Revision 9\n\nRevision 9 changes revision 8 as follows. It defines ABI 1.6 and adds the\n`http.context.credentials` wire field. Existing manifest signatures and route\ncredential declarations remain valid; only capabilities that require every\npresent source declare ABI minor 6. ABI 1.0–1.5 connections never carry the\nnew field.\n\nOn an ABI 1.6 credential route, the edge walks declared `credential.sources`\nin order. For each source that is present and valid for its declared scheme,\nit appends `{kind, in, name, value}` to `context.credentials`. It removes all\ndeclared credential sources from forwarded headers and query parameters,\nincluding absent, malformed-scheme, and otherwise unused sources. It does\nnot log or forward the source values. The existing `context.credential`\nremains equal to the first array entry to preserve the old convenience API;\ncapabilities that need fallback authentication must validate the array and\nmust not treat the first entry as authoritative by itself.\n\nThe array has one to four entries, contains no duplicate source, follows the\nmanifest's source order, and all entries use the route's declared `kind`. If\nno source is present, both `credential` and `credentials` are omitted. A\ncapability rechecks the entire list against the route declaration before\nusing any value. SDK debug representations redact every value; receipt\ndigests continue to cover the full context.\n\n### Revision 9 summary\n\n| # | Area | Revision 8 | Revision 9 |\n|---|---|---|---|\n| 1 | Multiple credential sources on one route | Only the first present source was sent as `context.credential` | ABI 1.6 `context.credentials` carries every present source in declaration order; the first stays in `context.credential` for compatibility; all sources are stripped from forwarded requests and redacted |\n| — | ABI | 1.5 | 1.6, negotiated; capabilities relying on fallback validation require minor 6 |"
+}

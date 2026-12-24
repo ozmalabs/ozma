@@ -9,6 +9,11 @@
       "requests": [
         {
           "method": "GET",
+          "path": "/Users/Me",
+          "query": []
+        },
+        {
+          "method": "GET",
           "path": "/Items",
           "query": [
             [
@@ -95,6 +100,11 @@
       "operation": "read_catalog",
       "provider": "jellyfin",
       "requests": [
+        {
+          "method": "GET",
+          "path": "/Users/Me",
+          "query": []
+        },
         {
           "method": "GET",
           "path": "/Items",
@@ -195,6 +205,11 @@
       "requests": [
         {
           "method": "GET",
+          "path": "/Users/Me",
+          "query": []
+        },
+        {
+          "method": "GET",
           "path": "/Items",
           "query": [
             [
@@ -281,6 +296,11 @@
       "requests": [
         {
           "method": "GET",
+          "path": "/Users/Me",
+          "query": []
+        },
+        {
+          "method": "GET",
           "path": "/Items",
           "query": [
             [
@@ -361,33 +381,8 @@
       "requests": [
         {
           "method": "GET",
-          "path": "/Items",
-          "query": [
-            [
-              "Fields",
-              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
-            ],
-            [
-              "IncludeItemTypes",
-              "Movie,Series,Episode"
-            ],
-            [
-              "Limit",
-              "200"
-            ],
-            [
-              "Recursive",
-              "true"
-            ],
-            [
-              "StartIndex",
-              "0"
-            ],
-            [
-              "UserId",
-              "fixture-user"
-            ]
-          ]
+          "path": "/Users/Me",
+          "query": []
         }
       ],
       "result": {
@@ -410,33 +405,8 @@
       "requests": [
         {
           "method": "GET",
-          "path": "/Items",
-          "query": [
-            [
-              "Fields",
-              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
-            ],
-            [
-              "IncludeItemTypes",
-              "Movie,Series,Episode"
-            ],
-            [
-              "Limit",
-              "200"
-            ],
-            [
-              "Recursive",
-              "true"
-            ],
-            [
-              "StartIndex",
-              "0"
-            ],
-            [
-              "UserId",
-              "fixture-user"
-            ]
-          ]
+          "path": "/Users/Me",
+          "query": []
         }
       ],
       "result": {
@@ -460,33 +430,8 @@
       "requests": [
         {
           "method": "GET",
-          "path": "/Items",
-          "query": [
-            [
-              "Fields",
-              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
-            ],
-            [
-              "IncludeItemTypes",
-              "Movie,Series,Episode"
-            ],
-            [
-              "Limit",
-              "200"
-            ],
-            [
-              "Recursive",
-              "true"
-            ],
-            [
-              "StartIndex",
-              "0"
-            ],
-            [
-              "UserId",
-              "fixture-user"
-            ]
-          ]
+          "path": "/Users/Me",
+          "query": []
         }
       ],
       "result": {
@@ -511,33 +456,8 @@
       "requests": [
         {
           "method": "GET",
-          "path": "/Items",
-          "query": [
-            [
-              "Fields",
-              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
-            ],
-            [
-              "IncludeItemTypes",
-              "Movie,Series,Episode"
-            ],
-            [
-              "Limit",
-              "200"
-            ],
-            [
-              "Recursive",
-              "true"
-            ],
-            [
-              "StartIndex",
-              "0"
-            ],
-            [
-              "UserId",
-              "fixture-user"
-            ]
-          ]
+          "path": "/Users/Me",
+          "query": []
         }
       ],
       "result": {
@@ -559,6 +479,11 @@
       "operation": "read_catalog",
       "provider": "jellyfin",
       "requests": [
+        {
+          "method": "GET",
+          "path": "/Users/Me",
+          "query": []
+        },
         {
           "method": "GET",
           "path": "/Items",
@@ -600,7 +525,7 @@
           }
         ],
         "error": "Jellyfin catalog page is not valid JSON.",
-        "request_count": 1,
+        "request_count": 2,
         "sync_state": "unavailable"
       }
     },
@@ -611,33 +536,8 @@
       "requests": [
         {
           "method": "GET",
-          "path": "/Items",
-          "query": [
-            [
-              "Fields",
-              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
-            ],
-            [
-              "IncludeItemTypes",
-              "Movie,Series,Episode"
-            ],
-            [
-              "Limit",
-              "200"
-            ],
-            [
-              "Recursive",
-              "true"
-            ],
-            [
-              "StartIndex",
-              "0"
-            ],
-            [
-              "UserId",
-              "fixture-user"
-            ]
-          ]
+          "path": "/Users/Me",
+          "query": []
         }
       ],
       "result": {
@@ -661,33 +561,8 @@
       "requests": [
         {
           "method": "GET",
-          "path": "/Items",
-          "query": [
-            [
-              "Fields",
-              "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,SeriesName,SeasonName,ParentId"
-            ],
-            [
-              "IncludeItemTypes",
-              "Movie,Series,Episode"
-            ],
-            [
-              "Limit",
-              "200"
-            ],
-            [
-              "Recursive",
-              "true"
-            ],
-            [
-              "StartIndex",
-              "0"
-            ],
-            [
-              "UserId",
-              "fixture-user"
-            ]
-          ]
+          "path": "/Users/Me",
+          "query": []
         }
       ],
       "result": {

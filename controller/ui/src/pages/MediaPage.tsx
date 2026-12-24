@@ -2,6 +2,35 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type Hls from 'hls.js'
 import { apiFetch } from '../api/client'
 import { getToken } from '../auth/tokenStorage'
+import ContinueWatching from '../components/ContinueWatching'
+import ManagedKodiReceiver from '../components/ManagedKodiReceiver'
+import {
+  INTENT_STATE_LABELS,
+  loadMediaIntentCore,
+  mediaIntentWasmUrl,
+  type IntentOp,
+} from '../media/intentCore'
+import {
+  BrowserPlaybackOwner,
+  applyAudioDestination,
+  getStablePlaybackOwnerId,
+  listAudioDestinations,
+  supportsAudioDestinationSelection,
+  type AudioDestination,
+  type PlaybackOwnerSnapshot,
+} from '../media/playbackOwner'
+import {
+  createAudioOutputMonitor,
+  type SinkableVideoLike,
+} from '../media/audioOutputMonitor'
+import { hlsFailureMessage } from '../media/hlsFailure'
+import { validateDirectContentUrl, validateHlsSessionUrl } from '../media/playbackUrls'
+import {
+  isHlsJobAbortError,
+  prepareHlsSession,
+  type HlsSessionResponse,
+} from '../media/hlsJob'
+import { startDirectTicketRenewal } from '../media/directTicket'
 
 interface CatalogItem {
   title: string
@@ -112,22 +141,36 @@ interface SubtitleTrackChoice {
   hls_burn_in_reason: string | null
 }
 
-interface HlsSessionResponse {
-  session_id: string
-  master_url: string
-  expires_at: string
-  variants: Array<{ name: string; height: number }>
-  audio_stream_index: number | null
-  audio_language: string | null
-  subtitle_stream_index: number | null
-  subtitle_language: string | null
-  subtitle_kind: string | null
-}
-
 interface PlaybackProgress {
   position_ms: number
   duration_ms: number | null
   watched: boolean
+}
+
+const EMPTY_PLAYBACK_SNAPSHOT: PlaybackOwnerSnapshot = {
+  state: 0,
+  binding: null,
+  pending: null,
+  coreSource: 'wasm',
+  leaseActive: false,
+  leaseExpiresAt: null,
+  serviceState: null,
+}
+
+function pendingOpLabel(op: IntentOp | null): string {
+  switch (op) {
+    case 3: return 'play'
+    case 4: return 'pause'
+    case 5: return 'seek'
+    case 6: return 'stop'
+    default: return ''
+  }
+}
+
+function formatPlaybackTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
+  const whole = Math.floor(seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
 
 async function responseError(response: Response): Promise<Error> {
@@ -212,6 +255,7 @@ export default function MediaPage() {
   const [session, setSession] = useState<HlsSessionResponse | null>(null)
   const [directPlaybackOffer, setDirectPlaybackOffer] = useState<SelectionResponse['offer'] | null>(null)
   const [pendingOffer, setPendingOffer] = useState<SelectionResponse['offer'] | null>(null)
+  const [kodiReceiverBound, setKodiReceiverBound] = useState(false)
   const [directPlaybackEligible, setDirectPlaybackEligible] = useState(false)
   const [directPlaybackMimeType, setDirectPlaybackMimeType] = useState('video/mp4')
   const [audioTracks, setAudioTracks] = useState<AudioTrackChoice[]>([])
@@ -226,13 +270,197 @@ export default function MediaPage() {
   const lastProgressWriteAtRef = useRef(0)
   const progressWriteInFlightRef = useRef(false)
   const lastAcknowledgedProgressRef = useRef<string | null>(null)
+  const ownerRef = useRef<BrowserPlaybackOwner | null>(null)
+  const playbackStatusRef = useRef<HTMLDivElement>(null)
+  const playbackStopButtonRef = useRef<HTMLButtonElement>(null)
+  const stopReadyWaitersRef = useRef<Array<() => void>>([])
+  const startInFlightRef = useRef(false)
+  const hlsJobAbortRef = useRef<AbortController | null>(null)
+  const directTicketCleanupRef = useRef<(() => void) | null>(null)
+  const leaseLostHandlerRef = useRef<(reason: string) => void>(() => {})
+  const mediaFailureHandlerRef = useRef<(message: string) => void>(() => {})
+  const outputLossHandlerRef = useRef<(reason: string) => void>(() => {})
+  const outputLossHandlingRef = useRef(false)
+  const [playbackSnapshot, setPlaybackSnapshot] = useState<PlaybackOwnerSnapshot>(EMPTY_PLAYBACK_SNAPSHOT)
+  const [coreStatus, setCoreStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [coreError, setCoreError] = useState<string | null>(null)
+  const [coreLoadAttempt, setCoreLoadAttempt] = useState(0)
+  const [destinations, setDestinations] = useState<AudioDestination[]>([])
+  const [destinationSupported, setDestinationSupported] = useState(false)
+  const [selectedDestinationId, setSelectedDestinationId] = useState('default')
+  const [playbackPosition, setPlaybackPosition] = useState(0)
+  const [playbackDuration, setPlaybackDuration] = useState(0)
+  const [seekPosition, setSeekPosition] = useState<number | null>(null)
+
+  function clearDirectTicketRenewal() {
+    const cleanup = directTicketCleanupRef.current
+    directTicketCleanupRef.current = null
+    if (!cleanup) return
+    try { cleanup() } catch { /* Cleanup must remain idempotent and safe. */ }
+  }
 
   useEffect(() => () => {
+    clearDirectTicketRenewal()
+    hlsJobAbortRef.current?.abort()
+    hlsJobAbortRef.current = null
     hlsRef.current?.destroy()
     hlsRef.current = null
     const sessionId = hlsSessionIdRef.current
     hlsSessionIdRef.current = null
     if (sessionId) void closeHlsSession(sessionId).catch(() => {})
+  }, [])
+
+  function isPlaybackStopReachable(): boolean {
+    const button = playbackStopButtonRef.current
+    const video = videoRef.current
+    if (!button || !button.isConnected) return false
+    if (!video || !video.isConnected) return false
+    if (button.ownerDocument !== video.ownerDocument) return false
+    if (button.disabled || button.getAttribute('aria-disabled') === 'true') return false
+    if (button.hidden || button.getAttribute('aria-hidden') === 'true') return false
+    try {
+      const style = window.getComputedStyle(button)
+      if (style.display === 'none' || style.visibility === 'hidden') return false
+    } catch {
+      // Computed style may be unavailable in non-browser test hosts.
+    }
+    return true
+  }
+
+  function waitForStopReachable(timeoutMs = 2_000): Promise<boolean> {
+    if (isPlaybackStopReachable()) return Promise.resolve(true)
+    return new Promise<boolean>(resolve => {
+      let settled = false
+      let timer: number | undefined
+      const waiter = () => finish(true)
+      const finish = (reachable: boolean) => {
+        if (settled) return
+        settled = true
+        if (timer !== undefined) window.clearTimeout(timer)
+        stopReadyWaitersRef.current = stopReadyWaitersRef.current.filter(entry => entry !== waiter)
+        resolve(reachable)
+      }
+      stopReadyWaitersRef.current.push(waiter)
+      timer = window.setTimeout(() => finish(false), timeoutMs)
+    })
+  }
+
+  useEffect(() => {
+    if (stopReadyWaitersRef.current.length === 0 || !isPlaybackStopReachable()) return
+    const waiters = stopReadyWaitersRef.current
+    stopReadyWaitersRef.current = []
+    for (const resolve of waiters) resolve()
+  })
+
+  useEffect(() => {
+    if (!directTicketCleanupRef.current) return
+    if (!playbackSnapshot.leaseActive || !playbackSnapshot.binding) {
+      clearDirectTicketRenewal()
+    }
+  }, [
+    playbackSnapshot.leaseActive,
+    playbackSnapshot.binding?.sessionId,
+    playbackSnapshot.binding?.generation,
+    playbackSnapshot.binding?.offerId,
+  ])
+
+  useEffect(() => {
+    let cancelled = false
+    let owner: BrowserPlaybackOwner | null = null
+    setCoreStatus('loading')
+    setCoreError(null)
+    setPlaybackSnapshot(EMPTY_PLAYBACK_SNAPSHOT)
+    const load = async () => {
+      try {
+        const core = await loadMediaIntentCore()
+        if (cancelled) return
+        owner = new BrowserPlaybackOwner({
+          core,
+          coreSource: 'wasm',
+          ownerId: getStablePlaybackOwnerId(),
+          fetchImpl: apiFetch,
+          onStateChange: snapshot => {
+            if (!cancelled) setPlaybackSnapshot(snapshot)
+          },
+          onLeaseLost: reason => {
+            if (!cancelled) leaseLostHandlerRef.current(reason)
+          },
+          onMediaError: failureMessage => {
+            if (!cancelled) mediaFailureHandlerRef.current(failureMessage)
+          },
+          statusAvailable: () => {
+            const status = playbackStatusRef.current
+            const video = videoRef.current
+            if (!status || !status.isConnected || !video || !video.isConnected) return false
+            if (status.ownerDocument !== video.ownerDocument) return false
+            if (status.getAttribute('role') !== 'status') return false
+            const live = status.getAttribute('aria-live')
+            if (live !== 'polite' && live !== 'assertive') return false
+            const html = status as HTMLElement
+            if (html.hidden || html.getAttribute('aria-hidden') === 'true') return false
+            try {
+              const style = window.getComputedStyle(html)
+              if (style.display === 'none' || style.visibility === 'hidden') return false
+            } catch {
+              // Computed style may be unavailable in non-browser test hosts.
+            }
+            return true
+          },
+          stopReachable: () => isPlaybackStopReachable(),
+        })
+        ownerRef.current = owner
+        setCoreStatus('ready')
+        setPlaybackSnapshot(owner.getSnapshot())
+        if (coreLoadAttempt > 0) setMessage('Playback WASM core loaded; playback is available.')
+      } catch (error) {
+        if (cancelled) return
+        console.error('media-intent WASM failed to load.', error)
+        ownerRef.current = null
+        setPlaybackSnapshot(EMPTY_PLAYBACK_SNAPSHOT)
+        const reason = error instanceof Error ? error.message : 'unknown error'
+        const guidance = `Playback is unavailable: ${mediaIntentWasmUrl()} could not be loaded (${reason}). Browsing works normally. Check that the deployed controller UI includes /ui/media-intent.wasm, then press Retry core or reload this page.`
+        setCoreStatus('error')
+        setCoreError(guidance)
+        setMessage(guidance)
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+      owner?.dispose()
+      if (ownerRef.current === owner) ownerRef.current = null
+    }
+  }, [coreLoadAttempt])
+
+  useEffect(() => {
+    const supported = supportsAudioDestinationSelection()
+    setDestinationSupported(supported)
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices ?? null : null
+    // The <video ref={videoRef}> element is rendered unconditionally, so its
+    // ref is mounted before this passive effect attaches the sinkchange listener.
+    const video = videoRef.current as SinkableVideoLike | null
+    const monitor = createAudioOutputMonitor({
+      mediaDevices,
+      video,
+      listDestinations: listAudioDestinations,
+      getActiveBinding: () => {
+        const owner = ownerRef.current
+        if (!supported || !owner || !owner.hasActiveLease()) return null
+        const binding = owner.getSnapshot().binding
+        return binding
+          ? {
+              destinationId: binding.destinationId,
+              generation: binding.generation,
+              sessionId: binding.sessionId,
+            }
+          : null
+      },
+      onDestinations: next => setDestinations(next),
+      onDestinationsError: () => setDestinations([]),
+      onOutputLost: reason => outputLossHandlerRef.current(reason),
+    })
+    if (supported) monitor.start()
+    return () => monitor.dispose()
   }, [])
 
   useEffect(() => {
@@ -300,40 +528,58 @@ export default function MediaPage() {
     }
   }
 
-  async function closeHlsSession(sessionId: string): Promise<void> {
+  async function closeHlsSession(sessionId: string, keepalive = false): Promise<void> {
     const response = await apiFetch(
       `/api/v1/media/hls/${encodeURIComponent(sessionId)}`,
-      { method: 'DELETE' },
+      { method: 'DELETE', keepalive },
     )
     if (!response.ok) throw await responseError(response)
   }
 
-  async function stopCurrentPlayback(): Promise<boolean> {
-    const previousHlsSessionId = session?.session_id ?? hlsSessionIdRef.current
-    hlsRef.current?.destroy()
+  async function stopCurrentPlayback(
+    options: {
+      keepSelection?: boolean
+      keepalive?: boolean
+      releaseReason?: 'closed' | 'lost'
+    } = {},
+  ): Promise<boolean> {
+    clearDirectTicketRenewal()
+    const previousHlsSessionId = hlsSessionIdRef.current ?? session?.session_id ?? null
+    void saveProgress(true, options.keepalive === true)
+    const owner = ownerRef.current
+    const leaseClose = owner
+      ? owner.closeActive(options.releaseReason ?? 'closed', { keepalive: options.keepalive === true })
+      : Promise.resolve()
+    const activeHls = hlsRef.current
     hlsRef.current = null
+    activeHls?.destroy()
     directOfferRef.current = null
     setSession(null)
-    setPendingOffer(null)
-    setDirectPlaybackEligible(false)
-    setDirectPlaybackMimeType('video/mp4')
+    if (!options.keepSelection) setPendingOffer(null)
+    if (!options.keepSelection) {
+      setDirectPlaybackEligible(false)
+      setDirectPlaybackMimeType('video/mp4')
+    }
     setDirectPlaybackOffer(null)
     if (videoRef.current) {
       videoRef.current.pause()
       videoRef.current.removeAttribute('src')
       videoRef.current.load()
     }
-    if (!previousHlsSessionId) {
-      hlsSessionIdRef.current = null
-      return true
+    setPlaybackPosition(0)
+    setPlaybackDuration(0)
+    setSeekPosition(null)
+    if (hlsSessionIdRef.current === previousHlsSessionId) hlsSessionIdRef.current = null
+    let cleanupOk = true
+    if (previousHlsSessionId) {
+      try {
+        await closeHlsSession(previousHlsSessionId, options.keepalive === true)
+      } catch {
+        cleanupOk = false
+      }
     }
-    try {
-      await closeHlsSession(previousHlsSessionId)
-      if (hlsSessionIdRef.current === previousHlsSessionId) hlsSessionIdRef.current = null
-      return true
-    } catch {
-      return false
-    }
+    await leaseClose
+    return cleanupOk
   }
 
   async function saveWatch(workId: string, title: string, mediaType: string): Promise<boolean> {
@@ -412,18 +658,22 @@ export default function MediaPage() {
   }
 
   useEffect(() => {
-    if (!session && !directPlaybackOffer) return
+    if (!session && !directPlaybackOffer && !playbackSnapshot.binding) return
     const saveBeforeHide = () => { void saveProgress(true, true) }
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') saveBeforeHide()
     }
+    const handlePageHide = () => {
+      saveBeforeHide()
+      void stopCurrentPlayback({ keepSelection: true, keepalive: true })
+    }
     document.addEventListener('visibilitychange', handleVisibility)
-    window.addEventListener('pagehide', saveBeforeHide)
+    window.addEventListener('pagehide', handlePageHide)
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility)
-      window.removeEventListener('pagehide', saveBeforeHide)
+      window.removeEventListener('pagehide', handlePageHide)
     }
-  }, [session, directPlaybackOffer])
+  }, [session, directPlaybackOffer, playbackSnapshot.binding?.sessionId, playbackSnapshot.binding?.generation])
 
   async function search(event: FormEvent) {
     event.preventDefault()
@@ -705,7 +955,29 @@ export default function MediaPage() {
     }
   }
 
+  function playbackCoreUnavailable(): string | null {
+    if (coreStatus === 'ready' && ownerRef.current) return null
+    if (coreStatus === 'error') {
+      return coreError
+        ?? 'Playback is unavailable because the media-intent WASM core could not be loaded. Press Retry core or reload this page.'
+    }
+    return 'The playback WASM core is still loading; try again in a moment.'
+  }
+
+  function retryPlaybackCore() {
+    setMessage('Retrying playback WASM core load…')
+    setCoreError(null)
+    setCoreStatus('loading')
+    setPlaybackSnapshot(EMPTY_PLAYBACK_SNAPSHOT)
+    setCoreLoadAttempt(attempt => attempt + 1)
+  }
+
   async function play(item: CatalogItem) {
+    const unavailable = playbackCoreUnavailable()
+    if (unavailable) {
+      setMessage(unavailable)
+      return
+    }
     const workId = item.media_identity?.work_id
     const editionId = item.media_identity?.edition_id
     if (!workId || !editionId) {
@@ -780,169 +1052,340 @@ export default function MediaPage() {
     }
   }
 
-  async function startPlayback() {
+  async function startPlayback(
+    options: { destinationId?: string; startAtMs?: number } = {},
+  ) {
+    if (kodiReceiverBound) {
+      setMessage('Managed Kodi receiver playback is active; stop the receiver session before starting local playback.')
+      return
+    }
+    const unavailable = playbackCoreUnavailable()
+    if (unavailable) {
+      setMessage(unavailable)
+      return
+    }
     if (!pendingOffer) return
+    const offer = pendingOffer
+    const destinationId = options.destinationId ?? selectedDestinationId
+    if (!destinationId.trim()) {
+      setMessage('Select an audio output explicitly before starting playback.')
+      return
+    }
+    if (startInFlightRef.current) return
+    startInFlightRef.current = true
     setBusy(true)
-    setMessage(directPlaybackEligible
-      ? 'Opening the original file for direct playback…'
-      : 'Preparing the selected tracks and HLS ladder…')
+    let leaseOpened = false
+    let createdHlsSessionId: string | null = null
     try {
       const video = videoRef.current
+      const owner = ownerRef.current
       if (!video) throw new Error('Video element is unavailable.')
-      const replacingPlayback = session !== null || directPlaybackOffer !== null
-      const priorHlsSessionId = session?.session_id ?? hlsSessionIdRef.current
+      if (!owner) throw new Error(playbackCoreUnavailable() ?? 'The playback owner is unavailable; retry loading the playback core.')
+      const replacingPlayback = Boolean(session || directPlaybackOffer || owner.hasActiveLease())
+      const initialPositionMs = options.startAtMs !== undefined
+        ? Math.max(0, Math.round(options.startAtMs))
+        : replacingPlayback && Number.isFinite(video.currentTime)
+          ? Math.max(0, Math.round(video.currentTime * 1000))
+          : Math.max(0, Math.round(resumePositionMs))
+      const playbackPositionSeconds = initialPositionMs / 1000
+      let priorCleanupOk = true
+      if (replacingPlayback) {
+        setMessage('Releasing the previous playback owner…')
+        priorCleanupOk = await stopCurrentPlayback({ keepSelection: true })
+      }
+      await applyAudioDestination(video, destinationId)
       const nativeMp4Playback = directPlaybackEligible && selectedSubtitleStreamIndex === null
         && selectedAudioStreamIndex === (audioTracks[0]?.stream_index ?? null)
         && video.canPlayType(directPlaybackMimeType) !== ''
       if (nativeMp4Playback) {
+        setMessage('Opening the original file for direct playback…')
+        // Conservative issue time: capture immediately before the first
+        // content-ticket request, before any network latency.
+        const ticketIssuedAtMs = Date.now()
         const ticketResponse = await apiFetch(
-          `/api/v1/media/offers/${encodeURIComponent(pendingOffer.offer_id)}/content-ticket`,
+          `/api/v1/media/offers/${encodeURIComponent(offer.offer_id)}/content-ticket`,
           { method: 'POST' },
         )
         if (!ticketResponse.ok) throw await responseError(ticketResponse)
         const ticket = await ticketResponse.json() as { content_url: string; expires_in: number }
-        if (!ticket.content_url.startsWith('/api/v1/media/offers/')) {
-          throw new Error('The direct-play ticket returned an invalid media path.')
+        const directContentUrl = validateDirectContentUrl(
+          ticket.content_url,
+          offer.offer_id,
+          window.location.href,
+        )
+        await owner.openLease({
+          offerId: offer.offer_id,
+          encoderId: 'direct',
+          destinationId,
+        })
+        leaseOpened = true
+        if (!(await waitForStopReachable())) {
+          throw new Error('The Stop control is not operable; playback cannot start.')
         }
         hlsRef.current?.destroy()
         hlsRef.current = null
         setSession(null)
-        setDirectPlaybackOffer(pendingOffer)
-        directOfferRef.current = pendingOffer
-        const metadata = new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => reject(new Error('Direct media metadata timed out.')), 15_000)
-          video.addEventListener('loadedmetadata', () => {
-            window.clearTimeout(timer)
-            resolve()
-          }, { once: true })
-          video.addEventListener('error', () => {
-            window.clearTimeout(timer)
-            reject(new Error('The browser could not open this direct media format.'))
-          }, { once: true })
+        setDirectPlaybackOffer(offer)
+        directOfferRef.current = offer
+        const bindingAtOpen = owner.getSnapshot().binding
+        if (!bindingAtOpen) throw new Error('The direct playback lease binding is unavailable.')
+        clearDirectTicketRenewal()
+        let ticketRenewalFailed = false
+        let cleanupTicketRenewal: () => void = () => {}
+        cleanupTicketRenewal = startDirectTicketRenewal({
+          offerId: offer.offer_id,
+          expiresIn: ticket.expires_in,
+          issuedAtMs: ticketIssuedAtMs,
+          fetchImpl: apiFetch,
+          active: () => {
+            const currentOwner = ownerRef.current
+            const snapshot = owner.getSnapshot()
+            const currentBinding = snapshot.binding
+            return currentOwner === owner
+              && snapshot.leaseActive
+              && currentBinding !== null
+              && currentBinding.offerId === offer.offer_id
+              && currentBinding.sessionId === bindingAtOpen.sessionId
+              && currentBinding.generation === bindingAtOpen.generation
+              && directOfferRef.current?.offer_id === offer.offer_id
+          },
+          onFailure: reason => {
+            ticketRenewalFailed = true
+            if (directTicketCleanupRef.current === cleanupTicketRenewal) {
+              directTicketCleanupRef.current = null
+            }
+            cleanupTicketRenewal()
+            setMessage(`Playback stopped: ${reason}`)
+            void stopCurrentPlayback({ keepSelection: true }).catch(() => {})
+          },
         })
-        video.src = ticket.content_url
-        video.load()
-        await metadata
-        if (resumePositionMs > 0) {
-          video.currentTime = resumePositionMs / 1000
+        if (ticketRenewalFailed) {
+          cleanupTicketRenewal()
+          return // The failure callback is already closing this lease.
         }
-        void video.play().catch(() => setMessage('Press Play to start direct playback.'))
-        let previousSessionCleanupFailed = false
-        if (priorHlsSessionId) {
-          try {
-            await closeHlsSession(priorHlsSessionId)
-            if (hlsSessionIdRef.current === priorHlsSessionId) hlsSessionIdRef.current = null
-          } catch {
-            previousSessionCleanupFailed = true
+        directTicketCleanupRef.current = cleanupTicketRenewal
+        const metadata = new Promise<void>((resolve, reject) => {
+          let timer = 0
+          const cleanup = () => {
+            window.clearTimeout(timer)
+            video.removeEventListener('loadedmetadata', onLoaded)
+            video.removeEventListener('error', onError)
           }
+          const onLoaded = () => {
+            cleanup()
+            resolve()
+          }
+          const onError = () => {
+            cleanup()
+            reject(new Error('The browser could not open this direct media format.'))
+          }
+          timer = window.setTimeout(() => {
+            cleanup()
+            reject(new Error('Direct media metadata timed out.'))
+          }, 15_000)
+          video.addEventListener('loadedmetadata', onLoaded, { once: true })
+          video.addEventListener('error', onError, { once: true })
+        })
+        try {
+          video.src = directContentUrl.href
+          video.load()
+          await metadata
+        } catch (error) {
+          if (leaseOpened) {
+            owner.observeFailure(
+              error instanceof Error ? error.message : 'Direct media failed to load.',
+            )
+            await stopCurrentPlayback({ keepSelection: true })
+            leaseOpened = false
+          }
+          throw error
+        }
+        owner.attachMedia(video)
+        // A fresh open binding is initial Ready with sequence 0, which only
+        // admits an explicit play request; resuming after a confirmed pause
+        // uses the resume operation from the transport control.  The initial
+        // resume position is an effect and runs only after admission.
+        const control = await owner.requestPlay(video, {
+          operation: 'play',
+          beforePlay: () => {
+            if (playbackPositionSeconds > 0) video.currentTime = playbackPositionSeconds
+          },
+        })
+        if (!control.accepted) {
+          throw new Error(control.reason ?? 'The playback owner refused the play request.')
         }
         setMessage(
-          'Playing the original MP4 file directly.'
-          + (previousSessionCleanupFailed ? ' The previous HLS session will expire automatically.' : ''),
+          (control.error
+            ? 'Press Play to start direct playback.'
+            : 'Playback requested; waiting for the player to confirm playback.')
+          + (priorCleanupOk ? '' : ' The previous HLS session will expire automatically.'),
         )
         return
       }
+      setMessage('Preparing the selected tracks and HLS ladder…')
       const HlsRuntime = (await import('hls.js')).default
       if (!HlsRuntime.isSupported()) {
         throw new Error('This browser does not support Media Source Extensions required for HLS playback.')
       }
-      const sessionResponse = await apiFetch(
-        `/api/v1/media/offers/${encodeURIComponent(pendingOffer.offer_id)}/hls`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+      const jobAbort = new AbortController()
+      hlsJobAbortRef.current?.abort()
+      hlsJobAbortRef.current = jobAbort
+      let created: HlsSessionResponse
+      try {
+        const prepared = await prepareHlsSession({
+          fetchImpl: apiFetch,
+          postPath: `/api/v1/media/offers/${encodeURIComponent(offer.offer_id)}/hls`,
+          body: {
             audio_stream_index: selectedAudioStreamIndex,
             subtitle_stream_index: selectedSubtitleStreamIndex,
-          }),
-        },
-      )
-      if (!sessionResponse.ok) throw await responseError(sessionResponse)
-      const created = await sessionResponse.json() as HlsSessionResponse
-      const playbackPosition = replacingPlayback && Number.isFinite(video.currentTime)
-        ? video.currentTime
-        : resumePositionMs / 1000
-      setResumePositionMs(Math.round(playbackPosition * 1000))
+          },
+          signal: jobAbort.signal,
+          onProgress: progress => {
+            if (!jobAbort.signal.aborted) setMessage(progress)
+          },
+        })
+        created = prepared.session
+        if (jobAbort.signal.aborted) {
+          try {
+            await closeHlsSession(created.session_id, true)
+          } catch {
+            // The prepared session expires automatically if cleanup fails.
+          }
+          return
+        }
+      } finally {
+        if (hlsJobAbortRef.current === jobAbort) hlsJobAbortRef.current = null
+      }
+      createdHlsSessionId = created.session_id
+      setMessage('HLS stream ready; opening playback ownership…')
+      let masterUrl: URL
+      try {
+        masterUrl = validateHlsSessionUrl(
+          created.master_url,
+          created.session_id,
+          window.location.href,
+        )
+      } catch (error) {
+        try {
+          await closeHlsSession(created.session_id)
+        } catch {
+          // The HLS session expires automatically if cleanup fails.
+        }
+        createdHlsSessionId = null
+        throw new Error(
+          error instanceof Error
+            ? `HLS master URL was rejected: ${error.message}`
+            : 'HLS master URL was rejected by the playback safety check.',
+        )
+      }
+      try {
+        await owner.openLease({
+          offerId: offer.offer_id,
+          encoderId: created.session_id,
+          destinationId,
+        })
+        leaseOpened = true
+        if (!(await waitForStopReachable())) {
+          throw new Error('The Stop control is not operable; playback cannot start.')
+        }
+      } catch (error) {
+        try {
+          await closeHlsSession(created.session_id)
+        } catch {
+          // The HLS session expires automatically if cleanup fails.
+        }
+        createdHlsSessionId = null
+        throw error
+      }
+      setResumePositionMs(initialPositionMs)
       hlsSessionIdRef.current = created.session_id
       setSession(created)
       setDirectPlaybackOffer(null)
+      directOfferRef.current = null
       const token = getToken()
       hlsRef.current?.destroy()
       hlsRef.current = null
       video.pause()
       video.removeAttribute('src')
       video.load()
+      const hlsHandle: { current: Hls | null } = { current: null }
       const hls = new HlsRuntime({
         autoStartLoad: false,
-        startPosition: playbackPosition,
+        startPosition: playbackPositionSeconds,
         maxBufferLength: 2,
         maxMaxBufferLength: 3,
         maxBufferSize: 256 * 1024,
         backBufferLength: 0,
-        xhrSetup(xhr) {
+        xhrSetup(xhr, url) {
+          try {
+            validateHlsSessionUrl(url, created.session_id, window.location.href)
+          } catch (error) {
+            const failureMessage = `HLS playback stopped: unsafe media request URL rejected (${error instanceof Error ? error.message : 'validation failed'}).`
+            const activeHls = hlsHandle.current
+            if (activeHls && hlsRef.current === activeHls) {
+              hlsRef.current = null
+              activeHls.destroy()
+              owner.observeFailure(failureMessage)
+              setMessage(failureMessage)
+              void stopCurrentPlayback({ keepSelection: true })
+            }
+            throw new Error(failureMessage)
+          }
           if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
         },
       })
+      hlsHandle.current = hls
       hlsRef.current = hls
-      directOfferRef.current = null
-      let priorSessionToClose = (
-        priorHlsSessionId && priorHlsSessionId !== created.session_id
-          ? priorHlsSessionId : null
-      )
+      owner.attachMedia(video)
       hls.on(HlsRuntime.Events.ERROR, (_event, data) => {
-        const deniedStatus = data.response?.code
-        const terminalResponse = deniedStatus === 401 || deniedStatus === 403 || deniedStatus === 404
-        if (!data.fatal && !terminalResponse) return
-        const failedSessionId = hlsSessionIdRef.current
-        const failureMessage = terminalResponse
-          ? `HLS playback stopped: media request returned HTTP ${deniedStatus}.`
-          : `HLS playback stopped: ${data.details}`
-        hlsSessionIdRef.current = null
-        if (hlsRef.current === hls) hlsRef.current = null
+        const failureMessage = hlsFailureMessage(data)
+        if (!failureMessage) return
+        if (hlsRef.current !== hls) return
+        hlsRef.current = null
         hls.destroy()
-        if (videoRef.current) {
-          videoRef.current.pause()
-          videoRef.current.removeAttribute('src')
-          videoRef.current.load()
-        }
-        setSession(null)
-        setDirectPlaybackOffer(null)
-        directOfferRef.current = null
-        const sessionsToClose = [failedSessionId, priorSessionToClose]
-          .filter((sessionId, index, sessions): sessionId is string => (
-            Boolean(sessionId) && sessions.indexOf(sessionId) === index
-          ))
-        priorSessionToClose = null
-        if (sessionsToClose.length === 0) {
-          setMessage(failureMessage)
-          return
-        }
-        void Promise.allSettled(sessionsToClose.map(closeHlsSession)).then(results => {
-          const cleanupFailed = results.some(result => result.status === 'rejected')
-          setMessage(cleanupFailed
-            ? `${failureMessage} The playback session could not be closed and will expire automatically.`
-            : failureMessage)
+        owner.observeFailure(failureMessage)
+        setMessage(failureMessage)
+        void stopCurrentPlayback({ keepSelection: true }).then(cleanupOk => {
+          if (!cleanupOk) {
+            setMessage(`${failureMessage} The playback session could not be closed and will expire automatically.`)
+          }
         })
       })
-      hls.on(HlsRuntime.Events.FRAG_BUFFERED, () => {
-        if (priorSessionToClose) {
-          const oldSessionId = priorSessionToClose
-          priorSessionToClose = null
-          void closeHlsSession(oldSessionId)
-            .catch(() => setMessage('Track change is playing; the previous HLS session will expire automatically.'))
-        }
-      })
       hls.on(HlsRuntime.Events.MANIFEST_PARSED, () => {
-        setMessage(`Playing; ${created.variants.length} adaptive rendition(s) available.`)
-        if (playbackPosition > 0) video.currentTime = playbackPosition
-        hls.startLoad(playbackPosition)
-        void video.play().catch(() => setMessage('Press Play to start playback.'))
+        if (hlsRef.current !== hls) return
+        setMessage(`Manifest ready; requesting playback (${created.variants.length} adaptive rendition(s) available).`)
+        if (ownerRef.current !== owner || !owner.hasActiveLease()) return
+        void owner.requestPlay(video, {
+          operation: 'play',
+          beforePlay: () => {
+            if (playbackPositionSeconds > 0) video.currentTime = playbackPositionSeconds
+            hls.startLoad(playbackPositionSeconds)
+          },
+        }).then(result => {
+          if (hlsRef.current !== hls || ownerRef.current !== owner || !owner.hasActiveLease()) return
+          if (!result.accepted) {
+            setMessage(result.reason ?? 'The playback owner refused the play request.')
+            void stopCurrentPlayback({ keepSelection: true })
+          } else if (result.error) setMessage('Press Play to start playback.')
+        })
       })
-      hls.loadSource(created.master_url)
+      hls.loadSource(masterUrl.href)
       hls.attachMedia(video)
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not start playback.')
+      if (leaseOpened) {
+        await stopCurrentPlayback({ keepSelection: true }).catch(() => {})
+      } else if (createdHlsSessionId) {
+        try {
+          await closeHlsSession(createdHlsSessionId)
+        } catch {
+          // The HLS session expires automatically if cleanup fails.
+        }
+      }
+      if (!isHlsJobAbortError(error)) {
+        setMessage(error instanceof Error ? error.message : 'Could not start playback.')
+      }
     } finally {
+      startInFlightRef.current = false
       setBusy(false)
     }
   }
@@ -950,13 +1393,14 @@ export default function MediaPage() {
   async function saveProgress(force: boolean, keepalive = false) {
     const video = videoRef.current
     const directOffer = directOfferRef.current
-    if ((!session && !directOffer) || !video || !Number.isFinite(video.duration) || video.duration <= 0
+    const hlsSessionId = hlsSessionIdRef.current
+    if ((!hlsSessionId && !directOffer) || !video || !Number.isFinite(video.duration) || video.duration <= 0
         || !Number.isFinite(video.currentTime) || progressWriteInFlightRef.current) return
     const now = Date.now()
     if (!force && now - lastProgressWriteAtRef.current < 15_000) return
     const positionMs = Math.max(0, Math.floor(video.currentTime * 1000))
     const durationMs = Math.max(1_000, Math.floor(video.duration * 1000))
-    const progressKey = `${session?.session_id ?? directOffer?.offer_id}:${positionMs}:${durationMs}`
+    const progressKey = `${hlsSessionId ?? directOffer?.offer_id}:${positionMs}:${durationMs}`
     if (force && progressKey === lastAcknowledgedProgressRef.current) return
     lastProgressWriteAtRef.current = now
     progressWriteInFlightRef.current = true
@@ -966,7 +1410,7 @@ export default function MediaPage() {
         keepalive,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...(session ? { session_id: session.session_id } : { offer_id: directOffer?.offer_id }),
+          ...(hlsSessionId ? { session_id: hlsSessionId } : { offer_id: directOffer?.offer_id }),
           position_ms: positionMs,
           duration_ms: durationMs,
         }),
@@ -980,17 +1424,156 @@ export default function MediaPage() {
     }
   }
 
-  function onVideoTimeUpdate() {
-    void saveProgress(false)
+  function syncPlaybackClock() {
+    const video = videoRef.current
+    if (!video) return
+    if (Number.isFinite(video.currentTime)) setPlaybackPosition(video.currentTime)
+    if (Number.isFinite(video.duration)) setPlaybackDuration(video.duration)
   }
 
-  function onVideoError() {
-    if (!directOfferRef.current) return
-    void saveProgress(true)
-    directOfferRef.current = null
-    setDirectPlaybackOffer(null)
-    setMessage('Direct media playback stopped because the authorized media request failed.')
+  function onVideoTimeUpdate() {
+    void saveProgress(false)
+    syncPlaybackClock()
   }
+
+  async function handlePlayControl() {
+    const owner = ownerRef.current
+    const video = videoRef.current
+    if (!owner || !video) {
+      setMessage(playbackCoreUnavailable() ?? 'The video element is unavailable.')
+      return
+    }
+    const result = await owner.requestPlay(video, {
+      operation: playbackSnapshot.state === 3 ? 'resume' : 'play',
+    })
+    if (!result.accepted) {
+      setMessage(result.reason ?? 'The playback owner refused the play request.')
+    } else if (result.error) {
+      setMessage(result.error)
+    } else {
+      setMessage('Play requested; waiting for the player to confirm playback.')
+    }
+  }
+
+  function handlePauseControl() {
+    const owner = ownerRef.current
+    const video = videoRef.current
+    if (!owner || !video) {
+      setMessage(playbackCoreUnavailable() ?? 'The video element is unavailable.')
+      return
+    }
+    const result = owner.requestPause(video)
+    if (!result.accepted) {
+      setMessage(result.reason ?? 'The playback owner refused the pause request.')
+    } else {
+      setMessage('Pause requested; waiting for the player to confirm paused state.')
+    }
+  }
+
+  function handleSeekControl() {
+    const owner = ownerRef.current
+    const video = videoRef.current
+    if (!owner || !video) {
+      setMessage(playbackCoreUnavailable() ?? 'The video element is unavailable.')
+      return
+    }
+    const target = seekPosition ?? playbackPosition
+    const result = owner.requestSeek(video, Math.max(0, target))
+    if (!result.accepted) {
+      setMessage(result.reason ?? 'The playback owner refused the seek request.')
+    } else {
+      setMessage('Seek requested; waiting for the player to confirm the new position.')
+      setSeekPosition(null)
+    }
+  }
+
+  async function handleStopControl() {
+    const owner = ownerRef.current
+    if (owner) owner.requestStop()
+    setBusy(true)
+    setMessage('Stopping playback…')
+    try {
+      const cleanupOk = await stopCurrentPlayback()
+      setResumePositionMs(0)
+      setMessage(cleanupOk
+        ? 'Playback stopped.'
+        : 'Playback stopped; the previous playback session will expire automatically.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleDestinationChange(nextId: string) {
+    if (!nextId || nextId === selectedDestinationId || outputLossHandlingRef.current) return
+    const owner = ownerRef.current
+    const video = videoRef.current
+    const positionMs = video && Number.isFinite(video.currentTime)
+      ? Math.max(0, Math.round(video.currentTime * 1000))
+      : resumePositionMs
+    const hadActiveLease = Boolean(owner?.hasActiveLease())
+    setSelectedDestinationId(nextId)
+    if (!hadActiveLease || !pendingOffer) return
+    setMessage('Audio destination changed; re-establishing playback ownership…')
+    setBusy(true)
+    try {
+      await stopCurrentPlayback({ keepSelection: true })
+      setResumePositionMs(positionMs)
+      await startPlayback({ destinationId: nextId, startAtMs: positionMs })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleLeaseLost = (reason: string) => {
+    setMessage(`Playback stopped: ${reason}`)
+    void stopCurrentPlayback({ keepSelection: true })
+  }
+
+  const handleMediaFailure = (failureMessage: string) => {
+    setMessage(failureMessage)
+    void stopCurrentPlayback({ keepSelection: true })
+  }
+
+  const handleAudioOutputLoss = (reason: string) => {
+    if (outputLossHandlingRef.current) return
+    outputLossHandlingRef.current = true
+    // Drop the selection so playback cannot continue or resume on a silent
+    // fallback output. A fresh explicit user choice is required.
+    setSelectedDestinationId('')
+    setMessage(`Playback stopped: ${reason}. Select an audio output explicitly, then start playback again.`)
+    setBusy(true)
+    void stopCurrentPlayback({ keepSelection: true, releaseReason: 'lost' })
+      .catch(() => {})
+      .finally(() => {
+        outputLossHandlingRef.current = false
+        setBusy(false)
+      })
+  }
+
+  leaseLostHandlerRef.current = handleLeaseLost
+  mediaFailureHandlerRef.current = handleMediaFailure
+  outputLossHandlerRef.current = handleAudioOutputLoss
+
+  const activeLease = playbackSnapshot.leaseActive
+  const binding = playbackSnapshot.binding
+  const localPlaybackActive = Boolean(
+    playbackSnapshot.leaseActive || playbackSnapshot.binding || session || directPlaybackOffer,
+  )
+  const confirmedStateLabel = INTENT_STATE_LABELS[playbackSnapshot.state]
+  const pendingLabel = pendingOpLabel(playbackSnapshot.pending)
+  const coreSourceLabel = coreStatus === 'loading'
+    ? 'Loading Rust WASM…'
+    : coreStatus === 'ready'
+      ? 'Rust WASM'
+      : 'Unavailable'
+  const seekMax = Number.isFinite(playbackDuration) && playbackDuration > 0
+    ? playbackDuration
+    : Math.max(playbackPosition, 1)
+  const displayedSeek = Math.min(seekPosition ?? playbackPosition, seekMax)
+  const destinationOptions = destinations.filter(destination => destination.id !== 'default')
+  const selectedDestinationMissing = selectedDestinationId !== ''
+    && selectedDestinationId !== 'default'
+    && !destinations.some(destination => destination.id === selectedDestinationId)
 
   return (
     <section className="mx-auto max-w-5xl space-y-6">
@@ -1023,6 +1606,18 @@ export default function MediaPage() {
       </form>
 
       <p role="status" aria-live="polite" className="text-sm text-oz-muted">{message}</p>
+
+      <ContinueWatching
+        disabled={busy}
+        onSelect={item => void play({
+          title: item.title,
+          media_type: item.media_type,
+          provider: item.provider,
+          provider_item_id: item.provider_item_id,
+          freshness: 'fresh',
+          media_identity: { work_id: item.work_id, edition_id: item.edition_id },
+        })}
+      />
 
       <section aria-labelledby="media-watchlist-heading" className="space-y-3 rounded-md border border-zinc-800 p-4">
         <div>
@@ -1147,7 +1742,8 @@ export default function MediaPage() {
                   className="rounded-md border border-zinc-700 px-3 py-1.5 text-sm text-zinc-300 disabled:opacity-40"
                 >Edit metadata</button>
                 <button
-                  type="button" disabled={busy || item.freshness !== 'fresh'} onClick={() => void play(item)}
+                  type="button" disabled={busy || item.freshness !== 'fresh' || coreStatus !== 'ready'}
+                  onClick={() => void play(item)}
                   className="rounded-md border border-emerald-700 px-3 py-1.5 text-sm text-emerald-300 hover:bg-emerald-950 disabled:opacity-40"
                 >Play</button>
               </div>
@@ -1383,17 +1979,146 @@ export default function MediaPage() {
               ))}
             </select>
           </label>
-          <button type="button" disabled={busy} onClick={() => void startPlayback()} className="rounded-md bg-emerald-500 px-4 py-2 font-medium text-zinc-950 disabled:opacity-50">
-            {session ? 'Apply track changes' : 'Start playback'}
+          <button type="button" disabled={busy || coreStatus !== 'ready' || selectedDestinationId === '' || kodiReceiverBound} onClick={() => void startPlayback()} className="rounded-md bg-emerald-500 px-4 py-2 font-medium text-zinc-950 disabled:opacity-50">
+            {activeLease && (session || directPlaybackOffer)
+              ? 'Apply track changes'
+              : binding ? 'Replay with new lease' : 'Start playback'}
           </button>
         </div>
       )}
 
+      <ManagedKodiReceiver
+        pendingOffer={pendingOffer}
+        localPlaybackActive={localPlaybackActive}
+        onRemoteBoundChange={setKodiReceiverBound}
+      />
+
+      <section aria-labelledby="media-playback-owner-heading" className="space-y-3 rounded-md border border-zinc-800 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="media-playback-owner-heading" className="font-medium text-oz-text">Playback owner</h2>
+            <p className="text-xs text-oz-muted">
+              Explicit controls request playback; confirmed state comes only from bound player events and the controller lease.
+            </p>
+          </div>
+          <div className="text-right text-xs text-oz-muted">
+            <div
+              ref={playbackStatusRef}
+              role="status"
+              aria-live="polite"
+              aria-label="Playback status"
+              className="text-sm text-oz-text"
+            >
+              State: {confirmedStateLabel}{pendingLabel ? ` · pending ${pendingLabel}` : ''}
+            </div>
+            <div>Core: {coreSourceLabel}</div>
+          </div>
+        </div>
+
+        {coreStatus === 'error' && (
+          <div role="alert" className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-red-800 bg-red-950/30 p-3 text-sm text-red-200">
+            <p className="min-w-0 flex-1">{coreError ?? 'Playback is unavailable because the media-intent WASM core could not be loaded. Press Retry core or reload this page.'}</p>
+            <button
+              type="button"
+              onClick={retryPlaybackCore}
+              className="shrink-0 rounded-md border border-red-700 px-3 py-1.5 text-sm text-red-200 hover:bg-red-950 disabled:opacity-40"
+            >Retry core</button>
+          </div>
+        )}
+        {coreStatus === 'loading' && (
+          <p className="text-xs text-oz-muted">Loading the Rust WASM playback core from {mediaIntentWasmUrl()}…</p>
+        )}
+
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm text-oz-muted">
+            Audio destination
+            <select
+              aria-label="Audio destination"
+              disabled={!destinationSupported || busy}
+              value={selectedDestinationId}
+              onChange={event => void handleDestinationChange(event.target.value)}
+              className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-oz-text disabled:opacity-50"
+            >
+              {selectedDestinationId === '' && (
+                <option value="" disabled>Select audio output…</option>
+              )}
+              <option value="default">System default</option>
+              {destinationOptions.map(destination => (
+                <option key={destination.id} value={destination.id}>{destination.label}</option>
+              ))}
+              {selectedDestinationMissing && (
+                <option value={selectedDestinationId}>
+                  {selectedDestinationId} (currently unavailable)
+                </option>
+              )}
+            </select>
+            {!destinationSupported && (
+              <span className="text-xs text-oz-muted">
+                Output selection is not supported by this browser; using the system default destination.
+              </span>
+            )}
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button" disabled={!activeLease || busy || playbackSnapshot.state === 2}
+              onClick={() => void handlePlayControl()}
+              className="rounded-md bg-emerald-500 px-4 py-2 font-medium text-zinc-950 disabled:opacity-40"
+            >Play</button>
+            <button
+              type="button" disabled={!activeLease || busy || playbackSnapshot.state === 3}
+              onClick={handlePauseControl}
+              className="rounded-md border border-zinc-700 px-4 py-2 text-sm text-zinc-200 disabled:opacity-40"
+            >Pause</button>
+            <button
+              ref={playbackStopButtonRef}
+              type="button"
+              disabled={!binding}
+              onClick={() => void handleStopControl()}
+              className="rounded-md border border-red-800 px-4 py-2 text-sm text-red-300 disabled:opacity-40"
+            >Stop</button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex min-w-64 flex-1 flex-col gap-1 text-sm text-oz-muted">
+            Seek position ({formatPlaybackTime(displayedSeek)})
+            <input
+              type="range"
+              aria-label="Seek position"
+              min={0}
+              max={seekMax}
+              step={0.1}
+              value={displayedSeek}
+              disabled={!activeLease || busy || !(playbackDuration > 0)}
+              onChange={event => setSeekPosition(Number(event.target.value))}
+              className="w-full"
+            />
+          </label>
+          <span className="text-xs text-oz-muted">
+            {formatPlaybackTime(playbackPosition)} / {formatPlaybackTime(playbackDuration)}
+          </span>
+          <button
+            type="button"
+            disabled={!activeLease || busy || !(playbackDuration > 0)}
+            onClick={handleSeekControl}
+            className="rounded-md border border-zinc-700 px-4 py-2 text-sm text-zinc-200 disabled:opacity-40"
+          >Seek</button>
+        </div>
+
+        {binding && (
+          <p className="text-xs text-oz-muted">
+            Owner {binding.ownerId} · binding generation {binding.generation} · encoder {binding.encoderId} · destination {binding.destinationId}
+            {playbackSnapshot.serviceState ? ` · controller state ${playbackSnapshot.serviceState}` : ''}
+          </p>
+        )}
+      </section>
+
       <div className="overflow-hidden rounded-lg border border-zinc-800 bg-black">
         <video
-          ref={videoRef} controls playsInline className="aspect-video w-full" aria-label="Media playback"
+          ref={videoRef} playsInline className="aspect-video w-full" aria-label="Media playback"
           onTimeUpdate={onVideoTimeUpdate}
-          onError={onVideoError}
+          onLoadedMetadata={syncPlaybackClock}
+          onDurationChange={syncPlaybackClock}
           onPause={() => void saveProgress(true)}
           onEnded={() => void saveProgress(true)}
         />

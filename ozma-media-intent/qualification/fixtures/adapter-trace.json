@@ -1,0 +1,1794 @@
+{
+  "format": "org.ozma.media-qualification.adapter-trace/1",
+  "note": "Authored declarations are never edited in valid cases. Mutation modes are in-memory diagnostic variants used to isolate pinned verifier limits.",
+  "cases": [
+    {
+      "id": "authored-declaration-is-admitted-for-valid-plan-and-rejects-bad-plans",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "writer_count": 1,
+            "rules": {
+              "rule.catalog-owner-feedback": "satisfied",
+              "rule.playback-single-writer": "satisfied",
+              "rule.stop-reachable-with-status": "satisfied",
+              "rule.track-selection-feedback": "satisfied",
+              "rule.transport-single-surface-preference": "satisfied"
+            },
+            "rule_conditions": {
+              "rule.playback-single-writer": "active",
+              "rule.stop-reachable-with-status": "active",
+              "rule.track-selection-feedback": "inactive",
+              "rule.transport-single-surface-preference": "active"
+            },
+            "reasons_contains": [
+              "sdk-admitted"
+            ],
+            "reasons_not_contains": [
+              "unsupported-",
+              "feedback-unavailable",
+              "multiple-writers",
+              "no-single-writer",
+              "stop-zero-step-violated"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.catalog-owner-feedback": "unknown",
+              "rule.playback-single-writer": "satisfied",
+              "rule.stop-reachable-with-status": "satisfied"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.catalog-owner-feedback:unknown",
+              "sdk-unknown"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "plans": [
+            "canonical"
+          ],
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "selected_index": 0,
+            "reasons_contains": [
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "plans": [
+            "two_writers"
+          ],
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "selected_index": null,
+            "reasons_contains": [
+              "sdk-conflict"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "plans": [
+            "stale_generation"
+          ],
+          "expect": {
+            "sdk_verdict": "refused",
+            "decision": "refused",
+            "selected_index": null,
+            "reasons_contains": [
+              "sdk-refused"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "plans": [
+            "split_surface"
+          ],
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "selected_index": null,
+            "reasons_contains": [
+              "sdk-conflict"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "plans": [
+            "zero_writers"
+          ],
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "selected_index": 0,
+            "reasons_contains": [
+              "no-single-writer",
+              "sdk-admitted"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "diagnostic-conforming-canonical-and-resolve-order",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.catalog-owner-feedback": "unknown",
+              "rule.playback-single-writer": "satisfied",
+              "rule.stop-reachable-with-status": "satisfied",
+              "rule.track-selection-feedback": "satisfied",
+              "rule.transport-single-surface-preference": "satisfied"
+            },
+            "rule_conditions": {
+              "rule.track-selection-feedback": "inactive"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.catalog-owner-feedback:unknown",
+              "sdk-unknown"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "rules": {
+              "rule.catalog-owner-feedback": "satisfied",
+              "rule.playback-single-writer": "satisfied",
+              "rule.stop-reachable-with-status": "satisfied",
+              "rule.track-selection-feedback": "satisfied",
+              "rule.transport-single-surface-preference": "satisfied"
+            },
+            "reasons_contains": [
+              "sdk-admitted"
+            ],
+            "reasons_not_contains": [
+              "feedback-unavailable",
+              "multiple-writers",
+              "no-single-writer"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "plans": [
+            "canonical",
+            "two_writers"
+          ],
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "selected_index": 0
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "plans": [
+            "two_writers",
+            "canonical"
+          ],
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "selected_index": 1
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "plans": [
+            "two_writers"
+          ],
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "selected_index": null,
+            "reasons_contains": [
+              "sdk-conflict"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "plans": [
+            "stale_generation"
+          ],
+          "expect": {
+            "sdk_verdict": "refused",
+            "decision": "refused",
+            "selected_index": null,
+            "reasons_contains": [
+              "sdk-refused"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "single-writer-zero-writer-mirror-and-surface-plans",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "plan": "zero_writers",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "writer_count": 0,
+            "rules": {
+              "rule.playback-single-writer": "satisfied",
+              "rule.stop-reachable-with-status": "satisfied"
+            },
+            "reasons_contains": [
+              "no-single-writer",
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "plan": "two_writers",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "writer_count": 2,
+            "rules": {
+              "rule.playback-single-writer": "violated",
+              "rule.stop-reachable-with-status": "satisfied"
+            },
+            "reasons_contains": [
+              "multiple-writers",
+              "must-rule-not-satisfied:rule.playback-single-writer:violated",
+              "sdk-conflict"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "plan": "split_surface",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "writer_count": 1,
+            "rules": {
+              "rule.transport-single-surface-preference": "violated",
+              "rule.playback-single-writer": "satisfied"
+            },
+            "reasons_contains": [
+              "sdk-conflict"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "plan": "unknown_surface",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "writer_count": 1,
+            "rules": {
+              "rule.transport-single-surface-preference": "violated"
+            },
+            "reasons_contains": [
+              "unavailable-or-unknown-surface",
+              "sdk-conflict"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "plans": [
+            "split_surface",
+            "zero_writers",
+            "canonical"
+          ],
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "selected_index": 1,
+            "reasons_contains": [
+              "no-single-writer",
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "plans": [
+            "zero_writers"
+          ],
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "selected_index": 0,
+            "reasons_contains": [
+              "no-single-writer",
+              "sdk-admitted"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "generation-binding-and-budget-exhaustion",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "plan": "stale_generation",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "refused",
+            "decision": "refused",
+            "writer_count": 1,
+            "reasons_contains": [
+              "stale-binding-generation",
+              "sdk-refused"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "budget": 0,
+          "expect": {
+            "sdk_verdict": "budget-exhausted",
+            "decision": "budget_exhausted",
+            "reasons_contains": [
+              "sdk-budget-exhausted"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "plans": [
+            "canonical"
+          ],
+          "budget": 0,
+          "expect": {
+            "sdk_verdict": "budget-exhausted",
+            "decision": "budget_exhausted",
+            "selected_index": null,
+            "reasons_contains": [
+              "sdk-budget-exhausted"
+            ]
+          }
+        },
+        {
+          "op": "resolve",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "plans": [
+            "canonical"
+          ],
+          "budget": 1,
+          "expect": {
+            "sdk_verdict": "budget-exhausted",
+            "decision": "budget_exhausted",
+            "selected_index": null,
+            "reasons_contains": [
+              "sdk-budget-exhausted"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "zero-step-stop-and-perceptibility",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "stop_actions": 1,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "refused",
+            "rules": {
+              "rule.stop-reachable-with-status": "unknown"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.stop-reachable-with-status:unknown",
+              "stop-zero-step-nonzero",
+              "stop-zero-step-unproven",
+              "sdk-unknown"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "stop_witness_missing": true,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.stop-reachable-with-status": "unknown"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.stop-reachable-with-status:unknown",
+              "stop-zero-step-unproven",
+              "sdk-unknown"
+            ],
+            "reasons_not_contains": [
+              "stop-zero-step-violated"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "stop_reachable_violated": true,
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "rules": {
+              "rule.stop-reachable-with-status": "violated"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.stop-reachable-with-status:violated",
+              "stop-zero-step-violated",
+              "sdk-conflict"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "perceptible": null,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.stop-reachable-with-status": "unknown"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.stop-reachable-with-status:unknown",
+              "stop-zero-step-unproven",
+              "sdk-unknown"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "perceptible": false,
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "rules": {
+              "rule.stop-reachable-with-status": "violated"
+            },
+            "reasons_contains": [
+              "stop-zero-step-violated",
+              "sdk-conflict"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "owner-encoder-destination-feedback-transitions",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "rules": {
+              "rule.stop-reachable-with-status": "satisfied"
+            }
+          }
+        },
+        {
+          "op": "enqueue",
+          "operation": "pause",
+          "value": true,
+          "expect": {
+            "accepted": [
+              1
+            ],
+            "pending": [
+              1
+            ],
+            "effects": 0,
+            "generation": 1
+          }
+        },
+        {
+          "op": "remove_encoder",
+          "fallback": "software-encoder",
+          "expect": {
+            "cancelled": [
+              1
+            ],
+            "encoder": [
+              "software-encoder",
+              2
+            ],
+            "owner": [
+              "owner-A",
+              1
+            ],
+            "confirmed": "unknown",
+            "playing": null,
+            "feedback_available": false,
+            "pending": [],
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "rules": {
+              "rule.playback-single-writer": "satisfied",
+              "rule.stop-reachable-with-status": "satisfied"
+            },
+            "rule_conditions": {
+              "rule.playback-single-writer": "inactive"
+            },
+            "reasons_contains": [
+              "feedback-unavailable",
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "enqueue",
+          "operation": "pause",
+          "value": true,
+          "expect": {
+            "refused": "required_owner_feedback_unavailable",
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 1,
+          "owner": [
+            "owner-A",
+            1
+          ],
+          "encoder": [
+            "encoder-A",
+            1
+          ],
+          "destination": [
+            "sink-A",
+            1
+          ],
+          "confirmed_state": "paused",
+          "expect": {
+            "refused": "stale_or_unbound_owner_receipt",
+            "confirmed": "unknown",
+            "playing": null,
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "bind_feedback",
+          "owner": [
+            "owner-A",
+            1
+          ],
+          "encoder": [
+            "software-encoder",
+            2
+          ],
+          "destination": [
+            "sink-A",
+            1
+          ],
+          "expect": {
+            "feedback_available": true,
+            "generation": 3
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.playback-single-writer": "unknown"
+            },
+            "reasons_contains": [
+              "owner-feedback-unconfirmed",
+              "must-rule-not-satisfied:rule.playback-single-writer:unknown",
+              "sdk-unknown"
+            ]
+          }
+        },
+        {
+          "op": "enqueue",
+          "operation": "pause",
+          "value": true,
+          "expect": {
+            "accepted": [
+              2
+            ],
+            "pending": [
+              2
+            ],
+            "effects": 0,
+            "generation": 3
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 2,
+          "mutated_operation": "seek",
+          "mutated_value": 12000,
+          "confirmed_state": "paused",
+          "expect": {
+            "refused": "stale_or_unbound_owner_receipt",
+            "confirmed": "unknown",
+            "playing": null,
+            "pending": [
+              2
+            ],
+            "effects": 0,
+            "generation": 3
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 2,
+          "confirmed_state": "paused",
+          "expect": {
+            "confirmed": "paused",
+            "playing": false,
+            "pending": [],
+            "effects": 1,
+            "generation": 4
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "rules": {
+              "rule.playback-single-writer": "satisfied",
+              "rule.stop-reachable-with-status": "satisfied"
+            },
+            "rule_conditions": {
+              "rule.stop-reachable-with-status": "inactive"
+            }
+          }
+        },
+        {
+          "op": "withdraw_feedback",
+          "expect": {
+            "cancelled": [],
+            "confirmed": "paused",
+            "playing": false,
+            "feedback_available": false,
+            "pending": [],
+            "effects": 1,
+            "generation": 5
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "reasons_contains": [
+              "feedback-unavailable",
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "bind_feedback",
+          "owner": [
+            "owner-A",
+            1
+          ],
+          "encoder": [
+            "software-encoder",
+            2
+          ],
+          "destination": [
+            "sink-A",
+            1
+          ],
+          "expect": {
+            "feedback_available": true,
+            "generation": 6
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted"
+          }
+        },
+        {
+          "op": "replace_owner",
+          "owner": "owner-B",
+          "expect": {
+            "cancelled": [],
+            "owner": [
+              "owner-B",
+              2
+            ],
+            "confirmed": "unknown",
+            "playing": null,
+            "feedback_available": false,
+            "pending": [],
+            "effects": 1,
+            "generation": 7
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "reasons_contains": [
+              "feedback-unavailable",
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "bind_feedback",
+          "owner": [
+            "owner-A",
+            1
+          ],
+          "encoder": [
+            "software-encoder",
+            2
+          ],
+          "destination": [
+            "sink-A",
+            1
+          ],
+          "expect": {
+            "refused": "stale_or_unbound_owner_feedback",
+            "generation": 7
+          }
+        },
+        {
+          "op": "bind_feedback",
+          "owner": [
+            "owner-B",
+            2
+          ],
+          "encoder": [
+            "software-encoder",
+            2
+          ],
+          "destination": [
+            "sink-A",
+            1
+          ],
+          "expect": {
+            "feedback_available": true,
+            "generation": 8
+          }
+        },
+        {
+          "op": "enqueue",
+          "operation": "pause",
+          "value": true,
+          "expect": {
+            "accepted": [
+              3
+            ],
+            "pending": [
+              3
+            ],
+            "effects": 1,
+            "generation": 8
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 3,
+          "confirmed_state": "paused",
+          "expect": {
+            "confirmed": "paused",
+            "playing": false,
+            "pending": [],
+            "effects": 2,
+            "generation": 9
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "destination-change-and-new-sink-old-delta-receipt",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "enqueue",
+          "operation": "route_audio",
+          "value": "sink-A",
+          "expect": {
+            "accepted": [
+              1
+            ],
+            "pending": [
+              1
+            ],
+            "effects": 0,
+            "generation": 1
+          }
+        },
+        {
+          "op": "change_destination",
+          "destination": "sink-B",
+          "expect": {
+            "cancelled": [
+              1
+            ],
+            "owner": [
+              "owner-A",
+              1
+            ],
+            "destination": [
+              "sink-B",
+              2
+            ],
+            "confirmed": "unknown",
+            "playing": null,
+            "feedback_available": false,
+            "pending": [],
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 1,
+          "destination": [
+            "sink-B",
+            2
+          ],
+          "confirmed_state": "paused",
+          "expect": {
+            "refused": "stale_or_unbound_owner_receipt",
+            "confirmed": "unknown",
+            "playing": null,
+            "pending": [],
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 1,
+          "destination": [
+            "sink-A",
+            1
+          ],
+          "confirmed_state": "paused",
+          "expect": {
+            "refused": "stale_or_unbound_owner_receipt",
+            "confirmed": "unknown",
+            "playing": null,
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "reasons_contains": [
+              "feedback-unavailable",
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "bind_feedback",
+          "owner": [
+            "owner-A",
+            1
+          ],
+          "encoder": [
+            "encoder-A",
+            1
+          ],
+          "destination": [
+            "sink-B",
+            2
+          ],
+          "expect": {
+            "feedback_available": true,
+            "generation": 3
+          }
+        },
+        {
+          "op": "enqueue",
+          "operation": "route_audio",
+          "value": "sink-B",
+          "expect": {
+            "accepted": [
+              2
+            ],
+            "pending": [
+              2
+            ],
+            "effects": 0,
+            "generation": 3
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 2,
+          "confirmed_state": "paused",
+          "expect": {
+            "confirmed": "paused",
+            "playing": false,
+            "pending": [],
+            "effects": 1,
+            "generation": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "feedback-withdrawal-preserves-confirmed-state-and-refuses-late-receipt",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "enqueue",
+          "operation": "seek",
+          "value": 12000,
+          "expect": {
+            "accepted": [
+              1
+            ],
+            "pending": [
+              1
+            ],
+            "effects": 0,
+            "generation": 1
+          }
+        },
+        {
+          "op": "withdraw_feedback",
+          "expect": {
+            "cancelled": [
+              1
+            ],
+            "confirmed": "playing",
+            "playing": true,
+            "feedback_available": false,
+            "pending": [],
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "rule_conditions": {
+              "rule.playback-single-writer": "inactive",
+              "rule.stop-reachable-with-status": "active"
+            },
+            "rules": {
+              "rule.playback-single-writer": "satisfied",
+              "rule.stop-reachable-with-status": "satisfied"
+            },
+            "reasons_contains": [
+              "feedback-unavailable",
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 1,
+          "confirmed_state": "paused",
+          "expect": {
+            "refused": "stale_or_unbound_owner_receipt",
+            "confirmed": "playing",
+            "playing": true,
+            "pending": [],
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "enqueue",
+          "operation": "pause",
+          "value": true,
+          "expect": {
+            "refused": "required_owner_feedback_unavailable",
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "bind_feedback",
+          "owner": [
+            "owner-A",
+            1
+          ],
+          "encoder": [
+            "encoder-A",
+            1
+          ],
+          "destination": [
+            "sink-A",
+            1
+          ],
+          "expect": {
+            "feedback_available": true,
+            "generation": 3
+          }
+        },
+        {
+          "op": "enqueue",
+          "operation": "pause",
+          "value": true,
+          "expect": {
+            "accepted": [
+              2
+            ],
+            "pending": [
+              2
+            ],
+            "effects": 0,
+            "generation": 3
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 2,
+          "confirmed_state": "paused",
+          "expect": {
+            "confirmed": "paused",
+            "playing": false,
+            "pending": [],
+            "effects": 1,
+            "generation": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "track-selection-feedback-and-guard-alternative",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "track_change_supported": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "rule_conditions": {
+              "rule.track-selection-feedback": "active"
+            },
+            "rules": {
+              "rule.track-selection-feedback": "satisfied"
+            }
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "track_change_supported": true,
+          "track_feedback_available": false,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.track-selection-feedback": "unknown"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.track-selection-feedback:unknown",
+              "track-selection-unproven:unknown",
+              "sdk-unknown"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "track_change_supported": true,
+          "track_feedback_available": false,
+          "track_guard_satisfied": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "admitted",
+            "rules": {
+              "rule.track-selection-feedback": "satisfied"
+            }
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "track_change_supported": true,
+          "track_guard_satisfied": true,
+          "playback_feedback_missing": true,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.playback-single-writer": "unknown",
+              "rule.track-selection-feedback": "satisfied"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.playback-single-writer:unknown",
+              "sdk-unknown"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "playback-feedback-missing-or-violated-witness",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "playback_feedback_missing": true,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.playback-single-writer": "unknown",
+              "rule.stop-reachable-with-status": "satisfied"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.playback-single-writer:unknown",
+              "sdk-unknown"
+            ]
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "playback_feedback_violated": true,
+          "expect": {
+            "sdk_verdict": "conflict",
+            "decision": "refused",
+            "rules": {
+              "rule.playback-single-writer": "violated"
+            },
+            "reasons_contains": [
+              "must-rule-not-satisfied:rule.playback-single-writer:violated",
+              "sdk-conflict"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "unsupported-predicate-mandatory-is-held-unknown",
+      "intent": "unsupported-predicate",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "rules": {
+              "rule.diagnostic-unsupported-predicate": "unknown"
+            },
+            "reasons_contains": [
+              "unsupported-predicate:rule.diagnostic-unsupported-predicate/control.play:adjacency:not-in-vocabulary",
+              "must-rule-not-satisfied:rule.diagnostic-unsupported-predicate:unknown",
+              "sdk-unknown"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "unsupported-predicate-in-any-alternative-sdk-admits-adapter-holds-unknown",
+      "intent": "unsupported-predicate-any",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "unknown",
+            "rules": {
+              "rule.diagnostic-unsupported-predicate": "satisfied"
+            },
+            "reasons_contains": [
+              "unsupported-predicate:rule.diagnostic-unsupported-predicate/control.stop:adjacency:not-in-vocabulary",
+              "sdk-admitted"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "unsupported-group-relation-is-held-unknown",
+      "intent": "unsupported-group-relation",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "unknown",
+            "decision": "unknown",
+            "reasons_contains": [
+              "unsupported-group-relation:group.catalog-navigation:mirroring",
+              "sdk-unknown"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "declared-vocabulary-type-mismatch-admits-sdk-adapter-holds-unknown",
+      "intent": "declared-vocabulary-type-mismatch",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "unknown",
+            "rules": {
+              "rule.stop-reachable-with-status": "satisfied"
+            },
+            "reasons_contains": [
+              "unsupported-predicate-argument:rule.stop-reachable-with-status/content.playback-status:perceptible-together.modalities:expected-string[]:found-string",
+              "sdk-admitted"
+            ]
+          },
+          "modalities_array": false
+        }
+      ]
+    },
+    {
+      "id": "sdk-rule-subject-group-is-refused",
+      "intent": "sdk-rule-subject-group",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "refused",
+            "decision": "refused",
+            "reasons_contains": [
+              "unsupported-rule-subject:rule.transport-single-surface-preference:group.transport:not-an-sdk-rule-subject",
+              "sdk-refused"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "encoder-loss-without-fallback-refuses-controls",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "enqueue",
+          "operation": "transcode",
+          "value": "1080p",
+          "expect": {
+            "accepted": [
+              1
+            ],
+            "pending": [
+              1
+            ],
+            "effects": 0,
+            "generation": 1
+          }
+        },
+        {
+          "op": "remove_encoder",
+          "expect": {
+            "cancelled": [
+              1
+            ],
+            "encoder": null,
+            "owner": [
+              "owner-A",
+              1
+            ],
+            "confirmed": "unknown",
+            "playing": null,
+            "feedback_available": false,
+            "pending": [],
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "evaluate",
+          "catalog_evidence": true,
+          "modalities_array": true,
+          "expect": {
+            "sdk_verdict": "admitted",
+            "decision": "refused",
+            "reasons_contains": [
+              "encoder-unavailable",
+              "feedback-unavailable",
+              "sdk-admitted"
+            ]
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 1,
+          "owner": [
+            "owner-A",
+            1
+          ],
+          "encoder": [
+            "encoder-A",
+            1
+          ],
+          "destination": [
+            "sink-A",
+            1
+          ],
+          "confirmed_state": "paused",
+          "expect": {
+            "refused": "stale_or_unbound_owner_receipt",
+            "confirmed": "unknown",
+            "playing": null,
+            "effects": 0,
+            "generation": 2
+          }
+        },
+        {
+          "op": "enqueue",
+          "operation": "transcode",
+          "value": "1080p",
+          "expect": {
+            "refused": "encoder_unavailable",
+            "effects": 0,
+            "generation": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "boolean-binding-generation-refused",
+      "intent": "authored",
+      "initial": {
+        "owner": [
+          "owner-A",
+          1
+        ],
+        "encoder": [
+          "encoder-A",
+          1
+        ],
+        "destination": [
+          "sink-A",
+          1
+        ]
+      },
+      "steps": [
+        {
+          "op": "enqueue",
+          "operation": "pause",
+          "value": true,
+          "expect": {
+            "accepted": [
+              1
+            ],
+            "pending": [
+              1
+            ],
+            "effects": 0,
+            "generation": 1
+          }
+        },
+        {
+          "op": "bind_feedback",
+          "owner": [
+            "owner-A",
+            1
+          ],
+          "encoder": [
+            "encoder-A",
+            1
+          ],
+          "destination": [
+            "sink-A",
+            true
+          ],
+          "expect": {
+            "refused": "stale_or_unbound_owner_feedback",
+            "generation": 1
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 1,
+          "owner": [
+            "owner-A",
+            true
+          ],
+          "confirmed_state": "paused",
+          "expect": {
+            "refused": "stale_or_unbound_owner_receipt",
+            "confirmed": "playing",
+            "playing": true,
+            "pending": [
+              1
+            ],
+            "effects": 0,
+            "generation": 1
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 1,
+          "encoder": [
+            "encoder-A",
+            true
+          ],
+          "confirmed_state": "paused",
+          "expect": {
+            "refused": "stale_or_unbound_owner_receipt",
+            "confirmed": "playing",
+            "playing": true,
+            "pending": [
+              1
+            ],
+            "effects": 0,
+            "generation": 1
+          }
+        },
+        {
+          "op": "receipt",
+          "delta": 1,
+          "confirmed_state": "paused",
+          "expect": {
+            "confirmed": "paused",
+            "playing": false,
+            "pending": [],
+            "effects": 1,
+            "generation": 2
+          }
+        }
+      ]
+    }
+  ]
+}

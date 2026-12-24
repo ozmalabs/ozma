@@ -302,11 +302,34 @@ def test_granted_offer_play_requires_viewer_binding_and_ready_offer(api):
     client, router, token = api
 
     class FakeIndex:
-        def authorize_delivery_offer(self, principal_scope, offer_id):
+        def _authorized(self, principal_scope, offer_id):
             assert principal_scope == "user:user-1"
             if offer_id != "ready-offer":
                 return None
-            return (SimpleNamespace(offer_id=offer_id), object())
+            offer = SimpleNamespace(
+                offer_id=offer_id,
+                principal_scope=principal_scope,
+                source_revision="revision:ready",
+            )
+            grant = SimpleNamespace(
+                grant_id="grant:ready",
+                offer_id=offer_id,
+                principal_scope=principal_scope,
+            )
+            return offer, grant
+
+        def authorize_delivery_offer(self, principal_scope, offer_id):
+            return self._authorized(principal_scope, offer_id)
+
+        def offer_grant_is_active(
+            self, principal_scope, offer_id, grant_id, *, expected_offer,
+        ):
+            authorized = self._authorized(principal_scope, offer_id)
+            return bool(
+                authorized is not None
+                and authorized[0] == expected_offer
+                and authorized[1].grant_id == grant_id
+            )
 
     router.config.receiver_content_origin = "https://controller.lan"
     client.app.state.media_catalog_runtime = (
@@ -335,14 +358,41 @@ def test_granted_offer_play_requires_viewer_binding_and_ready_offer(api):
     )
     assert claims["sub"] == "user-1"
     assert claims["scopes"] == ["read"]
+    assert claims["offer_id"] == "ready-offer"
+    assert claims["grant_id"] == "grant:ready"
+    assert claims["source_revision"] == "revision:ready"
+    assert claims["principal_scope"] == "user:user-1"
 
 
 def test_granted_offer_play_requires_explicit_receiver_reachable_origin(api):
     client, router, token = api
 
     class FakeIndex:
-        def authorize_delivery_offer(self, _principal_scope, offer_id):
-            return (SimpleNamespace(offer_id=offer_id), object())
+        def _authorized(self, principal_scope, offer_id):
+            offer = SimpleNamespace(
+                offer_id=offer_id,
+                principal_scope=principal_scope,
+                source_revision="revision:ready",
+            )
+            grant = SimpleNamespace(
+                grant_id="grant:ready",
+                offer_id=offer_id,
+                principal_scope=principal_scope,
+            )
+            return offer, grant
+
+        def authorize_delivery_offer(self, principal_scope, offer_id):
+            return self._authorized(principal_scope, offer_id)
+
+        def offer_grant_is_active(
+            self, principal_scope, offer_id, grant_id, *, expected_offer,
+        ):
+            authorized = self._authorized(principal_scope, offer_id)
+            return bool(
+                authorized is not None
+                and authorized[0] == expected_offer
+                and authorized[1].grant_id == grant_id
+            )
 
     client.app.state.media_catalog_runtime = (
         FakeIndex(), object(), "user:user-1", "user-1",

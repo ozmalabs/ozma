@@ -1,0 +1,44 @@
+[Unit]
+Description=Ozma isolated local media controller
+Documentation=file:///opt/ozma/deploy/media/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Dedicated account and paths; this unit is intentionally separate from any
+# existing live Ozma controller unit.
+User=ozma-media
+Group=ozma-media
+# The wrapper reads the private 0600 environment file itself and strips
+# ambient OZMA_* variables, so no Systemd EnvironmentFile parsing is needed.
+ExecStartPre=/opt/ozma/.venv/bin/python /opt/ozma/scripts/ozma_media_service.py validate --env-file /etc/ozma-media/media.env
+ExecStart=/opt/ozma/.venv/bin/python /opt/ozma/scripts/ozma_media_service.py run --env-file /etc/ozma-media/media.env
+# Keep this service single-process/single-worker. Optional shared playback
+# coordination uses OZMA_MEDIA_PLAYBACK_DB across separate controller processes.
+
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+UMask=0077
+
+# Least privilege. The wrapper stages the controller runtime and all mutable
+# state under /var/lib/ozma-media (mode 0700, private files 0600).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/ozma-media
+# Optional: make the source library explicitly read-only to the service:
+# ReadOnlyPaths=/var/lib/ozma-media/media
+
+[Install]
+WantedBy=multi-user.target

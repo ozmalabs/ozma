@@ -1,0 +1,32 @@
+{
+  "libraries": [
+    {"id": "home/media", "members": ["film:1"]},
+    {"id": "home/family", "parent": "home/media", "members": ["film:1"]}
+  ],
+  "share": {"library": "home/family", "localAlias": "shared films", "principalScope": "family/alice", "offlineFields": ["title"], "offlineUntil": "2027-01-01T00:00:00Z", "offlineGrantId": "grant:family:offline-catalog", "mediaByteCacheAllowed": true},
+  "work": {"id": "film:1", "title": "River Journey", "providerIds": {"tmdb": "1"}},
+  "edition": {"id": "cut:1", "work": "film:1", "source": "home/catalog-curator"},
+  "playbackPreference": {"edition": "cut:1", "startWith": "encode:720", "upgradeWhenReady": "encode:2160", "resumeAt": "current-presentation-position", "maxInterruptionMs": 500, "requiredAudioTrackIds": ["audio:en"], "requiredSubtitleTrackIds": []},
+  "cache": {
+    "center": "small-centre",
+    "capacity": {"capacityBytes": 1000, "minimumFreeBytes": 64, "usedBytes": 33, "reservedBytes": 100, "freeBytes": 867, "observedAt": "2026-12-07T12:00:00Z"},
+    "residentEntry": {"representation": "encode:720", "edition": "cut:1", "relativePath": "cache/film-1/river-journey-720.fixture", "payload": "river-journey-720p-cache-fixture\n", "sizeBytes": 33, "sha256": "acd7117bcd92d36131868aff9e3257cd741b038f1f5d6a70a0d39c33134adca3", "residency": "readback-verified", "observedAt": "2026-12-07T12:00:00Z", "grantId": "grant:family:encode-720"},
+    "evictionTrace": [
+      {"event": "eviction-attempt", "at": "2026-12-07T12:00:00.100Z", "activeReaders": 1, "result": "deferred"},
+      {"event": "rendition-handoff", "at": "2026-12-07T12:05:01.420Z", "activeReaders": 0, "result": "committed"},
+      {"event": "eviction", "at": "2026-12-07T12:05:02Z", "result": "completed", "offerWithdrawn": true, "capacityReleasedBytes": 33}
+    ]
+  },
+  "grants": [
+    {"id": "grant:family:offline-catalog", "principalScope": "family/alice", "library": "home/family", "permissions": ["catalog.read", "offline.catalog"], "validFrom": "2026-12-01T00:00:00Z", "validUntil": "2027-01-01T00:00:00Z"},
+    {"id": "grant:family:encode-720", "principalScope": "family/alice", "offer": "encode:720", "permissions": ["playback.read", "cache.read"], "validFrom": "2026-12-01T00:00:00Z", "validUntil": "2027-01-01T00:00:00Z"},
+    {"id": "grant:family:encode-2160", "principalScope": "family/alice", "offer": "encode:2160", "permissions": ["playback.read", "activation.request"], "validFrom": "2026-12-01T00:00:00Z", "validUntil": "2027-01-01T00:00:00Z"}
+  ],
+  "playbackObservation": {"sessionId": "session:family:film-1:1", "representation": "encode:720", "grantId": "grant:family:encode-720", "requestedAt": "2026-12-07T12:00:00Z", "firstFrameAt": "2026-12-07T12:00:00.780Z", "observedStartupMs": 780},
+  "activationObservation": {"operationId": "activation:bulk:film-1:1", "representation": "encode:2160", "requestedAt": "2026-12-07T12:00:00Z", "estimatedSecondsToFirstBytes": 300, "readyAt": "2026-12-07T12:05:00Z", "observedStartupMs": 300000, "evidence": "fresh-destination-readback"},
+  "handoffObservation": {"sessionId": "session:family:film-1:1", "fromRepresentation": "encode:720", "toRepresentation": "encode:2160", "edition": "cut:1", "targetState": "ready", "targetGrantId": "grant:family:encode-2160", "seekGeneration": 2, "preparedGeneration": 2, "positionMs": 301250, "targetPositionMs": 301250, "pauseMs": 420, "result": "committed"},
+  "offers": [
+    {"offerId": "offer:small-centre:film-1:720", "representation": "encode:720", "edition": "cut:1", "height": 720, "provider": "recent-and-popular-cache", "locationId": "small-centre", "method": "native-stream", "state": "ready", "grantId": "grant:family:encode-720", "readbackEvidence": "cache:small-centre:film-1:sha256-acd7117b", "audioTrackIds": ["audio:en"], "subtitleTrackIds": [], "observedAt": "2026-12-07T12:00:00Z"},
+    {"offerId": "offer:bulk-centre:film-1:2160", "representation": "encode:2160", "edition": "cut:1", "height": 2160, "provider": "bulk-store", "locationId": "bulk-centre", "method": "https-range", "state": "activatable", "grantId": "grant:family:encode-2160", "estimatedSecondsToFirstBytes": 300, "requires": "wake-bulk-store", "audioTrackIds": ["audio:en"], "subtitleTrackIds": [], "observedAt": "2026-12-07T12:00:00Z"}
+  ]
+}

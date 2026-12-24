@@ -1,0 +1,1146 @@
+{
+  "$comment": "Sanitized vendored subset of the SDK revision 8 (ABI 1.5) forward vectors and manifest: forward content_types, typed-document JSON content type, and objects validation. Synthetic tokens only.",
+  "attribution": {
+    "repository": "ozma-sdk-coherence",
+    "source_commit": "ac4f7cd7e59e2b2618de3bbd8f42f87f1bab5144",
+    "vector_path": "conformance/golden/capability-wire-v1.json",
+    "vector_sections": [
+      "revision_8.forward",
+      "revision_8.typed_r6"
+    ],
+    "vector_sha256": "bf99aa9e2f8850806089f8a15e8022b8519d1b718bf1469b30082a2163e86d77",
+    "manifest_path": "conformance/golden/controller-capability-v1.json",
+    "manifest_sections": [
+      "manifests_r8.example.media.manifest",
+      "manifests_r6.example.typed.manifest.routes"
+    ],
+    "manifest_sha256": "f423ef9b595a025785bc3c0a6c20cda05248519f9ebf801a5fbf9a06c3fa48ac",
+    "pinned_gitlink": "549db9beb5949d2d99e502ddca838de88d7c43fd"
+  },
+  "manifests_r8": {
+    "example.media": {
+      "manifest": {
+        "id": "example.media",
+        "version": "0.1.0",
+        "contract": {
+          "major": 1,
+          "minor": 5
+        },
+        "implementation": "python-process",
+        "origin": {
+          "kind": "in-tree"
+        },
+        "entrypoint": "ozma_example_media:capability",
+        "worker_group": "examples",
+        "provides": [
+          {
+            "contract": "org.ozma.controller.example-media",
+            "major": 1,
+            "minor": 0
+          }
+        ],
+        "requires": [
+          {
+            "contract": "org.ozma.controller.core",
+            "major": 1,
+            "min_minor": 0,
+            "methods": [
+              "nodes.list"
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "id": "hls",
+            "path": "/api/v1/example-media/nodes/{node_id}/hls/{filename:path}",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "map",
+              "content_types": [
+                "application/vnd.apple.mpegurl",
+                "video/mp2t"
+              ],
+              "pass_typed": [
+                {
+                  "status": [
+                    {
+                      "from": 400,
+                      "to": 499
+                    },
+                    501,
+                    503
+                  ],
+                  "body": {
+                    "type": "object",
+                    "required": [
+                      "code",
+                      "error"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "error": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "headers": {
+                "keep": [
+                  "content-type",
+                  "etag"
+                ],
+                "add": {
+                  "cache-control": "no-store"
+                }
+              }
+            }
+          },
+          {
+            "id": "snapshot",
+            "path": "/api/v1/example-media/nodes/{node_id}/snapshot",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "map",
+              "pass_typed": [
+                {
+                  "status": [
+                    {
+                      "from": 400,
+                      "to": 499
+                    },
+                    501,
+                    503
+                  ],
+                  "body": {
+                    "type": "object",
+                    "required": [
+                      "code",
+                      "error"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "error": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "headers": {
+                "keep": [],
+                "add": {
+                  "content-type": "image/jpeg"
+                }
+              }
+            }
+          },
+          {
+            "id": "logs",
+            "path": "/api/v1/example-media/nodes/{node_id}/logs",
+            "methods": [
+              "GET"
+            ],
+            "scope": "read",
+            "kind": "http",
+            "forward": {
+              "errors": "relay",
+              "content_types": [
+                "text/plain"
+              ]
+            }
+          }
+        ],
+        "events": {
+          "publish": [],
+          "subscribe": []
+        },
+        "resources": [
+          {
+            "id": "models",
+            "kind": "storage",
+            "name": "example-media/models",
+            "use": "shared",
+            "share_within": "mesh",
+            "access": "read"
+          },
+          {
+            "id": "state",
+            "kind": "storage",
+            "name": "example-media/state",
+            "use": "exclusive",
+            "access": "read-write"
+          }
+        ],
+        "dispatch": {
+          "template": {
+            "id": "controller.example-media",
+            "revision": "1"
+          },
+          "instance_key": "singleton"
+        },
+        "lifecycle": {
+          "health_timeout_ms": 5000,
+          "drain_timeout_ms": 10000
+        }
+      }
+    }
+  },
+  "typed_routes": [
+    {
+      "id": "buses",
+      "path": "/api/v1/example-typed/nodes/{node_id}/buses/{rest:path}",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "scope": "write",
+      "kind": "http",
+      "forward": {
+        "errors": "map",
+        "pass_typed": [
+          {
+            "status": [
+              {
+                "from": 400,
+                "to": 499
+              },
+              501,
+              503
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "code",
+                "error"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "status": [
+              501
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "supported",
+                "capability"
+              ],
+              "properties": {
+                "supported": {
+                  "const": false
+                },
+                "capability": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ],
+        "headers": {
+          "add": {
+            "cache-control": "no-store"
+          }
+        }
+      }
+    },
+    {
+      "id": "usb",
+      "path": "/api/v1/example-typed/nodes/{node_id}/usb",
+      "methods": [
+        "GET"
+      ],
+      "scope": "read",
+      "kind": "http",
+      "forward": {
+        "pass_typed": [
+          {
+            "status": [
+              {
+                "from": 400,
+                "to": 599
+              }
+            ],
+            "body": {
+              "type": "object",
+              "required": [
+                "code",
+                "error"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "pattern": "^(usb\\.|usb-)"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "status",
+      "path": "/api/v1/example-typed/nodes/{node_id}/status",
+      "methods": [
+        "GET"
+      ],
+      "scope": "read",
+      "kind": "http",
+      "forward": {
+        "errors": "map"
+      }
+    },
+    {
+      "id": "scenario",
+      "path": "/api/v1/example-typed/scenarios/{id}/activate",
+      "methods": [
+        "POST"
+      ],
+      "scope": "write",
+      "kind": "http"
+    }
+  ],
+  "revision_8": {
+    "forward": {
+      "cases": [
+        {
+          "name": "playlist with a listed type passes as listed",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "application/vnd.apple.mpegurl"
+              ],
+              [
+                "ETag",
+                "\"p1\""
+              ],
+              [
+                "Cache-Control",
+                "max-age=1"
+              ],
+              [
+                "X-Node",
+                "a"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "application/vnd.apple.mpegurl"
+              ],
+              [
+                "etag",
+                "\"p1\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "segment with a listed type passes",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "content-type",
+                "video/mp2t"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "video/mp2t"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "case and parameters: the listed value is sent",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                " Application/VND.Apple.MPEGURL ; charset=utf-8"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "application/vnd.apple.mpegurl"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "text/html from a node is refused",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html; charset=utf-8"
+              ]
+            ],
+            "body": "<script>alert(1)</script>"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "image/svg+xml from a node is refused",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "image/svg+xml"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "no content-type is refused (never sniffed)",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "ETag",
+                "\"p2\""
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "two content-type fields are refused even when both are listed",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "video/mp2t"
+              ],
+              [
+                "content-type",
+                "video/mp2t"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "a comma list in one field is not a listed type",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "video/mp2t, text/html"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "an empty content-type is refused",
+          "route": "hls",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                ""
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "a 206 range of a segment is checked like a 200",
+          "route": "hls",
+          "node": {
+            "status": 206,
+            "headers": [
+              [
+                "Content-Type",
+                "video/mp2t"
+              ],
+              [
+                "Content-Range",
+                "bytes 0-99/1000"
+              ]
+            ]
+          },
+          "expect": [
+            206,
+            [
+              [
+                "content-type",
+                "video/mp2t"
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "304 passes without a content type",
+          "route": "hls",
+          "node": {
+            "status": 304,
+            "headers": [
+              [
+                "ETag",
+                "\"p1\""
+              ],
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "expect": [
+            304,
+            [
+              [
+                "etag",
+                "\"p1\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "204 passes without a content type",
+          "route": "hls",
+          "node": {
+            "status": 204,
+            "headers": []
+          },
+          "expect": [
+            204,
+            [
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a typed document passes as application/json whatever the node says",
+          "route": "hls",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "ETag",
+                "\"e\""
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"hls.missing\",\"error\":\"segment seg_00042.ts is gone\"}"
+          },
+          "expect": [
+            404,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "etag",
+                "\"e\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a detail document keeps its status",
+          "route": "hls",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "{\"detail\":\"encoder busy\"}"
+          },
+          "expect": [
+            409,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": "encoder busy"
+            }
+          ]
+        },
+        {
+          "name": "an untyped node error is 502 under map",
+          "route": "hls",
+          "node": {
+            "status": 500,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<h1>oops</h1>"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": "Node returned HTTP 500"
+            }
+          ]
+        },
+        {
+          "name": "a node 401 is the credential 502, with nosniff",
+          "route": "hls",
+          "node": {
+            "status": 401,
+            "headers": [
+              [
+                "WWW-Authenticate",
+                "Bearer"
+              ],
+              [
+                "Content-Type",
+                "video/mp2t"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "name": "an unreachable node, with nosniff",
+          "route": "hls",
+          "node": {
+            "unreachable": true
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": "Node unreachable"
+            }
+          ]
+        },
+        {
+          "name": "relay: a listed error type is relayed as listed",
+          "route": "logs",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain; charset=utf-8"
+              ],
+              [
+                "ETag",
+                "\"l\""
+              ]
+            ],
+            "body": "no such log"
+          },
+          "expect": [
+            404,
+            [
+              [
+                "content-type",
+                "text/plain"
+              ],
+              [
+                "etag",
+                "\"l\""
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "relay: an unlisted error type is refused",
+          "route": "logs",
+          "node": {
+            "status": 500,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "body": "<h1>oops</h1>"
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_content_type_rejected",
+                "message": "The node answered with a content type this route does not allow"
+              }
+            }
+          ]
+        },
+        {
+          "name": "relay: a success with a listed type",
+          "route": "logs",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "TEXT/PLAIN"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "text/plain"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "relay: a node 403 is still the credential 502",
+          "route": "logs",
+          "node": {
+            "status": 403,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "expect": [
+            502,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "x-content-type-options",
+                "nosniff"
+              ]
+            ],
+            {
+              "detail": {
+                "code": "node_credential_rejected",
+                "message": "The node rejected the controller credential"
+              }
+            }
+          ]
+        },
+        {
+          "name": "a typed document on a route whose headers.add fixes image/jpeg is application/json",
+          "route": "snapshot",
+          "node": {
+            "status": 404,
+            "headers": [
+              [
+                "Content-Type",
+                "application/json"
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"hls.missing\",\"error\":\"segment seg_00042.ts is gone\"}"
+          },
+          "expect": [
+            404,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a snapshot success keeps the added type (revision 5 rule, no content_types)",
+          "route": "snapshot",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "image/jpeg"
+              ]
+            ],
+            "node"
+          ]
+        }
+      ]
+    },
+    "typed_r6": {
+      "cases": [
+        {
+          "name": "a typed document a node labels text/html is application/json (1.3 manifest)",
+          "route": "buses",
+          "node": {
+            "status": 409,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "ETag",
+                "\"e1\""
+              ]
+            ],
+            "body": "{\"ok\":false,\"code\":\"i2c.busy\",\"error\":\"busy\"}"
+          },
+          "expect": [
+            409,
+            [
+              [
+                "content-type",
+                "application/json"
+              ],
+              [
+                "etag",
+                "\"e1\""
+              ],
+              [
+                "cache-control",
+                "no-store"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a typed document without a node content-type is application/json (1.3 manifest)",
+          "route": "usb",
+          "node": {
+            "status": 400,
+            "headers": [],
+            "body": "{\"ok\":false,\"code\":\"usb.denied\",\"error\":\"not attached\"}"
+          },
+          "expect": [
+            400,
+            [
+              [
+                "content-type",
+                "application/json"
+              ]
+            ],
+            "node"
+          ]
+        },
+        {
+          "name": "a success on a 1.3 route still keeps the node type (no content_types)",
+          "route": "status",
+          "node": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "expect": [
+            200,
+            [
+              [
+                "content-type",
+                "text/html"
+              ]
+            ],
+            "node"
+          ]
+        }
+      ]
+    }
+  }
+}

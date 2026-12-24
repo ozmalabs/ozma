@@ -374,6 +374,85 @@ class TestGraphQLPumpFanout:
             await _subscription_registry.unregister("direct-core")
 
 
+class TestProductionCoreEventDispatch:
+    async def test_router_creation_routes_core_event_once_without_queue_reader(self):
+        """Opt-in router wiring delivers core events directly, exactly once."""
+        from types import SimpleNamespace
+
+        from controller.graphql_api import create_router
+        from controller.gql.subscriptions import (
+            CORE_NODE_REGISTERED,
+            CoreDispatchedEvent,
+            Subscription,
+            _event_router_task,
+            _subscription_registry,
+            route_core_event,
+            route_event,
+        )
+
+        state = SimpleNamespace(
+            events=asyncio.Queue(),
+            nodes={},
+            active_node_id=None,
+        )
+        assert not hasattr(state, "core_event_dispatch")
+
+        create_router(state, None)
+        assert state.core_event_dispatch is route_core_event
+        # The API event pump already owns AppState.events; router creation must
+        # not start a competing GraphQL reader task.
+        assert _event_router_task is None
+
+        subscription = Subscription()
+        info = MagicMock()
+        info.context = {"state": state}
+        stream = subscription.nodeStateChanged(info)
+        next_node = asyncio.create_task(anext(stream))
+        try:
+            await asyncio.sleep(0.01)
+            frame = {
+                "type": CORE_NODE_REGISTERED,
+                "new": True,
+                "node": {
+                    "id": "core-node",
+                    "host": "192.0.2.5",
+                    "port": 7331,
+                    "role": "compute",
+                    "hw": "ozma-node",
+                    "fw_version": "1.0",
+                    "proto_version": 1,
+                    "capabilities": [],
+                    "machine_class": "workstation",
+                    "last_seen": 1234567890.0,
+                    "hid_active": True,
+                },
+            }
+            assert await state.core_event_dispatch(frame) is True
+            # The legacy worker keeps only a marked queue copy for WS/controls.
+            queued = CoreDispatchedEvent(frame)
+            state.events.put_nowait(queued)
+
+            node = await asyncio.wait_for(next_node, timeout=0.5)
+            assert node.id == "core-node"
+            assert node.active is True
+
+            legacy_copy = state.events.get_nowait()
+            assert legacy_copy is queued
+            assert legacy_copy == frame
+            assert "core_graphql_dispatched" not in legacy_copy
+            assert legacy_copy.core_graphql_dispatched is True
+            assert await route_event(legacy_copy) is False
+            assert all(
+                queue.empty()
+                for queue in (await _subscription_registry.get_all_queues()).values()
+            )
+        finally:
+            if not next_node.done():
+                next_node.cancel()
+                await asyncio.gather(next_node, return_exceptions=True)
+            await stream.aclose()
+
+
 class TestEventRouter:
     async def test_start_and_stop_event_router(self, state):
         from controller.gql.subscriptions import start_event_router, stop_event_router

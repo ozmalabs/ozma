@@ -1,0 +1,1644 @@
+{
+  "schema": "org.ozma.media.shadow-read-negative-fixtures/1",
+  "purpose": "Deterministic negative fixtures for the offline shadow read projection, snapshot validation and read-only route rejection.",
+  "base_snapshot": {
+    "viewer": {
+      "principal_user_id": "fixture-user-1",
+      "principal_scope": "viewer:fixture-user-1"
+    },
+    "now_ms": 1000000,
+    "catalog_items": [
+      {
+        "provider": "jellyfin",
+        "provider_item_id": "fx-neg",
+        "principal_scope": "viewer:fixture-user-1",
+        "title": "Negative Fixture",
+        "media_type": "movie",
+        "work_id": "movie:tmdb:9001",
+        "edition_id": "jellyfin:fx-neg",
+        "source_revision": "r1",
+        "freshness": "fresh"
+      }
+    ],
+    "delivery_offers": [
+      {
+        "offer_id": "offer:fixture:neg",
+        "work_id": "movie:tmdb:9001",
+        "edition_id": "jellyfin:fx-neg",
+        "rendition_id": "h264-720p",
+        "provider": "jellyfin",
+        "provider_item_id": "fx-neg",
+        "principal_scope": "viewer:fixture-user-1",
+        "source_revision": "r1",
+        "readiness": "ready",
+        "observed_at_ms": 999000,
+        "evidence_kind": "destination_readback",
+        "evidence_source_revision": "r1",
+        "evidence_provider_item_id": "fx-neg",
+        "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "evidence_observed_at_ms": 999000,
+        "offer_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "offer_grants": [
+      {
+        "grant_id": "grant:fixture:neg",
+        "offer_id": "offer:fixture:neg",
+        "principal_scope": "viewer:fixture-user-1",
+        "permissions": [
+          "playback.read"
+        ],
+        "valid_from_ms": 900000,
+        "valid_until_ms": 2000000,
+        "revoked_at_ms": null
+      }
+    ],
+    "progress": [
+      {
+        "principal_scope": "viewer:fixture-user-1",
+        "work_id": "movie:tmdb:9001",
+        "edition_id": "jellyfin:fx-neg",
+        "position_ms": 4000,
+        "duration_ms": 100000,
+        "watched": false,
+        "updated_at": "2026-12-24T00:00:00+00:00",
+        "updated_at_ms": 999000
+      }
+    ],
+    "playback_sessions": [
+      {
+        "session_id": "session-neg-1",
+        "principal_scope": "viewer:fixture-user-1",
+        "principal_user_id": "fixture-user-1",
+        "offer_id": "offer:fixture:neg",
+        "grant_id": "grant:fixture:neg",
+        "offer_binding_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "owner_id": "owner:fixture",
+        "encoder_id": "encoder:fixture",
+        "destination_id": "destination:fixture",
+        "state": "paused",
+        "generation": 1,
+        "sequence": 2,
+        "position_ms": 5000,
+        "active": true,
+        "expired": false,
+        "invalidated": false
+      }
+    ]
+  },
+  "projection_cases": [
+    {
+      "id": "baseline-allowed-pair",
+      "mutations": [],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:9001",
+                  "edition_id": "jellyfin:fx-neg",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T00:00:00+00:00",
+                  "title": "Negative Fixture",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-neg",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "session_id": "session-neg-1",
+              "offer_id": "offer:fixture:neg",
+              "owner_id": "owner:fixture",
+              "encoder_id": "encoder:fixture",
+              "destination_id": "destination:fixture",
+              "state": "paused",
+              "generation": 1,
+              "sequence": 2,
+              "position_ms": 5000,
+              "active": true,
+              "expired": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "revoked-grant-hides-and-denies",
+      "mutations": [
+        {
+          "op": "set_grant_revoked",
+          "grant_id": "grant:fixture:neg",
+          "revoked_at_ms": 999999
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback media offer is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "expired-grant-hides-and-denies",
+      "mutations": [
+        {
+          "op": "set_grant_valid_until",
+          "grant_id": "grant:fixture:neg",
+          "valid_until_ms": 999999
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback media offer is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-grant-id-rejects-session",
+      "mutations": [
+        {
+          "op": "set_grant_revoked",
+          "grant_id": "grant:fixture:neg",
+          "revoked_at_ms": 999999
+        },
+        {
+          "op": "add_grant",
+          "grant": {
+            "grant_id": "grant:fixture:neg:new",
+            "offer_id": "offer:fixture:neg",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 900000,
+            "valid_until_ms": 2000000,
+            "revoked_at_ms": null
+          }
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:9001",
+                  "edition_id": "jellyfin:fx-neg",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T00:00:00+00:00",
+                  "title": "Negative Fixture",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-neg",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 409,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session grant is stale"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-offer-binding-rejects-session",
+      "mutations": [
+        {
+          "op": "set_session_binding_fingerprint",
+          "session_id": "session-neg-1",
+          "fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:9001",
+                  "edition_id": "jellyfin:fx-neg",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T00:00:00+00:00",
+                  "title": "Negative Fixture",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-neg",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 409,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session offer is stale"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "expired-owner-lease-rejects-session",
+      "mutations": [
+        {
+          "op": "set_session_expired",
+          "session_id": "session-neg-1",
+          "expired": true,
+          "active": false
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:9001",
+                  "edition_id": "jellyfin:fx-neg",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T00:00:00+00:00",
+                  "title": "Negative Fixture",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-neg",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 409,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session has expired"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "invalidated-session-rejects-session",
+      "mutations": [
+        {
+          "op": "set_session_invalidated",
+          "session_id": "session-neg-1",
+          "invalidated": true,
+          "active": false
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:9001",
+                  "edition_id": "jellyfin:fx-neg",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T00:00:00+00:00",
+                  "title": "Negative Fixture",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-neg",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 409,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session is no longer active"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing-session-not-found",
+      "mutations": [
+        {
+          "op": "clear_sessions"
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:9001",
+                  "edition_id": "jellyfin:fx-neg",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T00:00:00+00:00",
+                  "title": "Negative Fixture",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-neg",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "session-other-viewer-not-found",
+      "mutations": [
+        {
+          "op": "set_session_principal_user",
+          "session_id": "session-neg-1",
+          "principal_user_id": "fixture-user-2"
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:9001",
+                  "edition_id": "jellyfin:fx-neg",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T00:00:00+00:00",
+                  "title": "Negative Fixture",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-neg",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-catalog-hides-and-denies",
+      "mutations": [
+        {
+          "op": "set_catalog_freshness",
+          "provider_item_id": "fx-neg",
+          "freshness": "stale"
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback media offer is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-offer-evidence-denies-playback-only",
+      "mutations": [
+        {
+          "op": "set_offer_times",
+          "offer_id": "offer:fixture:neg",
+          "observed_at_ms": 600000,
+          "evidence_observed_at_ms": 600000
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:9001",
+                  "edition_id": "jellyfin:fx-neg",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T00:00:00+00:00",
+                  "title": "Negative Fixture",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-neg",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback media offer is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing-playback-permission-hides-and-denies",
+      "mutations": [
+        {
+          "op": "set_grant_permissions",
+          "grant_id": "grant:fixture:neg",
+          "permissions": [
+            "metadata.read"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback media offer is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "offer-revision-mismatch-hides-and-denies",
+      "mutations": [
+        {
+          "op": "set_offer_revision",
+          "offer_id": "offer:fixture:neg",
+          "source_revision": "r0",
+          "evidence_source_revision": "r0"
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback media offer is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "watched-progress-hidden",
+      "mutations": [
+        {
+          "op": "set_progress_watched",
+          "work_id": "movie:tmdb:9001",
+          "edition_id": "jellyfin:fx-neg",
+          "watched": true
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "session_id": "session-neg-1",
+              "offer_id": "offer:fixture:neg",
+              "owner_id": "owner:fixture",
+              "encoder_id": "encoder:fixture",
+              "destination_id": "destination:fixture",
+              "state": "paused",
+              "generation": 1,
+              "sequence": 2,
+              "position_ms": 5000,
+              "active": true,
+              "expired": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "zero-progress-hidden",
+      "mutations": [
+        {
+          "op": "set_progress_position",
+          "work_id": "movie:tmdb:9001",
+          "edition_id": "jellyfin:fx-neg",
+          "position_ms": 0
+        }
+      ],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "session_id": "session-neg-1",
+              "offer_id": "offer:fixture:neg",
+              "owner_id": "owner:fixture",
+              "encoder_id": "encoder:fixture",
+              "destination_id": "destination:fixture",
+              "state": "paused",
+              "generation": 1,
+              "sequence": 2,
+              "position_ms": 5000,
+              "active": true,
+              "expired": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "missing-session-query-is-422",
+      "mutations": [],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 422,
+            "cache_control": null,
+            "body": {
+              "detail": "session_id is required"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "empty-session-query-is-422",
+      "mutations": [],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 422,
+            "cache_control": null,
+            "body": {
+              "detail": "session_id is invalid"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "duplicate-session-query-is-422",
+      "mutations": [],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1&session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 422,
+            "cache_control": null,
+            "body": {
+              "detail": "session_id is required"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "control-char-session-query-is-422",
+      "mutations": [],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=%01bad",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 422,
+            "cache_control": null,
+            "body": {
+              "detail": "session_id is invalid"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "write-only-scope-denied-on-both-get-routes",
+      "mutations": [],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "write"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 403,
+            "cache_control": null,
+            "body": {
+              "detail": {
+                "code": "insufficient_scope",
+                "message": "Scope 'read' required"
+              }
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "write"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 403,
+            "cache_control": null,
+            "body": {
+              "detail": {
+                "code": "insufficient_scope",
+                "message": "Scope 'read' required"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "unauthenticated-denied-on-both-get-routes",
+      "mutations": [],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": null
+          },
+          "expected": {
+            "status": 401,
+            "cache_control": null,
+            "body": {
+              "error": "Authentication required",
+              "auth_enabled": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": null
+          },
+          "expected": {
+            "status": 401,
+            "cache_control": null,
+            "body": {
+              "error": "Authentication required",
+              "auth_enabled": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "wrong-user-denied-on-both-get-routes",
+      "mutations": [],
+      "requests": [
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-2",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 403,
+            "cache_control": null,
+            "body": {
+              "detail": "Media playback is not bound to this authenticated user"
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-neg-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-2",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "expected": {
+            "status": 403,
+            "cache_control": null,
+            "body": {
+              "detail": "Media playback is not bound to this authenticated user"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "snapshot_rejections": [
+    {
+      "id": "duplicate-session-id",
+      "mutations": [
+        {
+          "op": "duplicate_session"
+        }
+      ],
+      "expected_error": "duplicate playback session id"
+    },
+    {
+      "id": "invalid-session-state",
+      "mutations": [
+        {
+          "op": "set_session_state",
+          "session_id": "session-neg-1",
+          "state": "buffering"
+        }
+      ],
+      "expected_error": "playback session state is invalid"
+    },
+    {
+      "id": "invalid-session-generation",
+      "mutations": [
+        {
+          "op": "set_session_generation",
+          "session_id": "session-neg-1",
+          "generation": 0
+        }
+      ],
+      "expected_error": "numeric state is invalid"
+    },
+    {
+      "id": "invalid-session-fingerprint",
+      "mutations": [
+        {
+          "op": "set_session_binding_fingerprint",
+          "session_id": "session-neg-1",
+          "fingerprint": "zz"
+        }
+      ],
+      "expected_error": "binding fingerprint"
+    },
+    {
+      "id": "invalid-offer-fingerprint",
+      "mutations": [
+        {
+          "op": "set_offer_fingerprint",
+          "offer_id": "offer:fixture:neg",
+          "offer_fingerprint": "bad"
+        }
+      ],
+      "expected_error": "offer fingerprint"
+    },
+    {
+      "id": "invalid-grant-window",
+      "mutations": [
+        {
+          "op": "set_grant_window",
+          "grant_id": "grant:fixture:neg",
+          "valid_from_ms": 2000000,
+          "valid_until_ms": 1000000
+        }
+      ],
+      "expected_error": "validity window"
+    },
+    {
+      "id": "empty-grant-permissions",
+      "mutations": [
+        {
+          "op": "set_grant_permissions",
+          "grant_id": "grant:fixture:neg",
+          "permissions": []
+        }
+      ],
+      "expected_error": "permissions are invalid"
+    },
+    {
+      "id": "invalid-progress-duration",
+      "mutations": [
+        {
+          "op": "set_progress_duration",
+          "work_id": "movie:tmdb:9001",
+          "edition_id": "jellyfin:fx-neg",
+          "duration_ms": 0
+        }
+      ],
+      "expected_error": "position/duration is invalid"
+    },
+    {
+      "id": "progress-past-duration",
+      "mutations": [
+        {
+          "op": "set_progress_position",
+          "work_id": "movie:tmdb:9001",
+          "edition_id": "jellyfin:fx-neg",
+          "position_ms": 100001
+        }
+      ],
+      "expected_error": "position/duration is invalid"
+    },
+    {
+      "id": "duplicate-offer-key",
+      "mutations": [
+        {
+          "op": "duplicate_offer"
+        }
+      ],
+      "expected_error": "duplicate delivery offer key"
+    },
+    {
+      "id": "duplicate-catalog-key",
+      "mutations": [
+        {
+          "op": "duplicate_catalog"
+        }
+      ],
+      "expected_error": "duplicate catalog item key"
+    },
+    {
+      "id": "invalid-evidence-kind",
+      "mutations": [
+        {
+          "op": "set_offer_evidence_kind",
+          "offer_id": "offer:fixture:neg",
+          "evidence_kind": "unknown_evidence"
+        }
+      ],
+      "expected_error": "evidence kind is invalid"
+    },
+    {
+      "id": "invalid-offer-readiness",
+      "mutations": [
+        {
+          "op": "set_offer_readiness",
+          "offer_id": "offer:fixture:neg",
+          "readiness": "almost"
+        }
+      ],
+      "expected_error": "readiness is invalid"
+    },
+    {
+      "id": "invalid-catalog-freshness",
+      "mutations": [
+        {
+          "op": "set_catalog_freshness",
+          "provider_item_id": "fx-neg",
+          "freshness": "almost"
+        }
+      ],
+      "expected_error": "freshness is invalid"
+    }
+  ],
+  "mutation_routes": [
+    {
+      "id": "post-continue-watching",
+      "method": "POST",
+      "path": "/api/v1/media/continue-watching",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "put-continue-watching",
+      "method": "PUT",
+      "path": "/api/v1/media/continue-watching",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "patch-continue-watching",
+      "method": "PATCH",
+      "path": "/api/v1/media/continue-watching",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "delete-continue-watching",
+      "method": "DELETE",
+      "path": "/api/v1/media/continue-watching",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "post-playback",
+      "method": "POST",
+      "path": "/api/v1/media/playback",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "put-playback",
+      "method": "PUT",
+      "path": "/api/v1/media/playback",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "patch-playback",
+      "method": "PATCH",
+      "path": "/api/v1/media/playback",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "delete-playback",
+      "method": "DELETE",
+      "path": "/api/v1/media/playback",
+      "expected_route_lookup": "method_not_allowed",
+      "expected_status": 405
+    },
+    {
+      "id": "post-playback-open",
+      "method": "POST",
+      "path": "/api/v1/media/playback/open",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-playback-event",
+      "method": "POST",
+      "path": "/api/v1/media/playback/event",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-progress",
+      "method": "POST",
+      "path": "/api/v1/media/progress",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "put-progress",
+      "method": "PUT",
+      "path": "/api/v1/media/progress",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-legacy-play",
+      "method": "POST",
+      "path": "/api/v1/media/play",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-legacy-control",
+      "method": "POST",
+      "path": "/api/v1/media/control",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-offer-play",
+      "method": "POST",
+      "path": "/api/v1/media/offers/offer%3Afixture%3Aneg/play",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-offer-hls",
+      "method": "POST",
+      "path": "/api/v1/media/offers/offer%3Afixture%3Aneg/hls",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-offer-content-ticket",
+      "method": "POST",
+      "path": "/api/v1/media/offers/offer%3Afixture%3Aneg/content-ticket",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-watchlist",
+      "method": "POST",
+      "path": "/api/v1/media/watchlist",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "delete-watchlist",
+      "method": "DELETE",
+      "path": "/api/v1/media/watchlist",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-hls-session",
+      "method": "POST",
+      "path": "/api/v1/media/hls/session-neg-1",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "delete-hls-session",
+      "method": "DELETE",
+      "path": "/api/v1/media/hls/session-neg-1",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-receiver-play",
+      "method": "POST",
+      "path": "/api/v1/media/receiver/play",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    },
+    {
+      "id": "post-receiver-control",
+      "method": "POST",
+      "path": "/api/v1/media/receiver/control",
+      "expected_route_lookup": "not_found",
+      "expected_status": 404
+    }
+  ]
+}

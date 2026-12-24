@@ -1590,6 +1590,8 @@ class MediaIndex:
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY(principal_scope,work_id,edition_id)
                 );
+                CREATE INDEX IF NOT EXISTS media_playback_progress_continue_idx
+                    ON media_playback_progress(principal_scope,watched,updated_at DESC);
                 CREATE TABLE IF NOT EXISTS media_placement_capacity (
                     destination_root TEXT PRIMARY KEY,
                     capacity_bytes INTEGER NOT NULL CHECK(capacity_bytes > 0),
@@ -2957,6 +2959,113 @@ class MediaIndex:
                 "observed_at": observed_at,
             }
         return None
+
+    def list_continue_watching(
+        self, principal_scope: str, *, limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """List bounded unwatched editions for one viewer with fresh identity and a grant."""
+        if not isinstance(principal_scope, str) or not principal_scope.strip():
+            return []
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("Continue-watching result limit must be between 1 and 100.")
+        now = datetime.now(timezone.utc)
+        with closing(self._connect()) as db:
+            progress_cursor = db.cursor()
+            progress_cursor.execute("""
+                SELECT work_id,edition_id,position_ms,duration_ms,updated_at
+                FROM media_playback_progress
+                WHERE principal_scope=? AND watched=0 AND position_ms>0 AND position_ms<duration_ms
+                ORDER BY updated_at DESC,work_id,edition_id
+            """, (principal_scope,))
+            entries: list[dict[str, Any]] = []
+            try:
+                for work_id, edition_id, position_ms, duration_ms, updated_at in progress_cursor:
+                    offer_cursor = db.cursor()
+                    offer_cursor.execute("""
+                        SELECT o.payload,g.grant_id,g.permissions,g.valid_from,g.valid_until,g.revoked_at
+                        FROM media_delivery_offers o
+                        JOIN media_offer_grants g
+                          ON g.principal_scope=o.principal_scope AND g.offer_id=o.offer_id
+                        WHERE o.principal_scope=? AND o.work_id=?
+                        ORDER BY o.observed_at DESC,o.offer_id,g.grant_id
+                    """, (principal_scope, work_id))
+                    matched_item: dict[str, Any] | None = None
+                    try:
+                        for (
+                            payload, grant_id, permissions_json, valid_from,
+                            valid_until, revoked_at,
+                        ) in offer_cursor:
+                            offer = DeliveryOffer.from_dict(json.loads(payload))
+                            if (
+                                offer.work_id != work_id
+                                or offer.edition_id != edition_id
+                                or offer.principal_scope != principal_scope
+                            ):
+                                continue
+                            grant = OfferGrant(
+                                grant_id=grant_id, offer_id=offer.offer_id,
+                                principal_scope=principal_scope,
+                                permissions=frozenset(json.loads(permissions_json)),
+                                valid_from=datetime.fromisoformat(valid_from) if valid_from else None,
+                                valid_until=datetime.fromisoformat(valid_until) if valid_until else None,
+                                revoked_at=datetime.fromisoformat(revoked_at) if revoked_at else None,
+                            )
+                            if not grant.allows_playback(offer, principal_scope, now):
+                                continue
+                            if not self._placement_source_grant_is_active_in_db(
+                                db, principal_scope, offer.offer_id, at=now,
+                            ):
+                                continue
+                            catalog_row = db.execute(
+                                "SELECT provider,provider_item_id,principal_scope,title,title_key,"
+                                "media_type,release_year,provider_ids,raw_reference,source_revision,"
+                                "observed_at,freshness,metadata_overrides,identity_review_namespace,"
+                                "identity_review_value,identity_review_source_revision,"
+                                "identity_reviewed_by,identity_reviewed_at "
+                                "FROM provider_media_items "
+                                "WHERE provider=? AND principal_scope=? AND provider_item_id=?",
+                                (offer.provider, principal_scope, offer.provider_item_id),
+                            ).fetchone()
+                            if (
+                                catalog_row is None
+                                or catalog_row[9] != offer.source_revision
+                                or catalog_row[11] != CatalogFreshness.fresh.value
+                            ):
+                                continue
+                            item = self._row_to_item(catalog_row)
+                            identity = item.get("media_identity")
+                            if (
+                                not isinstance(identity, dict)
+                                or identity.get("work_id") != work_id
+                                or identity.get("edition_id") != edition_id
+                                or item["provider"] != offer.provider
+                                or item["provider_item_id"] != offer.provider_item_id
+                            ):
+                                continue
+                            matched_item = item
+                            break
+                    except (TypeError, ValueError, KeyError, json.JSONDecodeError) as exc:
+                        raise CatalogError("Stored delivery offer or grant is malformed.") from exc
+                    finally:
+                        offer_cursor.close()
+                    if matched_item is None:
+                        continue
+                    entries.append({
+                        "work_id": work_id,
+                        "edition_id": edition_id,
+                        "position_ms": int(position_ms),
+                        "duration_ms": int(duration_ms),
+                        "updated_at": updated_at,
+                        "title": matched_item["title"],
+                        "provider": matched_item["provider"],
+                        "provider_item_id": matched_item["provider_item_id"],
+                        "media_type": matched_item["media_type"],
+                    })
+                    if len(entries) >= limit:
+                        break
+            finally:
+                progress_cursor.close()
+            return entries
 
     def discard_hls_session(
         self, session_id: str, *, principal_scope: str | None = None,

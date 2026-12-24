@@ -1,0 +1,141 @@
+{
+  "schema": "org.ozma.media.playback-lifecycle-trace/1",
+  "purpose": "Deterministic playback owner/session lifecycle trace replayed by the Rust model and the Python controller/media_playback.py reference.",
+  "cases": [
+    {
+      "id": "lifecycle-sequence-seek-heartbeat-terminal-reopen",
+      "initial_clock": 1000.0,
+      "ttl_seconds": 60.0,
+      "max_sessions": 4096,
+      "steps": [
+        {"op": "open", "as": "s1", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:nvenc-0", "destination_id": "destination:hdmi-1"},
+        {"op": "read", "handle": "s1"},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": 100},
+        {"op": "event", "handle": "s1", "sequence": 2, "event": "paused", "position_ms": 120},
+        {"op": "event", "handle": "s1", "sequence": 3, "event": "seeked", "position_ms": 9000},
+        {"op": "event", "handle": "s1", "sequence": 4, "event": "heartbeat", "position_ms": 9050},
+        {"op": "read", "handle": "s1"},
+        {"op": "event", "handle": "s1", "sequence": 4, "event": "playing", "position_ms": 1},
+        {"op": "event", "handle": "s1", "sequence": 3, "event": "playing", "position_ms": 1},
+        {"op": "read", "handle": "s1"},
+        {"op": "event", "handle": "s1", "sequence": 5, "event": "closed", "position_ms": 9100},
+        {"op": "event", "handle": "s1", "sequence": 6, "event": "playing", "position_ms": 0},
+        {"op": "read", "handle": "s1"},
+        {"op": "open", "as": "s2", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:nvenc-0", "destination_id": "destination:hdmi-1"},
+        {"op": "event", "handle": "s1", "sequence": 7, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s2", "generation": 1, "sequence": 1, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s2", "sequence": 1, "event": "lost", "position_ms": 0},
+        {"op": "read", "handle": "s2"},
+        {"op": "open", "as": "s3", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:other", "destination_id": "destination:other"}
+      ]
+    },
+    {
+      "id": "terminal-events-release-owner",
+      "initial_clock": 1000.0,
+      "steps": [
+        {"op": "open", "as": "t1", "offer_id": "offer:one", "owner_id": "owner:a", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "event", "handle": "t1", "sequence": 1, "event": "ended", "position_ms": 42},
+        {"op": "read", "handle": "t1"},
+        {"op": "open", "as": "t2", "offer_id": "offer:one", "owner_id": "owner:a", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "event", "handle": "t2", "sequence": 1, "event": "failed", "position_ms": 42},
+        {"op": "open", "as": "t3", "offer_id": "offer:one", "owner_id": "owner:a", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "event", "handle": "t3", "sequence": 1, "event": "closed", "position_ms": 42},
+        {"op": "open", "as": "t4", "offer_id": "offer:one", "owner_id": "owner:a", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "event", "handle": "t4", "sequence": 1, "event": "lost", "position_ms": 42},
+        {"op": "open", "as": "t5", "offer_id": "offer:one", "owner_id": "owner:a", "encoder_id": "encoder:a", "destination_id": "destination:a"}
+      ]
+    },
+    {
+      "id": "heartbeat-renewal-and-expiry",
+      "initial_clock": 1000.0,
+      "ttl_seconds": 60.0,
+      "steps": [
+        {"op": "open", "as": "s1", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:nvenc-0", "destination_id": "destination:hdmi-1"},
+        {"op": "advance", "seconds": 50.0},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": 10},
+        {"op": "advance", "seconds": 10.0},
+        {"op": "event", "handle": "s1", "sequence": 2, "event": "paused", "position_ms": 20},
+        {"op": "read", "handle": "s1"},
+        {"op": "open", "as": "s2", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:other", "destination_id": "destination:other"},
+        {"op": "advance", "seconds": 940.0},
+        {"op": "open", "as": "s3", "offer_id": "offer:one", "owner_id": "owner:renew", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "advance", "seconds": 50.0},
+        {"op": "event", "handle": "s3", "sequence": 1, "event": "heartbeat", "position_ms": 15},
+        {"op": "read", "handle": "s3"},
+        {"op": "advance", "seconds": 55.0},
+        {"op": "read", "handle": "s3"},
+        {"op": "event", "handle": "s3", "sequence": 2, "event": "playing", "position_ms": 16},
+        {"op": "advance", "seconds": 5.0},
+        {"op": "event", "handle": "s3", "sequence": 3, "event": "heartbeat", "position_ms": 17}
+      ]
+    },
+    {
+      "id": "wrong-token-generation-viewer-and-validation",
+      "initial_clock": 1000.0,
+      "steps": [
+        {"op": "open", "as": "s1", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:nvenc-0", "destination_id": "destination:hdmi-1"},
+        {"op": "event", "handle": "s1", "lease_token": "wrong-token", "sequence": 1, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "generation": 99, "sequence": 1, "event": "playing", "position_ms": 0},
+        {"op": "open", "as": "s2", "scope": "viewer:user-2", "user": "user-2", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:nvenc-0", "destination_id": "destination:hdmi-1"},
+        {"op": "read", "handle": "s1", "scope": "viewer:user-2", "user": "user-2"},
+        {"op": "event", "handle": "s1", "scope": "viewer:user-2", "user": "user-2", "sequence": 1, "event": "playing", "position_ms": 0},
+        {"op": "read", "handle": "s1", "session_id": "missing-session"},
+        {"op": "event", "handle": "s1", "session_id": "missing-session", "sequence": 1, "event": "playing", "position_ms": 0},
+        {"op": "open", "as": "s3", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:other", "destination_id": "destination:other"},
+        {"op": "open", "as": "s4", "offer_id": "offer:one", "owner_id": "owner:kitchen", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "event", "handle": "s1", "sequence": true, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "sequence": "1", "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "sequence": -1, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "sequence": 0, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "sequence": 1.5, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "generation": true, "sequence": 1, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "generation": "1", "sequence": 1, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "generation": 0, "sequence": 1, "event": "playing", "position_ms": 0},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": true},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": -1},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": 1.5},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": 9007199254740992},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "buffering", "position_ms": 0},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": null, "position_ms": 0},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": 0, "lease_token": 123},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": 0, "session_id": ""},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing"},
+        {"op": "open", "as": "bad1", "offer_id": "offer:one", "owner_id": "   ", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "open", "as": "bad2", "offer_id": "offer:one", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "open", "as": "bad3", "offer_id": "offer:one", "owner_id": "owner:bad", "encoder_id": "encoder:\u0001", "destination_id": "destination:a"},
+        {"op": "read", "handle": "s1"}
+      ]
+    },
+    {
+      "id": "capacity-eviction",
+      "initial_clock": 100.0,
+      "max_sessions": 1,
+      "steps": [
+        {"op": "open", "as": "c1", "offer_id": "offer:one", "owner_id": "owner:a", "encoder_id": "encoder:a", "destination_id": "destination:a"},
+        {"op": "open", "as": "c2", "offer_id": "offer:one", "owner_id": "owner:b", "encoder_id": "encoder:b", "destination_id": "destination:b"},
+        {"op": "event", "handle": "c1", "sequence": 1, "event": "closed", "position_ms": 0},
+        {"op": "open", "as": "c3", "offer_id": "offer:one", "owner_id": "owner:b", "encoder_id": "encoder:b", "destination_id": "destination:b"},
+        {"op": "open", "as": "c4", "offer_id": "offer:one", "owner_id": "owner:b", "encoder_id": "encoder:b", "destination_id": "destination:b"}
+      ]
+    },
+    {
+      "id": "invalidation-fences-replacement",
+      "initial_clock": 1000.0,
+      "steps": [
+        {"op": "open", "as": "s1", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:nvenc-0", "destination_id": "destination:hdmi-1"},
+        {"op": "event", "handle": "s1", "sequence": 1, "event": "playing", "position_ms": 25},
+        {"op": "invalidate", "handle": "s1", "lease_token": "wrong-token"},
+        {"op": "invalidate", "handle": "s1", "generation": 99},
+        {"op": "invalidate", "handle": "s1"},
+        {"op": "read", "handle": "s1"},
+        {"op": "open", "as": "s2", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:other", "destination_id": "destination:other"},
+        {"op": "event", "handle": "s1", "sequence": 2, "event": "paused", "position_ms": 30},
+        {"op": "invalidate", "handle": "s2", "lease_token": "wrong-token"},
+        {"op": "read", "handle": "s2"},
+        {"op": "invalidate", "handle": "s2", "generation": 2},
+        {"op": "read", "handle": "s2"},
+        {"op": "open", "as": "s3", "offer_id": "offer:one", "owner_id": "owner:living-room", "encoder_id": "encoder:a", "destination_id": "destination:a"}
+      ]
+    }
+  ]
+}

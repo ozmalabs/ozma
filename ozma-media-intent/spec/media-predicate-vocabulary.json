@@ -1,0 +1,36 @@
+{
+  "schema": "org.ozma.interface-predicate/1",
+  "revision": "media-draft-1",
+  "predicates": [
+    {
+      "id": "perceptible-together",
+      "arguments": {"audience": "string", "modalities": "string[]"},
+      "witness": "The named audience can perceive every referenced content item concurrently without changing view."
+    },
+    {
+      "id": "reachable",
+      "arguments": {"actions": "nonnegative integer"},
+      "witness": "An enabled path from each declared start state reaches the control within the bound, excluding activation."
+    },
+    {
+      "id": "same-surface",
+      "arguments": {"surface": "stable identifier"},
+      "witness": "All referenced members are concurrently realized on one observed surface identity."
+    },
+    {
+      "id": "single-writer",
+      "arguments": {"maximum": "positive integer"},
+      "witness": "No more than the bound of effect owners can dispatch for the scoped target during handoff."
+    },
+    {
+      "id": "guard-sequence",
+      "arguments": {"sequence": "ordered event identifiers"},
+      "witness": "The observed interaction follows the required confirmation sequence bound to current instance, target and revision."
+    },
+    {
+      "id": "feedback-confirmed",
+      "arguments": {"source": "stable identifier", "deadline_ms": "nonnegative integer"},
+      "witness": "The named effect owner supplies correlated confirmed state within the deadline; preview or a pending request is insufficient."
+    }
+  ]
+}

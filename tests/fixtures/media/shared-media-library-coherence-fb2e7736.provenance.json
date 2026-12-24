@@ -1,0 +1,9 @@
+{
+  "schema": "ozma.test-fixture-provenance/1",
+  "source": "ozma-sdk-coherence/conformance/golden/shared-media-library.json",
+  "source_revision": "fb2e7736a0c18bae45ece475f659e311d4c66aa0",
+  "source_file_revision": "99b6574eecfa36723f84e9092f9859ae503d3102",
+  "sha256": "725b3617d34f86a0fe95f6927890c86f139a8cd4964b96d063d84dffeca0b489",
+  "bytes": 4261,
+  "note": "Byte-for-byte vendored copy of the coherence SDK shared-media-library golden; the pinned sdk gitlink is intentionally unchanged."
+}

@@ -1,0 +1,387 @@
+{
+  "schema": "org.ozma.interface-intent/1",
+  "profile_revision": "draft-1",
+  "document_id": "org.ozma.media/interface-intent",
+  "revision": "media-intent-r1",
+  "application": {
+    "id": "org.ozma.media",
+    "revision": "media-app-r1"
+  },
+  "predicate_vocabulary": "org.ozma.interface-predicate/1",
+  "content": [
+    {
+      "id": "content.library-results",
+      "entity": {"type": "media-library", "scope": "viewer", "id": "media.library"},
+      "role": "library",
+      "value_knowledge": "known",
+      "visibility": ["visible"],
+      "attention": {"audience": "viewer", "urgency": "primary"}
+    },
+    {
+      "id": "content.browse-results",
+      "entity": {"type": "media-catalog-page", "scope": "viewer", "id": "media.browse"},
+      "role": "browse",
+      "value_knowledge": "known",
+      "visibility": ["visible"],
+      "attention": {"audience": "viewer", "urgency": "primary"}
+    },
+    {
+      "id": "content.search-field",
+      "entity": {"type": "search-query", "scope": "viewer", "id": "media.search.query"},
+      "role": "search-input",
+      "value_knowledge": "known",
+      "visibility": ["visible"],
+      "attention": {"audience": "viewer", "urgency": "supporting"}
+    },
+    {
+      "id": "content.search-results",
+      "entity": {"type": "media-search-results", "scope": "viewer", "id": "media.search.results"},
+      "role": "search-results",
+      "value_knowledge": "known",
+      "visibility": ["visible"],
+      "attention": {"audience": "viewer", "urgency": "primary"}
+    },
+    {
+      "id": "content.details",
+      "entity": {"type": "media-work-details", "scope": "viewer", "id": "media.details"},
+      "role": "details",
+      "value_knowledge": "known",
+      "visibility": ["visible"],
+      "attention": {"audience": "viewer", "urgency": "primary"}
+    },
+    {
+      "id": "content.track-selection",
+      "entity": {"type": "media-tracks", "scope": "viewer", "id": "media.tracks"},
+      "role": "track-selection",
+      "value_knowledge": "known",
+      "visibility": ["visible"],
+      "attention": {"audience": "viewer", "urgency": "supporting"}
+    },
+    {
+      "id": "content.playback-status",
+      "entity": {"type": "playback-status", "scope": "viewer", "id": "media.playback"},
+      "role": "transport-status",
+      "value_knowledge": "unknown",
+      "visibility": ["visible"],
+      "attention": {"audience": "viewer", "urgency": "primary"}
+    }
+  ],
+  "controls": [
+    {
+      "id": "control.library.open",
+      "target": "media.library",
+      "activation": "discrete",
+      "cadence": "one-shot",
+      "feedback": {"source": "media-catalog-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.browse",
+      "target": "media.browse",
+      "activation": "discrete",
+      "arguments": [
+        {"name": "library_id", "type": "string"},
+        {"name": "cursor", "type": "string"}
+      ],
+      "cadence": "one-shot",
+      "feedback": {"source": "media-catalog-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.search",
+      "target": "media.search",
+      "activation": "discrete",
+      "arguments": [
+        {"name": "library_id", "type": "string"},
+        {"name": "query", "type": "string"}
+      ],
+      "cadence": "one-shot",
+      "feedback": {"source": "media-catalog-owner", "kind": "confirmed", "deadline_ms": 10000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.details",
+      "target": "media.details",
+      "activation": "discrete",
+      "arguments": [
+        {"name": "work_id", "type": "string"},
+        {"name": "edition_id", "type": "string"}
+      ],
+      "cadence": "one-shot",
+      "feedback": {"source": "media-catalog-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.track.select",
+      "target": "media.track.select",
+      "activation": "latching",
+      "arguments": [
+        {"name": "offer_id", "type": "string"},
+        {"name": "kind", "type": "string"},
+        {"name": "track_id", "type": "string"}
+      ],
+      "cadence": "one-shot",
+      "feedback": {"source": "media-playback-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.resume",
+      "target": "media.resume",
+      "activation": "discrete",
+      "arguments": [
+        {"name": "offer_id", "type": "string"},
+        {"name": "position_ms", "type": "integer", "unit": "ms", "minimum": 0, "precision": 1}
+      ],
+      "cadence": "one-shot",
+      "feedback": {"source": "media-playback-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.play",
+      "target": "media.play",
+      "activation": "discrete",
+      "arguments": [
+        {"name": "offer_id", "type": "string"},
+        {"name": "position_ms", "type": "integer", "unit": "ms", "minimum": 0, "precision": 1}
+      ],
+      "cadence": "one-shot",
+      "feedback": {"source": "media-playback-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.seek",
+      "target": "media.seek",
+      "activation": "absolute",
+      "arguments": [
+        {"name": "position_ms", "type": "integer", "unit": "ms", "minimum": 0, "precision": 1}
+      ],
+      "cadence": "one-shot",
+      "feedback": {"source": "media-playback-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.pause",
+      "target": "media.pause",
+      "activation": "discrete",
+      "cadence": "one-shot",
+      "feedback": {"source": "media-playback-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    },
+    {
+      "id": "control.stop",
+      "target": "media.stop",
+      "activation": "discrete",
+      "cadence": "one-shot",
+      "feedback": {"source": "media-playback-owner", "kind": "confirmed", "deadline_ms": 5000, "clock": "monotonic"}
+    }
+  ],
+  "tasks": [
+    {
+      "id": "task.library",
+      "application_task": "media.library",
+      "phase": "browsing",
+      "mode": "normal",
+      "role": "primary",
+      "start_states": ["idle"],
+      "completion_events": ["library-observed"]
+    },
+    {
+      "id": "task.browse",
+      "application_task": "media.browse",
+      "phase": "browsing",
+      "mode": "normal",
+      "role": "supporting",
+      "start_states": ["library-observed"],
+      "completion_events": ["browse-page-observed"]
+    },
+    {
+      "id": "task.search",
+      "application_task": "media.search",
+      "phase": "searching",
+      "mode": "normal",
+      "role": "supporting",
+      "start_states": ["library-observed"],
+      "completion_events": ["search-results-observed"]
+    },
+    {
+      "id": "task.details",
+      "application_task": "media.details",
+      "phase": "details",
+      "mode": "normal",
+      "role": "primary",
+      "start_states": ["library-observed", "browse-page-observed", "search-results-observed"],
+      "completion_events": ["details-observed"]
+    },
+    {
+      "id": "task.track-select",
+      "application_task": "media.track.select",
+      "phase": "track-selection",
+      "mode": "normal",
+      "role": "supporting",
+      "start_states": ["details-observed", "playback-confirmed"],
+      "completion_events": ["track-observed"]
+    },
+    {
+      "id": "task.resume",
+      "application_task": "media.resume",
+      "phase": "playback",
+      "mode": "normal",
+      "role": "primary",
+      "start_states": ["details-observed", "playback-paused", "playback-ended"],
+      "completion_events": ["playback-confirmed"]
+    },
+    {
+      "id": "task.play",
+      "application_task": "media.play",
+      "phase": "playback",
+      "mode": "normal",
+      "role": "primary",
+      "start_states": ["details-observed", "track-observed", "playback-paused", "playback-ended"],
+      "completion_events": ["playback-confirmed"]
+    },
+    {
+      "id": "task.seek",
+      "application_task": "media.seek",
+      "phase": "playback",
+      "mode": "normal",
+      "role": "supporting",
+      "start_states": ["playback-confirmed"],
+      "completion_events": ["position-confirmed"]
+    },
+    {
+      "id": "task.pause",
+      "application_task": "media.pause",
+      "phase": "playback",
+      "mode": "normal",
+      "role": "primary",
+      "start_states": ["playback-confirmed"],
+      "completion_events": ["paused-confirmed"]
+    },
+    {
+      "id": "task.stop",
+      "application_task": "media.stop",
+      "phase": "playback",
+      "mode": "normal",
+      "role": "primary",
+      "start_states": ["playback-confirmed", "paused-confirmed"],
+      "completion_events": ["stopped-confirmed"]
+    }
+  ],
+  "groups": [
+    {
+      "id": "group.catalog-navigation",
+      "members": [
+        "content.library-results",
+        "content.browse-results",
+        "content.search-field",
+        "content.search-results",
+        "content.details",
+        "control.library.open",
+        "control.browse",
+        "control.search",
+        "control.details"
+      ],
+      "relations": ["same-surface"]
+    },
+    {
+      "id": "group.track-selection",
+      "members": ["content.track-selection", "control.track.select"],
+      "relations": ["same-surface"]
+    },
+    {
+      "id": "group.transport",
+      "members": [
+        "content.playback-status",
+        "control.resume",
+        "control.play",
+        "control.seek",
+        "control.pause",
+        "control.stop"
+      ],
+      "relations": ["same-surface", "writer-exclusivity"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "rule.catalog-owner-feedback",
+      "subjects": ["control.library.open", "control.browse", "control.search", "control.details"],
+      "scope": {"audience": "viewer", "mode": "normal"},
+      "strength": "must",
+      "expression": {
+        "all": [
+          {"name": "feedback-confirmed", "subject": "control.library.open", "arguments": {"source": "media-catalog-owner", "deadline_ms": 5000}},
+          {"name": "feedback-confirmed", "subject": "control.browse", "arguments": {"source": "media-catalog-owner", "deadline_ms": 5000}},
+          {"name": "feedback-confirmed", "subject": "control.search", "arguments": {"source": "media-catalog-owner", "deadline_ms": 10000}},
+          {"name": "feedback-confirmed", "subject": "control.details", "arguments": {"source": "media-catalog-owner", "deadline_ms": 5000}}
+        ]
+      },
+      "reason": "Library, browse, search and details results are confirmed only by the catalog owner."
+    },
+    {
+      "id": "rule.playback-single-writer",
+      "subjects": ["control.resume", "control.play", "control.seek", "control.pause", "control.stop"],
+      "scope": {"instance": "local-player", "audience": "viewer", "mode": "normal", "phase": "playback"},
+      "strength": "must",
+      "condition": {"snapshot_field": "playback.bound", "operator": "equals", "value": true},
+      "expression": {
+        "all": [
+          {"name": "single-writer", "subject": "group.transport", "arguments": {"maximum": 1}},
+          {"name": "feedback-confirmed", "subject": "control.play", "arguments": {"source": "media-playback-owner", "deadline_ms": 5000}},
+          {"name": "feedback-confirmed", "subject": "control.resume", "arguments": {"source": "media-playback-owner", "deadline_ms": 5000}},
+          {"name": "feedback-confirmed", "subject": "control.seek", "arguments": {"source": "media-playback-owner", "deadline_ms": 5000}},
+          {"name": "feedback-confirmed", "subject": "control.pause", "arguments": {"source": "media-playback-owner", "deadline_ms": 5000}},
+          {"name": "feedback-confirmed", "subject": "control.stop", "arguments": {"source": "media-playback-owner", "deadline_ms": 5000}}
+        ]
+      },
+      "reason": "Transport controls act through one bound playback owner generation; a pending request is not confirmation."
+    },
+    {
+      "id": "rule.stop-reachable-with-status",
+      "subjects": ["control.stop"],
+      "scope": {"audience": "viewer", "mode": "normal", "phase": "playback"},
+      "strength": "must",
+      "condition": {"snapshot_field": "playback.playing", "operator": "equals", "value": true},
+      "expression": {
+        "all": [
+          {"name": "reachable", "subject": "control.stop", "arguments": {"actions": 0}},
+          {"name": "perceptible-together", "subject": "content.playback-status", "arguments": {"audience": "viewer", "modalities": ["visual", "audible"]}}
+        ]
+      },
+      "reason": "While playing, Stop must remain immediately reachable and the target playback status must be perceptible."
+    },
+    {
+      "id": "rule.track-selection-feedback",
+      "subjects": ["control.track.select"],
+      "scope": {"audience": "viewer", "mode": "normal", "phase": "track-selection"},
+      "strength": "must",
+      "condition": {"snapshot_field": "playback.trackChangeSupported", "operator": "equals", "value": true},
+      "expression": {
+        "any": [
+          {"name": "feedback-confirmed", "subject": "control.track.select", "arguments": {"source": "media-playback-owner", "deadline_ms": 5000}},
+          {"name": "guard-sequence", "subject": "control.track.select", "arguments": {"sequence": "select-track-then-confirm"}}
+        ]
+      },
+      "reason": "A track change is admitted only with playback-owner feedback or the declared select-then-confirm guard."
+    },
+    {
+      "id": "rule.transport-single-surface-preference",
+      "subjects": ["control.resume", "control.play", "control.seek", "control.pause", "control.stop"],
+      "scope": {"mode": "normal", "phase": "playback"},
+      "strength": "should",
+      "expression": {
+        "name": "same-surface",
+        "subject": "group.transport",
+        "arguments": {"surface": "active-playback-surface"}
+      },
+      "reason": "Transport controls should stay on the active playback surface; another surface may mirror status."
+    }
+  ],
+  "extensions": {
+    "org.ozma.media/i2-compatibility": {
+      "retained-unsupported-relations": {
+        "group.catalog-navigation": {
+          "relation": "affinity",
+          "replacement_expression": "same-surface",
+          "reason": "The pinned SDK I2 group checker implements same-surface and writer-exclusivity only. Affinity is retained here for schema/meaning continuity; the mandatory same-surface relation on the same members preserves the grouping obligation conservatively without stripping a rule."
+        }
+      },
+      "subject-alignment": {
+        "rule.transport-single-surface-preference": "SDK rule reference checking accepts content, control and task subjects, not group IDs. The should rule now names its five transport controls as subjects and keeps group.transport as the predicate subject, preserving the same-surface transport preference."
+      },
+      "argument-alignment": {
+        "rule.stop-reachable-with-status": "perceptible-together modalities use a string array as required by the pinned vocabulary; the accessibility intent remains audience viewer, visual and audible."
+      }
+    }
+  }
+}

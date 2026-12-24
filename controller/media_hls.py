@@ -21,12 +21,12 @@ if __package__:
     from .gpu_order import nvenc_child_environment
     from .routing.formats import SubtitleFormat, VideoFormat
     from .routing.ffmpeg_provider import FfmpegBuildInventory, discover_ffmpeg_build
-    from .routing.probe import ProbeError, probe_local_file, run_bounded_output
+    from .routing.probe import ProbeError, run_bounded_output
 else:
     from gpu_order import nvenc_child_environment
     from routing.formats import SubtitleFormat, VideoFormat
     from routing.ffmpeg_provider import FfmpegBuildInventory, discover_ffmpeg_build
-    from routing.probe import ProbeError, probe_local_file, run_bounded_output
+    from routing.probe import ProbeError, run_bounded_output
 
 
 class HlsPackagingError(RuntimeError):
@@ -568,6 +568,10 @@ def package_hls_vod(
     actual_hash, source_identity = _hash_stable_source(source)
     if actual_hash != expected_source_sha256:
         raise HlsPackagingError("HLS source bytes do not match the verified media offer.")
+    if __package__:
+        from .routing.probe import probe_local_file
+    else:
+        from routing.probe import probe_local_file
     source_format = probe_local_file(source)
     video = source_format.video
     if video is None or video.width <= 0 or video.height <= 0:

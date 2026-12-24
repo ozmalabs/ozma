@@ -97,6 +97,10 @@ CONTRACT_PREFIX = "org.ozma.controller"
 ABI = {"major": 1, "minor": 0}            # capability contract ABI of a manifest without 1.1 to 1.5 features
 ABI_SERVED = {"major": 1, "minor": 5}     # ABI the core serves (A4.8, revision 8: 1.5)
 CONTRACT_REVISION = "A4.8, SDK `7b01b98`, revision 8"
+# Explicit isolated candidate output for media only (`--media-abi16-candidate`):
+# not a default ABI change and not used by any other capability.
+CANDIDATE_ABI_SERVED = {"major": 1, "minor": 6}  # candidate core served ABI (A4.9, revision 9)
+CANDIDATE_CONTRACT_REVISION = "A4.9, SDK `1a6d8b1`, revision 9"
 CORE = "core"
 # Capabilities generated only as an inventory draft (manifest.draft.json), whose
 # directory is otherwise owned by someone else. Empty since K-media generates
@@ -151,6 +155,11 @@ HTTP_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 SCOPE_RANK = {"read": 0, "write": 1, "admin": 2}
 SCOPE_CONST = {"SCOPE_READ": "read", "SCOPE_WRITE": "write", "SCOPE_ADMIN": "admin"}
 SCOPE_GUARDS = {"_require_scope", "require_scope", "has_scope"}
+# Custom `_require_*` guards that add a constraint without replacing the
+# ordinary JWT/middleware scope: `_require_node_use` is a conditional
+# node-owner check, and `_require_legacy_receiver_mode` is an additive 409
+# mode constraint. Every other custom guard stays conservative.
+ADDITIVE_GUARDS = frozenset({"_require_node_use", "_require_legacy_receiver_mode"})
 
 # Pure functions of the auth middleware in controller/api.py::build_app that
 # decide the scope a request needs. They are executed, not reimplemented, so
@@ -1448,9 +1457,18 @@ def analyze_routes(inputs: Inputs, cap: str, route_overrides: dict, issues: list
         if h.scopes:
             basis.append("handler: " + "+".join(sorted(h.scopes, key=SCOPE_RANK.get))
                          + (f" ({'; '.join(h.scope_notes)})" if h.scope_notes else ""))
+        guards = set(h.guards)
         if h.guards:
-            basis.append("custom guard: " + ", ".join(sorted(set(h.guards))))
-        if candidates and not h.guards:
+            basis.append("custom guard: " + ", ".join(sorted(guards)))
+        if guards and guards <= ADDITIVE_GUARDS:
+            notes = []
+            if "_require_node_use" in guards:
+                notes.append("_require_node_use conditional node-owner check")
+            if "_require_legacy_receiver_mode" in guards:
+                notes.append("_require_legacy_receiver_mode additive 409 receiver-mode constraint")
+            basis.append("additive guard: " + "; ".join(notes)
+                         + " (does not replace middleware/handler JWT scope)")
+        if candidates and guards <= ADDITIVE_GUARDS:
             scope = max(candidates, key=SCOPE_RANK.get)
         if mw_exempt and not h.scopes:
             auth, scope = "none", None
@@ -1892,6 +1910,33 @@ def abi15_manifest_features(manifest: dict) -> list[str]:
     return used
 
 
+def abi16_manifest_features(manifest: dict) -> list[str]:
+    """The ABI 1.6 route feature (revision 9, A4.9): ordered
+    `context.credentials`. Only a route whose actual `credential.sources`
+    declaration lists more than one source needs ABI 1.6; a single-source
+    route keeps the ABI 1.2 singular `context.credential` behavior and does
+    not raise the ABI floor. Missing or malformed declarations contribute
+    nothing here, so callers that require ABI 1.6 fail closed on an empty
+    result."""
+    used = []
+    for route in manifest.get("routes", []):
+        cred = route.get("credential")
+        if (not isinstance(cred, dict) or not isinstance(cred.get("kind"), str)
+                or not CREDENTIAL_KIND_RE.match(cred["kind"])):
+            continue
+        sources = cred.get("sources")
+        if not isinstance(sources, list) or len(sources) <= 1:
+            continue
+        if not all(isinstance(src, dict) and isinstance(src.get("in"), str)
+                   and isinstance(src.get("name"), str) for src in sources):
+            continue
+        used.append(
+            f"route `{route['id']}` ordered credentials `{cred.get('kind')}` ("
+            + ", ".join(f"{src['in']} `{src['name']}`" for src in sources) + ")"
+        )
+    return used
+
+
 OBJECT_TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}\Z")
 OBJECT_ACTION_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}\Z")
 
@@ -2224,7 +2269,9 @@ def check_port(cap: str, port) -> dict | None:
     return dict(port)
 
 
-def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
+def build_capability(inputs: Inputs, cap: str, out_dir: Path, *, media_abi16_candidate: bool = False) -> dict:
+    if media_abi16_candidate and cap != "media":
+        raise GenError("--media-abi16-candidate supports only --cap media")
     ov, ov_sha = load_overrides(out_dir, cap)
     core_ov, _ = load_overrides(out_dir, CORE)
     known_keys = {"$comment", "manifest", "routes", "http", "rpc", "rpc_decisions", "events", "requires_remove",
@@ -2666,8 +2713,26 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
     # Revision 8: minor 5 when a route uses forward.content_types (a core below 1.5
     # would pass the node's content type unchecked).
     abi15_reasons = abi15_manifest_features(manifest)
-    minor = (5 if abi15_reasons else 4 if abi14_reasons else 3 if abi13_reasons else 2 if abi12_reasons
-             else 1 if abi_reasons else ABI["minor"])
+    # Revision 9 (candidate only): minor 6 when actual route declarations use
+    # ordered context.credentials (more than one credential source). The
+    # candidate switch requires at least one such declaration; without one it
+    # fails closed instead of claiming ABI 1.6. No default ABI changes.
+    contract_revision = CONTRACT_REVISION
+    if media_abi16_candidate:
+        if cap != "media":
+            raise GenError("--media-abi16-candidate supports only --cap media")
+        abi16_reasons = abi16_manifest_features(manifest)
+        if not abi16_reasons:
+            raise GenError(
+                "media declares no multi-source credential route; refusing --media-abi16-candidate "
+                "(ordered context.credentials requires actual multi-source declarations)"
+            )
+        minor = 6
+        contract_revision = CANDIDATE_CONTRACT_REVISION
+    else:
+        abi16_reasons = []
+        minor = (5 if abi15_reasons else 4 if abi14_reasons else 3 if abi13_reasons else 2 if abi12_reasons
+                 else 1 if abi_reasons else ABI["minor"])
     manifest["contract"] = {"major": ABI["major"], "minor": minor}
     for r in manifest["requires"]:
         if not NAME_RE.match(r["contract"]):
@@ -2730,6 +2795,7 @@ def build_capability(inputs: Inputs, cap: str, out_dir: Path) -> dict:
                             deps, removed, issues, ov, gate, decision_rows, req_notes, review.rows, dead,
                             local_policy, abi_reasons=abi_reasons, abi12_reasons=abi12_reasons,
                             abi13_reasons=abi13_reasons, abi14_reasons=abi14_reasons, abi15_reasons=abi15_reasons,
+                            abi16_reasons=abi16_reasons, contract_revision=contract_revision,
                             libraries=libraries, library_rows=library_rows, library_edges=library_edges,
                             prec_pairs=prec_pairs, fixture_prov=fixture_prov, fixtures=fixtures, moved=core_moved,
                             new_details=new_details, port=port)
@@ -2856,7 +2922,7 @@ def render_libraries(w, cap, libraries, library_rows, library_edges):
 def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_rows, sub_rows, requires_rows,
                        deps, removed, issues, ov, gate, decision_rows, req_notes, reviewed_rows=(), dead=None,
                        local_policy=None, abi_reasons=(), abi12_reasons=(), abi13_reasons=(), abi14_reasons=(),
-                       abi15_reasons=(), libraries=(),
+                       abi15_reasons=(), abi16_reasons=(), contract_revision=CONTRACT_REVISION, libraries=(),
                        library_rows=None,
                        library_edges=(), prec_pairs=(), fixture_prov=None, fixtures=(), moved=None,
                        new_details=(), port=None) -> str:
@@ -2871,8 +2937,20 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
     w(f"- Manifest: `manifest.json` (unsigned source; signed at build/release). Payload schemas: `contract.schema.json`.")
     w(f"- Implementation now: `{manifest['implementation']}`, entrypoint `{manifest['entrypoint']}` (legacy module).")
     abi = manifest["contract"]
-    if abi15_reasons:
-        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.5: "
+    if abi16_reasons:
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({contract_revision}): uses ABI 1.6: "
+          + "; ".join(abi16_reasons) + "."
+          + (" Also ABI 1.5: " + "; ".join(abi15_reasons) + "." if abi15_reasons else "")
+          + (" Also ABI 1.4: " + "; ".join(abi14_reasons) + "." if abi14_reasons else "")
+          + (" Also ABI 1.3: " + "; ".join(abi13_reasons) + "." if abi13_reasons else "")
+          + (" Also ABI 1.2: " + "; ".join(abi12_reasons) + "." if abi12_reasons else "")
+          + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
+          + " Loads only on a core serving 1.6. On ABI 1.6, a route declaring multiple credential sources "
+            "receives every present declared source in declaration order in `context.credentials`; "
+            "`context.credential` remains the singular first-entry compatibility alias. ABI 1.2–1.5 "
+            "connections receive only that singular first source and no `context.credentials`.")
+    elif abi15_reasons:
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({contract_revision}): uses ABI 1.5: "
           + "; ".join(abi15_reasons) + "."
           + (" Also ABI 1.4: " + "; ".join(abi14_reasons) + "." if abi14_reasons else "")
           + (" Also ABI 1.3: " + "; ".join(abi13_reasons) + "." if abi13_reasons else "")
@@ -2880,24 +2958,24 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
           + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
           + " Loads only on a core serving 1.5.")
     elif abi14_reasons:
-        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.4: "
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({contract_revision}): uses ABI 1.4: "
           + "; ".join(abi14_reasons) + "."
           + (" Also ABI 1.3: " + "; ".join(abi13_reasons) + "." if abi13_reasons else "")
           + (" Also ABI 1.2: " + "; ".join(abi12_reasons) + "." if abi12_reasons else "")
           + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
           + " Loads only on a core serving 1.4.")
     elif abi13_reasons:
-        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.3: "
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({contract_revision}): uses ABI 1.3: "
           + "; ".join(abi13_reasons) + "."
           + (" Also ABI 1.2: " + "; ".join(abi12_reasons) + "." if abi12_reasons else "")
           + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
           + " Loads only on a core serving 1.3.")
     elif abi12_reasons:
-        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): uses ABI 1.2: "
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({contract_revision}): uses ABI 1.2: "
           + "; ".join(abi12_reasons) + "." + (" Also ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons else "")
           + " Loads only on a core serving 1.2.")
     else:
-        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({CONTRACT_REVISION}): "
+        w(f"- Contract ABI {abi['major']}.{abi['minor']} ({contract_revision}): "
           + ("uses ABI 1.1: " + "; ".join(abi_reasons) + "." if abi_reasons
              else "uses no ABI 1.1 to 1.5 feature, so it stays 1.0 and loads on any core from 1.0."))
     if port:
@@ -3019,10 +3097,25 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
         w("")
     cred_routes = [r for r in manifest["routes"] if "credential" in r]
     if cred_routes:
-        w("Credential routes (ABI 1.2, A4.5 *Credential routes*): the handler verifies a token of its own. The edge "
-          "takes the first present source, removes every listed source from the forwarded request, puts it in "
-          "`context.credential` `{kind, in, name, value}` and never logs the value; without one the handler answers "
-          "as legacy did for a missing token. Each is listed in local policy `credential_routes`.")
+        if abi16_reasons:
+            w("Credential routes (ABI 1.2, A4.5 *Credential routes*; extended at ABI 1.6 by A4.9, SDK `1a6d8b1`, "
+              "revision 9): the handler verifies a token of its own. The edge removes every listed source from the "
+              "forwarded request and never logs a value. On ABI 1.6, a route declaring multiple sources preserves "
+              "every present declared source in declaration order in `context.credentials` as secret-redacted "
+              "`{kind, in, name, value}` entries (multiple-source fallback routes keep an invalid earlier source "
+              "beside later valid ones; for example direct stream `GET /Videos/{item_id}/stream` and "
+              "`/emby/Videos/{item_id}/stream` keep an invalid `api_key` beside a valid `x-emby-token` or "
+              "`authorization` in declaration order); `context.credential` is the first present entry as the "
+              "singular compatibility alias. On ABI 1.2–1.5 the edge sends only the first present source in "
+              "`context.credential` and never `context.credentials`; without any present source the handler "
+              "answers as legacy did for a missing token. Each route is listed in local policy "
+              "`credential_routes`. The ABI 1.6 ordered-credential requirement is gated by the actual source "
+              "declarations below: " + "; ".join(abi16_reasons) + ".")
+        else:
+            w("Credential routes (ABI 1.2, A4.5 *Credential routes*): the handler verifies a token of its own. The "
+              "edge takes the first present source, removes every listed source from the forwarded request, puts it "
+              "in `context.credential` `{kind, in, name, value}` and never logs the value; without one the handler "
+              "answers as legacy did for a missing token. Each is listed in local policy `credential_routes`.")
         w("")
         w("| Route ID | Kind | Sources, in order |")
         w("|---|---|---|")
@@ -3292,7 +3385,8 @@ def render_contract_md(inputs, cap, manifest, details, shapes, rpc_rows, event_r
 # Core
 # ---------------------------------------------------------------------------
 
-def build_core(inputs: Inputs, out_dir: Path) -> dict:
+def build_core(inputs: Inputs, out_dir: Path, *, abi_served=None, contract_revision: str = CONTRACT_REVISION) -> dict:
+    abi_served = dict(abi_served or ABI_SERVED)
     ov, ov_sha = load_overrides(out_dir, CORE)
     if not ov:
         raise GenError("capabilities/core/overrides.json is required: the core contract is designed, not inferred")
@@ -3436,7 +3530,7 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
                      "controller_capability.verify_set(docs, core) takes. Generated by "
                      "tools/controller_migration/manifest_gen.py; edit capabilities/core/overrides.json."),
         "a3_inventory_sha256": inputs.inventory_sha256,
-        "contract": dict(ABI_SERVED),
+        "contract": dict(abi_served),
         "contracts": [{"contract": contract_name(CORE), "major": 1, "minor": minor}],
         "topics": [{"topic": t["topic"], "major": 1} for t in sorted(topics, key=lambda t: t["topic"])],
         "reserved_routes": reserved,
@@ -3466,7 +3560,8 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
     if core_policy:
         core_doc["local_policy"] = {k: sorted(v) for k, v in sorted(core_policy.items())}
     schema_doc = contract_schema(CORE, inputs, defs)
-    md = render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner, issue_status)
+    md = render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner, issue_status,
+                        abi_served=abi_served, contract_revision=contract_revision)
     return {
         "files": {"core.json": dump_json(core_doc), "contract.md": md, "contract.schema.json": dump_json(schema_doc)},
         "index": {"overrides_sha256": ov_sha, "routes": len(routes), "operations": len(details),
@@ -3485,7 +3580,9 @@ def build_core(inputs: Inputs, out_dir: Path) -> dict:
     }
 
 
-def render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner=None, issue_status=None) -> str:
+def render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner=None, issue_status=None,
+                   abi_served=None, contract_revision: str = CONTRACT_REVISION) -> str:
+    abi_served = dict(abi_served or ABI_SERVED)
     L = []
     w = L.append
     w(f"# Core contract: `{contract_name(CORE)}` major 1")
@@ -3496,9 +3593,9 @@ def render_core_md(inputs, ov, core_doc, shapes, edge_rows, issues, issue_owner=
     w(f"- A3 inventory SHA-256: `{inputs.inventory_sha256}`")
     w(f"- Contract version: `{contract_name(CORE)}` {core_doc['contracts'][0]['major']}."
       f"{core_doc['contracts'][0]['minor']} on capability ABI {core_doc['contract']['major']}."
-      f"{core_doc['contract']['minor']} ({CONTRACT_REVISION}). A capability that requires a core method newer "
-      f"than minor 0 gets that `min_minor`. The core serves ABI {ABI_SERVED['major']}.{ABI_SERVED['minor']}, so "
-      "it admits manifests of contract " + ", ".join(f"1.{m}" for m in range(ABI_SERVED["minor"] + 1)) + ".")
+      f"{core_doc['contract']['minor']} ({contract_revision}). A capability that requires a core method newer "
+      f"than minor 0 gets that `min_minor`. The core serves ABI {abi_served['major']}.{abi_served['minor']}, so "
+      "it admits manifests of contract " + ", ".join(f"1.{m}" for m in range(abi_served["minor"] + 1)) + ".")
     w("- `core.json` is the A4 `core` object: ABI, provided contracts, published topics and `reserved_routes` "
       "(path templates with methods), plus the core's own route table with scopes and auth class (input to C1).")
     w("- The core is not a capability and has no manifest. Capabilities reach it only through `rpc` to "
@@ -3861,8 +3958,13 @@ def blockers_md(inputs: Inputs, results: dict, cross: list) -> str:
     return "\n".join(L)
 
 
-def build(inputs: Inputs, cap: str, out_dir: Path) -> dict:
-    return build_core(inputs, out_dir) if cap == CORE else build_capability(inputs, cap, out_dir)
+def build(inputs: Inputs, cap: str, out_dir: Path, *, media_abi16_candidate: bool = False) -> dict:
+    if cap == CORE:
+        if media_abi16_candidate:
+            return build_core(inputs, out_dir, abi_served=CANDIDATE_ABI_SERVED,
+                              contract_revision=CANDIDATE_CONTRACT_REVISION)
+        return build_core(inputs, out_dir)
+    return build_capability(inputs, cap, out_dir, media_abi16_candidate=media_abi16_candidate)
 
 
 def index_entry(inputs: Inputs, res: dict) -> dict:
@@ -3984,6 +4086,38 @@ def full_local_policy(out_dir: Path) -> dict | None:
     return local_policy_doc(local_policy(docs, entries, core_policy_keys(out_dir)))
 
 
+def _outside_repo(path: Path) -> bool:
+    try:
+        path.resolve().relative_to(REPO.resolve())
+        return False
+    except ValueError:
+        return True
+
+
+def check_media_abi16_candidate_out(out_dir: Path) -> None:
+    """The candidate switch writes only to an isolated directory outside the
+    repository; never to capabilities/ or another tracked tree."""
+    if not _outside_repo(out_dir):
+        raise GenError("--media-abi16-candidate requires --out outside the repository")
+    if out_dir.exists():
+        if not out_dir.is_dir():
+            raise GenError("--media-abi16-candidate --out must be an absent or empty directory path")
+        if any(out_dir.iterdir()):
+            raise GenError("--media-abi16-candidate --out must be absent or empty (isolated candidate output)")
+
+
+def validate_media_abi16_candidate_args(args, out_dir: Path) -> None:
+    if args.all or args.check or args.report or args.verify or args.blockers:
+        raise GenError("--media-abi16-candidate is a generation-only switch: use --cap media --out DIR")
+    if not args.cap or "media" not in args.cap:
+        raise GenError("--media-abi16-candidate requires --cap media")
+    extra = sorted(set(args.cap) - {"media", CORE})
+    if extra:
+        raise GenError("--media-abi16-candidate supports only --cap media (not "
+                       + ", ".join(repr(c) for c in extra) + ")")
+    check_media_abi16_candidate_out(out_dir)
+
+
 def select(inputs: Inputs, args) -> list[str]:
     if args.all:
         return [CORE] + [c for c in inputs.capabilities if c != CORE]
@@ -4004,7 +4138,12 @@ def route_classes(manifest: dict) -> dict:
             for r in manifest["routes"] for m in r["methods"]}
 
 
-def cmd_generate(inputs, caps, out_dir: Path, write: bool, blockers: Path | None = None) -> int:
+def cmd_generate(inputs, caps, out_dir: Path, write: bool, blockers: Path | None = None,
+                 *, media_abi16_candidate: bool = False) -> int:
+    if media_abi16_candidate:
+        check_media_abi16_candidate_out(out_dir)
+        if not write or "media" not in caps or any(c not in (CORE, "media") for c in caps):
+            raise GenError("--media-abi16-candidate is generation-only for --cap media")
     if inputs.middleware.changed:
         raise GenError(f"middleware scope functions changed: {inputs.middleware.changed}; review manifest_gen.py "
                        "scope derivation and update MIDDLEWARE_SHA256")
@@ -4012,7 +4151,7 @@ def cmd_generate(inputs, caps, out_dir: Path, write: bool, blockers: Path | None
     results = {}
     changes, redundant = [], []
     for cap in caps:
-        res = build(inputs, cap, out_dir)
+        res = build(inputs, cap, out_dir, media_abi16_candidate=media_abi16_candidate)
         results[cap] = res
         if cap != CORE:
             previous = load_manifest_doc(out_dir, cap)
@@ -4304,9 +4443,16 @@ def main(argv=None) -> int:
     ap.add_argument("--keep", action="store_true", help="with --verify, keep the signed copies in /tmp")
     ap.add_argument("--out", default=str(CAPS_DIR), help="output directory (default capabilities/)")
     ap.add_argument("--blockers", help="also write the remaining blockers per capability as Markdown to this file")
+    ap.add_argument("--media-abi16-candidate", action="store_true",
+                    help="candidate-only ABI 1.6 ordered credentials for --cap media; requires isolated --out outside "
+                         "the repository (default ABI is unchanged)")
     args = ap.parse_args(argv)
     out_dir = Path(args.out).resolve()
     try:
+        if args.media_abi16_candidate:
+            validate_media_abi16_candidate_args(args, out_dir)
+            inputs = Inputs()
+            return cmd_generate(inputs, [CORE, "media"], out_dir, write=True, media_abi16_candidate=True)
         if args.verify:
             caps = (list(read_index(out_dir).get("capabilities", {})) if args.all or not args.cap
                     else list(dict.fromkeys(args.cap)))

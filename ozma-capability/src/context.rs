@@ -145,10 +145,17 @@ pub struct HttpContext {
     pub auth_method: Option<AuthMethod>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_cert: Option<ClientCert>,
-    /// ABI 1.2: the credential of a credential route, from the source the
-    /// route declares. Its value is a secret ([`Credential`] never shows it).
+    /// ABI 1.2: the credential of a credential route, from the first
+    /// present source the route declares. Its value is a secret
+    /// ([`Credential`] never shows it). On ABI 1.6 this equals the first
+    /// entry of `credentials`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<Credential>,
+    /// ABI 1.6: every present value from a credential route's declared
+    /// sources, in declaration order. Omitted when no source is present.
+    /// Never travels on a connection below 1.6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials: Option<Vec<Credential>>,
     /// ABI 1.4, only on a `browser_session: optional` route: the request
     /// carried an `ozma_session` naming no valid session. Always `true`
     /// when present, never beside a principal.
@@ -204,13 +211,45 @@ impl Credential {
     }
 }
 
-/// A frame as a log may show it: `payload.context.credential.value`
-/// replaced by [`REDACTED`]; `kind`, `in` and `name` stay.
+/// A frame as a log may show it: every `payload.context.credential` and
+/// `payload.context.credentials` entry has its `value` replaced by
+/// [`REDACTED`]; `kind`, `in` and `name` stay. Malformed shapes are
+/// redacted as a whole rather than trusted or allowed to panic.
 pub fn log_view(frame: &serde_json::Value) -> serde_json::Value {
+    fn redact_credential(c: &mut serde_json::Value) {
+        match c {
+            serde_json::Value::Object(m) => {
+                for (key, value) in m.iter_mut() {
+                    let keep = matches!(key.as_str(), "kind" | "in" | "name")
+                        && matches!(value, serde_json::Value::String(_));
+                    if !keep {
+                        *value = serde_json::Value::String(REDACTED.into());
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    redact_credential(item);
+                }
+            }
+            other => *other = serde_json::Value::String(REDACTED.into()),
+        }
+    }
     let mut v = frame.clone();
-    if let Some(c) = v.pointer_mut("/payload/context/credential").and_then(serde_json::Value::as_object_mut) {
-        if c.contains_key("value") {
-            c.insert("value".into(), serde_json::Value::String(REDACTED.into()));
+    let Some(context) = v.pointer_mut("/payload/context").and_then(serde_json::Value::as_object_mut) else {
+        return v;
+    };
+    if let Some(c) = context.get_mut("credential") {
+        redact_credential(c);
+    }
+    if let Some(list) = context.get_mut("credentials") {
+        match list {
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    redact_credential(item);
+                }
+            }
+            other => redact_credential(other),
         }
     }
     v
@@ -244,6 +283,9 @@ impl HttpContext {
             }))
             && self.client_cert.as_ref().is_none_or(ClientCert::well_formed)
             && self.credential.as_ref().is_none_or(Credential::well_formed)
+            && self.credentials.as_ref().is_none_or(|cs| {
+                (1..=4).contains(&cs.len()) && cs.iter().all(Credential::well_formed)
+            })
             && self.auth_failed.is_none_or(|f| {
                 f && self.principal.is_none() && self.scopes.is_none() && self.session.is_none() && self.auth_method.is_none()
             })
@@ -251,7 +293,7 @@ impl HttpContext {
 
     /// The same context without the fields of a newer minor: the ABI 1.1
     /// fields on a 1.0 connection, `credential` below 1.2, `auth_failed`
-    /// below 1.4, `authenticated_at_ms` below 1.5.
+    /// below 1.4, `authenticated_at_ms` below 1.5, `credentials` below 1.6.
     pub fn for_minor(mut self, minor: u32) -> Self {
         if minor < 1 {
             self.auth_method = None;
@@ -265,6 +307,12 @@ impl HttpContext {
         }
         if minor < 5 {
             self.authenticated_at_ms = None;
+        }
+        if minor < 6 {
+            if minor >= 2 && self.credential.is_none() {
+                self.credential = self.credentials.as_ref().and_then(|cs| cs.first().cloned());
+            }
+            self.credentials = None;
         }
         self
     }

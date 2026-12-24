@@ -1,0 +1,743 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! Real Unix process-boundary qualification for the offline shadow read
+//! projection: a test-only Rust worker binary connects to the real
+//! `ozma-capability` host with `CapabilityRuntime::connect_unix`, using a
+//! signed test manifest and synthetic read-only snapshot written only in a
+//! temporary directory. No production registration, controller, provider,
+//! network, credential or live service is used.
+
+#![cfg(unix)]
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ozma_capability::context::{AuthMethod, Principal, PrincipalId, PrincipalKind};
+use ozma_capability::fault::Fault;
+use ozma_capability::host::{
+    Authenticated, CallBody, Host, HostConfig, HttpCall, HttpOutcome, NoCoreService, ReplyBody,
+    RouteLookup,
+};
+use ozma_capability::manifest::{ManifestDocument, Method};
+use ozma_capability::scopes::Scope;
+use ozma_capability::set::CoreDescriptor;
+use ozma_capability::signing::{sign_with_seed, ManifestKey, ManifestVerifier};
+use ozma_media_parity::fixture::{harness_path, parse_json_file};
+use ozma_media_parity::shadow::{
+    assert_projected_matches_observed, ShadowAuthDescriptor, ShadowObservationsFixture,
+    ShadowObservedResponse, ShadowProjectedResponse, ShadowRequest, ShadowSnapshot,
+    SHADOW_OBSERVATIONS_SCHEMA,
+};
+use serde_json::{json, Value};
+use tokio::process::{Child, Command};
+use tokio::task::JoinHandle;
+
+const CAPABILITY_ID: &str = "media-shadow-fixture";
+const SIGNING_SEED: [u8; 32] = [0x5a; 32];
+const SIGNING_KEY_ID: &str = "shadow-fixture-key";
+const NEGATIVE_SCHEMA: &str = "org.ozma.media.shadow-read-negative-fixtures/1";
+
+static WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempWorkspace {
+    path: PathBuf,
+}
+
+impl TempWorkspace {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let sequence = WORKSPACE_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let path = std::env::temp_dir().join(format!(
+            "ozma-shadow-unix-{}-{sequence}",
+            std::process::id()
+        ));
+        fs::create_dir(&path).expect("create temporary shadow workspace");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+            .expect("restrict temporary shadow workspace");
+        Self { path }
+    }
+}
+
+impl Drop for TempWorkspace {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn core_at(minor: u32) -> CoreDescriptor {
+    CoreDescriptor::from_value(&json!({
+        "contract": {"major": 1, "minor": minor},
+        "contracts": [{"contract": "org.ozma.controller.core", "major": 1, "minor": 0}],
+        "topics": [],
+        "reserved_routes": []
+    }))
+    .unwrap()
+}
+
+fn manifest_json(contract_minor: u32) -> Value {
+    json!({
+        "id": CAPABILITY_ID,
+        "version": "0.1.0",
+        "contract": {"major": 1, "minor": contract_minor},
+        "implementation": "rust-process",
+        "origin": {"kind": "in-tree"},
+        "entrypoint": CAPABILITY_ID,
+        "provides": [],
+        "requires": [],
+        "routes": [
+            {
+                "id": "media.shadow.continue-watching",
+                "path": "/api/v1/media/continue-watching",
+                "methods": ["GET"],
+                "auth": "required",
+                "scope": "read",
+                "kind": "http"
+            },
+            {
+                "id": "media.shadow.playback",
+                "path": "/api/v1/media/playback",
+                "methods": ["GET"],
+                "auth": "required",
+                "scope": "read",
+                "kind": "http"
+            }
+        ],
+        "events": {"publish": [], "subscribe": []},
+        "resources": [],
+        "dispatch": {
+            "template": {"id": format!("controller.{CAPABILITY_ID}"), "revision": "1"},
+            "instance_key": "singleton"
+        },
+        "lifecycle": {"health_timeout_ms": 2000, "drain_timeout_ms": 500}
+    })
+}
+
+fn signed_manifest_bytes(contract_minor: u32) -> (Vec<u8>, Vec<u8>) {
+    let mut doc = ManifestDocument::from_value(json!({
+        "schema": "org.ozma.controller-capability/1",
+        "manifest": manifest_json(contract_minor),
+        "signatures": [{"algorithm": "ed25519", "key_id": "placeholder", "signature": "00"}]
+    }))
+    .unwrap();
+    doc.signatures.clear();
+    let public_key = sign_with_seed(&mut doc, "ml-dsa-65", SIGNING_KEY_ID, &SIGNING_SEED).unwrap();
+    let verified = ManifestDocument::from_value(doc.to_value()).unwrap();
+    (
+        serde_json::to_vec(&verified.to_value()).unwrap(),
+        public_key,
+    )
+}
+
+struct UnixShadowProcess {
+    workspace: TempWorkspace,
+    manifest_path: PathBuf,
+    snapshot_path: PathBuf,
+    socket_path: PathBuf,
+    work_log_path: PathBuf,
+    host: Option<Host>,
+    listener: Option<JoinHandle<()>>,
+    child: Option<Child>,
+    generation: u64,
+    launch_handle: String,
+    manifest_bytes: Vec<u8>,
+    snapshot_bytes: Vec<u8>,
+}
+
+impl UnixShadowProcess {
+    async fn spawn(snapshot: &ShadowSnapshot, public_key: Vec<u8>, delay_ms: Option<u64>) -> Self {
+        let workspace = TempWorkspace::new();
+        let manifest_path = workspace.path.join("manifest.json");
+        let snapshot_path = workspace.path.join("snapshot.json");
+        let socket_path = workspace.path.join("capabilities.sock");
+        let work_log_path = workspace.path.join("worker.log");
+        let (manifest_bytes, _) = signed_manifest_bytes(6);
+        let snapshot_bytes = serde_json::to_vec(snapshot).expect("snapshot serializes");
+        fs::write(&manifest_path, &manifest_bytes).expect("write temporary signed manifest");
+        fs::write(&snapshot_path, &snapshot_bytes).expect("write temporary snapshot");
+
+        let loaded = ManifestDocument::from_slice(
+            &fs::read(&manifest_path).expect("read temporary signed manifest"),
+        )
+        .expect("temporary signed manifest parses strictly");
+        let verifier = ManifestVerifier::default_policy(&[ManifestKey {
+            algorithm: "ml-dsa-65".to_string(),
+            key_id: SIGNING_KEY_ID.to_string(),
+            public_key,
+        }])
+        .unwrap();
+        let mut config = HostConfig::new(core_at(6));
+        config.connect_timeout = Duration::from_secs(5);
+        let host = Host::new(config, verifier, Arc::new(NoCoreService));
+        let listener = host
+            .serve_unix(&socket_path)
+            .expect("host listens on temporary Unix socket");
+        let ticket = host
+            .admit(&loaded)
+            .expect("host admits temporary signed test manifest");
+
+        let log_file = fs::File::create(&work_log_path).expect("create worker log");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ozma-shadow-unix-worker"));
+        command
+            .envs(host.launch_environment(&ticket))
+            .env("OZMA_SHADOW_MANIFEST", &manifest_path)
+            .env("OZMA_SHADOW_SNAPSHOT", &snapshot_path)
+            .env_remove("OZMA_SHADOW_HTTP_DELAY_MS")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::from(log_file));
+        if let Some(delay_ms) = delay_ms {
+            command.env("OZMA_SHADOW_HTTP_DELAY_MS", delay_ms.to_string());
+        }
+        let child = command.spawn().expect("spawn test-only shadow worker");
+        host.activate(&ticket).await.unwrap_or_else(|error| {
+            panic!(
+                "worker failed to connect/activate over Unix socket: {error}; log={:?}",
+                fs::read_to_string(&work_log_path).unwrap_or_default()
+            )
+        });
+        assert_eq!(
+            host.negotiated_minor(CAPABILITY_ID, ticket.generation),
+            Some(6),
+            "real Unix process worker negotiated ABI 1.6"
+        );
+        Self {
+            workspace,
+            manifest_path,
+            snapshot_path,
+            socket_path,
+            work_log_path,
+            host: Some(host),
+            listener: Some(listener),
+            child: Some(child),
+            generation: ticket.generation,
+            launch_handle: ticket.launch_handle,
+            manifest_bytes,
+            snapshot_bytes,
+        }
+    }
+
+    fn host(&self) -> &Host {
+        self.host.as_ref().expect("host present")
+    }
+
+    async fn wait_child(&mut self, timeout: Duration) -> std::process::ExitStatus {
+        let child = self.child.as_mut().expect("worker child present");
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = child.try_wait().expect("poll worker child") {
+                self.child = None;
+                return status;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.start_kill();
+                let status = child.wait().await.ok();
+                self.child = None;
+                panic!("worker did not exit within {timeout:?}: {status:?}");
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    async fn abort_listener(&mut self) {
+        if let Some(listener) = self.listener.take() {
+            listener.abort();
+            let _ = listener.await;
+        }
+        if self.socket_path.exists() {
+            let _ = fs::remove_file(&self.socket_path);
+        }
+        assert!(
+            !self.socket_path.exists(),
+            "temporary Unix socket is removed on teardown"
+        );
+    }
+
+    fn assert_files_unchanged(&self) {
+        assert_eq!(
+            fs::read(&self.manifest_path).expect("read temporary manifest"),
+            self.manifest_bytes,
+            "temporary signed manifest must be unchanged"
+        );
+        assert_eq!(
+            fs::read(&self.snapshot_path).expect("read temporary snapshot"),
+            self.snapshot_bytes,
+            "read-only snapshot must be unchanged"
+        );
+    }
+
+    async fn graceful_shutdown(mut self) {
+        let host = self.host.take().expect("host present");
+        host.unload(CAPABILITY_ID)
+            .await
+            .expect("host unload closes worker connection");
+        let status = self.wait_child(Duration::from_secs(5)).await;
+        assert!(
+            status.success(),
+            "worker exits cleanly after host unload: {status:?}; log={:?}",
+            fs::read_to_string(&self.work_log_path).unwrap_or_default()
+        );
+        assert!(!host.handle_valid(&self.launch_handle));
+        self.abort_listener().await;
+        let path = self.workspace.path.clone();
+        drop(self);
+        assert!(!path.exists(), "temporary workspace is removed strictly");
+    }
+
+    async fn finish_after_worker_exit(mut self) {
+        self.assert_files_unchanged();
+        self.abort_listener().await;
+        let path = self.workspace.path.clone();
+        drop(self);
+        assert!(!path.exists(), "temporary workspace is removed strictly");
+    }
+}
+
+impl Drop for UnixShadowProcess {
+    fn drop(&mut self) {
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.start_kill();
+        }
+        if let Some(listener) = self.listener.take() {
+            listener.abort();
+        }
+    }
+}
+
+fn authenticated(auth: &ShadowAuthDescriptor) -> Authenticated {
+    let kind = match auth.principal_kind.as_str() {
+        "user" => PrincipalKind::User,
+        "node" => PrincipalKind::Node,
+        other => panic!("unsupported fixture principal kind {other}"),
+    };
+    let scopes = auth
+        .scopes
+        .iter()
+        .map(|scope| match scope.as_str() {
+            "read" => Scope::Read,
+            "write" => Scope::Write,
+            "admin" => Scope::Admin,
+            other => panic!("unsupported fixture scope {other}"),
+        })
+        .collect();
+    let method = match auth.auth_method.as_str() {
+        "jwt" => AuthMethod::Jwt,
+        "none" => AuthMethod::None,
+        other => panic!("unsupported fixture auth method {other}"),
+    };
+    Authenticated {
+        principal: Principal {
+            kind,
+            id: PrincipalId::new(auth.principal_id.clone()).unwrap(),
+        },
+        scopes,
+        session: None,
+        auth_method: Some(method),
+    }
+}
+
+fn call_for(request: &ShadowRequest, request_id: Option<&str>) -> HttpCall {
+    let method = Method::parse(&request.method)
+        .unwrap_or_else(|| panic!("fixture method is invalid: {}", request.method));
+    HttpCall {
+        method,
+        path: request.path.clone(),
+        query: request.query.clone(),
+        headers: Vec::new(),
+        body: CallBody::Empty,
+        content_length: None,
+        auth: request.auth.as_ref().map(authenticated),
+        request_id: request_id.map(str::to_string),
+        upgrade: false,
+        client_cert: None,
+    }
+}
+
+fn outcome_to_projected(outcome: HttpOutcome) -> ShadowProjectedResponse {
+    match outcome {
+        HttpOutcome::Response {
+            status,
+            headers,
+            body,
+        } => {
+            let bytes = match body {
+                ReplyBody::Bytes(bytes) => bytes,
+                other => panic!("unexpected streamed shadow answer: {other:?}"),
+            };
+            let body: Value = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|error| panic!("shadow response is not JSON: {error}"));
+            let cache_control = headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("cache-control"))
+                .map(|(_, value)| value.clone());
+            ShadowProjectedResponse {
+                status,
+                cache_control,
+                body,
+            }
+        }
+        HttpOutcome::Unauthenticated => ShadowProjectedResponse::unauthenticated(),
+        HttpOutcome::Fault(Fault::Denied) => ShadowProjectedResponse::insufficient_scope(),
+        HttpOutcome::NotFound => ShadowProjectedResponse {
+            status: 404,
+            cache_control: None,
+            body: json!({"detail": "Not Found"}),
+        },
+        HttpOutcome::MethodNotAllowed => ShadowProjectedResponse {
+            status: 405,
+            cache_control: None,
+            body: json!({"detail": "Method Not Allowed"}),
+        },
+        other => panic!("unexpected host outcome for shadow read: {other:?}"),
+    }
+}
+
+enum QualifiedRead {
+    HostProjection,
+    PythonReferenceFallback(ShadowObservedResponse),
+}
+
+async fn qualified_read_with_python_fallback(
+    host: &Host,
+    request: &ShadowRequest,
+    python_reference: &ShadowObservedResponse,
+    request_id: Option<&str>,
+) -> QualifiedRead {
+    match host.http(call_for(request, request_id)).await {
+        HttpOutcome::Fault(Fault::Unavailable) | HttpOutcome::Fault(Fault::Uncertain) => {
+            QualifiedRead::PythonReferenceFallback(python_reference.clone())
+        }
+        other => {
+            let projected = outcome_to_projected(other);
+            assert_projected_matches_observed(
+                &projected,
+                python_reference,
+                "Unix worker projection vs Python reference",
+            );
+            QualifiedRead::HostProjection
+        }
+    }
+}
+
+fn load_fixture() -> ShadowObservationsFixture {
+    let fixture = parse_json_file::<ShadowObservationsFixture>(&harness_path(
+        "fixtures/shadow-read-observations.json",
+    ))
+    .expect("checked-in shadow fixture parses strictly");
+    assert_eq!(fixture.schema, SHADOW_OBSERVATIONS_SCHEMA);
+    assert_eq!(fixture.scenarios.len(), 7);
+    fixture
+}
+
+fn active_scenario(
+    fixture: &ShadowObservationsFixture,
+) -> &ozma_media_parity::shadow::ShadowScenario {
+    fixture
+        .scenarios
+        .iter()
+        .find(|scenario| scenario.id == "active-continue-watching-and-playback")
+        .expect("active scenario present")
+}
+
+fn observation<'a>(
+    scenario: &'a ozma_media_parity::shadow::ShadowScenario,
+    id: &str,
+) -> &'a ozma_media_parity::shadow::ShadowObservation {
+    scenario
+        .observations
+        .iter()
+        .find(|observation| observation.id == id)
+        .unwrap_or_else(|| panic!("missing observation {}", id))
+}
+
+fn mutation_routes() -> Vec<Value> {
+    let fixture = parse_json_file::<Value>(&harness_path("fixtures/shadow-negative-fixtures.json"))
+        .expect("negative fixture parses");
+    assert_eq!(fixture["schema"], NEGATIVE_SCHEMA);
+    fixture["mutation_routes"].as_array().unwrap().clone()
+}
+
+async fn assert_mutation_routes_refused(host: &Host) {
+    let admin = Authenticated {
+        principal: Principal {
+            kind: PrincipalKind::User,
+            id: PrincipalId::new("fixture-user-1").unwrap(),
+        },
+        scopes: vec![Scope::Admin],
+        session: None,
+        auth_method: Some(AuthMethod::Jwt),
+    };
+    for case in mutation_routes() {
+        let id = case["id"].as_str().unwrap();
+        let method = Method::parse(case["method"].as_str().unwrap()).unwrap();
+        let path = case["path"].as_str().unwrap();
+        let lookup = host.route_owner(method, path);
+        let actual_lookup = match lookup {
+            RouteLookup::NotFound => "not_found",
+            RouteLookup::MethodNotAllowed => "method_not_allowed",
+            other => panic!("{id}: mutation route resolved: {other:?}"),
+        };
+        assert_eq!(
+            actual_lookup,
+            case["expected_route_lookup"].as_str().unwrap(),
+            "{id}: route lookup"
+        );
+        let call = HttpCall {
+            method,
+            path: path.to_string(),
+            query: String::new(),
+            headers: Vec::new(),
+            body: CallBody::Empty,
+            content_length: None,
+            auth: Some(admin.clone()),
+            request_id: None,
+            upgrade: false,
+            client_cert: None,
+        };
+        let outcome = host.http(call).await;
+        let status = match outcome {
+            HttpOutcome::NotFound => 404,
+            HttpOutcome::MethodNotAllowed => 405,
+            other => panic!("{id}: mutation was dispatched or changed outcome: {other:?}"),
+        };
+        assert_eq!(
+            status,
+            case["expected_status"].as_u64().unwrap() as u16,
+            "{id}: status"
+        );
+    }
+}
+
+#[tokio::test]
+async fn unix_process_abi16_serves_paired_gets_and_refuses_mutations() {
+    let fixture = load_fixture();
+    let (_, public_key) = signed_manifest_bytes(6);
+    let observation_total: usize = fixture
+        .scenarios
+        .iter()
+        .map(|scenario| scenario.observations.len())
+        .sum();
+    assert_eq!(observation_total, 27);
+
+    for scenario in &fixture.scenarios {
+        let process = UnixShadowProcess::spawn(&scenario.snapshot, public_key.clone(), None).await;
+        let host = process.host();
+        let manifest = host
+            .serving_manifest(CAPABILITY_ID, process.generation)
+            .expect("serving manifest present");
+        assert_eq!(manifest.contract.major, 1);
+        assert_eq!(manifest.contract.minor, 6);
+        assert_eq!(manifest.routes.len(), 2);
+        for route in &manifest.routes {
+            assert_eq!(route.methods, vec![Method::Get]);
+            assert_eq!(route.scope, Some(Scope::Read));
+            assert!(!route.is_unauthenticated());
+            assert!(!route.is_write_route());
+        }
+        assert_eq!(
+            host.negotiated_minor(CAPABILITY_ID, process.generation),
+            Some(6),
+            "{}: negotiated over real Unix socket",
+            scenario.id
+        );
+        if scenario.id == "active-continue-watching-and-playback" {
+            assert_mutation_routes_refused(host).await;
+            process.assert_files_unchanged();
+        }
+        for observation in &scenario.observations {
+            let projected = match host.http(call_for(&observation.request, None)).await {
+                HttpOutcome::Fault(Fault::Unavailable) | HttpOutcome::Fault(Fault::Uncertain) => {
+                    panic!(
+                        "{}::{}: worker failed before serving read",
+                        scenario.id, observation.id
+                    )
+                }
+                other => outcome_to_projected(other),
+            };
+            assert_projected_matches_observed(
+                &projected,
+                &observation.response,
+                &format!("unix::{}::{}", scenario.id, observation.id),
+            );
+        }
+        process.assert_files_unchanged();
+        process.graceful_shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn unix_worker_disconnect_falls_back_to_python_reference_without_replay() {
+    let fixture = load_fixture();
+    let scenario = active_scenario(&fixture);
+    let continue_obs = observation(scenario, "continue-watching-allowed");
+    let playback_obs = observation(scenario, "playback-allowed");
+    let (_, public_key) = signed_manifest_bytes(6);
+    let mut process = UnixShadowProcess::spawn(&scenario.snapshot, public_key, None).await;
+
+    // Both paired GETs work over the real process boundary before disconnect.
+    match qualified_read_with_python_fallback(
+        process.host(),
+        &continue_obs.request,
+        &continue_obs.response,
+        Some("shadow-unix-before-disconnect-cw"),
+    )
+    .await
+    {
+        QualifiedRead::HostProjection => {}
+        QualifiedRead::PythonReferenceFallback(_) => panic!("worker unexpectedly unavailable"),
+    }
+    match qualified_read_with_python_fallback(
+        process.host(),
+        &playback_obs.request,
+        &playback_obs.response,
+        Some("shadow-unix-before-disconnect-playback"),
+    )
+    .await
+    {
+        QualifiedRead::HostProjection => {}
+        QualifiedRead::PythonReferenceFallback(_) => panic!("worker unexpectedly unavailable"),
+    }
+    process.assert_files_unchanged();
+
+    // Abruptly lose the worker process. The host closes the generation's
+    // routes with `unavailable`; it does not restart or replay work.
+    let child = process.child.as_mut().expect("worker running");
+    child.start_kill().expect("kill worker process");
+    let status = process.wait_child(Duration::from_secs(5)).await;
+    assert!(
+        !status.success(),
+        "abruptly killed worker did not exit cleanly"
+    );
+    let mut closed = process
+        .host()
+        .connection_closed(CAPABILITY_ID, process.generation)
+        .expect("connection_closed watch present");
+    tokio::time::timeout(Duration::from_secs(5), closed.wait_for(|closed| *closed))
+        .await
+        .expect("connection-closed signal within timeout")
+        .expect("connection-closed watch still open");
+
+    let mut fallback_count = 0;
+    for (request_id, obs) in [
+        ("shadow-unix-after-disconnect-cw", continue_obs),
+        ("shadow-unix-after-disconnect-playback", playback_obs),
+        ("shadow-unix-after-disconnect-cw-retry", continue_obs),
+    ] {
+        let decision = qualified_read_with_python_fallback(
+            process.host(),
+            &obs.request,
+            &obs.response,
+            Some(request_id),
+        )
+        .await;
+        match decision {
+            QualifiedRead::PythonReferenceFallback(reference) => {
+                assert_eq!(reference.status, obs.response.status);
+                assert_eq!(reference.cache_control, obs.response.cache_control);
+                assert_eq!(
+                    serde_json::to_string(&reference.body).unwrap(),
+                    serde_json::to_string(&obs.response.body).unwrap()
+                );
+                fallback_count += 1;
+            }
+            QualifiedRead::HostProjection => {
+                panic!("{request_id}: dead worker must not serve or replay a projection")
+            }
+        }
+        assert!(
+            !process
+                .host()
+                .request_in_flight(CAPABILITY_ID, process.generation, request_id),
+            "{request_id}: no request left in flight or replayed"
+        );
+    }
+    assert_eq!(fallback_count, 3);
+
+    // Mutation routes remain refused and are never forwarded to fallback or
+    // replayed against the dead worker.
+    assert_mutation_routes_refused(process.host()).await;
+    process.assert_files_unchanged();
+    process.finish_after_worker_exit().await;
+}
+
+#[tokio::test]
+async fn unix_worker_fence_resolves_inflight_uncertain_and_does_not_replay() {
+    let fixture = load_fixture();
+    let scenario = active_scenario(&fixture);
+    let continue_obs = observation(scenario, "continue-watching-allowed");
+    let (_, public_key) = signed_manifest_bytes(6);
+    let mut process = UnixShadowProcess::spawn(&scenario.snapshot, public_key, Some(400)).await;
+    let host = process.host().clone();
+    let request_id = "shadow-unix-fence-1";
+    let host_for_request = host.clone();
+    let request = continue_obs.request.clone();
+    let inflight = tokio::spawn(async move {
+        host_for_request
+            .http(call_for(&request, Some(request_id)))
+            .await
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !host.request_in_flight(CAPABILITY_ID, process.generation, request_id) {
+        assert!(
+            Instant::now() < deadline,
+            "request never became in-flight before fence"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let fenced = host.fence_generation(CAPABILITY_ID, process.generation);
+    assert_eq!(
+        fenced,
+        vec![request_id.to_string()],
+        "fencing reports the outstanding request as uncertain"
+    );
+    let outcome = tokio::time::timeout(Duration::from_secs(5), inflight)
+        .await
+        .expect("in-flight request resolves promptly on fence")
+        .expect("request task does not panic");
+    match outcome {
+        HttpOutcome::Fault(Fault::Uncertain) => {}
+        other => panic!("fenced in-flight request must resolve uncertain, got {other:?}"),
+    }
+    let mut closed = host
+        .connection_closed(CAPABILITY_ID, process.generation)
+        .expect("connection_closed watch present");
+    tokio::time::timeout(Duration::from_secs(5), closed.wait_for(|closed| *closed))
+        .await
+        .expect("fenced connection closed signal")
+        .expect("connection-closed watch still open");
+    let status = process.wait_child(Duration::from_secs(5)).await;
+    assert!(
+        status.success(),
+        "fenced worker sees closed connection and exits cleanly: {status:?}; log={:?}",
+        fs::read_to_string(&process.work_log_path).unwrap_or_default()
+    );
+
+    // A retry/read after fence must not resurrect the worker or replay the
+    // swallowed request; it falls back to the captured Python reference.
+    for id in ["shadow-unix-fence-1", "shadow-unix-fence-retry"] {
+        let decision = qualified_read_with_python_fallback(
+            &host,
+            &continue_obs.request,
+            &continue_obs.response,
+            Some(id),
+        )
+        .await;
+        match decision {
+            QualifiedRead::PythonReferenceFallback(reference) => {
+                assert_eq!(reference.status, 200);
+                assert_eq!(reference.cache_control.as_deref(), Some("no-store"));
+                assert_eq!(reference.body, continue_obs.response.body);
+            }
+            QualifiedRead::HostProjection => {
+                panic!("{id}: fenced generation must not serve or replay")
+            }
+        }
+        assert!(!host.request_in_flight(CAPABILITY_ID, process.generation, id));
+    }
+    assert_mutation_routes_refused(&host).await;
+    process.assert_files_unchanged();
+    process.finish_after_worker_exit().await;
+}

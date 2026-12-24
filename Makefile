@@ -11,6 +11,7 @@
 #   make demo-python  # legacy Python backend, one release
 
 CARGO ?= cargo
+PYTHON ?= python3
 PREFIX ?= $(HOME)/.local
 TARGET_DIR ?= target/release
 RELEASE_BINS := ozma-node ozma-softnode ozma-multiseat
@@ -33,6 +34,11 @@ help:
 	@echo "  make demo-python        legacy Python softnode backend (one release)"
 	@echo "  make legacy-python      print the deprecated Python rollback commands"
 	@echo "  make ui                 build the controller web UI"
+	@echo "  make media-client       build the native player and controller UI"
+	@echo "  make media-test         test the media clients and controller"
+	@echo "  make media-desktop-test test the Tk presentation under Xvfb"
+	@echo "  make media-owner-test   test ownership, handoff and local recovery"
+	@echo "  make media-parity-test  compare Rust with the Python media reference"
 
 build:
 	$(CARGO) build --release --bins $(addprefix -p ,$(RELEASE_BINS))
@@ -70,3 +76,38 @@ legacy-python:
 
 ui:
 	cd controller/ui && npm run build
+
+.PHONY: media-client media-test media-desktop-test media-owner-test media-parity-test
+media-client: ui
+	$(CARGO) build --locked --release --manifest-path ozma-media-native/Cargo.toml
+
+media-test:
+	$(CARGO) test --locked --manifest-path ozma-media-intent/Cargo.toml
+	$(CARGO) test --locked --manifest-path ozma-media-native/Cargo.toml -- --test-threads=1
+	$(PYTHON) -m pytest -q tests/unit/controller/test_jellyfin_*.py \
+		tests/unit/controller/test_media_*.py tests/unit/controller/test_playback_owner_api.py \
+		tests/unit/controller/test_content_ticket_binding.py tests/unit/controller/test_hls_preparation.py \
+		tests/unit/controller/test_continue_watching.py \
+		tests/unit/test_ozma_media_service.py tests/unit/test_media_cutover.py \
+		tests/unit/test_manifest_gen_guard_scope.py
+
+media-desktop-test:
+	$(CARGO) build --locked --manifest-path ozma-media-native/Cargo.toml
+	cd ozma-media-desktop && xvfb-run -a $(PYTHON) -m unittest discover -s tests -t . -v
+
+media-owner-test: media-client
+	$(PYTHON) -m pytest -q tests/unit/controller/test_playback_owner_api.py \
+		tests/unit/controller/test_playback_fencing.py tests/unit/controller/test_shared_playback_api.py \
+		tests/unit/controller/test_media_receiver_owner.py tests/unit/controller/test_media_receiver_api.py \
+		tests/unit/test_media_rollback.py \
+		tests/unit/test_media_sustained.py \
+		tests/unit/test_media_handoff.py
+	$(PYTHON) scripts/qualify_media_handoff.py
+	$(PYTHON) scripts/qualify_media_receiver.py
+	$(PYTHON) scripts/qualify_media_rollback.py
+
+media-parity-test:
+	$(CARGO) test --locked -p ozma-capability --test client_negotiation --test forward_r8 --test abi16 --test vectors_r9 --test python_stdlib_wire
+	$(CARGO) test --locked --manifest-path ozma-media-parity/Cargo.toml
+	$(CARGO) test --locked --manifest-path ozma-media-intent/qualification/Cargo.toml
+	$(PYTHON) docs/media-migration/m0/capture.py --check

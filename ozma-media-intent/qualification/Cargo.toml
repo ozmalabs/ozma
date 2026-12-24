@@ -1,0 +1,25 @@
+[package]
+name = "ozma-media-qualification"
+version = "0.1.0"
+edition = "2021"
+description = "Isolated media I2/I5 qualification adapter using the pinned SDK interface intent verifier"
+license = "AGPL-3.0-only WITH OzmaPluginException"
+publish = false
+
+[lib]
+name = "ozma_media_qualification"
+crate-type = ["cdylib", "rlib"]
+
+# Standalone nested qualification crate: do not absorb or edit the parent
+# receiver/player Cargo manifests or locks.
+[workspace]
+
+[dependencies]
+serde_json = { version = "1.0.145", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

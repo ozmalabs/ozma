@@ -2450,7 +2450,8 @@
         "modules": [
           "routing.probe",
           "routing.ffmpeg_provider",
-          "routing.formats"
+          "routing.formats",
+          "gpu_order"
         ]
       },
       "api": {
@@ -2473,6 +2474,12 @@
           "AudioFormat",
           "SubtitleFormat",
           "MediaPresentationFormat"
+        ],
+        "gpu_order": [
+          "uses_nvenc",
+          "ffmpeg_command_uses_nvenc",
+          "needs_pci_order",
+          "nvenc_child_environment"
         ]
       },
       "replaces": [

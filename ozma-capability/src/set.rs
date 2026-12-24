@@ -512,6 +512,17 @@ pub fn verify_set(
             )));
         }
     }
+    let mut object_types: BTreeMap<String, String> = BTreeMap::new();
+    for m in manifests {
+        for obj in m.objects.iter().flatten() {
+            if let Some(owner) = object_types.insert(obj.type_.clone(), m.id.clone()) {
+                return Err(rule(format!(
+                    "object type {} is declared by both {owner} and {}",
+                    obj.type_, m.id
+                )));
+            }
+        }
+    }
     let mut providers: BTreeMap<(String, u32), (String, u32)> = core
         .contracts
         .iter()

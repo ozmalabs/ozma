@@ -5900,6 +5900,8 @@ def capture_jellyfin_catalog_sync() -> dict:
 
         def full_handler(request):
             full_requests.append(request_record(request))
+            if request.url.path == "/Users/Me":
+                return httpx.Response(200, json={"Id": "fixture-user"}, request=request)
             start = int(request.url.params["StartIndex"])
             return httpx.Response(200, json={
                 "Items": initial_items[start:start + 1], "TotalRecordCount": len(initial_items),
@@ -5919,6 +5921,8 @@ def capture_jellyfin_catalog_sync() -> dict:
 
         def delta_handler(request):
             delta_requests.append(request_record(request))
+            if request.url.path == "/Users/Me":
+                return httpx.Response(200, json={"Id": "fixture-user"}, request=request)
             return httpx.Response(200, json={
                 "Items": [changed_arrival], "TotalRecordCount": 1,
             }, request=request)
@@ -5984,6 +5988,8 @@ def capture_jellyfin_catalog_sync() -> dict:
 
         def partial_failure_handler(request):
             partial_requests.append(request_record(request))
+            if request.url.path == "/Users/Me":
+                return httpx.Response(200, json={"Id": "fixture-user"}, request=request)
             if int(request.url.params["StartIndex"]) == 0:
                 return httpx.Response(200, json={
                     "Items": [item("jf-staged", "Unpublished", "2099-01-01T00:00:00Z")],
@@ -6017,6 +6023,8 @@ def capture_jellyfin_catalog_sync() -> dict:
 
         def changed_total_handler(request):
             changed_total_requests.append(request_record(request))
+            if request.url.path == "/Users/Me":
+                return httpx.Response(200, json={"Id": "fixture-user"}, request=request)
             start = int(request.url.params["StartIndex"])
             if start == 0:
                 return httpx.Response(200, json={
@@ -6195,6 +6203,8 @@ def capture_jellyfin_catalog_sync() -> dict:
 
         def malformed_page_handler(request):
             malformed_page_requests.append(request_record(request))
+            if request.url.path == "/Users/Me":
+                return httpx.Response(200, json={"Id": "fixture-user"}, request=request)
             return httpx.Response(
                 200,
                 content=b'{"Items":[{"Name":"synthetic private upstream detail"}',
@@ -6215,7 +6225,7 @@ def capture_jellyfin_catalog_sync() -> dict:
         if (
             malformed_page_error != "Jellyfin catalog page is not valid JSON."
             or "private upstream detail" in malformed_page_error
-            or len(malformed_page_requests) != 1
+            or len(malformed_page_requests) != 2
             or malformed_page_state["state"] != "unavailable"
             or len(malformed_page_snapshot) != 1
             or malformed_page_snapshot[0]["freshness"] != "unknown"
@@ -6311,8 +6321,8 @@ def capture_jellyfin_catalog_sync() -> dict:
             "fixture_set": "jellyfin-catalog-sync",
             "all_requests_read_only": all(row["method"] == "GET" for row in all_requests),
             "all_requests_viewer_scoped": all(
-                row["path"] == "/Items"
-                and ("UserId", "fixture-user") in row["query"]
+                (row["path"] == "/Items" and ("UserId", "fixture-user") in row["query"])
+                or row["path"] == "/Users/Me"
                 for row in all_requests
             ),
             "cases": [

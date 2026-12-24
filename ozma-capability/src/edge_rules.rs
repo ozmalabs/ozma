@@ -40,25 +40,27 @@ pub fn connection_listed(headers: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// The edge on a credential route (ABI 1.2): `(credential, headers, query)`.
-/// Every declared source is removed from the headers and the query; the
-/// first present source, in declaration order, is the credential. A bearer
-/// source without the `Bearer` scheme counts as absent. Header names in
-/// the result are lowercase.
-pub fn edge_credential(route: &Route, headers: &[(String, String)], query: &str) -> (Option<Credential>, Vec<(String, String)>, String) {
+/// The edge on a credential route (ABI 1.6): `(credentials, headers, query)`.
+/// Every present source, in declaration order, is a credential (ABI 1.6
+/// appends each one; ABI 1.2-1.5 take the first entry). Every declared
+/// source is removed from the headers and the query, present or not. A
+/// bearer source without the `Bearer` scheme counts as absent. Header names
+/// in the result are lowercase.
+pub fn edge_credentials(
+    route: &Route,
+    headers: &[(String, String)],
+    query: &str,
+) -> (Vec<Credential>, Vec<(String, String)>, String) {
     let lowered: Vec<(String, String)> = headers.iter().map(|(n, v)| (n.to_ascii_lowercase(), v.clone())).collect();
     let Some(declared) = &route.credential else {
-        return (None, lowered, query.to_string());
+        return (Vec::new(), lowered, query.to_string());
     };
     let pairs: Vec<&str> = query.split('&').filter(|p| !p.is_empty()).collect();
-    let mut found = None;
+    let mut found = Vec::new();
     for source in &declared.sources {
-        if found.is_some() {
-            break;
-        }
         match source.in_ {
             CredentialIn::Header => {
-                if let Some((_, value)) = lowered.iter().find(|(n, _)| *n == source.name) {
+                if let Some((_, value)) = lowered.iter().find(|(n, _)| n.eq_ignore_ascii_case(&source.name)) {
                     let mut value = value.trim().to_string();
                     if source.scheme == Some(CredentialScheme::Bearer) {
                         value = match value.split_once(' ') {
@@ -67,7 +69,7 @@ pub fn edge_credential(route: &Route, headers: &[(String, String)], query: &str)
                         };
                     }
                     if !value.is_empty() {
-                        found = Some(Credential {
+                        found.push(Credential {
                             kind: declared.kind.clone(),
                             in_: CredentialIn::Header,
                             name: source.name.clone(),
@@ -80,7 +82,7 @@ pub fn edge_credential(route: &Route, headers: &[(String, String)], query: &str)
                 for pair in &pairs {
                     let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
                     if key == source.name && !value.is_empty() {
-                        found = Some(Credential {
+                        found.push(Credential {
                             kind: declared.kind.clone(),
                             in_: CredentialIn::Query,
                             name: key.to_string(),
@@ -92,16 +94,25 @@ pub fn edge_credential(route: &Route, headers: &[(String, String)], query: &str)
             }
         }
     }
-    let header_names: Vec<&str> =
-        declared.sources.iter().filter(|s| s.in_ == CredentialIn::Header).map(|s| s.name.as_str()).collect();
+    let header_names: Vec<String> =
+        declared.sources.iter().filter(|s| s.in_ == CredentialIn::Header).map(|s| s.name.to_ascii_lowercase()).collect();
     let params: Vec<&str> = declared.sources.iter().filter(|s| s.in_ == CredentialIn::Query).map(|s| s.name.as_str()).collect();
-    let out_headers = lowered.into_iter().filter(|(n, _)| !header_names.contains(&n.as_str())).collect();
+    let out_headers = lowered.into_iter().filter(|(n, _)| !header_names.contains(n)).collect();
     let out_query = pairs
         .into_iter()
         .filter(|p| !params.contains(&p.split_once('=').map_or(*p, |(k, _)| k)))
         .collect::<Vec<_>>()
         .join("&");
     (found, out_headers, out_query)
+}
+
+/// The edge on a credential route (ABI 1.2 compatibility view):
+/// `(credential, headers, query)`, the first entry of
+/// [`edge_credentials`] and the same stripped headers and query.
+pub fn edge_credential(route: &Route, headers: &[(String, String)], query: &str) -> (Option<Credential>, Vec<(String, String)>, String) {
+    let (credentials, headers, query) = edge_credentials(route, headers, query);
+    let first = credentials.into_iter().next();
+    (first, headers, query)
 }
 
 /// `%XX` decoding of a query value (`+` stays: the edge does not apply
@@ -361,6 +372,54 @@ pub fn node_credential_rejected() -> Value {
     json!({"detail": {"code": "node_credential_rejected", "message": "The node rejected the controller credential"}})
 }
 
+/// The edge's 502 body when a node body's media type is not allowed by
+/// `forward.content_types` (ABI 1.5, revision 8).
+pub fn node_content_type_rejected() -> Value {
+    json!({"detail": {"code": "node_content_type_rejected",
+                       "message": "The node answered with a content type this route does not allow"}})
+}
+
+/// Statuses that carry no content: no content type is checked or passed.
+pub const NO_CONTENT_STATUSES: [u16; 2] = [204, 304];
+
+/// `forward.content_types` requires `missing` to be denied.
+pub fn route_has_content_types(route: &Route) -> bool {
+    route.forward.as_ref().is_some_and(|f| f.content_types.is_some())
+}
+
+/// Headers the edge sends with its own JSON answer on an edge-forward route:
+/// `content-type: application/json`, then `x-content-type-options: nosniff`
+/// when the route has `forward.content_types`.
+pub fn forward_edge_headers(route: &Route) -> Vec<(String, String)> {
+    let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
+    if route_has_content_types(route) {
+        headers.push(("x-content-type-options".to_string(), "nosniff".to_string()));
+    }
+    headers
+}
+
+/// The node response's media type for `forward.content_types` (revision 8):
+/// the value of its one `content-type` field before the first `;`, without
+/// surrounding spaces and tabs, ASCII-lowercased. `None` when there is no
+/// such field, several, or the media type is empty.
+pub fn node_media_type(headers: &[(String, String)]) -> Option<String> {
+    let values: Vec<&str> = headers
+        .iter()
+        .filter(|(n, _)| n.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.as_str())
+        .collect();
+    if values.len() != 1 {
+        return None;
+    }
+    let media = values[0]
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c| c == ' ' || c == '\t')
+        .to_ascii_lowercase();
+    (!media.is_empty()).then_some(media)
+}
+
 /// How the edge renders a node's response to an edge forward on `route`
 /// (ABI 1.2 `forward`, defaults without one). A node 401 or 403 is always
 /// 502 `node_credential_rejected`. Under `errors: map` a node error a
@@ -371,6 +430,14 @@ pub fn node_credential_rejected() -> Value {
 /// kept headers and then the added ones.
 pub fn edge_forward(route: &Route, node: &NodeAnswer) -> ForwardRendered {
     let policy = route.forward.clone().unwrap_or_default();
+    let content_types = policy.content_types.as_deref();
+    let nosniff = content_types.is_some();
+    let tail = |mut headers: Vec<(String, String)>| {
+        if nosniff {
+            headers.push(("x-content-type-options".into(), "nosniff".into()));
+        }
+        headers
+    };
     let (status, headers, body) = match node {
         NodeAnswer::Unreachable => return ForwardRendered::Edge { status: 502, body: json!({"detail": "Node unreachable"}) },
         NodeAnswer::Response { status, headers, body } => (*status, headers, body),
@@ -397,7 +464,10 @@ pub fn edge_forward(route: &Route, node: &NodeAnswer) -> ForwardRendered {
                 .flatten()
                 .any(|m| m.status.iter().any(|s| s.contains(status)) && typed_match(&m.body, doc));
             if typed {
-                return ForwardRendered::Node { status, headers: out };
+                let rest: Vec<(String, String)> = out.into_iter().filter(|(n, _)| n != "content-type").collect();
+                let mut headers = vec![("content-type".to_string(), "application/json".to_string())];
+                headers.extend(rest);
+                return ForwardRendered::Node { status, headers: tail(headers) };
             }
             if let Some(detail) = doc.get("detail") {
                 return ForwardRendered::Edge { status, body: json!({"detail": detail}) };
@@ -405,5 +475,22 @@ pub fn edge_forward(route: &Route, node: &NodeAnswer) -> ForwardRendered {
         }
         return ForwardRendered::Edge { status: 502, body: json!({"detail": format!("Node returned HTTP {status}")}) };
     }
-    ForwardRendered::Node { status, headers: out }
+    let Some(types) = content_types else {
+        return ForwardRendered::Node { status, headers: out };
+    };
+    // ABI 1.5 forward.content_types: every passed node body other than a
+    // typed document must carry one listed content type; 204/304 carry none.
+    let rest: Vec<(String, String)> = out.into_iter().filter(|(n, _)| n != "content-type").collect();
+    if NO_CONTENT_STATUSES.contains(&status) {
+        return ForwardRendered::Node { status, headers: tail(rest) };
+    }
+    let Some(media_type) = node_media_type(headers) else {
+        return ForwardRendered::Edge { status: 502, body: node_content_type_rejected() };
+    };
+    if !types.iter().any(|t| t == &media_type) {
+        return ForwardRendered::Edge { status: 502, body: node_content_type_rejected() };
+    }
+    let mut headers = vec![("content-type".to_string(), media_type)];
+    headers.extend(rest);
+    ForwardRendered::Node { status, headers: tail(headers) }
 }

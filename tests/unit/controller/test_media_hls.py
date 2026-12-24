@@ -174,6 +174,31 @@ def test_hls_vod_burns_selected_sdr_text_subtitle_into_each_rendition(tmp_path):
     assert changed_pixels("3.0") <= 100
 
 
+def test_hls_packaging_observes_current_routing_probe_binding(tmp_path, monkeypatch):
+    from controller import media_hls
+    from controller.routing import probe as routing_probe
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"probe binding regression fixture")
+    staging = tmp_path / "hls"
+    staging.mkdir(mode=0o700)
+    staging.chmod(0o700)
+
+    def current_probe(_path):
+        raise RuntimeError("current routing probe binding was used")
+
+    monkeypatch.setattr(routing_probe, "probe_local_file", current_probe)
+    with pytest.raises(RuntimeError, match="current routing probe binding was used"):
+        media_hls.package_hls_vod(
+            source,
+            expected_source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+            source_revision="source-r1", staging_root=staging,
+            maximum_output_bytes=64 * 1024**2, minimum_free_bytes=0,
+            timeout_seconds=60,
+        )
+    assert list(staging.iterdir()) == []
+
+
 def test_hls_root_configuration_and_cleanup_are_confined_to_private_root(tmp_path):
     root = tmp_path / "hls-root"
     root.mkdir(mode=0o700)

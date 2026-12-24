@@ -40,6 +40,53 @@ EVENT_AUDIO_LEVELS = "audio.levels"
 EVENT_ALERT_FIRED = "alert.created"
 EVENT_ALERT_UPDATED = "alert.updated"
 
+# Core-owned lifecycle events dispatched directly to GraphQL subscribers.
+CORE_NODE_REGISTERED = "org.ozma.controller.core.node.registered"
+CORE_NODE_UPDATED = "org.ozma.controller.core.node.updated"
+CORE_NODE_REMOVED = "org.ozma.controller.core.node.removed"
+CORE_FOCUS_CHANGED = "org.ozma.controller.core.focus.changed"
+CORE_USER_CREATED = "user.created"
+CORE_USER_DELETED = "user.deleted"
+
+_CORE_GRAPHQL_EVENTS = frozenset(
+    {
+        CORE_NODE_REGISTERED,
+        CORE_NODE_UPDATED,
+        CORE_NODE_REMOVED,
+        CORE_FOCUS_CHANGED,
+        CORE_USER_CREATED,
+        CORE_USER_DELETED,
+    }
+)
+_CORE_GRAPHQL_FILTERS = {
+    CORE_NODE_REGISTERED: "node",
+    CORE_NODE_UPDATED: "node",
+    CORE_NODE_REMOVED: "node",
+    CORE_FOCUS_CHANGED: "node",
+    CORE_USER_CREATED: "user",
+    CORE_USER_DELETED: "user",
+}
+
+
+def is_core_graphql_event(event_type: Any) -> bool:
+    """Whether an event type is a core lifecycle event with direct GraphQL routing."""
+    return isinstance(event_type, str) and event_type in _CORE_GRAPHQL_EVENTS
+
+
+class CoreDispatchedEvent(dict):
+    """Legacy queue copy of a core event already dispatched to GraphQL.
+
+    The marker is an immutable attribute rather than a payload key so it never
+    reaches WebSocket/JSON consumers and cannot be forged by adding a dictionary
+    field to an ordinary event.
+    """
+
+    __slots__ = ()
+
+    @property
+    def core_graphql_dispatched(self) -> bool:
+        return True
+
 
 @strawberry.type
 class NodeType:
@@ -322,8 +369,23 @@ class _SubscriptionRegistry:
             event_filter = self._event_type_filters.get(subscription_id)
             if event_filter is None:
                 return True
-            event_type = event.get("type", "")
-            return event_type.startswith(event_filter + ".") or event_type == event_filter
+            if not isinstance(event, dict):
+                return False
+            return _event_matches_filter(event.get("type"), event_filter)
+
+
+def _event_matches_filter(event_type: Any, event_filter: str | None) -> bool:
+    if event_filter is None:
+        return True
+    if not isinstance(event_type, str):
+        return False
+    if not isinstance(event_filter, str):
+        return event_type == event_filter
+    if event_type.startswith(event_filter + ".") or event_type == event_filter:
+        return True
+    # Core lifecycle topics use the core namespace but belong to a legacy
+    # subscription family (for example core node/focus events -> "node").
+    return _CORE_GRAPHQL_FILTERS.get(event_type) == event_filter
 
 
 # Global registry instance
@@ -332,6 +394,51 @@ _subscription_registry = _SubscriptionRegistry()
 
 # Global event router task reference
 _event_router_task: asyncio.Task | None = None
+
+
+async def _fanout_event(event: dict[str, Any]) -> None:
+    """Fan out an event to matching subscription queues without consuming state.events."""
+    event_type = event.get("type", "")
+    async with _subscription_registry._lock:
+        matching_queues = [
+            (sub_id, queue)
+            for sub_id, queue in _subscription_registry._queues.items()
+            if _event_matches_filter(
+                event_type, _subscription_registry._event_type_filters.get(sub_id)
+            )
+        ]
+
+    for sub_id, queue in matching_queues:
+        try:
+            queue.put_nowait(event)
+        except asyncio.QueueFull:
+            log.debug("Queue full for subscription %s, dropping event %s", sub_id, event_type)
+
+
+async def route_event(event: dict[str, Any]) -> bool:
+    """Route one event to GraphQL subscribers without consuming AppState.events.
+
+    A :class:`CoreDispatchedEvent` is a legacy queue copy of an event that was
+    already delivered directly to GraphQL; it must not be delivered twice.
+    """
+    if not isinstance(event, dict) or isinstance(event, CoreDispatchedEvent):
+        return False
+    await _fanout_event(event)
+    return True
+
+
+async def route_core_event(event: dict[str, Any]) -> bool:
+    """Route a trusted core lifecycle event directly to GraphQL subscribers.
+
+    Only the exact core event types bridged to GraphQL are accepted; unknown
+    or malformed topics return False and are not delivered.
+    """
+    if not isinstance(event, dict):
+        return False
+    if not is_core_graphql_event(event.get("type")):
+        return False
+    await _fanout_event(event)
+    return True
 
 
 async def _event_router_worker(state: "AppState") -> None:
@@ -350,24 +457,13 @@ async def _event_router_worker(state: "AppState") -> None:
     try:
         while True:
             event = await state.events.get()
-            event_type = event.get("type", "")
-
-            # Route event to matching subscription queues
-            async with _subscription_registry._lock:
-                matching_queues = []
-                for sub_id, queue in _subscription_registry._queues.items():
-                    event_filter = _subscription_registry._event_type_filters.get(sub_id)
-                    if event_filter is None:
-                        matching_queues.append((sub_id, queue))
-                    elif event_type.startswith(event_filter + ".") or event_type == event_filter:
-                        matching_queues.append((sub_id, queue))
-
-            # Route event to matching queues (non-blocking)
-            for sub_id, queue in matching_queues:
-                try:
-                    queue.put_nowait(event)
-                except asyncio.QueueFull:
-                    log.debug("Queue full for subscription %s, dropping event %s", sub_id, event_type)
+            if isinstance(event, CoreDispatchedEvent):
+                # Core lifecycle events were fanned out directly when they arrived.
+                continue
+            if not isinstance(event, dict):
+                log.warning("Ignoring malformed event on AppState.events: %r", type(event).__name__)
+                continue
+            await route_event(event)
 
     except asyncio.CancelledError:
         log.info("Event router task cancelled")
@@ -451,6 +547,42 @@ class Subscription:
         # Register the subscription with node event filter
         await _subscription_registry.register(subscription_id, event_queue, "node")
 
+        def _node_info_from_dict(node_dict: dict[str, Any]):
+            return NodeInfo(
+                id=node_dict.get("id", ""),
+                host=node_dict.get("host", ""),
+                port=node_dict.get("port", 0),
+                role=node_dict.get("role", ""),
+                hw=node_dict.get("hw", ""),
+                fw_version=node_dict.get("fw_version", ""),
+                proto_version=node_dict.get("proto_version", 1),
+                capabilities=node_dict.get("capabilities", []),
+                machine_class=node_dict.get("machine_class", "workstation"),
+                last_seen=node_dict.get("last_seen", time.monotonic()),
+                display_outputs=node_dict.get("display_outputs", []),
+                vnc_host=node_dict.get("vnc_host"),
+                vnc_port=node_dict.get("vnc_port"),
+                stream_port=node_dict.get("stream_port"),
+                stream_path=node_dict.get("stream_path"),
+                api_port=node_dict.get("api_port"),
+                audio_type=node_dict.get("audio_type"),
+                audio_sink=node_dict.get("audio_sink"),
+                audio_vban_port=node_dict.get("audio_vban_port"),
+                mic_vban_port=node_dict.get("mic_vban_port"),
+                capture_device=node_dict.get("capture_device"),
+                camera_streams=node_dict.get("camera_streams", []),
+                frigate_host=node_dict.get("frigate_host"),
+                frigate_port=node_dict.get("frigate_port"),
+                owner_user_id=node_dict.get("owner_user_id", ""),
+                owner_id=node_dict.get("owner_id", ""),
+                shared_with=node_dict.get("shared_with", []),
+                seat_count=node_dict.get("seat_count", 1),
+                seat_config=node_dict.get("seat_config", {}),
+                parent_node_id=node_dict.get("parent_node_id") or "",
+                sunshine_port=node_dict.get("sunshine_port"),
+                direct_registered=node_dict.get("direct_registered", False),
+            )
+
         try:
             # Send initial state snapshot with active node indicator
             nodes = app_state.nodes.copy()
@@ -465,40 +597,7 @@ class Subscription:
 
                 if event_type == EVENT_NODE_ONLINE:
                     node_dict = event.get("node", {})
-                    temp_node = NodeInfo(
-                        id=node_dict.get("id", ""),
-                        host=node_dict.get("host", ""),
-                        port=node_dict.get("port", 0),
-                        role=node_dict.get("role", ""),
-                        hw=node_dict.get("hw", ""),
-                        fw_version=node_dict.get("fw_version", ""),
-                        proto_version=node_dict.get("proto_version", 1),
-                        capabilities=node_dict.get("capabilities", []),
-                        machine_class=node_dict.get("machine_class", "workstation"),
-                        last_seen=node_dict.get("last_seen", time.monotonic()),
-                        display_outputs=node_dict.get("display_outputs", []),
-                        vnc_host=node_dict.get("vnc_host"),
-                        vnc_port=node_dict.get("vnc_port"),
-                        stream_port=node_dict.get("stream_port"),
-                        stream_path=node_dict.get("stream_path"),
-                        api_port=node_dict.get("api_port"),
-                        audio_type=node_dict.get("audio_type"),
-                        audio_sink=node_dict.get("audio_sink"),
-                        audio_vban_port=node_dict.get("audio_vban_port"),
-                        mic_vban_port=node_dict.get("mic_vban_port"),
-                        capture_device=node_dict.get("capture_device"),
-                        camera_streams=node_dict.get("camera_streams", []),
-                        frigate_host=node_dict.get("frigate_host"),
-                        frigate_port=node_dict.get("frigate_port"),
-                        owner_user_id=node_dict.get("owner_user_id", ""),
-                        owner_id=node_dict.get("owner_id", ""),
-                        shared_with=node_dict.get("shared_with", []),
-                        seat_count=node_dict.get("seat_count", 1),
-                        seat_config=node_dict.get("seat_config", {}),
-                        parent_node_id=node_dict.get("parent_node_id", ""),
-                        sunshine_port=node_dict.get("sunshine_port"),
-                        direct_registered=node_dict.get("direct_registered", False),
-                    )
+                    temp_node = _node_info_from_dict(node_dict)
                     yield NodeType.from_node(temp_node, active=(active == temp_node.id))
                 elif event_type == EVENT_NODE_OFFLINE:
                     node_id = event.get("node_id", "")
@@ -516,6 +615,50 @@ class Subscription:
                     node_id = event.get("node_id", "")
                     if node_id in app_state.nodes:
                         yield NodeType.from_node(app_state.nodes[node_id], active=True)
+                elif event_type in (CORE_NODE_REGISTERED, CORE_NODE_UPDATED):
+                    node_dict = event.get("node")
+                    if (
+                        isinstance(node_dict, dict)
+                        and isinstance(node_dict.get("id"), str)
+                        and node_dict["id"]
+                    ):
+                        temp_node = _node_info_from_dict(node_dict)
+                        node_active = node_dict.get("hid_active")
+                        if not isinstance(node_active, bool):
+                            node_active = app_state.active_node_id == temp_node.id
+                        yield NodeType.from_node(temp_node, active=node_active)
+                elif event_type == CORE_NODE_REMOVED:
+                    node_id = event.get("node_id")
+                    if isinstance(node_id, str) and node_id:
+                        yield NodeType.from_node(NodeInfo(
+                            id=node_id,
+                            host="",
+                            port=0,
+                            role="",
+                            hw="",
+                            fw_version="",
+                            proto_version=1,
+                            machine_class="",
+                        ), active=False)
+                elif event_type == CORE_FOCUS_CHANGED:
+                    previous_id = event.get("previous_node_id")
+                    active_id = event.get("active_node_id")
+                    yielded: set[str] = set()
+                    if (
+                        isinstance(previous_id, str)
+                        and previous_id
+                        and previous_id != active_id
+                        and previous_id in app_state.nodes
+                    ):
+                        yielded.add(previous_id)
+                        yield NodeType.from_node(app_state.nodes[previous_id], active=False)
+                    if (
+                        isinstance(active_id, str)
+                        and active_id
+                        and active_id not in yielded
+                        and active_id in app_state.nodes
+                    ):
+                        yield NodeType.from_node(app_state.nodes[active_id], active=True)
 
         except asyncio.CancelledError:
             log.debug("Subscription cancelled: nodeStateChanged")

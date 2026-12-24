@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/display/interface-intent-draft-1.schema.json",
+  "title": "Ozma Interface Intent companion draft 1",
+  "description": "Revision-bound semantic obligations and alternatives for an existing application; grants no authority and creates no state owner.",
+  "type": "object",
+  "required": ["schema", "profile_revision", "document_id", "revision", "application", "predicate_vocabulary", "content", "controls", "tasks", "groups", "rules"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "org.ozma.interface-intent/1"},
+    "profile_revision": {"const": "draft-1"},
+    "document_id": {"$ref": "#/$defs/id"},
+    "revision": {"$ref": "#/$defs/id"},
+    "application": {"$ref": "#/$defs/application"},
+    "predicate_vocabulary": {"$ref": "#/$defs/id"},
+    "content": {"type": "array", "items": {"$ref": "#/$defs/content"}},
+    "controls": {"type": "array", "items": {"$ref": "#/$defs/control"}},
+    "tasks": {"type": "array", "items": {"$ref": "#/$defs/task"}},
+    "groups": {"type": "array", "items": {"$ref": "#/$defs/group"}},
+    "rules": {"type": "array", "items": {"$ref": "#/$defs/rule"}},
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\S", "not": {"pattern": "[\\u0000-\\u001f]"}},
+    "application": {"type": "object", "required": ["id", "revision"], "properties": {"id": {"$ref": "#/$defs/id"}, "revision": {"$ref": "#/$defs/id"}}, "additionalProperties": false},
+    "entity": {"type": "object", "required": ["type", "scope", "id"], "properties": {"type": {"$ref": "#/$defs/id"}, "scope": {"$ref": "#/$defs/id"}, "id": {"$ref": "#/$defs/id"}}, "additionalProperties": false},
+    "content": {"type": "object", "required": ["id", "entity", "role", "visibility", "attention"], "properties": {"id": {"$ref": "#/$defs/id"}, "entity": {"$ref": "#/$defs/entity"}, "role": {"$ref": "#/$defs/id"}, "relationships": {"type": "array", "items": {"$ref": "#/$defs/id"}}, "value_knowledge": {"enum": ["known", "unknown", "unavailable"]}, "visibility": {"type": "array", "items": {"enum": ["visible", "silence", "acknowledge", "interrupt"]}}, "attention": {"type": "object", "required": ["audience", "urgency"], "properties": {"audience": {"$ref": "#/$defs/id"}, "urgency": {"enum": ["ambient", "supporting", "primary"]}, "policy": {"$ref": "#/$defs/id"}}, "additionalProperties": false}}, "additionalProperties": false},
+    "control": {"type": "object", "required": ["id", "target", "activation", "feedback"], "properties": {"id": {"$ref": "#/$defs/id"}, "target": {"oneOf": [{"$ref": "#/$defs/entity"}, {"$ref": "#/$defs/id"}]}, "activation": {"enum": ["discrete", "momentary", "latching", "absolute", "relative"]}, "arguments": {"type": "array", "items": {"type": "object", "required": ["name", "type"], "properties": {"name": {"$ref": "#/$defs/id"}, "type": {"$ref": "#/$defs/id"}, "unit": {"type": "string"}, "minimum": {"type": "number"}, "maximum": {"type": "number"}, "precision": {"type": "number", "exclusiveMinimum": 0}}, "additionalProperties": false}}, "cadence": {"enum": ["one-shot", "continuous"]}, "cancellation": {"$ref": "#/$defs/id"}, "feedback": {"type": "object", "required": ["source", "kind"], "properties": {"source": {"$ref": "#/$defs/id"}, "kind": {"enum": ["confirmed", "preview", "none"]}, "deadline_ms": {"type": "integer", "minimum": 0}, "clock": {"type": "string"}}, "additionalProperties": false}}, "additionalProperties": false},
+    "task": {"type": "object", "required": ["id", "application_task", "phase", "mode", "role"], "properties": {"id": {"$ref": "#/$defs/id"}, "application_task": {"$ref": "#/$defs/id"}, "phase": {"$ref": "#/$defs/id"}, "mode": {"$ref": "#/$defs/id"}, "role": {"enum": ["primary", "supporting", "ambient"]}, "start_states": {"type": "array", "items": {"$ref": "#/$defs/id"}}, "completion_events": {"type": "array", "items": {"$ref": "#/$defs/id"}}}, "additionalProperties": false},
+    "group": {"type": "object", "required": ["id", "members"], "properties": {"id": {"$ref": "#/$defs/id"}, "members": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}, "relations": {"type": "array", "items": {"enum": ["affinity", "same-surface", "simultaneous-perception", "adjacency", "separation", "mirroring", "writer-exclusivity"]}}}, "additionalProperties": false},
+    "expression": {"oneOf": [{"$ref": "#/$defs/predicate"}, {"type": "object", "required": ["all"], "properties": {"all": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/expression"}}}, "additionalProperties": false}, {"type": "object", "required": ["any"], "properties": {"any": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/expression"}}}, "additionalProperties": false}]},
+    "predicate": {"type": "object", "required": ["name", "subject", "arguments"], "properties": {"name": {"$ref": "#/$defs/id"}, "subject": {"$ref": "#/$defs/id"}, "arguments": {"type": "object"}}, "additionalProperties": false},
+    "condition": {"type": "object", "required": ["snapshot_field", "operator", "value"], "properties": {"snapshot_field": {"$ref": "#/$defs/id"}, "operator": {"enum": ["equals", "not-equals"]}, "value": {}}, "additionalProperties": false},
+    "rule": {"type": "object", "required": ["id", "subjects", "strength", "expression", "reason"], "properties": {"id": {"$ref": "#/$defs/id"}, "subjects": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}, "scope": {"type": "object", "properties": {"instance": {"$ref": "#/$defs/id"}, "audience": {"$ref": "#/$defs/id"}, "mode": {"$ref": "#/$defs/id"}, "phase": {"$ref": "#/$defs/id"}}, "additionalProperties": false}, "strength": {"enum": ["must", "should", "may"]}, "condition": {"$ref": "#/$defs/condition"}, "expression": {"$ref": "#/$defs/expression"}, "reason": {"$ref": "#/$defs/id"}}, "additionalProperties": false}
+  }
+}

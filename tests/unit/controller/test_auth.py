@@ -163,6 +163,57 @@ class TestJWT:
             expected_issuer="ozma-controller"
         ) is None
 
+    def test_media_ticket_audience_is_not_a_generic_api_credential(self, keypair):
+        from auth import create_jwt, verify_jwt
+        media = create_jwt(
+            keypair, ["read"], subject="user-1",
+            audience="ozma-media-content",
+            extra_claims={
+                "offer_id": "offer-1", "grant_id": "grant-1",
+                "source_revision": "rev-1", "principal_scope": "viewer:user-1",
+            },
+        )
+        assert verify_jwt(media, keypair.public_key) is None
+        assert verify_jwt(
+            media, keypair.public_key, expected_audience="ozma-media-content",
+        ) is not None
+        mixed = create_jwt(
+            keypair, ["read"], subject="user-1",
+            audience=["other-service", "ozma-media-content"],
+        )
+        assert verify_jwt(mixed, keypair.public_key) is None
+        assert verify_jwt(
+            mixed, keypair.public_key, expected_audience="other-service",
+        ) is None
+        assert verify_jwt(
+            mixed, keypair.public_key, expected_audience="ozma-media-content",
+        ) is not None
+        # Non-media tokens preserve their existing audience semantics.
+        assert verify_jwt(
+            create_jwt(keypair, ["read"], subject="user-1"),
+            keypair.public_key,
+        ) is not None
+        assert verify_jwt(
+            create_jwt(
+                keypair, ["read"], subject="user-1", audience="other-service",
+            ),
+            keypair.public_key,
+        ) is not None
+
+    def test_extra_claims_cannot_override_reserved_claims(self, keypair):
+        from auth import create_jwt, verify_jwt
+        with pytest.raises(ValueError, match="reserved"):
+            create_jwt(
+                keypair, ["read"], extra_claims={"sub": "admin"},
+            )
+        token = create_jwt(
+            keypair, ["read"], subject="user-1",
+            extra_claims={"offer_id": "offer-1"},
+        )
+        claims = verify_jwt(token, keypair.public_key)
+        assert claims is not None
+        assert claims["offer_id"] == "offer-1"
+
     def test_audience_as_list(self, keypair):
         from auth import create_jwt, verify_jwt
         # Create token with audience as list

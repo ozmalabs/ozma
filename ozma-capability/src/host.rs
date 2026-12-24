@@ -2562,20 +2562,31 @@ impl Host {
             }
         };
         context.client_cert = client_cert;
-        // ABI 1.2 credential route: the declared sources are removed from
-        // the forwarded headers and query; the first present one becomes
-        // context.credential. Never logged.
+        // ABI 1.2 credential route: every declared source is removed from
+        // the forwarded headers and query. Below 1.6 the first present one
+        // becomes context.credential; on 1.6 every present source is also
+        // in context.credentials in declaration order, with credential
+        // equal to the first entry. Never logged.
         let mut call = call;
         if route.credential.is_some() {
-            let (credential, headers, query) = crate::edge_rules::edge_credential(&route, &call.headers, &call.query);
+            let (mut credentials, headers, query) =
+                crate::edge_rules::edge_credentials(&route, &call.headers, &call.query);
             call.headers = headers;
             call.query = query;
-            context.credential = credential;
+            if conn.minor >= 6 {
+                if !credentials.is_empty() {
+                    context.credential = Some(credentials[0].clone());
+                    context.credentials = Some(credentials);
+                }
+            } else {
+                context.credential = credentials.drain(..).next();
+            }
         }
         // A connection never carries a field of a newer minor.
         let context = context.for_minor(conn.minor);
-        // The same check the capability end repeats (scope hierarchy).
-        if let Err(f) = crate::protocol::check_context(&route, &context, rules.scopes) {
+        // The same check the capability end repeats (scope hierarchy,
+        // credential list and its ABI).
+        if let Err(f) = crate::protocol::check_context_at(&route, &context, rules.scopes, Some(conn.minor)) {
             return HttpOutcome::Fault(f.fault);
         }
         if let (Some(len), Some(max)) = (call.content_length, route.max_body_bytes) {
@@ -2894,7 +2905,7 @@ impl Host {
         match edge_forward(route, &answer) {
             ForwardRendered::Edge { status, body } => HttpOutcome::Response {
                 status,
-                headers: vec![("content-type".into(), "application/json".into())],
+                headers: crate::edge_rules::forward_edge_headers(route),
                 body: ReplyBody::Bytes(Bytes::from(serde_json::to_vec(&body).unwrap_or_default())),
             },
             ForwardRendered::Node { status, headers } => {

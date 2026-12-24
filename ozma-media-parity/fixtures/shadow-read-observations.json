@@ -1,0 +1,1813 @@
+{
+  "schema": "org.ozma.media.shadow-read-observations/1",
+  "purpose": "Sanitized paired GET continue-watching and GET playback observations captured from the existing Python controller with temporary SQLite; the separate snapshot is an independent read-projection input.",
+  "provenance": {
+    "generator": "scripts/shadow_controller_capture.py",
+    "note": "Synthetic fixture data only; ephemeral test JWT key; no real data, credentials, provider calls, network traffic or live processes. Opaque session IDs are normalized to stable aliases.",
+    "captured_at": "2026-12-24T02:52:14.503203+00:00",
+    "source_sha256": {
+      "controller/api.py": "e895e991bb74918cd435f3bf986189931d7a79cd997448011ca842d1be51f64b",
+      "controller/media_index.py": "503a19cf9efd37210080bb5a69c6f836e25dbf60ede10cfd30c60370b2016012",
+      "controller/media_playback.py": "94f1793d6a6a645564597cf01cd697ec2bf28488b47d06fd7fc167d1cd77266c",
+      "controller/delivery_offers.py": "79aa44da299d53f5ea1a6969ec60581fefcb7d598faddf7ebbff291fdb224d7f",
+      "controller/media_catalog_runtime.py": "283cfdf42dd79a51c25ba5f59770454d5d52f58cba4ccaedda1d38da0ac24ff7"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "active-continue-watching-and-playback",
+      "description": "Fresh synthetic continue-watching ordering/filtering and one active owner-observed playback session with authenticated allowed/denied GETs.",
+      "snapshot": {
+        "viewer": {
+          "principal_user_id": "fixture-user-1",
+          "principal_scope": "viewer:fixture-user-1"
+        },
+        "now_ms": 1798080734503,
+        "catalog_items": [
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-a",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Feature A",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1001",
+            "edition_id": "jellyfin:fx-a",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          },
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-b",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Feature B",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1002",
+            "edition_id": "jellyfin:fx-b",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          },
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-c",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Feature C",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1003",
+            "edition_id": "jellyfin:fx-c",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          },
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-expired",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Expired Grant",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1004",
+            "edition_id": "jellyfin:fx-expired",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          },
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-nogrant",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture No Grant",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1007",
+            "edition_id": "jellyfin:fx-nogrant",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          },
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-revoked",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Revoked Grant",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1005",
+            "edition_id": "jellyfin:fx-revoked",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          },
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-stale",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Stale Offer",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1006",
+            "edition_id": "jellyfin:fx-stale",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          },
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-watched",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Watched",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1008",
+            "edition_id": "jellyfin:fx-watched",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          },
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-zero",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Zero Position",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:1009",
+            "edition_id": "jellyfin:fx-zero",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          }
+        ],
+        "delivery_offers": [
+          {
+            "offer_id": "offer:fixture:fx-a",
+            "work_id": "movie:tmdb:1001",
+            "edition_id": "jellyfin:fx-a",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-a",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-a",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "8601600984b90818cbd050c83e9e641135ee065003feb288785dd3a13b6f57e6"
+          },
+          {
+            "offer_id": "offer:fixture:fx-b",
+            "work_id": "movie:tmdb:1002",
+            "edition_id": "jellyfin:fx-b",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-b",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-b",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "080fbcae842d320f7accb4e29f55fdbdc5dc7e578a0471944a7991938fb0b2ad"
+          },
+          {
+            "offer_id": "offer:fixture:fx-c",
+            "work_id": "movie:tmdb:1003",
+            "edition_id": "jellyfin:fx-c",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-c",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-c",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "8c5955333415785ddac34c4836b3638922b20fe4d26a1716d96f1072a17dedce"
+          },
+          {
+            "offer_id": "offer:fixture:fx-expired",
+            "work_id": "movie:tmdb:1004",
+            "edition_id": "jellyfin:fx-expired",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-expired",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-expired",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "e83a4724fe9a1b1bcc05e3d93941401cec45706c7aa99aa51521a9abcdf69635"
+          },
+          {
+            "offer_id": "offer:fixture:fx-nogrant",
+            "work_id": "movie:tmdb:1007",
+            "edition_id": "jellyfin:fx-nogrant",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-nogrant",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-nogrant",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "8798c132f584de7f5177784d83ae930b5a923e9f144f35de6433976c51ffff57"
+          },
+          {
+            "offer_id": "offer:fixture:fx-revoked",
+            "work_id": "movie:tmdb:1005",
+            "edition_id": "jellyfin:fx-revoked",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-revoked",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-revoked",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "a63445d7a8021b807308414f1eba53433b60e2739a2babd40b24bc65ccf08137"
+          },
+          {
+            "offer_id": "offer:fixture:fx-stale",
+            "work_id": "movie:tmdb:1006",
+            "edition_id": "jellyfin:fx-stale",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-stale",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r0",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r0",
+            "evidence_provider_item_id": "fx-stale",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "d4109e9327a17d16542037053b23937639fb43cf34e630bedf93fbf0e4d53e76"
+          },
+          {
+            "offer_id": "offer:fixture:fx-watched",
+            "work_id": "movie:tmdb:1008",
+            "edition_id": "jellyfin:fx-watched",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-watched",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-watched",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "08ddfa3b00b35c52f497b77b8cf83628db888f7a4b8b612858709e26892e80cc"
+          },
+          {
+            "offer_id": "offer:fixture:fx-zero",
+            "work_id": "movie:tmdb:1009",
+            "edition_id": "jellyfin:fx-zero",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-zero",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-zero",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "928021c9de02970b0738989896a0ae6c450e975291fdc086a4c866cc76758adb"
+          }
+        ],
+        "offer_grants": [
+          {
+            "grant_id": "grant:fixture:fx-a",
+            "offer_id": "offer:fixture:fx-a",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          },
+          {
+            "grant_id": "grant:fixture:fx-b",
+            "offer_id": "offer:fixture:fx-b",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          },
+          {
+            "grant_id": "grant:fixture:fx-c",
+            "offer_id": "offer:fixture:fx-c",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          },
+          {
+            "grant_id": "grant:fixture:fx-expired",
+            "offer_id": "offer:fixture:fx-expired",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798073534503,
+            "valid_until_ms": 1798080674503,
+            "revoked_at_ms": null
+          },
+          {
+            "grant_id": "grant:fixture:fx-revoked",
+            "offer_id": "offer:fixture:fx-revoked",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": 1798080674503
+          },
+          {
+            "grant_id": "grant:fixture:fx-stale",
+            "offer_id": "offer:fixture:fx-stale",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          },
+          {
+            "grant_id": "grant:fixture:fx-watched",
+            "offer_id": "offer:fixture:fx-watched",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          },
+          {
+            "grant_id": "grant:fixture:fx-zero",
+            "offer_id": "offer:fixture:fx-zero",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          }
+        ],
+        "progress": [
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1001",
+            "edition_id": "jellyfin:fx-a",
+            "position_ms": 30000,
+            "duration_ms": 120000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:49:14.503203+00:00",
+            "updated_at_ms": 1798080554503
+          },
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1002",
+            "edition_id": "jellyfin:fx-b",
+            "position_ms": 50000,
+            "duration_ms": 180000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:51:14.503203+00:00",
+            "updated_at_ms": 1798080674503
+          },
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1003",
+            "edition_id": "jellyfin:fx-c",
+            "position_ms": 10000,
+            "duration_ms": 150000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:50:14.503203+00:00",
+            "updated_at_ms": 1798080614503
+          },
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1004",
+            "edition_id": "jellyfin:fx-expired",
+            "position_ms": 4000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:51:44.503203+00:00",
+            "updated_at_ms": 1798080704503
+          },
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1005",
+            "edition_id": "jellyfin:fx-revoked",
+            "position_ms": 5000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:48:14.503203+00:00",
+            "updated_at_ms": 1798080494503
+          },
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1006",
+            "edition_id": "jellyfin:fx-stale",
+            "position_ms": 6000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:47:14.503203+00:00",
+            "updated_at_ms": 1798080434503
+          },
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1007",
+            "edition_id": "jellyfin:fx-nogrant",
+            "position_ms": 7000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:46:14.503203+00:00",
+            "updated_at_ms": 1798080374503
+          },
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1008",
+            "edition_id": "jellyfin:fx-watched",
+            "position_ms": 10000,
+            "duration_ms": 10000,
+            "watched": true,
+            "updated_at": "2026-12-24T02:45:14.503203+00:00",
+            "updated_at_ms": 1798080314503
+          },
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:1009",
+            "edition_id": "jellyfin:fx-zero",
+            "position_ms": 0,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:44:14.503203+00:00",
+            "updated_at_ms": 1798080254503
+          }
+        ],
+        "playback_sessions": [
+          {
+            "session_id": "session-active-1",
+            "principal_scope": "viewer:fixture-user-1",
+            "principal_user_id": "fixture-user-1",
+            "offer_id": "offer:fixture:fx-a",
+            "grant_id": "grant:fixture:fx-a",
+            "offer_binding_fingerprint": "8601600984b90818cbd050c83e9e641135ee065003feb288785dd3a13b6f57e6",
+            "owner_id": "owner:fixture-living-room",
+            "encoder_id": "encoder:fixture-h264",
+            "destination_id": "destination:fixture-hdmi",
+            "state": "paused",
+            "generation": 1,
+            "sequence": 2,
+            "position_ms": 7500,
+            "active": true,
+            "expired": false,
+            "invalidated": false
+          }
+        ]
+      },
+      "observations": [
+        {
+          "id": "continue-watching-allowed",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:1002",
+                  "edition_id": "jellyfin:fx-b",
+                  "position_ms": 50000,
+                  "duration_ms": 180000,
+                  "updated_at": "2026-12-24T02:51:14.503203+00:00",
+                  "title": "Fixture Feature B",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-b",
+                  "media_type": "movie"
+                },
+                {
+                  "work_id": "movie:tmdb:1003",
+                  "edition_id": "jellyfin:fx-c",
+                  "position_ms": 10000,
+                  "duration_ms": 150000,
+                  "updated_at": "2026-12-24T02:50:14.503203+00:00",
+                  "title": "Fixture Feature C",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-c",
+                  "media_type": "movie"
+                },
+                {
+                  "work_id": "movie:tmdb:1001",
+                  "edition_id": "jellyfin:fx-a",
+                  "position_ms": 30000,
+                  "duration_ms": 120000,
+                  "updated_at": "2026-12-24T02:49:14.503203+00:00",
+                  "title": "Fixture Feature A",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-a",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "playback-allowed",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-active-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "session_id": "session-active-1",
+              "offer_id": "offer:fixture:fx-a",
+              "owner_id": "owner:fixture-living-room",
+              "encoder_id": "encoder:fixture-h264",
+              "destination_id": "destination:fixture-hdmi",
+              "state": "paused",
+              "generation": 1,
+              "sequence": 2,
+              "position_ms": 7500,
+              "active": true,
+              "expired": false
+            }
+          }
+        },
+        {
+          "id": "continue-watching-admin-allowed",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "admin"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:1002",
+                  "edition_id": "jellyfin:fx-b",
+                  "position_ms": 50000,
+                  "duration_ms": 180000,
+                  "updated_at": "2026-12-24T02:51:14.503203+00:00",
+                  "title": "Fixture Feature B",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-b",
+                  "media_type": "movie"
+                },
+                {
+                  "work_id": "movie:tmdb:1003",
+                  "edition_id": "jellyfin:fx-c",
+                  "position_ms": 10000,
+                  "duration_ms": 150000,
+                  "updated_at": "2026-12-24T02:50:14.503203+00:00",
+                  "title": "Fixture Feature C",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-c",
+                  "media_type": "movie"
+                },
+                {
+                  "work_id": "movie:tmdb:1001",
+                  "edition_id": "jellyfin:fx-a",
+                  "position_ms": 30000,
+                  "duration_ms": 120000,
+                  "updated_at": "2026-12-24T02:49:14.503203+00:00",
+                  "title": "Fixture Feature A",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-a",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "playback-admin-allowed",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-active-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "admin"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "session_id": "session-active-1",
+              "offer_id": "offer:fixture:fx-a",
+              "owner_id": "owner:fixture-living-room",
+              "encoder_id": "encoder:fixture-h264",
+              "destination_id": "destination:fixture-hdmi",
+              "state": "paused",
+              "generation": 1,
+              "sequence": 2,
+              "position_ms": 7500,
+              "active": true,
+              "expired": false
+            }
+          }
+        },
+        {
+          "id": "continue-watching-unauthenticated",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": null
+          },
+          "response": {
+            "status": 401,
+            "cache_control": null,
+            "body": {
+              "error": "Authentication required",
+              "auth_enabled": true
+            }
+          }
+        },
+        {
+          "id": "playback-unauthenticated",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-active-1",
+            "auth": null
+          },
+          "response": {
+            "status": 401,
+            "cache_control": null,
+            "body": {
+              "error": "Authentication required",
+              "auth_enabled": true
+            }
+          }
+        },
+        {
+          "id": "continue-watching-write-only",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "write"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 403,
+            "cache_control": null,
+            "body": {
+              "detail": {
+                "code": "insufficient_scope",
+                "message": "Scope 'read' required"
+              }
+            }
+          }
+        },
+        {
+          "id": "playback-write-only",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-active-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "write"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 403,
+            "cache_control": null,
+            "body": {
+              "detail": {
+                "code": "insufficient_scope",
+                "message": "Scope 'read' required"
+              }
+            }
+          }
+        },
+        {
+          "id": "continue-watching-wrong-user",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-2",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 403,
+            "cache_control": null,
+            "body": {
+              "detail": "Media playback is not bound to this authenticated user"
+            }
+          }
+        },
+        {
+          "id": "playback-wrong-user",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-active-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-2",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 403,
+            "cache_control": null,
+            "body": {
+              "detail": "Media playback is not bound to this authenticated user"
+            }
+          }
+        },
+        {
+          "id": "playback-missing-session-id",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 422,
+            "cache_control": null,
+            "body": {
+              "detail": "session_id is required"
+            }
+          }
+        },
+        {
+          "id": "playback-empty-session-id",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 422,
+            "cache_control": null,
+            "body": {
+              "detail": "session_id is invalid"
+            }
+          }
+        },
+        {
+          "id": "playback-duplicate-session-id",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-active-1&session_id=session-active-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 422,
+            "cache_control": null,
+            "body": {
+              "detail": "session_id is required"
+            }
+          }
+        },
+        {
+          "id": "playback-unknown-session",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-missing-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session is unavailable"
+            }
+          }
+        },
+        {
+          "id": "playback-control-char-session",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=%01invalid",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 422,
+            "cache_control": null,
+            "body": {
+              "detail": "session_id is invalid"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "revoked-grant",
+      "description": "A revoked persisted grant hides continue-watching and definitively denies/invalidates the live playback session read.",
+      "snapshot": {
+        "viewer": {
+          "principal_user_id": "fixture-user-1",
+          "principal_scope": "viewer:fixture-user-1"
+        },
+        "now_ms": 1798080734503,
+        "catalog_items": [
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Single",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          }
+        ],
+        "delivery_offers": [
+          {
+            "offer_id": "offer:fixture:fx-one",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-one",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd"
+          }
+        ],
+        "offer_grants": [
+          {
+            "grant_id": "grant:fixture:single",
+            "offer_id": "offer:fixture:fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": 1798080734503
+          }
+        ],
+        "progress": [
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "position_ms": 4000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:51:14.503203+00:00",
+            "updated_at_ms": 1798080674503
+          }
+        ],
+        "playback_sessions": [
+          {
+            "session_id": "session-scenario-1",
+            "principal_scope": "viewer:fixture-user-1",
+            "principal_user_id": "fixture-user-1",
+            "offer_id": "offer:fixture:fx-one",
+            "grant_id": "grant:fixture:single",
+            "offer_binding_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd",
+            "owner_id": "owner:fixture-living-room",
+            "encoder_id": "encoder:fixture-h264",
+            "destination_id": "destination:fixture-hdmi",
+            "state": "playing",
+            "generation": 1,
+            "sequence": 1,
+            "position_ms": 1000,
+            "active": true,
+            "expired": false,
+            "invalidated": false
+          }
+        ]
+      },
+      "observations": [
+        {
+          "id": "continue-watching-after-grant-revocation",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "id": "playback-after-grant-revocation",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-scenario-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback media offer is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "expired-grant",
+      "description": "A persisted grant whose validity window elapsed in the temporary SQLite store hides continue-watching and denies the playback read.",
+      "snapshot": {
+        "viewer": {
+          "principal_user_id": "fixture-user-1",
+          "principal_scope": "viewer:fixture-user-1"
+        },
+        "now_ms": 1798080734503,
+        "catalog_items": [
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Single",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          }
+        ],
+        "delivery_offers": [
+          {
+            "offer_id": "offer:fixture:fx-one",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-one",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd"
+          }
+        ],
+        "offer_grants": [
+          {
+            "grant_id": "grant:fixture:single",
+            "offer_id": "offer:fixture:fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798073534503,
+            "valid_until_ms": 1798080674503,
+            "revoked_at_ms": null
+          }
+        ],
+        "progress": [
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "position_ms": 4000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:51:14.503203+00:00",
+            "updated_at_ms": 1798080674503
+          }
+        ],
+        "playback_sessions": [
+          {
+            "session_id": "session-scenario-1",
+            "principal_scope": "viewer:fixture-user-1",
+            "principal_user_id": "fixture-user-1",
+            "offer_id": "offer:fixture:fx-one",
+            "grant_id": "grant:fixture:single",
+            "offer_binding_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd",
+            "owner_id": "owner:fixture-living-room",
+            "encoder_id": "encoder:fixture-h264",
+            "destination_id": "destination:fixture-hdmi",
+            "state": "playing",
+            "generation": 1,
+            "sequence": 1,
+            "position_ms": 1000,
+            "active": true,
+            "expired": false,
+            "invalidated": false
+          }
+        ]
+      },
+      "observations": [
+        {
+          "id": "continue-watching-after-grant-expiry",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": []
+            }
+          }
+        },
+        {
+          "id": "playback-after-grant-expiry",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-scenario-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback media offer is unavailable"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-grant",
+      "description": "A renewed grant with a new grant id leaves continue-watching authorized while the session bound to the old grant id is stale.",
+      "snapshot": {
+        "viewer": {
+          "principal_user_id": "fixture-user-1",
+          "principal_scope": "viewer:fixture-user-1"
+        },
+        "now_ms": 1798080734503,
+        "catalog_items": [
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Single",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          }
+        ],
+        "delivery_offers": [
+          {
+            "offer_id": "offer:fixture:fx-one",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-one",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd"
+          }
+        ],
+        "offer_grants": [
+          {
+            "grant_id": "grant:fixture:replacement",
+            "offer_id": "offer:fixture:fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080733503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          },
+          {
+            "grant_id": "grant:fixture:single",
+            "offer_id": "offer:fixture:fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": 1798080734503
+          }
+        ],
+        "progress": [
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "position_ms": 4000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:51:14.503203+00:00",
+            "updated_at_ms": 1798080674503
+          }
+        ],
+        "playback_sessions": [
+          {
+            "session_id": "session-scenario-1",
+            "principal_scope": "viewer:fixture-user-1",
+            "principal_user_id": "fixture-user-1",
+            "offer_id": "offer:fixture:fx-one",
+            "grant_id": "grant:fixture:single",
+            "offer_binding_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd",
+            "owner_id": "owner:fixture-living-room",
+            "encoder_id": "encoder:fixture-h264",
+            "destination_id": "destination:fixture-hdmi",
+            "state": "playing",
+            "generation": 1,
+            "sequence": 1,
+            "position_ms": 1000,
+            "active": true,
+            "expired": false,
+            "invalidated": false
+          }
+        ]
+      },
+      "observations": [
+        {
+          "id": "continue-watching-after-grant-replacement",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:2001",
+                  "edition_id": "jellyfin:fx-one",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T02:51:14.503203+00:00",
+                  "title": "Fixture Single",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-one",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "playback-after-grant-replacement",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-scenario-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 409,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session grant is stale"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-offer",
+      "description": "A newer delivered offer revision leaves continue-watching on the fresh item while a session bound to the older offer is stale.",
+      "snapshot": {
+        "viewer": {
+          "principal_user_id": "fixture-user-1",
+          "principal_scope": "viewer:fixture-user-1"
+        },
+        "now_ms": 1798080736503,
+        "catalog_items": [
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Single",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "source_revision": "r2",
+            "freshness": "fresh"
+          }
+        ],
+        "delivery_offers": [
+          {
+            "offer_id": "offer:fixture:fx-one",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r2",
+            "readiness": "ready",
+            "observed_at_ms": 1798080736503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r2",
+            "evidence_provider_item_id": "fx-one",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080736503,
+            "offer_fingerprint": "bab01a7a8b4a00721a5777f2df5552425fdc36f4f1d9cac359dfa5b56e6797be"
+          }
+        ],
+        "offer_grants": [
+          {
+            "grant_id": "grant:fixture:r2",
+            "offer_id": "offer:fixture:fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080735503,
+            "valid_until_ms": 1798084336503,
+            "revoked_at_ms": null
+          },
+          {
+            "grant_id": "grant:fixture:single",
+            "offer_id": "offer:fixture:fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": 1798080736503
+          }
+        ],
+        "progress": [
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "position_ms": 4000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:51:14.503203+00:00",
+            "updated_at_ms": 1798080674503
+          }
+        ],
+        "playback_sessions": [
+          {
+            "session_id": "session-scenario-1",
+            "principal_scope": "viewer:fixture-user-1",
+            "principal_user_id": "fixture-user-1",
+            "offer_id": "offer:fixture:fx-one",
+            "grant_id": "grant:fixture:single",
+            "offer_binding_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd",
+            "owner_id": "owner:fixture-living-room",
+            "encoder_id": "encoder:fixture-h264",
+            "destination_id": "destination:fixture-hdmi",
+            "state": "playing",
+            "generation": 1,
+            "sequence": 1,
+            "position_ms": 1000,
+            "active": true,
+            "expired": false,
+            "invalidated": false
+          }
+        ]
+      },
+      "observations": [
+        {
+          "id": "continue-watching-after-offer-revision",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:2001",
+                  "edition_id": "jellyfin:fx-one",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T02:51:14.503203+00:00",
+                  "title": "Fixture Single",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-one",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "playback-after-offer-revision",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-scenario-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 409,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session offer is stale"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "expired-lease",
+      "description": "Advancing the deterministic registry clock past the 60-second TTL expires the lease while the persisted grant stays active.",
+      "snapshot": {
+        "viewer": {
+          "principal_user_id": "fixture-user-1",
+          "principal_scope": "viewer:fixture-user-1"
+        },
+        "now_ms": 1798080734503,
+        "catalog_items": [
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Single",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          }
+        ],
+        "delivery_offers": [
+          {
+            "offer_id": "offer:fixture:fx-one",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-one",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd"
+          }
+        ],
+        "offer_grants": [
+          {
+            "grant_id": "grant:fixture:single",
+            "offer_id": "offer:fixture:fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          }
+        ],
+        "progress": [
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "position_ms": 4000,
+            "duration_ms": 100000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:51:14.503203+00:00",
+            "updated_at_ms": 1798080674503
+          }
+        ],
+        "playback_sessions": [
+          {
+            "session_id": "session-scenario-1",
+            "principal_scope": "viewer:fixture-user-1",
+            "principal_user_id": "fixture-user-1",
+            "offer_id": "offer:fixture:fx-one",
+            "grant_id": "grant:fixture:single",
+            "offer_binding_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd",
+            "owner_id": "owner:fixture-living-room",
+            "encoder_id": "encoder:fixture-h264",
+            "destination_id": "destination:fixture-hdmi",
+            "state": "playing",
+            "generation": 1,
+            "sequence": 1,
+            "position_ms": 1000,
+            "active": false,
+            "expired": true,
+            "invalidated": false
+          }
+        ]
+      },
+      "observations": [
+        {
+          "id": "continue-watching-during-expired-lease",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:2001",
+                  "edition_id": "jellyfin:fx-one",
+                  "position_ms": 4000,
+                  "duration_ms": 100000,
+                  "updated_at": "2026-12-24T02:51:14.503203+00:00",
+                  "title": "Fixture Single",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-one",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "playback-after-lease-expiry",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-scenario-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 409,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session has expired"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "process-restart",
+      "description": "A fresh controller process state on the same temporary SQLite store loses the process-local playback session but preserves the bound catalog, grant and progress used by continue-watching.",
+      "snapshot": {
+        "viewer": {
+          "principal_user_id": "fixture-user-1",
+          "principal_scope": "viewer:fixture-user-1"
+        },
+        "now_ms": 1798080734503,
+        "catalog_items": [
+          {
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "title": "Fixture Single",
+            "media_type": "movie",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "source_revision": "r1",
+            "freshness": "fresh"
+          }
+        ],
+        "delivery_offers": [
+          {
+            "offer_id": "offer:fixture:fx-one",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "rendition_id": "h264-720p",
+            "provider": "jellyfin",
+            "provider_item_id": "fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "source_revision": "r1",
+            "readiness": "ready",
+            "observed_at_ms": 1798080734503,
+            "evidence_kind": "destination_readback",
+            "evidence_source_revision": "r1",
+            "evidence_provider_item_id": "fx-one",
+            "evidence_content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence_destination_path_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "evidence_observed_at_ms": 1798080734503,
+            "offer_fingerprint": "1eff4971b3f6ca70858cad71488dc0cf69d294d1738847c4acefa8599e82f2dd"
+          }
+        ],
+        "offer_grants": [
+          {
+            "grant_id": "grant:fixture:single",
+            "offer_id": "offer:fixture:fx-one",
+            "principal_scope": "viewer:fixture-user-1",
+            "permissions": [
+              "playback.read"
+            ],
+            "valid_from_ms": 1798080729503,
+            "valid_until_ms": 1798084334503,
+            "revoked_at_ms": null
+          }
+        ],
+        "progress": [
+          {
+            "principal_scope": "viewer:fixture-user-1",
+            "work_id": "movie:tmdb:2001",
+            "edition_id": "jellyfin:fx-one",
+            "position_ms": 7500,
+            "duration_ms": 120000,
+            "watched": false,
+            "updated_at": "2026-12-24T02:51:14.503203+00:00",
+            "updated_at_ms": 1798080674503
+          }
+        ],
+        "playback_sessions": []
+      },
+      "observations": [
+        {
+          "id": "playback-after-process-restart",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/playback",
+            "query": "session_id=session-restarted-1",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 404,
+            "cache_control": null,
+            "body": {
+              "detail": "Playback session is unavailable"
+            }
+          }
+        },
+        {
+          "id": "continue-watching-after-process-restart",
+          "request": {
+            "method": "GET",
+            "path": "/api/v1/media/continue-watching",
+            "query": "",
+            "auth": {
+              "principal_kind": "user",
+              "principal_id": "fixture-user-1",
+              "scopes": [
+                "read"
+              ],
+              "auth_method": "jwt"
+            }
+          },
+          "response": {
+            "status": 200,
+            "cache_control": "no-store",
+            "body": {
+              "items": [
+                {
+                  "work_id": "movie:tmdb:2001",
+                  "edition_id": "jellyfin:fx-one",
+                  "position_ms": 7500,
+                  "duration_ms": 120000,
+                  "updated_at": "2026-12-24T02:51:14.503203+00:00",
+                  "title": "Fixture Single",
+                  "provider": "jellyfin",
+                  "provider_item_id": "fx-one",
+                  "media_type": "movie"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

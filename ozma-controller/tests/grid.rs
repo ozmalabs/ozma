@@ -20,16 +20,25 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Once, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
 use clap::Parser;
 use ed25519_dalek::Signer;
 use ozma_controller::{Config, Controller};
+use ozma_controller_keystore::{KeyPaths, KeyStore, KeyStoreOptions};
 use serde_json::{json, Value};
 
 const SEED: [u8; 32] = [42u8; 32];
+
+/// The controller reads its auth configuration from the process environment,
+/// so tests in this binary must not overlap while each owns a temporary key
+/// path and state directory.
+fn test_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
 
 fn sdk() -> Option<(PathBuf, PathBuf)> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../sdk-b2/python/ozma-capability");
@@ -125,13 +134,30 @@ async fn start(state: &Path, core_config: &Path, py: &Path, src: &Path) -> Contr
         fixtures.join("edge_app.py"),
     )
     .unwrap();
+    // Ephemeral state for this test only, as in `tests/core_auth.rs`: the
+    // controller directory owns its generated master key and JWT signing key.
+    KeyStore::open(KeyPaths::for_controller(&fixtures), KeyStoreOptions::default())
+        .expect("fixture key store");
     let seed = fixtures.join("jwt.seed");
     std::fs::write(&seed, SEED).unwrap();
     std::fs::set_permissions(&seed, std::fs::Permissions::from_mode(0o600)).unwrap();
     // The same values in every test of this binary (they share the process
-    // environment).
-    std::env::set_var("OZMA_AUTH", "1");
-    std::env::set_var("OZMA_AUTH_PASSWORD", "grid-test-password");
+    // environment). Clear operator overrides once before any test reads them.
+    static ENV_INIT: Once = Once::new();
+    ENV_INIT.call_once(|| {
+        for k in [
+            "OZMA_AUTH_PASSWORD_HASH",
+            "OZMA_CONTROLLER_MASTER_KEY_FILE",
+            "OZMA_CONTROLLER_KEY_PASSPHRASE_FILE",
+            "OZMA_NODE_TOKEN_STORE",
+            "OZMA_NODE_API_TOKEN",
+            "OZMA_IDP",
+        ] {
+            std::env::remove_var(k);
+        }
+        std::env::set_var("OZMA_AUTH", "1");
+        std::env::set_var("OZMA_AUTH_PASSWORD", "grid-test-password");
+    });
     std::env::set_var("OZMA_JWT_KEY_FILE", &seed);
     let config = Config::try_parse_from([
         "ozma-controller".into(),
@@ -203,6 +229,7 @@ fn journal(state: &Path) -> Vec<Value> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn grid_split_auth_and_switching() {
+    let _serial = test_lock().lock().await;
     let Some((py, src)) = sdk() else {
         eprintln!("SKIP: Python SDK not found");
         return;
@@ -321,6 +348,7 @@ async fn grid_split_auth_and_switching() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a4_error_bodies_without_legacy_compatibility() {
+    let _serial = test_lock().lock().await;
     let Some((py, src)) = sdk() else {
         eprintln!("SKIP: Python SDK not found");
         return;

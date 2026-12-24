@@ -1,5 +1,15 @@
 # Ozma Media Indexing and Fulfilment Plan
 **Status:** In progress; runtime and deployment qualification remain open
+
+**2026-12-24 evidence update:** The retained continuous viewer sync report
+`jellyfin-continuous-viewer-sync-2026-12-17/attempt-8.json` now records a pass:
+1,434 observations in 86,417.365 seconds, maximum poll gap 60.603 seconds,
+full scan at 2026-12-17 14:11:44 UTC, final state `complete` at 2026-12-18
+02:50:56 UTC. This supersedes the pending attempt-8 notes below for sync only.
+The run ended with zero fresh items; it does not demonstrate continuous
+playback, discovery of new content, or a live I5 binding. See the
+[media intent design](media-intent.md) for the local client and service boundary.
+
 **Scope:** Evolve Ozma's media routing and provider integrations into a
 provider-independent media application that can coexist with, interoperate
 with, and eventually replace Jellyfin, Plex, and similar systems.

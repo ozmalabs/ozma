@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/build-media-intent.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/verify-intent-assets.mjs",
+    "prebuild": "node scripts/build-media-intent.mjs && node scripts/verify-intent-assets.mjs",
     "build": "tsc -b && vite build",
     "fetch:intent-model": "node scripts/fetch-intent-model.mjs",
     "verify:intent-assets": "node scripts/verify-intent-assets.mjs",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
     "echarts": "^6.1.0",

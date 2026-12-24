@@ -1,0 +1,24 @@
+[workspace]
+members = ["."]
+resolver = "2"
+
+[package]
+name = "ozma-media-parity"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only WITH OzmaPluginException"
+description = "Isolated offline contract and parity harness for R-media ABI 1.6 ordered credentials and playback lifecycle traces"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision", "float_roundtrip"] }
+ozma-capability = { path = "../ozma-capability" }
+async-trait = "0.1"
+tokio = { version = "1", features = ["full"] }
+
+[[bin]]
+name = "ozma-shadow-unix-worker"
+path = "src/bin/shadow_unix_worker.rs"
+test = false
+doc = false

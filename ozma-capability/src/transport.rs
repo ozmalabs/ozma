@@ -7,7 +7,10 @@
 //!   engine, envelope rules, receipts, scopes and generation checks apply.
 //! * [`unix`]: a Unix socket with 4-byte big-endian length-prefixed frames.
 
+use std::time::Duration;
+
 use tokio::sync::mpsc;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::fault::{Fault, FaultError};
 use crate::wire::{check_length, MAX_FRAME_BYTES};
@@ -23,6 +26,57 @@ const QUEUE: usize = 64;
 pub struct Endpoint {
     pub tx: FrameTx,
     pub rx: FrameRx,
+}
+
+/// Owns the reader and writer tasks of a Unix framing endpoint.
+///
+/// Dropping the guard cancels both tasks immediately. [`Self::drain`] instead
+/// waits (bounded) for the writer to flush queued frames and end after every
+/// `FrameTx` is closed, then cancels the reader. A peer that never closes the
+/// socket cannot leave either task orphaned.
+pub struct TransportGuard {
+    reader: Option<JoinHandle<()>>,
+    reader_abort: AbortHandle,
+    writer: Option<JoinHandle<()>>,
+    writer_abort: AbortHandle,
+}
+
+impl TransportGuard {
+    fn new(reader: JoinHandle<()>, writer: JoinHandle<()>) -> Self {
+        let reader_abort = reader.abort_handle();
+        let writer_abort = writer.abort_handle();
+        Self {
+            reader: Some(reader),
+            reader_abort,
+            writer: Some(writer),
+            writer_abort,
+        }
+    }
+
+    /// Cancel both transport tasks now.
+    pub fn abort(&mut self) {
+        self.reader_abort.abort();
+        self.writer_abort.abort();
+    }
+
+    /// Wait up to `grace` for the writer to finish after the caller has
+    /// closed/dropped every `FrameTx`, then cancel the reader. If the writer
+    /// does not finish in time it is cancelled too.
+    pub async fn drain(mut self, grace: Duration) {
+        if let Some(writer) = self.writer.take() {
+            if tokio::time::timeout(grace, writer).await.is_err() {
+                self.writer_abort.abort();
+            }
+        }
+        self.reader_abort.abort();
+        self.reader.take();
+    }
+}
+
+impl Drop for TransportGuard {
+    fn drop(&mut self) {
+        self.abort();
+    }
 }
 
 /// Send one already-encoded frame (length prefix included) as a body.
@@ -65,7 +119,7 @@ pub mod unix {
     use tokio::net::UnixStream;
     use tokio::sync::mpsc;
 
-    use super::{check_length, Endpoint, MAX_FRAME_BYTES, QUEUE};
+    use super::{check_length, Endpoint, TransportGuard, MAX_FRAME_BYTES, QUEUE};
 
     /// Kernel-derived credentials of the peer of an accepted socket.
     pub fn peer_credentials(stream: &UnixStream) -> std::io::Result<PeerCredentials> {
@@ -74,6 +128,23 @@ pub mod unix {
 
     /// Run framing tasks over a connected socket.
     pub fn framed(stream: UnixStream, name: &str) -> Endpoint {
+        let (endpoint, reader, writer) = spawn_framed(stream, name);
+        // Detach as before: callers of the public legacy API own the lifetime
+        // of their endpoint; no guard is returned.
+        drop(reader);
+        drop(writer);
+        endpoint
+    }
+
+    /// [`framed`] with ownership of its reader/writer tasks returned as a
+    /// [`TransportGuard`], for aborting failed handshakes and draining a
+    /// graceful close.
+    pub fn framed_owned(stream: UnixStream, name: &str) -> (Endpoint, TransportGuard) {
+        let (endpoint, reader, writer) = spawn_framed(stream, name);
+        (endpoint, TransportGuard::new(reader, writer))
+    }
+
+    fn spawn_framed(stream: UnixStream, name: &str) -> (Endpoint, tokio::task::JoinHandle<()>, tokio::task::JoinHandle<()>) {
         let (mut read, mut write) = stream.into_split();
         let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(QUEUE);
         let (in_tx, in_rx) = mpsc::channel(QUEUE);
@@ -114,8 +185,8 @@ pub mod unix {
             }
             let _ = write.shutdown().await;
         };
-        crate::spawn_named(&format!("ozma-capability-read-{name}"), reader);
-        crate::spawn_named(&format!("ozma-capability-write-{name}"), writer);
-        Endpoint { tx: out_tx, rx: in_rx }
+        let reader = crate::spawn_named(&format!("ozma-capability-read-{name}"), reader);
+        let writer = crate::spawn_named(&format!("ozma-capability-write-{name}"), writer);
+        (Endpoint { tx: out_tx, rx: in_rx }, reader, writer)
     }
 }

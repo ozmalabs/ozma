@@ -401,7 +401,7 @@ pub struct TypedMatcher {
     pub body: TypedBody,
 }
 
-/// Route `forward` (ABI 1.2).
+/// Route `forward` (ABI 1.2; `pass_typed` ABI 1.3; `content_types` ABI 1.5).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Forward {
@@ -411,6 +411,10 @@ pub struct Forward {
     pub headers: Option<ForwardHeaders>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass_typed: Option<Vec<TypedMatcher>>,
+    /// ABI 1.5: media types a node body the edge passes may carry, sent as
+    /// listed. Typed documents are exempt and always application/json.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_types: Option<Vec<String>>,
 }
 
 /// A principal kind a route accepts (`service` never reaches an `http` route).
@@ -818,6 +822,18 @@ pub struct HostRoute {
     pub require_session: Option<bool>,
 }
 
+/// An object type this capability provides (ABI 1.5, revision 8):
+/// `{type, actions, description?}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObjectType {
+    #[serde(rename = "type")]
+    pub type_: String,
+    pub actions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 /// The `manifest` object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -835,6 +851,10 @@ pub struct Manifest {
     pub provides: Vec<Provided>,
     pub requires: Vec<Required>,
     pub routes: Vec<Route>,
+    /// ABI 1.5: object types whose per-object permissions the core keeps,
+    /// one provider per type in a set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub objects: Option<Vec<ObjectType>>,
     pub events: Events,
     pub resources: Vec<Lease>,
     pub dispatch: Dispatch,
@@ -1097,8 +1117,47 @@ pub fn valid_typed_pattern(p: &str) -> bool {
     }
 }
 
+/// A `forward.content_types` media type (revision 8): lowercase
+/// `type/subtype` in RFC 9110 token characters, no parameters or wildcards.
+pub fn valid_media_type(s: &str) -> bool {
+    fn token(part: &str) -> bool {
+        let b = part.as_bytes();
+        !b.is_empty()
+            && b.len() <= 64
+            && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
+            && b.iter().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || b"!#$&^_.+-".contains(c)
+            })
+    }
+    let Some((kind, subtype)) = s.split_once('/') else { return false };
+    token(kind) && token(subtype)
+}
+
+/// An `objects[].actions` name (revision 8): `[a-z][a-z0-9_]{0,31}`.
+pub fn valid_object_action(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty()
+        && b.len() <= 32
+        && b[0].is_ascii_lowercase()
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
+}
+
 fn forward_schema(r: &Route, f: &Forward) -> Result<(), ManifestError> {
     let bad = |what: &str| schema(format!("route {}: forward {what}", r.id));
+    if let Some(types) = &f.content_types {
+        if types.is_empty() || types.len() > 16 {
+            return Err(bad("content_types must hold 1 to 16 media types"));
+        }
+        let unique: BTreeSet<_> = types.iter().collect();
+        if unique.len() != types.len() {
+            return Err(bad("content_types must hold distinct media types"));
+        }
+        for media_type in types {
+            if !valid_media_type(media_type) {
+                return Err(bad("content_types is not a lowercase type/subtype without parameters"));
+            }
+        }
+    }
     if let Some(h) = &f.headers {
         if let Some(keep) = &h.keep {
             let unique: BTreeSet<_> = keep.iter().collect();
@@ -1242,6 +1301,32 @@ pub fn validate_schema(m: &Manifest, signatures: &[SignatureDoc]) -> Result<(), 
             return Err(schema("subscribed topic"));
         }
         major(t.major, "topic")?;
+    }
+    if let Some(objects) = &m.objects {
+        if objects.is_empty() || objects.len() > 32 {
+            return Err(schema("objects must declare 1 to 32 object types"));
+        }
+        for o in objects {
+            if !naming::valid_id(&o.type_) {
+                return Err(schema("object type"));
+            }
+            if o.actions.is_empty() || o.actions.len() > 16 {
+                return Err(schema("object type actions must hold 1 to 16 entries"));
+            }
+            let unique: BTreeSet<_> = o.actions.iter().collect();
+            if unique.len() != o.actions.len() {
+                return Err(schema("object type actions must be unique"));
+            }
+            if !o.actions.iter().all(|a| valid_object_action(a)) {
+                return Err(schema("object type action name"));
+            }
+            if !o.actions.iter().any(|a| a == "read") {
+                return Err(schema("object type needs the read action"));
+            }
+            if let Some(d) = &o.description {
+                text(d, "object type description")?;
+            }
+        }
     }
     for r in &m.routes {
         if !naming::valid_id(&r.id) {
@@ -1445,7 +1530,12 @@ pub fn validate_rules(m: &Manifest, matcher: &dyn RouteMatcher) -> Result<(), Ma
             )));
         }
     }
-    for (minor, used) in [(2, abi12_manifest_features(m)), (3, abi13_manifest_features(m)), (4, abi14_manifest_features(m))] {
+    for (minor, used) in [
+        (2, abi12_manifest_features(m)),
+        (3, abi13_manifest_features(m)),
+        (4, abi14_manifest_features(m)),
+        (5, abi15_manifest_features(m)),
+    ] {
         if m.contract.minor < minor && !used.is_empty() {
             return Err(rule(format!(
                 "{}: uses ABI 1.{minor} ({}) but declares contract {}",
@@ -1453,6 +1543,14 @@ pub fn validate_rules(m: &Manifest, matcher: &dyn RouteMatcher) -> Result<(), Ma
                 used.join("; "),
                 m.contract
             )));
+        }
+    }
+    if let Some(objects) = &m.objects {
+        let mut seen = BTreeSet::new();
+        for o in objects {
+            if !seen.insert(o.type_.as_str()) {
+                return Err(rule(format!("{}: objects type {} is declared twice", m.id, o.type_)));
+            }
         }
     }
     for r in &m.routes {
@@ -1572,6 +1670,21 @@ pub fn abi14_manifest_features(m: &Manifest) -> Vec<String> {
     m.routes.iter().filter(|r| r.browser_session.is_some()).map(|r| format!("route {} browser_session", r.id)).collect()
 }
 
+/// The ABI 1.5 fields a manifest uses: route `forward.content_types` and
+/// `objects`.
+pub fn abi15_manifest_features(m: &Manifest) -> Vec<String> {
+    let mut used = Vec::new();
+    for r in &m.routes {
+        if r.forward.as_ref().is_some_and(|f| f.content_types.is_some()) {
+            used.push(format!("route {} forward content_types", r.id));
+        }
+    }
+    if m.objects.is_some() {
+        used.push("objects".into());
+    }
+    used
+}
+
 /// Route `browser_session` (ABI 1.4): only on `auth: none` `http` routes
 /// whose methods are all safe, since a browser sends the cookie cross-site.
 pub fn check_optional_session(capability: &str, r: &Route) -> Result<(), ManifestError> {
@@ -1609,10 +1722,31 @@ pub const CREDENTIAL_SOURCE_FORBIDDEN: [&str; 13] = [
 /// itself; sources unique, header names lowercase.
 pub fn check_credential_route(capability: &str, r: &Route) -> Result<(), ManifestError> {
     let Some(c) = &r.credential else { return Ok(()) };
+    let kind = c.kind.as_bytes();
+    if kind.is_empty()
+        || kind.len() > 64
+        || !(kind[0].is_ascii_lowercase() || kind[0].is_ascii_digit())
+        || !kind.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-')
+    {
+        return Err(rule(format!("{capability}: route {} credential kind", r.id)));
+    }
+    if c.sources.is_empty() || c.sources.len() > 4 {
+        return Err(rule(format!(
+            "{capability}: route {} credential sources must hold 1 to 4 entries",
+            r.id
+        )));
+    }
     let mut seen = BTreeSet::new();
     for src in &c.sources {
         let name = src.name.as_str();
         let at = format!("{capability}: route {} credential source {} {name}", r.id, src.in_.as_str());
+        let n = src.name.as_bytes();
+        if n.is_empty() || n.len() > 64 || !n.iter().all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(b)) {
+            return Err(rule(format!("{capability}: route {} credential source name", r.id)));
+        }
+        if src.in_ == CredentialIn::Query && src.scheme.is_some() {
+            return Err(rule(format!("{at}: scheme is for header sources")));
+        }
         if !seen.insert((src.in_, name)) {
             return Err(rule(format!("{at} is repeated")));
         }
@@ -1695,6 +1829,27 @@ pub fn check_forward_policy(capability: &str, r: &Route) -> Result<(), ManifestE
         for name in names {
             if forward_header_forbidden(name) {
                 return Err(rule(format!("{at} header {name} is not allowed")));
+            }
+        }
+    }
+    if let Some(types) = &f.content_types {
+        if types.is_empty() || types.len() > 16 {
+            return Err(rule(format!("{at} content_types must hold 1 to 16 distinct media types")));
+        }
+        let unique: BTreeSet<_> = types.iter().collect();
+        if unique.len() != types.len() {
+            return Err(rule(format!("{at} content_types must hold 1 to 16 distinct media types")));
+        }
+        for media_type in types {
+            if !valid_media_type(media_type) {
+                return Err(rule(format!(
+                    "{at} content_types {media_type:?} is not a lowercase type/subtype without parameters"
+                )));
+            }
+        }
+        for name in ["content-type", "x-content-type-options"] {
+            if f.headers.as_ref().and_then(|h| h.add.as_ref()).is_some_and(|a| a.contains_key(name)) {
+                return Err(rule(format!("{at} content_types sets {name}; headers.add may not")));
             }
         }
     }

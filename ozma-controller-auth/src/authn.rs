@@ -570,6 +570,42 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn media_content_audience_is_not_a_bearer_credential() {
+        let (_d, auth) = test_auth(true);
+        let u = auth.users.create_user("media-viewer", "Media Viewer", "pw", "", "guest").unwrap();
+        let now = jwt::now_secs() as i64;
+        let media = jwt::create(
+            auth.jwt_ring(),
+            &["read"],
+            600,
+            &u.id,
+            Some(jwt::MEDIA_CONTENT_AUDIENCE),
+            None,
+            now,
+        );
+        assert!(auth.verify_token(&media).is_none());
+        assert!(auth.authenticate(&bearer(&media), None, None).is_none());
+        // The same ticket with an audience list is refused as well.
+        let list_payload = jwt::b64url(
+            serde_json::json!({
+                "sub": u.id,
+                "scopes": ["read"],
+                "iat": now,
+                "exp": now + 600,
+                "aud": ["other", jwt::MEDIA_CONTENT_AUDIENCE],
+            })
+            .to_string()
+            .as_bytes(),
+        );
+        let listed = auth.jwt_ring().sign_token(&list_payload, false).unwrap();
+        assert!(auth.verify_token(&listed).is_none());
+        assert!(auth.authenticate(&bearer(&listed), None, None).is_none());
+        // Non-media audience tokens keep authenticating as ordinary bearers.
+        let ordinary = jwt::create(auth.jwt_ring(), &["read"], 600, &u.id, Some("ozma-test"), None, now);
+        assert!(auth.authenticate(&bearer(&ordinary), None, None).is_some());
+    }
+
+    #[test]
     fn revoked_tokens_and_rotated_keys() {
         let (d, auth) = test_auth(true);
         let u = auth.users.create_user("ria", "Ria", "pw", "", "member").unwrap();

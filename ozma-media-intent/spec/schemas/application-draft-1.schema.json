@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ozma.dev/schemas/display/application-draft-1.schema.json",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema", "app_id", "revision", "state", "tasks"],
+  "properties": {
+    "schema": {"const": "org.ozma.application/1"},
+    "app_id": {"$ref": "#/$defs/id"}, "revision": {"$ref": "#/$defs/id"},
+    "state": {"type": "object", "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {
+      "type": "object", "additionalProperties": false, "required": ["owner", "value"],
+      "properties": {"owner": {"enum": ["local", "service"]}, "value": {"$ref": "https://json-schema.org/draft/2020-12/schema"}}
+    }},
+    "tasks": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"}, "additionalProperties": {
+      "type": "object", "additionalProperties": false,
+      "required": ["contract", "revision", "operation", "permissions", "confirmation"],
+      "properties": {
+        "contract": {"$ref": "#/$defs/id"}, "revision": {"$ref": "#/$defs/id"},
+        "operation": {"$ref": "#/$defs/id"}, "confirmation": {"type": "boolean"},
+        "permissions": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "updates": {"$ref": "#/$defs/id"}
+      }
+    }}
+  },
+  "$defs": {"id": {"type": "string", "minLength": 1, "maxLength": 128, "not": {"pattern": "[^a-zA-Z0-9_.:-]"}}}
+}

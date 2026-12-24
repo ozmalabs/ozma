@@ -675,11 +675,21 @@ def test_shared_library_fixture_drives_verified_cache_capacity_grant_and_evictio
 
     from controller.media_identity import project_media_identity
 
-    fixture_path = (
+    vendored_path = (
         Path(__file__).resolve().parents[3]
-        / "sdk" / "conformance" / "golden" / "shared-media-library.json"
+        / "tests" / "fixtures" / "media"
+        / "shared-media-library-coherence-fb2e7736.json"
     )
-    fixture = json.loads(fixture_path.read_text())
+    provenance = json.loads(vendored_path.with_name(
+        "shared-media-library-coherence-fb2e7736.provenance.json"
+    ).read_text())
+    vendored_bytes = vendored_path.read_bytes()
+    assert hashlib.sha256(vendored_bytes).hexdigest() == provenance["sha256"] == (
+        "725b3617d34f86a0fe95f6927890c86f139a8cd4964b96d063d84dffeca0b489"
+    )
+    assert len(vendored_bytes) == provenance["bytes"] == 4261
+    assert provenance["source_revision"] == "fb2e7736a0c18bae45ece475f659e311d4c66aa0"
+    fixture = json.loads(vendored_bytes)
     cache = fixture["cache"]
     entry = cache["residentEntry"]
     ready_offer_data = next(
@@ -801,6 +811,26 @@ def test_shared_library_fixture_drives_verified_cache_capacity_grant_and_evictio
     usage = index.placement_capacity_usage(library)
     assert usage["committed_bytes"] == 0
     assert usage["reserved_bytes"] == 0
+
+
+def test_pinned_sdk_shared_library_fixture_retains_baseline_playback_contract():
+    fixture_path = (
+        Path(__file__).resolve().parents[3]
+        / "sdk" / "conformance" / "golden" / "shared-media-library.json"
+    )
+    fixture = json.loads(fixture_path.read_text())
+    assert [row["id"] for row in fixture["libraries"]] == ["home/media", "home/family"]
+    assert fixture["share"]["library"] == "home/family"
+    assert fixture["share"]["localAlias"] == "shared films"
+    assert fixture["work"] == {"id": "film:1", "title": "River Journey"}
+    assert fixture["edition"] == {
+        "id": "cut:1", "work": "film:1", "source": "home/catalog-curator",
+    }
+    preference = fixture["playbackPreference"]
+    assert preference["startWith"] == "encode:720"
+    assert preference["upgradeWhenReady"] == "encode:2160"
+    states = {row["representation"]: row["state"] for row in fixture["offers"]}
+    assert states == {"encode:720": "ready", "encode:2160": "activatable"}
 
 
 def test_placement_offer_publication_rejects_wrong_scope_without_partial_state(tmp_path):

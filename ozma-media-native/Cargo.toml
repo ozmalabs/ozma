@@ -1,0 +1,29 @@
+[workspace]
+members = ["."]
+resolver = "2"
+
+[package]
+name = "ozma-media-native"
+version = "0.1.0"
+edition = "2021"
+description = "Terminal native media client for Ozma media with mpv IPC, playback leases, and shared intent"
+license = "AGPL-3.0-only WITH OzmaPluginException"
+publish = false
+
+[lib]
+name = "ozma_media_native"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ozma-media-native"
+path = "src/main.rs"
+
+[dependencies]
+ozma-media-intent = { path = "../ozma-media-intent" }
+reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[dev-dependencies]
+tiny_http = "0.12"

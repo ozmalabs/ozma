@@ -65,6 +65,7 @@ from typing import Any
 from auth import (
     AuthConfig, AuthContext, create_jwt, verify_jwt, verify_password,
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
+    MEDIA_CONTENT_AUDIENCE,
 )
 from turn_credentials import TurnCredentialError, TurnCredentialIssuer
 from mesh_ca import MeshCaError, MeshCaIssuer, inspect_csr, validate_node_id
@@ -526,6 +527,143 @@ RemoteControlRpcResponse = (
     | RemoteControlNodeStatusResponse
 )
 
+_PLAYBACK_OFFER_BINDING_FIELDS = (
+    "offer_id", "work_id", "edition_id", "rendition_id", "provider",
+    "provider_item_id", "principal_scope", "source_revision",
+)
+
+_MEDIA_CONTENT_TICKET_AUDIENCE = MEDIA_CONTENT_AUDIENCE
+_MEDIA_CONTENT_TICKET_COOKIE = "ozma_media_content"
+_MEDIA_CONTENT_TICKET_EXPIRY_SECONDS = 300
+_MEDIA_CONTENT_TICKET_BINDING_FIELDS = (
+    "offer_id", "grant_id", "source_revision", "principal_scope",
+)
+
+
+def _media_content_ticket_binding(
+    *,
+    principal_user_id: Any,
+    principal_scope: Any,
+    offer_id: Any,
+    grant_id: Any,
+    source_revision: Any,
+) -> dict[str, str]:
+    """Build exact non-empty binding claims for one media content ticket."""
+    values = {
+        "principal_user_id": principal_user_id,
+        "principal_scope": principal_scope,
+        "offer_id": offer_id,
+        "grant_id": grant_id,
+        "source_revision": source_revision,
+    }
+    for name, value in values.items():
+        if type(value) is not str or not value or len(value) > 1024:
+            raise ValueError(f"Media content ticket {name} is invalid")
+    return {
+        "offer_id": offer_id,
+        "grant_id": grant_id,
+        "source_revision": source_revision,
+        "principal_scope": principal_scope,
+    }
+
+
+def _media_content_ticket_has_binding(claims: Any) -> bool:
+    if not isinstance(claims, Mapping):
+        return False
+    return all(
+        type(claims.get(field)) is str
+        and bool(claims.get(field))
+        and len(claims.get(field)) <= 1024
+        for field in _MEDIA_CONTENT_TICKET_BINDING_FIELDS
+    )
+
+
+def _media_content_ticket_claims_match(
+    claims: Any,
+    *,
+    principal_user_id: Any,
+    principal_scope: Any,
+    offer_id: Any,
+    grant_id: Any,
+    source_revision: Any,
+) -> bool:
+    if not isinstance(claims, Mapping):
+        return False
+    try:
+        expected = _media_content_ticket_binding(
+            principal_user_id=principal_user_id,
+            principal_scope=principal_scope,
+            offer_id=offer_id,
+            grant_id=grant_id,
+            source_revision=source_revision,
+        )
+    except ValueError:
+        return False
+    if claims.get("sub") != principal_user_id:
+        return False
+    return all(
+        type(claims.get(field)) is str and claims.get(field) == value
+        for field, value in expected.items()
+    )
+
+
+def _create_media_content_ticket(
+    signing_key: Any, *, subject: str, claims: Mapping[str, str],
+) -> str:
+    """Sign a short-lived media content JWT using the established auth helper.
+
+    The ticket currently uses the controller JWT signing key so the browser
+    and receiver cookie routes can be verified by the controller auth
+    middleware. A future dedicated media content-ticket key is possible once
+    verification trusts a key ID or media-owned key; a worker must never hold
+    the controller signing key.
+    """
+    if type(subject) is not str or not subject or subject == "admin":
+        raise HTTPException(503, "Media content ticket subject is unavailable")
+    if not isinstance(claims, Mapping):
+        raise HTTPException(503, "Media content ticket binding is unavailable")
+    reserved = {"sub", "scopes", "iat", "exp", "aud", "iss"}
+    if any(key in reserved for key in claims):
+        raise HTTPException(503, "Media content ticket binding is unavailable")
+    try:
+        return create_jwt(
+            signing_key, [SCOPE_READ],
+            expiry_seconds=_MEDIA_CONTENT_TICKET_EXPIRY_SECONDS,
+            subject=subject,
+            audience=_MEDIA_CONTENT_TICKET_AUDIENCE,
+            extra_claims=dict(claims),
+        )
+    except Exception:
+        raise HTTPException(503, "Media content ticket signing is unavailable") from None
+
+
+def _configured_playback_database() -> Path | None:
+    """Validate an opt-in shared playback SQLite path without creating it."""
+    raw = os.environ.get("OZMA_MEDIA_PLAYBACK_DB", "")
+    if not raw.strip():
+        return None
+    # The optional registry uses Linux boot identity and flock. Keep the
+    # default in-memory controller independent of those platform facilities.
+    if __package__:
+        from .media_playback_config import validate_playback_database_path
+    else:
+        from media_playback_config import validate_playback_database_path
+    if raw != raw.strip() or any(ord(char) < 32 or ord(char) == 127 for char in raw):
+        raise ValueError("OZMA_MEDIA_PLAYBACK_DB must be an absolute private database path.")
+    path = Path(os.path.normpath(str(Path(raw).expanduser())))
+    if not path.is_absolute():
+        raise ValueError("OZMA_MEDIA_PLAYBACK_DB must be an absolute private database path.")
+    conflicts: list[tuple[str, Path]] = []
+    for other_name in ("OZMA_MEDIA_INDEX_PATH", "OZMA_JELLYFIN_COMPAT_DB"):
+        other_raw = os.environ.get(other_name, "").strip()
+        if not other_raw:
+            continue
+        other = Path(os.path.normpath(str(Path(other_raw).expanduser())))
+        if other.is_absolute():
+            conflicts.append((other_name, other))
+    return validate_playback_database_path(path, conflicts=conflicts)
+
+
 def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManager | None = None, audio: AudioRouter | None = None, controls: ControlManager | None = None, rgb_out: RGBOutputManager | None = None, motion: MotionManager | None = None, bt: BluetoothManager | None = None, kdeconnect: KDEConnectBridge | None = None, wifi_audio: WiFiAudioManager | None = None, captures: DisplayCaptureManager | None = None, paste_typer: PasteTyper | None = None, kbd_mgr: KeyboardManager | None = None, macro_mgr: MacroManager | None = None, sched: Scheduler | None = None, notifier: NotificationManager | None = None, recorder: SessionRecorder | None = None, net_health: NetworkHealthMonitor | None = None, ocr_triggers: OCRTriggerManager | None = None, auto_engine: AutomationEngine | None = None, metrics_collector: MetricsCollector | None = None, screen_mgr: ScreenManager | None = None, codec_mgr: CodecManager | None = None, camera_mgr: CameraManager | None = None, obs_studio: OBSStudioManager | None = None, stream_router: StreamRouter | None = None, guac_mgr: GuacamoleManager | None = None, provision_mgr: ProvisioningManager | None = None, connect: OzmaConnect | None = None, mesh_ca: MeshCA | None = None, sess_mgr: SessionManager | None = None, room_correction: Any = None, testbench: Any = None, agent_engine: Any = None, test_runner: Any = None, auth_config: AuthConfig | None = None, user_manager: UserManager | None = None, service_proxy: ServiceProxyManager | None = None, idp: IdentityProvider | None = None, sharing: SharingManager | None = None, ext_publish: ExternalPublishManager | None = None, node_reconciler=None, update_mgr=None, transcription_mgr=None, discovery=None, doorbell_mgr=None, alert_mgr=None, vaultwarden: VaultwardenManager | None = None, email_security: EmailSecurityMonitor | None = None, cloud_backup: CloudBackupManager | None = None, iot: IoTNetworkManager | None = None, wg: WGPeeringManager | None = None, itsm: ITSMManager | None = None, license_mgr: LicenseManager | None = None, mdm: MDMBridgeManager | None = None, job_queue: JobQueue | None = None, net_scan: NetworkScanManager | None = None, key_store: KeyStore | None = None, dlp: DLPManager | None = None, saas_mgr: SaaSManager | None = None, threat_intel: ThreatIntelligenceEngine | None = None, compliance: ComplianceReportEngine | None = None, cam_rec: Any | None = None, wifi_ap: Any | None = None, router: Any | None = None, backup_tracker: Any | None = None, mobile_cam: Any | None = None, sunshine: Any | None = None, msp_mgr: MSPDashboardManager | None = None, msp_portal: MSPPortalManager | None = None, auto_configure: Any | None = None, cam_connect: Any | None = None, grid: Any | None = None, parental: ParentalControlsManager | None = None, backup_nudge: BackupNudgeService | None = None, dns_filter: Any | None = None, local_proxy: Any | None = None, file_sharing: Any | None = None, zfs: Any | None = None, failover: Any | None = None, ups_monitor: Any | None = None, ddns: Any | None = None, speedtest: Any | None = None, dns_verifier: Any | None = None, node_api_token: str = "", webrtc_ice_servers: list[dict] | None = None, supervisor_status_url: str = "", supervisor_status_token: str = "", display_config: Any | None = None, workflow_host: Any | None = None, mobile_enrollment: Any | None = None, component_manager: Any | None = None, cloud_drive_manager: Any | None = None, mesh_sync_manager: Any | None = None, storage_index_manager: Any | None = None, app_registry: Any | None = None, turn_issuer: TurnCredentialIssuer | None = None, mesh_ca_issuer: MeshCaIssuer | None = None, jwt_keypair: Any = None, media_workflow_runtime: Any | None = None, media_router_runtime: tuple[Any, str] | None = None, jellyfin_compat_runtime: Any | None = None) -> FastAPI:
     app = FastAPI(title="Ozma Controller", version="0.1.0")
     app.state.jellyfin_compat_runtime = jellyfin_compat_runtime
@@ -539,6 +677,30 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         app.include_router(_jellyfin_compat_router(jellyfin_compat_runtime))
     app.state.media_workflow_runtime = media_workflow_runtime
     app.state.media_router_runtime = media_router_runtime
+    if __package__:
+        from .media_hls_jobs import HlsJobQueue as _HlsJobQueue, make_hls_job_handler as _make_hls_job_handler
+    else:
+        from media_hls_jobs import HlsJobQueue as _HlsJobQueue, make_hls_job_handler as _make_hls_job_handler
+    app.state.media_hls_jobs = _HlsJobQueue(_make_hls_job_handler(app.state))
+    playback_db = _configured_playback_database()
+    if playback_db is not None:
+        if __package__:
+            from .media_playback_sqlite import (
+                SqlitePlaybackOwnerRegistry as _SqlitePlaybackOwnerRegistry,
+            )
+        else:
+            from media_playback_sqlite import (
+                SqlitePlaybackOwnerRegistry as _SqlitePlaybackOwnerRegistry,
+            )
+        app.state.media_playback = _SqlitePlaybackOwnerRegistry(database_path=playback_db)
+    else:
+        if __package__:
+            from .media_playback import PlaybackOwnerRegistry as _PlaybackOwnerRegistry
+        else:
+            from media_playback import PlaybackOwnerRegistry as _PlaybackOwnerRegistry
+        # Process-local default: every controller process starts with an empty
+        # playback-owner registry so stale leases fail closed after restart.
+        app.state.media_playback = _PlaybackOwnerRegistry()
     app.state.media_workflow_tasks = set()
     app.state.media_workflow_task_ids = set()
     app.state.media_workflow_worker_id = secrets.token_hex(16)
@@ -1051,20 +1213,31 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         # A short-lived, audience-bound cookie is accepted only for the exact
         # offer content endpoint. Its Path is scoped to one offer by the
-        # content-ticket issuer, which lets browser and receiver clients probe
-        # and range-read media without putting a bearer token in the URL.
+        # content-ticket issuer, and its signed claims bind one viewer, offer,
+        # grant, source revision, and principal scope. Bearer authentication
+        # above remains authoritative and compatible with non-media JWTs.
         if (
             request.method in {"GET", "HEAD"}
             and re.fullmatch(r"/api/v1/media/offers/[^/]+/content", path)
             and _verify_key
         ):
-            ticket = request.cookies.get("ozma_media_content", "")
+            ticket = request.cookies.get(_MEDIA_CONTENT_TICKET_COOKIE, "")
             claims = verify_jwt(
-                ticket, _verify_key, expected_audience="ozma-media-content",
+                ticket, _verify_key, expected_audience=_MEDIA_CONTENT_TICKET_AUDIENCE,
             ) if ticket else None
             subject = claims.get("sub", "") if claims else ""
             scopes = claims.get("scopes", []) if claims else []
-            if subject and subject != "admin" and isinstance(scopes, list) and "read" in scopes:
+            from urllib.parse import unquote
+            path_offer_id = unquote(
+                path[len("/api/v1/media/offers/"):-len("/content")],
+            )
+            if (
+                claims is not None
+                and subject and subject != "admin"
+                and isinstance(scopes, list) and "read" in scopes
+                and _media_content_ticket_has_binding(claims)
+                and claims.get("offer_id") == path_offer_id
+            ):
                 ctx = AuthContext(
                     authenticated=True, scopes=scopes, source_ip=client_ip,
                     auth_method="jwt", user_id=subject,
@@ -1072,6 +1245,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 required = _required_scope(request.method, path)
                 if has_scope(ctx, required):
                     request.state.auth = ctx
+                    request.state.media_content_ticket_claims = {
+                        field: claims[field]
+                        for field in _MEDIA_CONTENT_TICKET_BINDING_FIELDS
+                    } | {"sub": subject}
                     return await call_next(request)
 
         # Per-node bearer tokens are accepted only on the node-facing mesh and
@@ -1174,6 +1351,265 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if index is None:
             raise HTTPException(503, "Media index is not configured")
         return index
+
+    def _media_playback_registry():
+        registry = getattr(app.state, "media_playback", None)
+        if registry is None:
+            raise HTTPException(503, "Playback owner sessions are not configured")
+        return registry
+
+    def _issue_media_content_ticket(
+        offer: Any, grant: Any, principal_scope: str, principal_user_id: str,
+    ) -> str:
+        if _signing_key is None:
+            raise HTTPException(503, "Media content ticket signing is unavailable")
+        offer_id = getattr(offer, "offer_id", None)
+        grant_id = getattr(grant, "grant_id", None)
+        source_revision = getattr(offer, "source_revision", None)
+        if (
+            getattr(offer, "principal_scope", None) != principal_scope
+            or getattr(grant, "offer_id", None) != offer_id
+            or getattr(grant, "principal_scope", None) != principal_scope
+        ):
+            raise HTTPException(503, "Media content ticket binding is unavailable")
+        try:
+            claims = _media_content_ticket_binding(
+                principal_user_id=principal_user_id,
+                principal_scope=principal_scope,
+                offer_id=offer_id,
+                grant_id=grant_id,
+                source_revision=source_revision,
+            )
+        except ValueError:
+            raise HTTPException(503, "Media content ticket binding is unavailable") from None
+        return _create_media_content_ticket(
+            _signing_key, subject=principal_user_id, claims=claims,
+        )
+
+    def _media_playback_context(request: Request, scope: str):
+        ctx = _require_scope(request, scope)
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "Media playback is not configured")
+        try:
+            index, _adapter, principal_scope, principal_user_id = runtime
+        except (TypeError, ValueError):
+            raise HTTPException(503, "Media playback is not configured") from None
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "Media playback is not bound to this authenticated user")
+        if (
+            type(principal_scope) is not str or not principal_scope
+            or type(principal_user_id) is not str or not principal_user_id
+        ):
+            raise HTTPException(503, "Media playback is not configured")
+        return index, principal_scope, principal_user_id
+
+    async def _read_bounded_playback_body(request: Request) -> bytes:
+        limit = 16384
+        declared = request.headers.get("content-length")
+        if declared is not None:
+            try:
+                declared_size = int(declared)
+            except ValueError:
+                raise HTTPException(422, "Playback request body is invalid") from None
+            if declared_size < 0:
+                raise HTTPException(422, "Playback request body is invalid")
+            if declared_size > limit:
+                raise HTTPException(413, "Playback request body is too large")
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            async for chunk in request.stream():
+                if not isinstance(chunk, (bytes, bytearray)):
+                    raise HTTPException(422, "Playback request body is invalid")
+                total += len(chunk)
+                if total > limit:
+                    raise HTTPException(413, "Playback request body is too large")
+                chunks.append(bytes(chunk))
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(422, "Playback request body is invalid") from None
+        return b"".join(chunks)
+
+    def _playback_json_depth_ok(text: str, max_depth: int = 8) -> bool:
+        depth = 0
+        in_string = False
+        escaped = False
+        for char in text:
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == '"':
+                    in_string = False
+                continue
+            if char == '"':
+                in_string = True
+            elif char in "{[":
+                depth += 1
+                if depth > max_depth:
+                    return False
+            elif char in "}]":
+                depth -= 1
+                if depth < 0:
+                    return False
+        return True
+
+    async def _strict_playback_json(request: Request, expected_keys: set[str]) -> dict[str, Any]:
+        raw = await _read_bounded_playback_body(request)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise HTTPException(422, "Playback request body is invalid") from None
+        if not _playback_json_depth_ok(text):
+            raise HTTPException(422, "Playback request body is invalid")
+
+        def unique_object(pairs):
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("duplicate JSON key")
+                result[key] = value
+            return result
+
+        def reject_constant(_value: str):
+            raise ValueError("invalid JSON constant")
+
+        try:
+            parsed = json.loads(
+                text, object_pairs_hook=unique_object,
+                parse_constant=reject_constant,
+            )
+        except (json.JSONDecodeError, ValueError, RecursionError):
+            raise HTTPException(422, "Playback request body is invalid") from None
+        if type(parsed) is not dict or set(parsed) != expected_keys:
+            raise HTTPException(422, "Playback request fields are invalid")
+        return parsed
+
+    def _playback_offer_matches_binding(offer: Any, binding: Any) -> bool:
+        if getattr(offer, "offer_id", None) != getattr(binding, "offer_id", None):
+            return False
+        bound_offer = getattr(binding, "offer", None)
+        if (
+            bound_offer is not None
+            and type(offer) is type(bound_offer)
+            and hasattr(offer, "__dataclass_fields__")
+        ):
+            return offer == bound_offer
+        pairs = getattr(binding, "offer_binding", None)
+        if type(pairs) not in (tuple, list):
+            raise HTTPException(503, "Media playback authorization is unavailable")
+        if len(pairs) != len(_PLAYBACK_OFFER_BINDING_FIELDS):
+            raise HTTPException(503, "Media playback authorization is unavailable")
+        serialized: dict[str, Any] = {}
+        for pair in pairs:
+            if (
+                type(pair) not in (tuple, list)
+                or len(pair) != 2
+                or type(pair[0]) is not str
+                or pair[0] not in _PLAYBACK_OFFER_BINDING_FIELDS
+                or pair[0] in serialized
+            ):
+                raise HTTPException(503, "Media playback authorization is unavailable")
+            serialized[pair[0]] = pair[1]
+        if set(serialized) != set(_PLAYBACK_OFFER_BINDING_FIELDS):
+            raise HTTPException(503, "Media playback authorization is unavailable")
+        for field in _PLAYBACK_OFFER_BINDING_FIELDS:
+            if not hasattr(offer, field):
+                raise HTTPException(503, "Media playback authorization is unavailable")
+            expected = getattr(offer, field)
+            actual = serialized[field]
+            if type(actual) is not type(expected) or actual != expected:
+                return False
+        return True
+
+    class _DefinitivePlaybackAuthorizationError(HTTPException):
+        """Definitive grant/offer denial that may invalidate one exact lease."""
+
+    def _authorize_playback_offer(
+        index: Any, principal_scope: str, offer_id: str,
+        *, binding: Any = None,
+    ) -> tuple[Any, str]:
+        try:
+            authorized = index.authorize_delivery_offer(principal_scope, offer_id)
+        except Exception:
+            raise HTTPException(503, "Media playback authorization is unavailable") from None
+        if authorized is None:
+            raise _DefinitivePlaybackAuthorizationError(
+                404, "Playback media offer is unavailable",
+            )
+        try:
+            offer, grant = authorized
+        except (TypeError, ValueError):
+            raise HTTPException(503, "Media playback authorization is unavailable") from None
+        if (
+            getattr(offer, "offer_id", None) != offer_id
+            or getattr(offer, "principal_scope", principal_scope) != principal_scope
+        ):
+            raise _DefinitivePlaybackAuthorizationError(
+                404, "Playback media offer is unavailable",
+            )
+        if binding is not None and not _playback_offer_matches_binding(offer, binding):
+            raise _DefinitivePlaybackAuthorizationError(
+                409, "Playback session offer is stale",
+            )
+        grant_id = getattr(grant, "grant_id", None)
+        if type(grant_id) is not str or not grant_id or len(grant_id) > 256:
+            raise HTTPException(503, "Media playback authorization is unavailable")
+        if (
+            getattr(grant, "offer_id", offer_id) != offer_id
+            or getattr(grant, "principal_scope", principal_scope) != principal_scope
+        ):
+            raise _DefinitivePlaybackAuthorizationError(
+                404, "Playback media offer is unavailable",
+            )
+        if binding is not None and binding.grant_id is not None and grant_id != binding.grant_id:
+            raise _DefinitivePlaybackAuthorizationError(
+                409, "Playback session grant is stale",
+            )
+        active_checker = getattr(index, "offer_grant_is_active", None)
+        if not callable(active_checker):
+            raise HTTPException(503, "Media playback authorization is unavailable")
+        try:
+            expected_offer = getattr(binding, "offer", None) if binding is not None else None
+            if expected_offer is None:
+                # Cross-process bindings may carry only the serializable offer
+                # fields; the freshly authorized row was matched above.
+                expected_offer = offer
+            active = active_checker(
+                principal_scope, offer_id, grant_id,
+                expected_offer=expected_offer,
+            )
+        except Exception:
+            raise HTTPException(503, "Media playback authorization is unavailable") from None
+        if not active:
+            raise _DefinitivePlaybackAuthorizationError(
+                403, "Playback grant is no longer active",
+            )
+        return offer, grant_id
+
+    def _invalidate_playback_binding(
+        registry: Any, principal_scope: str, principal_user_id: str, binding: Any,
+        *, generation: int | None = None, lease_token: str | None = None,
+    ) -> None:
+        try:
+            registry.invalidate_session(
+                principal_scope=principal_scope,
+                principal_user_id=principal_user_id,
+                session_id=binding.session_id,
+                generation=binding.generation if generation is None else generation,
+                lease_token=lease_token,
+            )
+        except Exception:
+            # The original definitive authorization denial remains the stable
+            # response; invalidation failures must not leak backend details.
+            pass
 
     async def _run_leased_media_workflow(run, index, job_id: str, runtime, owner: str) -> None:
         worker_id = app.state.media_workflow_worker_id
@@ -1454,9 +1890,16 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             "complete": not unavailable, "unavailable_providers": unavailable,
         }
 
+    managed_receiver = bool(os.environ.get("OZMA_MEDIA_KODI_DEVICE_ID", "").strip())
+
+    def _require_legacy_receiver_mode() -> None:
+        if managed_receiver:
+            raise HTTPException(409, "Use the configured receiver playback session")
+
     @app.post("/api/v1/media/play")
     async def play_media_router(request: Request, body: dict[str, Any]) -> dict[str, Any]:
         media_router = _media_router_for_user(request, SCOPE_WRITE)
+        _require_legacy_receiver_mode()
         if set(body) - {"query", "kind", "target", "mode"}:
             raise HTTPException(422, "Unsupported media play fields")
         query = body.get("query")
@@ -1492,6 +1935,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     @app.post("/api/v1/media/control")
     async def control_media_router(request: Request, body: dict[str, Any]) -> dict[str, Any]:
         media_router = _media_router_for_user(request, SCOPE_WRITE)
+        _require_legacy_receiver_mode()
         if set(body) - {"action", "target", "position_seconds", "offer_id"}:
             raise HTTPException(422, "Unsupported media control fields")
         action = body.get("action")
@@ -2282,15 +2726,38 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(503, "Media offer authorization is unavailable") from exc
         if authorized is None:
             raise HTTPException(404, "Media offer is unavailable")
+        try:
+            offer, grant = authorized
+        except (TypeError, ValueError):
+            raise HTTPException(503, "Media offer authorization is unavailable") from None
+        if (
+            getattr(offer, "offer_id", None) != offer_id
+            or getattr(offer, "principal_scope", None) != principal_scope
+            or getattr(grant, "offer_id", None) != offer_id
+            or getattr(grant, "principal_scope", None) != principal_scope
+        ):
+            raise HTTPException(404, "Media offer is unavailable")
+        try:
+            active = index.offer_grant_is_active(
+                principal_scope, offer_id, getattr(grant, "grant_id", None),
+                expected_offer=offer,
+            )
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Media offer authorization is unavailable") from exc
+        if not active:
+            raise HTTPException(404, "Media offer is unavailable")
         content_path = f"/api/v1/media/offers/{quote(offer_id, safe='')}/content"
-        ticket = create_jwt(
-            _signing_key, [SCOPE_READ], expiry_seconds=300,
-            subject=principal_user_id, audience="ozma-media-content",
+        ticket = _issue_media_content_ticket(
+            offer, grant, principal_scope, principal_user_id,
         )
-        response = JSONResponse({"content_url": content_path, "expires_in": 300})
+        response = JSONResponse({
+            "content_url": content_path,
+            "expires_in": _MEDIA_CONTENT_TICKET_EXPIRY_SECONDS,
+        })
         response.headers["Cache-Control"] = "no-store"
         response.set_cookie(
-            "ozma_media_content", ticket, max_age=300, path=content_path,
+            _MEDIA_CONTENT_TICKET_COOKIE, ticket,
+            max_age=_MEDIA_CONTENT_TICKET_EXPIRY_SECONDS, path=content_path,
             secure=request.url.scheme == "https", httponly=True, samesite="strict",
         )
         return response
@@ -2301,6 +2768,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     ) -> dict[str, Any]:
         """Play a ready viewer-granted offer on Kodi through native delivery."""
         media_router = _media_router_for_user(request, SCOPE_WRITE)
+        _require_legacy_receiver_mode()
         if set(body) - {"target"}:
             raise HTTPException(422, "Unsupported granted media play fields")
         target = body.get("target")
@@ -2330,7 +2798,26 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(503, "Media offer authorization is unavailable") from exc
         if authorized is None:
             raise HTTPException(404, "Ready media offer is unavailable")
-        offer, _grant = authorized
+        try:
+            offer, grant = authorized
+        except (TypeError, ValueError):
+            raise HTTPException(503, "Media offer authorization is unavailable") from None
+        if (
+            getattr(offer, "offer_id", None) != offer_id
+            or getattr(offer, "principal_scope", None) != principal_scope
+            or getattr(grant, "offer_id", None) != offer_id
+            or getattr(grant, "principal_scope", None) != principal_scope
+        ):
+            raise HTTPException(404, "Ready media offer is unavailable")
+        try:
+            active = index.offer_grant_is_active(
+                principal_scope, offer_id, getattr(grant, "grant_id", None),
+                expected_offer=offer,
+            )
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "Media offer authorization is unavailable") from exc
+        if not active:
+            raise HTTPException(404, "Ready media offer is unavailable")
         origin = getattr(getattr(media_router, "config", None), "receiver_content_origin", "")
         from urllib.parse import quote, urlsplit
         parsed_origin = urlsplit(origin)
@@ -2342,9 +2829,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(503, "Receiver-reachable media origin is not configured")
         content_path = f"/api/v1/media/offers/{quote(offer.offer_id, safe='')}/content"
         content_url = origin.rstrip("/") + content_path
-        ticket = create_jwt(
-            _signing_key, [SCOPE_READ], expiry_seconds=300,
-            subject=principal_user_id, audience="ozma-media-content",
+        ticket = _issue_media_content_ticket(
+            offer, grant, principal_scope, principal_user_id,
         )
         try:
             return await media_router.play_granted_content(
@@ -2401,7 +2887,29 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(503, "Media offer authorization is unavailable") from exc
         if authorized is None:
             raise HTTPException(404, "Media offer is unavailable")
-        offer, grant = authorized
+        try:
+            offer, grant = authorized
+        except (TypeError, ValueError):
+            raise HTTPException(503, "Media offer authorization is unavailable") from None
+        ticket_claims = getattr(request.state, "media_content_ticket_claims", None)
+        if ticket_claims is not None:
+            if not _media_content_ticket_claims_match(
+                ticket_claims,
+                principal_user_id=principal_user_id,
+                principal_scope=principal_scope,
+                offer_id=offer_id,
+                grant_id=getattr(grant, "grant_id", None),
+                source_revision=getattr(offer, "source_revision", None),
+            ):
+                raise HTTPException(404, "Media offer is unavailable")
+            try:
+                ticket_grant_active = index.offer_grant_is_active(
+                    principal_scope, offer_id, grant.grant_id, expected_offer=offer,
+                )
+            except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+                raise HTTPException(503, "Media offer authorization is unavailable") from exc
+            if not ticket_grant_active:
+                raise HTTPException(404, "Media offer is unavailable")
         try:
             roots = configured_source_roots()
         except ValueError as exc:
@@ -2684,6 +3192,253 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             } for track in presentation.subtitle_tracks if track.stream_index is not None],
         }
 
+    if managed_receiver:
+        if __package__:
+            from .media_receiver_api import build_receiver_router
+        else:
+            from media_receiver_api import build_receiver_router
+
+        def _issue_receiver_ticket(
+            *,
+            principal_user_id: str,
+            principal_scope: str,
+            offer_id: str,
+            grant_id: str,
+            source_revision: str,
+        ) -> str:
+            if _signing_key is None:
+                raise HTTPException(503, "Receiver ticket signing is unavailable")
+            try:
+                claims = _media_content_ticket_binding(
+                    principal_user_id=principal_user_id,
+                    principal_scope=principal_scope,
+                    offer_id=offer_id,
+                    grant_id=grant_id,
+                    source_revision=source_revision,
+                )
+            except ValueError:
+                raise HTTPException(503, "Media content ticket binding is unavailable") from None
+            return _create_media_content_ticket(
+                _signing_key, subject=principal_user_id, claims=claims,
+            )
+
+        app.include_router(build_receiver_router(
+            app, _media_playback_context, _media_router_for_user, _issue_receiver_ticket,
+        ))
+
+    @app.post("/api/v1/media/playback/open")
+    async def open_media_playback_session(request: Request, response: Response) -> dict[str, Any]:
+        """Open one exclusive, short-lived playback owner lease for a viewer."""
+        index, principal_scope, principal_user_id = _media_playback_context(
+            request, "write",
+        )
+        raw = await _strict_playback_json(
+            request, {"offer_id", "owner_id", "encoder_id", "destination_id"},
+        )
+        if __package__:
+            from .media_playback import PlaybackConflictError, PlaybackError, validate_identifier
+        else:
+            from media_playback import PlaybackConflictError, PlaybackError, validate_identifier
+        try:
+            offer_id = validate_identifier(raw["offer_id"], "offer_id")
+            owner_id = validate_identifier(raw["owner_id"], "owner_id")
+            if owner_id.strip().casefold().startswith("receiver:"):
+                raise HTTPException(422, "Receiver ownership is reserved for configured devices")
+            encoder_id = validate_identifier(raw["encoder_id"], "encoder_id")
+            destination_id = validate_identifier(raw["destination_id"], "destination_id")
+        except PlaybackError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        offer, grant_id = _authorize_playback_offer(
+            index, principal_scope, offer_id,
+        )
+        registry = _media_playback_registry()
+        opened = None
+        for _attempt in range(3):
+            try:
+                opened = registry.open_session(
+                    principal_scope=principal_scope,
+                    principal_user_id=principal_user_id,
+                    offer_id=offer_id,
+                    owner_id=owner_id,
+                    encoder_id=encoder_id,
+                    destination_id=destination_id,
+                    offer=offer,
+                    grant_id=grant_id,
+                )
+                break
+            except PlaybackConflictError:
+                try:
+                    active = registry.active_owner_binding(
+                        principal_scope=principal_scope,
+                        principal_user_id=principal_user_id,
+                        owner_id=owner_id,
+                    )
+                except PlaybackError as exc:
+                    raise HTTPException(exc.status_code, exc.message) from None
+                except Exception:
+                    raise HTTPException(503, "Playback owner session is unavailable") from None
+                if active is None:
+                    continue
+                try:
+                    _authorize_playback_offer(
+                        index, principal_scope, active.offer_id, binding=active,
+                    )
+                except _DefinitivePlaybackAuthorizationError:
+                    _invalidate_playback_binding(
+                        registry, principal_scope, principal_user_id, active,
+                    )
+                    continue
+                except HTTPException:
+                    # Transient authorization failure: never invalidate a live
+                    # lease or release its owner slot.
+                    raise
+                raise HTTPException(409, "Playback owner already has an active writer")
+            except PlaybackError as exc:
+                raise HTTPException(exc.status_code, exc.message) from None
+            except Exception:
+                raise HTTPException(503, "Playback owner session is unavailable") from None
+        if opened is None:
+            raise HTTPException(409, "Playback owner already has an active writer")
+        response.headers["Cache-Control"] = "no-store"
+        return {
+            "session_id": opened.session_id,
+            "generation": opened.generation,
+            "lease_token": opened.lease_token,
+        }
+
+    @app.post("/api/v1/media/playback/event")
+    async def record_media_playback_event(request: Request, response: Response) -> dict[str, Any]:
+        """Record one strictly sequenced owner-observed playback event."""
+        index, principal_scope, principal_user_id = _media_playback_context(
+            request, "write",
+        )
+        raw = await _strict_playback_json(
+            request,
+            {"session_id", "generation", "lease_token", "sequence", "event", "position_ms"},
+        )
+        if __package__:
+            from .media_playback import (
+                PlaybackError, validate_event, validate_generation, validate_identifier,
+                validate_lease_token, validate_position_ms, validate_sequence,
+            )
+        else:
+            from media_playback import (
+                PlaybackError, validate_event, validate_generation, validate_identifier,
+                validate_lease_token, validate_position_ms, validate_sequence,
+            )
+        try:
+            session_id = validate_identifier(raw["session_id"], "session_id")
+            generation = validate_generation(raw["generation"])
+            lease_token = validate_lease_token(raw["lease_token"])
+            sequence = validate_sequence(raw["sequence"])
+            event = validate_event(raw["event"])
+            position_ms = validate_position_ms(raw["position_ms"])
+        except PlaybackError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        registry = _media_playback_registry()
+        try:
+            binding = registry.lookup_binding(
+                principal_scope=principal_scope,
+                principal_user_id=principal_user_id,
+                session_id=session_id,
+            )
+        except PlaybackError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        except Exception:
+            raise HTTPException(503, "Playback owner session is unavailable") from None
+        try:
+            _authorize_playback_offer(
+                index, principal_scope, binding.offer_id, binding=binding,
+            )
+        except _DefinitivePlaybackAuthorizationError:
+            _invalidate_playback_binding(
+                registry, principal_scope, principal_user_id, binding,
+                generation=generation, lease_token=lease_token,
+            )
+            raise
+        try:
+            observed = registry.record_event(
+                principal_scope=principal_scope,
+                principal_user_id=principal_user_id,
+                session_id=session_id,
+                generation=generation,
+                lease_token=lease_token,
+                sequence=sequence,
+                event=event,
+                position_ms=position_ms,
+            )
+        except PlaybackError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        except Exception:
+            raise HTTPException(503, "Playback owner session is unavailable") from None
+        response.headers["Cache-Control"] = "no-store"
+        return observed.event_response()
+
+    @app.get("/api/v1/media/playback")
+    async def read_media_playback_session(request: Request, response: Response) -> dict[str, Any]:
+        """Read one authorized observed playback state without its lease token."""
+        index, principal_scope, principal_user_id = _media_playback_context(
+            request, "read",
+        )
+        session_values = request.query_params.getlist("session_id")
+        if len(session_values) != 1:
+            raise HTTPException(422, "session_id is required")
+        if __package__:
+            from .media_playback import PlaybackError, validate_identifier
+        else:
+            from media_playback import PlaybackError, validate_identifier
+        try:
+            session_id = validate_identifier(session_values[0], "session_id")
+        except PlaybackError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        registry = _media_playback_registry()
+        try:
+            binding = registry.lookup_binding(
+                principal_scope=principal_scope,
+                principal_user_id=principal_user_id,
+                session_id=session_id,
+            )
+        except PlaybackError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        except Exception:
+            raise HTTPException(503, "Playback owner session is unavailable") from None
+        try:
+            _authorize_playback_offer(
+                index, principal_scope, binding.offer_id, binding=binding,
+            )
+        except _DefinitivePlaybackAuthorizationError:
+            _invalidate_playback_binding(
+                registry, principal_scope, principal_user_id, binding,
+            )
+            raise
+        try:
+            observed = registry.read_session(
+                principal_scope=principal_scope,
+                principal_user_id=principal_user_id,
+                session_id=session_id,
+            )
+        except PlaybackError as exc:
+            raise HTTPException(exc.status_code, exc.message) from None
+        except Exception:
+            raise HTTPException(503, "Playback owner session is unavailable") from None
+        response.headers["Cache-Control"] = "no-store"
+        return observed.to_dict()
+
+    @app.get("/api/v1/media/continue-watching")
+    async def list_media_continue_watching(
+        request: Request, response: Response,
+    ) -> dict[str, Any]:
+        """List viewer-bound continue-watching items with no-store caching."""
+        index, principal_scope, _principal_user_id = _media_playback_context(
+            request, "read",
+        )
+        try:
+            items = index.list_continue_watching(principal_scope, limit=20)
+        except Exception:
+            raise HTTPException(503, "Continue watching is unavailable") from None
+        response.headers["Cache-Control"] = "no-store"
+        return {"items": items}
+
     @app.get("/api/v1/media/progress")
     async def get_media_playback_progress(request: Request) -> dict[str, Any]:
         """Read playback state only within the caller's configured media principal."""
@@ -2803,7 +3558,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/media/offers/{offer_id}/hls")
     async def create_media_hls_session(request: Request, offer_id: str) -> Response:
-        """Create or resume a durable, viewer-bound HLS VOD session."""
+        """Create/resume HLS synchronously, or queue a bounded job for Prefer: respond-async."""
         ctx = _require_scope(request, "write")
         runtime = getattr(app.state, "media_catalog_runtime", None)
         if runtime is None:
@@ -2811,20 +3566,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         index, adapter, principal_scope, principal_user_id = runtime
         if __package__:
             from .media_catalog_runtime import catalog_user_is_bound
-            from .media_delivery import configured_source_roots, open_verified_media_file
-            from .media_hls import (
-                HlsPackagingError, cleanup_expired_hls_packages, configured_hls_root, configured_hls_video_encoder,
-                inspect_published_hls_vod,
-                package_hls_vod, remove_hls_package,
+            from .media_delivery import configured_source_roots
+            from .media_hls import configured_hls_root, configured_hls_video_encoder
+            from .media_hls_jobs import (
+                HlsJobFailure, HlsQueueFull, hls_job_session_is_live,
+                prepare_hls_package,
             )
             from .media_index import CatalogError
         else:
             from media_catalog_runtime import catalog_user_is_bound
-            from media_delivery import configured_source_roots, open_verified_media_file
-            from media_hls import (
-                HlsPackagingError, cleanup_expired_hls_packages, configured_hls_root, configured_hls_video_encoder,
-                inspect_published_hls_vod,
-                package_hls_vod, remove_hls_package,
+            from media_delivery import configured_source_roots
+            from media_hls import configured_hls_root, configured_hls_video_encoder
+            from media_hls_jobs import (
+                HlsJobFailure, HlsQueueFull, hls_job_session_is_live,
+                prepare_hls_package,
             )
             from media_index import CatalogError
         if not catalog_user_is_bound(ctx, principal_user_id):
@@ -2875,165 +3630,132 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if expires_at <= now:
             raise HTTPException(404, "Media playback grant has expired")
 
-        cleanup_expired_hls_packages(index, hls_root, at=now)
+        prefer_async = any(
+            item.split(";", 1)[0].strip().lower() == "respond-async"
+            for header in request.headers.getlist("prefer")
+            for item in header.split(",")
+        )
+        if prefer_async:
+            manager = getattr(app.state, "media_hls_jobs", None)
+            if manager is None:
+                raise HTTPException(503, "HLS preparation jobs are not configured")
 
-        try:
-            reusable = index.find_reusable_hls_session(
-                principal_scope, offer_id, grant.grant_id,
-                audio_stream_index, subtitle_stream_index, at=now,
-            )
-        except (CatalogError, OSError, sqlite3.Error, ValueError):
-            reusable = None
-        if reusable is not None:
-            package = None
+            def _ready_job_still_live(existing):
+                return hls_job_session_is_live(index, existing, at=now)
+
             try:
-                package = reusable.package_root.resolve(strict=True)
-                if (
-                    reusable.offer != offer or reusable.source_revision != offer.source_revision
-                    or reusable.source_sha256 != evidence.content_sha256
-                    or package.parent != hls_root or package.name != reusable.session_id
-                ):
-                    raise HlsPackagingError("Reusable HLS session does not match the current offer.")
-                variants = inspect_published_hls_vod(
-                    package, expected_total_bytes=reusable.total_bytes,
+                job = await manager.submit(
+                    offer=offer, principal_scope=principal_scope,
+                    principal_user_id=principal_user_id, grant_id=grant.grant_id,
+                    audio_stream_index=audio_stream_index,
+                    subtitle_stream_index=subtitle_stream_index,
+                    source_roots=roots, hls_root=hls_root,
+                    video_encoder=hls_video_encoder, gpu_index=hls_gpu_index,
+                    runtime_index_id=id(index), runtime_adapter_id=id(adapter),
+                    is_ready_valid=_ready_job_still_live,
                 )
-                if not index.offer_grant_is_active(
-                    principal_scope, offer_id, grant.grant_id, expected_offer=offer,
-                ):
-                    raise HTTPException(404, "HLS playback grant is no longer active")
-                from urllib.parse import quote
-                return JSONResponse(status_code=200, content={
-                    "session_id": reusable.session_id,
-                    "master_url": f"/api/v1/media/hls/{reusable.session_id}/master.m3u8",
-                    "expires_at": reusable.expires_at.isoformat(),
-                    "source_revision": reusable.source_revision,
-                    "audio_stream_index": reusable.audio_stream_index,
-                    "audio_language": reusable.audio_language,
-                    "subtitle_stream_index": reusable.subtitle_stream_index,
-                    "subtitle_language": reusable.subtitle_language,
-                    "subtitle_kind": reusable.subtitle_kind,
-                    "variants": [{
-                        "name": variant.name,
-                        "height": variant.target_height,
-                        "video_bitrate": variant.video_bitrate,
-                        "audio_bitrate": variant.audio_bitrate,
-                        "playlist_url": (
-                            f"/api/v1/media/hls/{reusable.session_id}/"
-                            f"{quote(variant.name, safe='')}/index.m3u8"
-                        ),
-                        "segment_count": variant.segment_count,
-                    } for variant in variants],
-                })
-            except HTTPException:
-                raise
-            except (CatalogError, OSError, ValueError, HlsPackagingError):
-                stale_root = index.discard_hls_session(reusable.session_id)
-                if stale_root is not None:
-                    try:
-                        if stale_root.parent.resolve(strict=True) == hls_root:
-                            remove_hls_package(hls_root, stale_root)
-                    except (OSError, ValueError, HlsPackagingError):
-                        pass
-        session_id = secrets.token_hex(16)
-        package_root = hls_root / session_id
-        try:
-            index.reserve_hls_session(
-                session_id, principal_scope, offer_id, grant.grant_id, package_root,
-                expires_at=expires_at, reserved_bytes=8 * 1024**3, at=now,
-                maximum_scope_sessions=2, maximum_global_sessions=4,
-            )
-        except CatalogError as exc:
-            raise HTTPException(409, "HLS session capacity or authorization is unavailable") from exc
-        package = None
-        try:
-            if offer.provider == "ozma-local":
-                if __package__:
-                    from .media_library import resolve_registered_local_path
-                else:
-                    from media_library import resolve_registered_local_path
-                media_path = resolve_registered_local_path(
-                    index, principal_scope, offer.provider_item_id, roots,
-                )
-            else:
-                media_path = index.resolve_migration_adoption_path(
-                    principal_scope, offer.provider, offer.provider_item_id, allowed_roots=roots,
-                )
-                if media_path is None:
-                    media_path = await adapter.resolve_local_item_path(
-                        item_id=offer.provider_item_id, allowed_roots=roots,
-                    )
-            if media_path is None:
-                raise ValueError("Registered media path is unavailable")
-            fd, _size, _digest, _identity = await asyncio.to_thread(
-                open_verified_media_file, media_path,
-                expected_sha256=evidence.content_sha256 or "",
-                expected_path_sha256=evidence.destination_path_sha256 or "",
-            )
-            os.close(fd)
-            package = await asyncio.to_thread(
-                package_hls_vod, media_path,
-                expected_source_sha256=evidence.content_sha256 or "",
-                source_revision=offer.source_revision, staging_root=hls_root,
-                maximum_output_bytes=8 * 1024**3, minimum_free_bytes=512 * 1024**2,
-                package_id=session_id, audio_stream_index=audio_stream_index,
-                subtitle_stream_index=subtitle_stream_index,
-                video_encoder=hls_video_encoder, gpu_index=hls_gpu_index,
-            )
-            if not index.offer_grant_is_active(
-                principal_scope, offer_id, grant.grant_id, expected_offer=offer,
-            ):
-                raise CatalogError("HLS offer authorization changed while encoding.")
-            session = index.publish_hls_session(
-                session_id, total_bytes=package.total_bytes,
-                audio_stream_index=package.audio_stream_index,
-                audio_language=package.audio_language,
-                subtitle_stream_index=package.subtitle_stream_index,
-                subtitle_language=package.subtitle_language,
-                subtitle_kind=package.subtitle_kind,
-            )
-        except Exception as exc:
-            path = index.discard_hls_session(session_id)
-            cleanup_target = package.root if package is not None else path
-            if cleanup_target is not None:
-                try:
-                    remove_hls_package(hls_root, cleanup_target)
-                except (OSError, ValueError, HlsPackagingError):
-                    pass
-            if isinstance(exc, HlsPackagingError) and "Selected HLS audio stream is unavailable" in str(exc):
-                raise HTTPException(422, "Selected audio track is unavailable") from exc
-            if isinstance(exc, HlsPackagingError) and "Selected HLS subtitle" in str(exc):
-                raise HTTPException(422, "Selected subtitle track is unavailable or unsupported") from exc
-            if isinstance(exc, HlsPackagingError) and "subtitle burn-in requires" in str(exc):
-                raise HTTPException(422, "Subtitle burn-in is unavailable for this video format") from exc
-            if isinstance(exc, HlsPackagingError) and exc.code == "NVENC_UNAVAILABLE":
+            except HlsQueueFull as exc:
                 raise HTTPException(
-                    503,
-                    f"NVIDIA HLS encoding could not initialize on GPU {hls_gpu_index}; "
-                    "GPU memory or driver resources may be unavailable.",
-                ) from exc
-            raise HTTPException(503, "HLS package could not be safely prepared") from exc
+                    exc.status_code, exc.detail, headers={"Retry-After": "5"},
+                ) from None
+            except HlsJobFailure as exc:
+                raise HTTPException(exc.status_code, exc.detail) from None
+            status_url = f"/api/v1/media/hls-jobs/{job.job_id}"
+            return JSONResponse(
+                status_code=202,
+                content={"job_id": job.job_id, "status_url": status_url},
+                headers={"Location": status_url, "Cache-Control": "no-store"},
+            )
 
-        from urllib.parse import quote
-        master_url = f"/api/v1/media/hls/{session.session_id}/master.m3u8"
-        return JSONResponse(status_code=201, content={
-            "session_id": session.session_id,
-            "master_url": master_url,
-            "expires_at": session.expires_at.isoformat(),
-            "source_revision": session.source_revision,
-            "audio_stream_index": session.audio_stream_index,
-            "audio_language": session.audio_language,
-            "subtitle_stream_index": session.subtitle_stream_index,
-            "subtitle_language": session.subtitle_language,
-            "subtitle_kind": session.subtitle_kind,
-            "variants": [{
-                "name": variant.name,
-                "height": variant.target_height,
-                "video_bitrate": variant.video_bitrate,
-                "audio_bitrate": variant.audio_bitrate,
-                "playlist_url": f"/api/v1/media/hls/{session.session_id}/{quote(variant.name, safe='')}/index.m3u8",
-                "segment_count": variant.segment_count,
-            } for variant in package.variants],
-        })
+        try:
+            payload, reused = await prepare_hls_package(
+                index, adapter,
+                principal_scope=principal_scope, offer_id=offer_id,
+                grant_id=grant.grant_id, offer=offer,
+                source_revision=offer.source_revision,
+                source_sha256=evidence.content_sha256 or "",
+                destination_path_sha256=evidence.destination_path_sha256 or "",
+                audio_stream_index=audio_stream_index,
+                subtitle_stream_index=subtitle_stream_index,
+                source_roots=roots, hls_root=hls_root,
+                video_encoder=hls_video_encoder, gpu_index=hls_gpu_index,
+                expires_at=expires_at, now=now,
+            )
+        except HlsJobFailure as exc:
+            raise HTTPException(exc.status_code, exc.detail) from None
+        return JSONResponse(status_code=200 if reused else 201, content=payload)
+
+    @app.get("/api/v1/media/hls-jobs/{job_id}")
+    async def get_media_hls_job(request: Request, job_id: str) -> Response:
+        """Read one HLS preparation job under the exact bound viewer grant."""
+        ctx = _require_scope(request, "read")
+        runtime = getattr(app.state, "media_catalog_runtime", None)
+        if runtime is None:
+            raise HTTPException(503, "HLS media delivery is not configured")
+        index, adapter, principal_scope, principal_user_id = runtime
+        if __package__:
+            from .media_catalog_runtime import catalog_user_is_bound
+            from .media_hls_jobs import hls_job_session_is_live
+            from .media_index import CatalogError
+        else:
+            from media_catalog_runtime import catalog_user_is_bound
+            from media_hls_jobs import hls_job_session_is_live
+            from media_index import CatalogError
+        if not catalog_user_is_bound(ctx, principal_user_id):
+            raise HTTPException(403, "HLS preparation is not bound to this authenticated user")
+        manager = getattr(app.state, "media_hls_jobs", None)
+        if manager is None:
+            raise HTTPException(404, "HLS preparation job is unavailable")
+        job = manager.get(
+            job_id, principal_scope=principal_scope,
+            principal_user_id=principal_user_id,
+        )
+        if (
+            job is None or job.runtime_index_id != id(index)
+            or job.runtime_adapter_id != id(adapter)
+        ):
+            raise HTTPException(404, "HLS preparation job is unavailable")
+        now = datetime.now(timezone.utc)
+        try:
+            active = index.offer_grant_is_active(
+                principal_scope, job.offer_id, job.grant_id,
+                expected_offer=job.offer, at=now,
+            )
+        except (CatalogError, OSError, sqlite3.Error, ValueError) as exc:
+            raise HTTPException(503, "HLS preparation authorization is unavailable") from exc
+        if not active:
+            raise HTTPException(404, "HLS playback grant is no longer active")
+        if job.state in {"pending", "running"}:
+            return JSONResponse(
+                status_code=202,
+                content={"job_id": job.job_id, "status": "pending"},
+                headers={"Cache-Control": "no-store", "Retry-After": "2"},
+            )
+        if job.state == "failed":
+            return JSONResponse(
+                status_code=job.failure_status or 503,
+                content={
+                    "job_id": job.job_id, "status": "failed",
+                    "detail": job.failure_detail or "HLS package could not be safely prepared",
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        if job.state == "ready" and job.session_id and job.result is not None:
+            if not hls_job_session_is_live(index, job, at=now):
+                manager.invalidate(job)
+                return JSONResponse(
+                    status_code=410,
+                    content={
+                        "job_id": job.job_id, "status": "failed",
+                        "detail": "HLS playback session is no longer available",
+                    },
+                    headers={"Cache-Control": "no-store"},
+                )
+            return JSONResponse(
+                status_code=200, content=job.result,
+                headers={"Cache-Control": "no-store"},
+            )
+        raise HTTPException(503, "HLS preparation result is unavailable")
 
     @app.delete("/api/v1/media/hls/{session_id}", status_code=204)
     async def close_media_hls_session(request: Request, session_id: str) -> Response:
@@ -3318,9 +4040,39 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     @app.get("/api/v1/media/discovery/seerr")
     async def search_seerr_media(request: Request) -> dict[str, Any]:
         """Search exact Seerr movie matches without submitting a request."""
-        config = _movie_watch_runtime(request, "read")
-        if config.seerr is None:
-            raise HTTPException(503, "Seerr discovery is not configured")
+        if __package__:
+            from .media_discovery_config import DiscoveryConfigError, configured_discovery
+        else:
+            from media_discovery_config import DiscoveryConfigError, configured_discovery
+        ctx = _require_scope(request, "read")
+        try:
+            discovery_config = configured_discovery()
+        except DiscoveryConfigError:
+            raise HTTPException(503, "Seerr discovery is not configured") from None
+        media_runtime = getattr(app.state, "media_catalog_runtime", None)
+        if discovery_config is not None:
+            catalog_principal_user_id = (
+                media_runtime[3]
+                if isinstance(media_runtime, (tuple, list)) and len(media_runtime) > 3
+                else None
+            )
+            if (
+                not isinstance(catalog_principal_user_id, str)
+                or not catalog_principal_user_id
+            ):
+                raise HTTPException(503, "Seerr discovery is not configured")
+            if not discovery_config.viewer_is_bound(ctx, catalog_principal_user_id):
+                raise HTTPException(403, "Seerr discovery is not bound to this authenticated user")
+            seerr_origin = discovery_config.origin
+            seerr_user_id = discovery_config.user_id
+            seerr_api_key = discovery_config.api_key
+        else:
+            config = _movie_watch_runtime(request, "read")
+            if config.seerr is None:
+                raise HTTPException(503, "Seerr discovery is not configured")
+            seerr_origin = config.seerr.origin
+            seerr_user_id = config.seerr.user_id
+            seerr_api_key = os.environ.get("OZMA_SEERR_API_KEY", "")
         query = request.query_params.get("q", "").strip()
         if not query or len(query) > 200:
             raise HTTPException(422, "q must contain 1 to 200 characters")
@@ -3329,17 +4081,13 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         else:
             from controller.voice_seerr import Seerr, SeerrError
         try:
-            provider = Seerr(
-                config.seerr.origin, os.environ.get("OZMA_SEERR_API_KEY", ""),
-                config.seerr.user_id,
-            )
+            provider = Seerr(seerr_origin, seerr_api_key, seerr_user_id)
             movies = await provider.find(query)
-        except SeerrError as exc:
-            raise HTTPException(503, "Seerr discovery is unavailable") from exc
+        except SeerrError:
+            raise HTTPException(503, "Seerr discovery is unavailable") from None
         observed_at = datetime.now(timezone.utc).isoformat()
         catalog_state = "unconfigured"
         catalog_items_by_work: dict[str, list[dict[str, Any]]] = {}
-        media_runtime = getattr(app.state, "media_catalog_runtime", None)
         if media_runtime is not None:
             if __package__:
                 from .media_catalog_runtime import catalog_user_is_bound
@@ -4167,12 +4915,24 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 app.state.movie_watch_runtime = movie_watch_runtime
         except Exception as exc:
             log.warning("Movie watch API could not start: %s", type(exc).__name__)
+        hls_jobs = getattr(app.state, "media_hls_jobs", None)
+        if hls_jobs is not None:
+            try:
+                await hls_jobs.start()
+            except Exception as exc:
+                log.warning("HLS preparation jobs could not start: %s", type(exc).__name__)
         app.state.media_workflow_scheduler_task = asyncio.create_task(
             _media_workflow_scheduler(), name="media-workflow-scheduler",
         )
 
     @app.on_event("shutdown")
     async def _shutdown_media_catalog() -> None:
+        hls_jobs = getattr(app.state, "media_hls_jobs", None)
+        if hls_jobs is not None:
+            try:
+                await hls_jobs.shutdown()
+            except Exception as exc:
+                log.warning("HLS preparation jobs could not stop cleanly: %s", type(exc).__name__)
         scheduler_task = getattr(app.state, "media_workflow_scheduler_task", None)
         if scheduler_task is not None:
             scheduler_task.cancel()
@@ -4711,6 +5471,25 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         node.last_seen = time.monotonic()
         return {"ok": True}
 
+    def _core_proxy_stream_url(node: Any) -> str | None:
+        """Client-safe HLS proxy URL, matching Rust NodeInfo::proxy_stream_url()."""
+        stream_path = getattr(node, "stream_path", None)
+        stream_port = getattr(node, "stream_port", None)
+        api_port = getattr(node, "api_port", None)
+        if (
+            stream_path != "/stream/stream.m3u8"
+            or not isinstance(stream_port, int) or isinstance(stream_port, bool)
+            or not isinstance(api_port, int) or isinstance(api_port, bool)
+            or not 1 <= stream_port <= 65535
+            or api_port != stream_port
+        ):
+            return None
+        node_id = getattr(node, "id", None)
+        if not isinstance(node_id, str):
+            return None
+        from urllib.parse import quote
+        return f"/api/v1/streams/{quote(node_id, safe='')}/hls/stream.m3u8"
+
     @app.get(
         "/api/v1/nodes",
         response_model=NodeListResponse,
@@ -4726,8 +5505,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 # The node model's stream_url is a direct node authority;
                 # capability clients only receive the controller HLS proxy.
                 d.pop("stream_url", None)
-                url = streams.stream_url(n.id) if streams else None
-                if url and streams.stream_type(n.id) == "hls-remote":
+                url = _core_proxy_stream_url(n)
+                if url is not None:
                     d["stream_url"] = url
             d["hid_active"] = (n.id == active)
             # Expose display geometry derived from display_outputs
@@ -4755,9 +5534,11 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             raise HTTPException(status_code=404, detail="Node not found")
         d = node.to_dict()
         if getattr(state, "core_node_http", None) is not None:
+            # The node model's stream_url is a direct node authority;
+            # capability clients only receive the controller HLS proxy.
             d.pop("stream_url", None)
-            url = streams.stream_url(node_id) if streams else None
-            if url and streams.stream_type(node_id) == "hls-remote":
+            url = _core_proxy_stream_url(node)
+            if url is not None:
                 d["stream_url"] = url
         d["hid_active"] = (node_id == state.active_node_id)
         display_outputs = d.get("display_outputs") or []

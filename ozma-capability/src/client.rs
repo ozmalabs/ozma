@@ -33,7 +33,7 @@ use crate::session::{
     Waiter, Writer,
 };
 use crate::streams::{Disposition, StreamReceiver, CLOSE_ABORTED, CLOSE_TOO_BIG};
-use crate::transport::Endpoint;
+use crate::transport::{Endpoint, TransportGuard};
 use crate::wire::{
     body_limit_result, check_response, drain_budget_ms, parse_envelope, Envelope, EventPayload,
     HelloPayload, HelloResult, HttpPayload, LifecyclePayload, Operation, Phase, Request,
@@ -42,6 +42,7 @@ use crate::wire::{
 use crate::Rules;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
+const GRACEFUL_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const DEFAULT_CALL_TIMEOUT_MS: u64 = 30_000;
 static CONNECTIONS: AtomicU64 = AtomicU64::new(1);
 
@@ -52,8 +53,8 @@ pub struct CapabilityRuntime {
     rules: Rules,
     receipts: Arc<Mutex<Receipts>>,
     ids: Arc<IdGen>,
-    /// The highest contract minor this runtime offers in `hello` (1: ABI
-    /// 1.1, revision 8). Never below the manifest's minor.
+    /// The highest contract minor this runtime offers in `hello` (6: ABI
+    /// 1.6, revision 9). Never below the manifest's minor.
     offer_minor: AtomicU32,
     /// Leases granted in the last `register` (ABI 1.1).
     leases: Mutex<Vec<crate::wire::LeaseGrant>>,
@@ -65,7 +66,44 @@ pub struct CapabilityRuntime {
 const CLOSED_AT_MINOR: &str = "connection closed after refusing minor ";
 
 /// The contract minor the Rust capability end implements.
-pub const CLIENT_MINOR: u32 = 5;
+pub const CLIENT_MINOR: u32 = 6;
+
+enum HelloWait {
+    Closed,
+    Dropped,
+    Timeout,
+    Result(WireResult),
+}
+
+/// A hello connection that ended before it bound. With a prior refusal this
+/// is the `unsupported` a reconnect caller uses to continue lower; on the
+/// first attempt the peer closed before answering.
+fn hello_closed(last_refused: Option<u32>) -> FaultError {
+    match last_refused {
+        Some(at) => FaultError::new(Fault::Unsupported, format!("{CLOSED_AT_MINOR}{at}")),
+        None => FaultError::new(Fault::Unavailable, "connection closed before hello was answered"),
+    }
+}
+
+/// Pick the next lower `hello` minor for a single pre-connected endpoint
+/// after an `unsupported` refusal.
+///
+/// The protocol keeps a refused hello's connection open and unbound for at
+/// most [`crate::protocol::MAX_HELLO_ATTEMPTS`] refused hellos (revision 5:
+/// four, then the core closes it). `connect_unix` reconnects after each
+/// refusal; an endpoint cannot reconnect, so its offers keep only as many of
+/// the low minors as the remaining attempts can cover: one per attempt
+/// reaches the floor exactly, and includes minor 1 before minor 0 when the
+/// floor is 0 so an ABI 1.1 connection (and its readmission) is not skipped.
+fn next_hello_offer(offered: u32, floor: u32, attempts: u32) -> Option<u32> {
+    if offered <= floor || attempts >= crate::protocol::MAX_HELLO_ATTEMPTS {
+        return None;
+    }
+    let highest = offered - 1;
+    let remaining = crate::protocol::MAX_HELLO_ATTEMPTS - attempts;
+    let next = highest.min(floor.saturating_add(remaining - 1));
+    (next >= floor).then_some(next)
+}
 
 impl CapabilityRuntime {
     pub fn new(manifest: Arc<Manifest>, capability: Arc<dyn Capability>) -> Arc<Self> {
@@ -123,8 +161,8 @@ impl CapabilityRuntime {
             let stream = tokio::net::UnixStream::connect(socket.as_ref())
                 .await
                 .map_err(|e| FaultError::new(Fault::Unavailable, format!("connect: {e}")))?;
-            let endpoint = crate::transport::unix::framed(stream, &self.manifest.id);
-            match self.connect_offering(endpoint, launch_handle, minor, None).await {
+            let (endpoint, transport) = crate::transport::unix::framed_owned(stream, &self.manifest.id);
+            match self.connect_offering(endpoint, launch_handle, minor, None, true, Some(transport)).await {
                 Err(e) if e.fault == Fault::Unsupported && e.detail.starts_with(CLOSED_AT_MINOR) => {
                     let at: u32 = e.detail[CLOSED_AT_MINOR.len()..].parse().unwrap_or(minor);
                     if at <= self.manifest.contract.minor {
@@ -154,7 +192,7 @@ impl CapabilityRuntime {
         launch_handle: &str,
     ) -> Result<Connection, FaultError> {
         let minor = self.offered().minor;
-        self.connect_offering(endpoint, launch_handle, minor, None).await
+        self.connect_offering(endpoint, launch_handle, minor, None, false, None).await
     }
 
     /// Reconnect a generation whose connection was lost (a controller
@@ -169,7 +207,7 @@ impl CapabilityRuntime {
         readmit: crate::wire::Readmit,
     ) -> Result<Connection, FaultError> {
         let minor = self.offered().minor.max(1);
-        self.connect_offering(endpoint, launch_handle, minor, Some(readmit)).await
+        self.connect_offering(endpoint, launch_handle, minor, Some(readmit), false, None).await
     }
 
     async fn connect_offering(
@@ -178,8 +216,16 @@ impl CapabilityRuntime {
         launch_handle: &str,
         minor: u32,
         readmit: Option<crate::wire::Readmit>,
+        reconnect: bool,
+        transport: Option<TransportGuard>,
     ) -> Result<Connection, FaultError> {
         let Endpoint { tx, rx } = endpoint;
+        let floor = if readmit.is_some() {
+            self.manifest.contract.minor.max(1)
+        } else {
+            self.manifest.contract.minor
+        };
+        let mut minor = minor.max(floor);
         let offered = crate::manifest::Abi {
             major: self.manifest.contract.major,
             minor,
@@ -203,19 +249,27 @@ impl CapabilityRuntime {
             core_receipts: Mutex::new(None),
             minor: AtomicU32::new(0),
             assemblers: Mutex::new(HashMap::new()),
+            transport: Mutex::new(transport),
         });
         let reader = inner.clone();
         crate::spawn_named(&format!("ozma-capability-session-{}", self.manifest.id), async move {
             reader.read_loop(rx).await;
         });
+        let mut link_closed = inner.closed.subscribe();
         // Revision 5: a refused hello leaves the connection open and
-        // unbound, so an `unsupported` minor is followed by a hello offering
-        // the next lower one on the same connection (a pre-connected socket
-        // cannot reconnect), up to the core's four attempts.
+        // unbound, so an `unsupported` minor is followed by another hello on
+        // the same connection, up to the core's MAX_HELLO_ATTEMPTS refusals.
+        // A single endpoint cannot reconnect, so its offers are chosen to
+        // reach the floor (manifest minimum, or 1 for readmit) within that
+        // budget; connect_unix steps down one minor per attempt and resumes
+        // on a new connection with the rest of the budget.
         let deadline = tokio::time::Instant::now() + HELLO_TIMEOUT;
-        let mut minor = minor;
         let mut attempts = 0u32;
+        let mut last_refused = None;
         let (hello, offered) = loop {
+            if *link_closed.borrow() {
+                return Err(hello_closed(last_refused));
+            }
             attempts += 1;
             let offered = crate::manifest::Abi { major: self.manifest.contract.major, minor };
             *lock(&inner.offered) = offered;
@@ -230,23 +284,36 @@ impl CapabilityRuntime {
             );
             let (tx, rx) = oneshot::channel();
             inner.outstanding.insert(&request_id, Sent::Hello, Waiter::Result(tx));
-            inner.writer.request(&env).await?;
-            let result = match tokio::time::timeout_at(deadline, rx).await {
-                Ok(Ok(r)) => r,
-                Ok(Err(_)) => {
+            if let Err(e) = inner.writer.request(&env).await {
+                inner.shutdown("hello send failed");
+                if last_refused.is_some() {
+                    return Err(hello_closed(last_refused));
+                }
+                return Err(e);
+            }
+            let outcome = tokio::select! {
+                biased;
+                result = tokio::time::timeout_at(deadline, rx) => match result {
+                    Ok(Ok(r)) => HelloWait::Result(r),
+                    Ok(Err(_)) => HelloWait::Dropped,
+                    Err(_) => HelloWait::Timeout,
+                },
+                _ = link_closed.wait_for(|closed| *closed) => HelloWait::Closed,
+            };
+            let result = match outcome {
+                HelloWait::Closed | HelloWait::Dropped => {
                     // The core closed the connection (a revision 4 core
                     // after a refusal): the caller reconnects lower.
+                    inner.outstanding.forget(&request_id);
                     inner.shutdown("hello connection closed");
-                    if attempts == 1 {
-                        return Err(FaultError::new(Fault::Unavailable, "connection closed before hello was answered"));
-                    }
-                    return Err(FaultError::new(Fault::Unsupported, format!("{CLOSED_AT_MINOR}{}", minor + 1)));
+                    return Err(hello_closed(last_refused));
                 }
-                Err(_) => {
+                HelloWait::Timeout => {
                     inner.outstanding.forget(&request_id);
                     inner.shutdown("hello timed out");
                     return Err(FaultError::new(Fault::Uncertain, "hello timed out"));
                 }
+                HelloWait::Result(r) => r,
             };
             match result {
                 Ok(v) => match serde_json::from_value::<HelloResult>(v) {
@@ -256,19 +323,30 @@ impl CapabilityRuntime {
                         return Err(FaultError::new(Fault::BackendUnavailable, "invalid hello result"));
                     }
                 },
-                Err(f) if f.fault == Fault::Unsupported
-                    && minor > self.manifest.contract.minor
-                    && attempts < crate::protocol::MAX_HELLO_ATTEMPTS
-                    && !inner.writer.is_closed() =>
-                {
-                    debug!(capability = %self.manifest.id, minor, "core refused contract minor; offering a lower one");
-                    minor -= 1;
-                }
-                Err(f) if f.fault == Fault::Unsupported && minor > self.manifest.contract.minor => {
-                    // The core's last answered attempt: it closes now, and
-                    // a caller with an address reconnects lower.
-                    inner.shutdown("hello refused");
-                    return Err(FaultError::new(Fault::Unsupported, format!("{CLOSED_AT_MINOR}{minor}")));
+                Err(f) if f.fault == Fault::Unsupported && minor > floor => {
+                    last_refused = Some(minor);
+                    if reconnect {
+                        // With an address, open a fresh connection for the
+                        // next lower minor. This is safe whether the core keeps
+                        // the refused socket open and unbound (revision 5) or
+                        // closes it after the refusal (revision 4), and never
+                        // sends another hello into a socket that may be closing.
+                        inner.shutdown("hello refused");
+                        return Err(FaultError::new(
+                            Fault::Unsupported,
+                            format!("{CLOSED_AT_MINOR}{minor}"),
+                        ));
+                    }
+                    match next_hello_offer(minor, floor, attempts) {
+                        Some(next) if !inner.writer.is_closed() => {
+                            debug!(capability = %self.manifest.id, minor, next, "core refused contract minor; offering a lower one");
+                            minor = next;
+                        }
+                        _ => {
+                            inner.shutdown("hello refused");
+                            return Err(FaultError::new(Fault::Unsupported, "hello refused"));
+                        }
+                    }
                 }
                 Err(f) => {
                     inner.shutdown("hello refused");
@@ -594,6 +672,8 @@ struct Inner {
     minor: AtomicU32,
     /// WebSocket messages from the core being reassembled (ABI 1.1).
     assemblers: Mutex<HashMap<String, crate::wire::MessageAssembler>>,
+    /// Transport tasks owned by `connect_unix`, aborted on shutdown.
+    transport: Mutex<Option<TransportGuard>>,
 }
 
 /// Where the frames of an inbound stream go.
@@ -683,6 +763,25 @@ impl Inner {
         self.outstanding.fail_all(Fault::Uncertain);
         self.fence(None);
         lock(&self.feeds).clear();
+        self.writer.close();
+        if let Some(transport) = lock(&self.transport).take() {
+            drop(transport);
+        }
+        self.closed.send_replace(true);
+    }
+
+    /// Close after a successful unregister: let the writer flush the final
+    /// reply (bounded), then cancel the transport tasks.
+    async fn shutdown_graceful(&self, reason: &str) {
+        debug!(capability = %self.runtime.manifest.id, reason, "capability connection ends gracefully");
+        self.outstanding.fail_all(Fault::Uncertain);
+        self.fence(None);
+        lock(&self.feeds).clear();
+        self.writer.close();
+        let transport = lock(&self.transport).take();
+        if let Some(transport) = transport {
+            transport.drain(GRACEFUL_SHUTDOWN_TIMEOUT).await;
+        }
         self.closed.send_replace(true);
     }
 
@@ -705,8 +804,14 @@ impl Inner {
     }
 
     async fn read_loop(self: Arc<Self>, mut rx: crate::transport::FrameRx) {
+        let mut shutting_down = self.closed.subscribe();
         loop {
-            let body = match rx.recv().await {
+            let frame = tokio::select! {
+                biased;
+                _ = shutting_down.wait_for(|closed| *closed) => return,
+                frame = rx.recv() => frame,
+            };
+            let body = match frame {
                 Some(Ok(body)) => body,
                 Some(Err(reason)) => {
                     self.shutdown(&reason);
@@ -984,7 +1089,7 @@ impl Inner {
         }
         if p.phase == Phase::Unregister && result.is_ok() {
             lock(&runtime.receipts).drop_scope(&scope);
-            self.shutdown("unregistered");
+            self.shutdown_graceful("unregistered").await;
         }
     }
 

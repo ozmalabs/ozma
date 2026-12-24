@@ -1,0 +1,25 @@
+[package]
+name = "ozma-media-intent"
+version = "0.1.0"
+edition = "2021"
+description = "Shared native and WASM playback intent reducer for Ozma media clients"
+license = "AGPL-3.0-only WITH OzmaPluginException"
+publish = false
+
+[lib]
+name = "ozma_media_intent"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Standalone crate: do not absorb the surrounding controller Cargo workspace.
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

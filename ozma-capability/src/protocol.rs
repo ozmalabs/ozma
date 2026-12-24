@@ -527,7 +527,7 @@ pub fn check_core_request(
     };
     check_sender(&env, Sender::Core).map_err(|f| CapabilityFrameError::Refuse(rid.clone(), f))?;
     check_abi(&env.request, minor).map_err(|f| CapabilityFrameError::Refuse(rid.clone(), f))?;
-    check_inbound(manifest, &env, rules.scopes, &*rules.routes, &*rules.topics)
+    check_inbound_at(manifest, &env, rules.scopes, &*rules.routes, &*rules.topics, Some(minor))
         .map_err(|f| CapabilityFrameError::Refuse(rid, f))?;
     Ok(Some(env))
 }
@@ -545,6 +545,19 @@ pub enum CapabilityFrameError {
 /// no principal (`invalid_request` otherwise); any other route needs a
 /// principal (`denied`) granted the route's scope or a higher one (`denied`).
 pub fn check_context(route: &Route, context: &HttpContext, scopes: ScopeRule) -> Result<(), FaultError> {
+    check_context_at(route, context, scopes, None)
+}
+
+/// [`check_context`] at a negotiated minor: on ABI 1.6 a credential route
+/// rechecks the entire ordered credential list and requires it when the
+/// route declares more than one source; a list on a connection below 1.6
+/// (or a route with no credential declaration) is `invalid_request`.
+pub fn check_context_at(
+    route: &Route,
+    context: &HttpContext,
+    scopes: ScopeRule,
+    minor: Option<u32>,
+) -> Result<(), FaultError> {
     use crate::manifest::ClientCertMode;
     if context.client_cert.is_some() && route.client_cert.is_none() {
         return Err(FaultError::new(
@@ -556,11 +569,67 @@ pub fn check_context(route: &Route, context: &HttpContext, scopes: ScopeRule) ->
     if context.authenticated_at_ms.is_some() && !route.optional_session() {
         return Err(FaultError::new(Fault::InvalidRequest, "authenticated_at_ms is only valid on an optional browser-session route"));
     }
+    if let Some(got) = &context.credentials {
+        let Some(declared) = &route.credential else {
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                format!("route {} does not take credential lists", route.id),
+            ));
+        };
+        if minor.is_some_and(|m| m < 6) {
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                format!("route {} credential lists need contract ABI 1.6", route.id),
+            ));
+        }
+        let mut positions = Vec::with_capacity(got.len());
+        for item in got {
+            if !item.well_formed() || item.kind != declared.kind {
+                return Err(FaultError::new(
+                    Fault::InvalidRequest,
+                    format!("route {} credential list has an undeclared source", route.id),
+                ));
+            }
+            let Some(pos) = declared.sources.iter().position(|s| s.in_ == item.in_ && s.name == item.name) else {
+                return Err(FaultError::new(
+                    Fault::InvalidRequest,
+                    format!("route {} credential list has an undeclared source", route.id),
+                ));
+            };
+            positions.push(pos);
+        }
+        let mut unique = positions.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        if positions.is_empty() || positions != unique {
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                format!("route {} credential list is not uniquely ordered", route.id),
+            ));
+        }
+        if context.credential.as_ref() != got.first() {
+            return Err(FaultError::new(
+                Fault::InvalidRequest,
+                format!("route {} credential is not the first list entry", route.id),
+            ));
+        }
+    } else if context.credential.is_some()
+        && minor.is_some_and(|m| m >= 6)
+        && route.credential.as_ref().is_some_and(|c| c.sources.len() > 1)
+    {
+        return Err(FaultError::new(
+            Fault::InvalidRequest,
+            format!("route {} ABI 1.6 multi-source credential needs a credentials list", route.id),
+        ));
+    }
     if let Some(got) = &context.credential {
         let Some(declared) = &route.credential else {
             return Err(FaultError::new(Fault::InvalidRequest, format!("route {} takes no credential", route.id)));
         };
-        if got.kind != declared.kind || !declared.sources.iter().any(|s| s.in_ == got.in_ && s.name == got.name) {
+        if !got.well_formed()
+            || got.kind != declared.kind
+            || !declared.sources.iter().any(|s| s.in_ == got.in_ && s.name == got.name)
+        {
             return Err(FaultError::new(
                 Fault::InvalidRequest,
                 format!("route {} credential does not match its declaration", route.id),
@@ -651,6 +720,18 @@ pub fn check_inbound(
     routes: &dyn RouteMatcher,
     topics: &dyn TopicMatcher,
 ) -> Result<(), FaultError> {
+    check_inbound_at(manifest, env, scopes, routes, topics, None)
+}
+
+/// [`check_inbound`] at a negotiated minor.
+pub fn check_inbound_at(
+    manifest: &Manifest,
+    env: &RequestEnvelope,
+    scopes: ScopeRule,
+    routes: &dyn RouteMatcher,
+    topics: &dyn TopicMatcher,
+    minor: Option<u32>,
+) -> Result<(), FaultError> {
     match &env.request {
         Request::Http(p) => {
             let Some(route) = manifest.route(&p.route) else {
@@ -682,7 +763,7 @@ pub fn check_inbound(
                 }
             }
             crate::wire::check_body_headers(&p.headers, p.body_b64.as_deref(), p.is_streamed())?;
-            check_context(route, &p.context, scopes)?;
+            check_context_at(route, &p.context, scopes, minor)?;
         }
         Request::Rpc(p) if !manifest.provides_contract(&p.contract, p.major) => {
             return Err(FaultError::new(
