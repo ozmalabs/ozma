@@ -123,6 +123,7 @@ def load_jwt_keypair(
     path: Path | str | None = None,
     *,
     master_key_path: Path | str | None = None,
+    create_if_missing: bool = True,
 ) -> IdentityKeyPair:
     """Load or create the dedicated JWT/OIDC signing key.
 
@@ -131,7 +132,8 @@ def load_jwt_keypair(
     secret key provisioned by the operator is also accepted, provided the file
     is mode ``0600`` and not a symlink.
 
-    A missing key is generated on first use.  Tokens signed by the previous
+    Pass create_if_missing=False for read-only validation. By default a
+    missing key is generated on first use. Tokens signed by the previous
     (mesh identity) key then fail verification; this is logged explicitly.
     """
     key_path = Path(path).expanduser() if path is not None else jwt_key_path()
@@ -157,6 +159,8 @@ def load_jwt_keypair(
             )
         return _jwt_keypair_from_secret(raw, key_path)
 
+    if not create_if_missing:
+        raise KeyAtRestError("Expected signing key is missing")
     master = load_master_key(master_path, create_if_missing=True)
     seed = os.urandom(32)
     envelope = encrypt_private_key(seed, JWT_KEY_PURPOSE, master)

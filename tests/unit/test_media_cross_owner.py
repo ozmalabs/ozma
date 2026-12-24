@@ -66,8 +66,13 @@ def test_runs_both_once(monkeypatch, confined):
 
 
 @pytest.mark.parametrize('committed', [True, False])
-@pytest.mark.parametrize('proof', [b'', b'landlock-denied:control ', b'landlock-denied:control+foreign '])
-def test_confined_requires_both_denials_with_phase(monkeypatch, committed, proof):
+@pytest.mark.parametrize('proof', [b'', b'landlock-denied:control ', b'landlock-denied:control+foreign ',
+                                   b'landlock-denied:control+foreign+compat+keys ',
+                                   b'landlock-denied:control+foreign+compat+hls ',
+                                   b'landlock-denied:control+foreign+keys+hls ',
+                                   b'landlock-denied:control+foreign+compat+keys+hls ',
+                                   b'landlock-denied:control+foreign+compat+keys+ticket+hls '])
+def test_confined_requires_all_denials_with_phase(monkeypatch, committed, proof):
     child = Mock()
     child.stdout.read1.return_value = proof + (b'committed\n' if committed else b'updated-uncommitted\n')
     child.poll.side_effect = [None, -9]
@@ -77,7 +82,7 @@ def test_confined_requires_both_denials_with_phase(monkeypatch, committed, proof
     monkeypatch.setattr(drill.select, 'select', Mock(return_value=([child.stdout], [], [])))
     contender = Mock()
     monkeypatch.setattr(drill, 'refusal', contender)
-    if proof == b'landlock-denied:control+foreign ':
+    if proof == b'landlock-denied:control+foreign+compat+keys+ticket+hls ':
         drill.rust_turn([], [], {}, committed=committed, confined=True)
         contender.assert_called_once()
     else:
@@ -88,6 +93,38 @@ def test_confined_requires_both_denials_with_phase(monkeypatch, committed, proof
     assert launch.call_args.kwargs['stdin'] == subprocess.DEVNULL
     child.kill.assert_called_once()
     child.wait.assert_called_once_with(timeout=5)
+
+
+@pytest.mark.parametrize('changed', ['state/jellyfin-compat.sqlite', 'state/controller-master.key',
+                                     'state/controller-jwt.key', 'state/media-ticket.key', 'hls/package/master.m3u8',
+                                     'hls/package/360p/index.m3u8', 'hls/package/360p/segment_00000.ts'])
+def test_confined_snapshot_detects_even_identical_replacement(tmp_path, changed):
+    (tmp_path / 'state').mkdir()
+    (tmp_path / 'hls/package/360p').mkdir(parents=True)
+    for name in ('jellyfin-compat.sqlite', 'controller-master.key', 'controller-jwt.key', 'media-ticket.key'):
+        (tmp_path / 'state' / name).touch()
+    target = tmp_path / changed
+    target.touch()
+    before = drill.protected_snapshot(tmp_path)
+    replacement = tmp_path / 'replacement'
+    replacement.touch()
+    replacement.replace(target)
+    assert drill.protected_snapshot(tmp_path) != before
+
+
+@pytest.mark.parametrize('anonymous,status,data', [(401, 200, b'clip'), (200, 200, b'clip'),
+                                                  (401, 401, b'clip'), (401, 200, b'wrong')])
+def test_original_cookie_alone_must_return_exact_clip(anonymous, status, data):
+    client = Mock()
+    client.get.side_effect = [Mock(status_code=anonymous), Mock(status_code=status, content=data)]
+    digest = drill.hashlib.sha256(b'clip').hexdigest()
+    if (anonymous, status, data) == (401, 200, b'clip'):
+        drill.verify_content_cookie(client, '/content', 'original', digest)
+        client.get.assert_called_with('/content', headers={'Cookie': 'ozma_media_content=original'})
+        assert client.get.call_args_list[0].kwargs == {}
+    else:
+        with pytest.raises(drill.RehearsalError):
+            drill.verify_content_cookie(client, '/content', 'original', digest)
 
 
 @pytest.mark.parametrize('failure', ['fd', 'overwrite', 'create'])

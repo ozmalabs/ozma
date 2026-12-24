@@ -106,6 +106,13 @@ renewal must still match the current offer and writer generation. A refusal
 stops playback and releases the lease. This renewal policy applies to the
 browser; physical Kodi clients still need a long-playback test.
 
+The [standalone service](../deploy/media/README.md) can use a dedicated
+signing key for these tickets via `OZMA_MEDIA_TICKET_KEY_FILE`. Without
+that setting, the controller continues to sign both types of credential.
+The media audience and the viewer, offer, grant and source revision checks
+apply in either configuration. Changing the key does not change the cookie's
+scope: a different port on the same host can receive the same cookie.
+
 For HLS, both clients request [asynchronous preparation](media-migration/playback-inventory.md#asynchronous-hls-preparation).
 They accept an immediate session or poll the exact same-origin status URL
 for the returned job. Polling has a deadline. A timeout leaves the server
@@ -166,10 +173,11 @@ synthetic. These are local checks, not an installed household deployment.
 | Desktop suite under Xvfb | 45 tests passed. Tk drove the release Rust client and headless mpv against the packaged service for direct playback and HLS with alternate audio and burned-in subtitles. Track pickers use the selected offer's track list. Reconnecting starts an idle owner. |
 | `scripts/qualify_media_intent.py` | Chromium used the production API and the real WASM exports. Removing the status surface refused Play while Stop remained usable. Direct playback, visible pause/seek/play, asynchronous HLS with alternate audio and burned-in subtitles, restart and Continue Watching succeeded. A three-second test ticket renewed during playback. An injected renewal denial stopped playback and closed the lease. |
 | `ozma-media-native/tests/real_controller.rs` | Headless mpv played direct and HLS content through the real controller. A second CLI process recovered saved progress. |
+| Dedicated ticket signatures | Chromium's initial and renewed cookies verified only with the media key. The simulated Kodi receiver used its cookie to read bytes 32–95 from the exact synthetic offer (HTTP 206). Neither test used a physical receiver. |
 | `tests/unit/test_ozma_media_service.py` | The isolated service authenticated a named user, served ranges and packaged HLS. A separate browser check loaded the scanned catalog and WASM through the service. |
 | `make media-parity-test` | 142 passed: 4 controller, 23 probe, 49 capability, 43 parity and 23 intent qualification tests with external SDK inputs enabled. M0 source fixtures reproduced. The [isolated descriptor check](media-migration/descriptor.md) requires a generated input and runs separately; both candidate tables were rejected. |
-| `make media-cross-owner-test` | 32 tests and two crash rehearsals passed. Python recovered the committed progress, original Jellyfin viewer and existing HLS session. The Rust test writer changed only the synthetic progress record. |
-| `make media-confined-owner-test` | The Rust SQLite writer refused inherited file descriptors and verified kernel denials outside the state directory. After termination, Python recovered 500 ms before commit and 1750 ms after commit. The state directory includes compatibility data, so this policy alone cannot separate writes within that directory. |
+| `make media-cross-owner-test` | 53 tests and two crash rehearsals passed. Python recovered the committed progress, original Jellyfin viewer and existing HLS session. The Rust test writer changed only the synthetic progress record. |
+| `make media-confined-owner-test` | The Rust writer refused inherited writable descriptors. Landlock denied writes outside the index directory, including to the compatibility database, signing keys and HLS files. Python recovered 500 ms before commit and 1750 ms after commit. The original media cookie still worked after both restarts. The policy permits writes to all tables in the index. |
 | `make media-storage-isolation-test` | The Linux Landlock test passed on ABI 4. It denies writes outside a worker's root. The old process must exit before its own writable state can be transferred. |
 
 To repeat the external checks, point `OZMA_SDK_COHERENCE` and `OZMA_B5_SDK`

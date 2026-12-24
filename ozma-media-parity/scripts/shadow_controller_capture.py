@@ -1576,6 +1576,122 @@ def _index_launch(viewer: dict, root: Path) -> None:
                                       delivery_offers=[], offer_grants=[], progress=[],
                                       playback_sessions=[])]), flush=True)
 
+def qualify_local_index() -> None:
+    """Scan disposable media and exercise both real SQLite stores in one worker."""
+    from contextlib import closing
+    import subprocess
+    from unittest.mock import patch
+    from controller import media_playback_sqlite as backend
+    from controller.media_library import register_local_library
+
+    with tempfile.TemporaryDirectory(prefix="ozma-shadow-local-") as temp:
+        root = Path(temp)
+        library = root / "library"
+        movie = library / "nested" / "Film é.mkv"
+        movie.parent.mkdir(parents=True)
+        subtitle = root / "sub.srt"
+        subtitle.write_text("1\n00:00:00,000 --> 00:00:00,200\nTest\n", encoding="utf-8")
+        harness = ControllerHarness(root, root / "progress.sqlite", IdentityKeyPair.from_seed(SEED), "local")
+        index = harness.index
+        now = datetime.now(timezone.utc)
+        jelly, jelly_grant = _seed_single(index, now)
+        item = hashlib.sha256(f"0\0{movie.relative_to(library).as_posix()}".encode()).hexdigest()
+        edition = f"ozma-local:{item}"
+        work = f"asset:{edition}"
+
+        def scan(color):
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                f"color={color}:size=32x32", "-f", "lavfi", "-i", "anullsrc", "-i", str(subtitle),
+                "-t", "0.25", "-c:v", "ffv1", "-c:a", "pcm_s16le", "-c:s", "srt", str(movie),
+            ], check=True, timeout=30)
+            register_local_library(index, SCOPE, roots=(library,), at=now - timedelta(days=1))
+            offer, grant = index.authorize_delivery_offer(SCOPE, edition)
+            assert offer.work_id == work and offer.audio_track_ids and offer.subtitle_track_ids
+            return offer, grant
+
+        local, grant = scan("red")
+        register_local_library(index, OTHER_SCOPE, roots=(library,))
+        index.save_playback_progress(SCOPE, work, edition, 1234, 10000, at=now)
+        index.save_playback_progress(OTHER_SCOPE, work, edition, 8888, 10000, at=now)
+        path = root / "playback.sqlite"
+        with patch.object(backend, "_current_boot_epoch", return_value="11111111-1111-4111-8111-111111111111"):
+            registry = backend.SqlitePlaybackOwnerRegistry(path, clock=lambda: 1100.0)
+        harness.app.state.media_playback = registry
+
+        def start(owner, offer, permission):
+            return registry.open_session(
+                principal_scope=SCOPE, principal_user_id=USER_ID, offer_id=offer.offer_id,
+                offer=offer, grant_id=permission.grant_id, owner_id=owner, encoder_id=ENCODER_ID,
+                destination_id=DESTINATION_ID,
+            )
+
+        def compare(label, route, session=None, user=USER_ID, *, unsupported=False):
+            params = [("principal_scope", OTHER_SCOPE)]
+            if session:
+                params.append(("session_id", session.session_id))
+            if route == "progress":
+                params.extend([("work_id", work), ("edition_id", edition)])
+            endpoint = f"/api/v1/media/{route}"
+            print(json.dumps([label, endpoint + "?" + urlencode(params), user]), flush=True)
+            assert sys.stdin.readline().strip() == "read"
+            if not unsupported:
+                obs = harness.observe(label, "GET", endpoint, auth=harness.auth(user_id=user), params=params)
+                print(json.dumps(obs["response"]), flush=True)
+
+        with closing(sqlite3.connect(path)) as writer, closing(sqlite3.connect(harness.db_path)) as media:
+            for db in (writer, media):
+                assert db.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            first = start("local", local, grant)
+            remote = start("remote", jelly, jelly_grant)
+            _index_launch(dict(principal_scope=SCOPE, principal_user_id=USER_ID), root)
+            compare("mixed", "continue-watching")
+            compare("native", "progress")
+            compare("local", "playback", first)
+            compare("remote", "playback", remote)
+            for route in ("continue-watching", "progress", "playback"):
+                compare("wrong-" + route, route, first if route == "playback" else None, OTHER_USER_ID)
+            assert index.revoke_offer_grant(SCOPE, grant.grant_id)
+            compare("revoked-list", "continue-watching")
+            compare("revoked", "playback", first)
+            compare("retained", "progress")
+            replacement, renewed = scan("blue")
+            assert replacement.source_revision != local.source_revision
+            # Isolate the revision check from grant rotation and prior lease invalidation.
+            compare("old-source", "playback", start("old", local, renewed))
+            current = start("new", replacement, renewed)
+            compare("new-source", "playback", current)
+            compare("rescanned", "continue-watching")
+            compare("same-asset", "progress")
+            key = (SCOPE, edition)
+            payload = media.execute(
+                "SELECT payload FROM media_delivery_offers WHERE principal_scope=? AND offer_id=?", key,
+            ).fetchone()[0]
+            for label, field, value in [
+                ("digest", "content_sha256", local.source_revision),
+                ("path", "destination_path_sha256", None),
+                ("identity", "provider_item_id", "0" * 64),
+                ("kind", "kind", "provider_probe"),
+            ]:
+                invalid = json.loads(payload)
+                invalid["verified_readiness_evidence"][field] = value
+                with media:
+                    media.execute("UPDATE media_delivery_offers SET payload=? WHERE principal_scope=? AND offer_id=?",
+                                  (json.dumps(invalid), *key))
+                compare(label, "playback", current, unsupported=True)
+                compare(label + "-list", "continue-watching", unsupported=True)
+            with media:
+                media.execute("UPDATE media_delivery_offers SET payload=? WHERE principal_scope=? AND offer_id=?",
+                              (payload, *key))
+                assert media.execute(
+                    "UPDATE provider_media_items SET raw_reference=? WHERE principal_scope=? AND provider='ozma-local'",
+                    (json.dumps({"root_index": 1, "relative_path": movie.relative_to(library).as_posix()}), SCOPE),
+                ).rowcount == 1
+            compare("wrong-root", "playback", current, unsupported=True)
+            compare("wrong-root-list", "continue-watching", unsupported=True)
+            assert sys.stdin.readline().strip() == "done"
+
+
 def qualify_playback_registry() -> None:
     """Keep a private controller registry alive while the worker reads its WAL."""
     from contextlib import closing
@@ -1862,6 +1978,7 @@ def qualify_progress_index() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local-index", action="store_true")
     parser.add_argument("--continue-index", action="store_true")
     parser.add_argument("--progress-index", action="store_true")
     parser.add_argument("--playback-registry", action="store_true")
@@ -1872,6 +1989,11 @@ def main() -> int:
         help="read one disposable reference-read JSON spec from stdin",
     )
     args = parser.parse_args()
+    if args.local_index:
+        if len(sys.argv) != 2:
+            parser.error("--local-index must be used alone")
+        qualify_local_index()
+        return 0
     if args.continue_index:
         if args.output or args.reference_read or args.progress_index or args.playback_registry:
             parser.error("--continue-index must be used alone")

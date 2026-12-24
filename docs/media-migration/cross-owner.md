@@ -17,11 +17,11 @@ parity crate only. No production service loads or registers it.
 
 ## Optional Landlock confinement
 
-After the build above, run both crash paths with the actual Rust SQLite writer
-confined to the disposable `state/` directory for filesystem writes:
+Run both crash paths with the actual Rust SQLite writer confined to a private
+index directory for filesystem writes:
 
 ```sh
-python scripts/qualify_media_cross_owner.py --confined
+CARGO_BUILD_JOBS=2 CARGO_NET_OFFLINE=true make media-confined-owner-test
 ```
 
 This requires Linux Landlock ABI 3 or newer, procfs and a supported 64-bit
@@ -29,6 +29,21 @@ target (x86-64, AArch64 or RISC-V). The fixture uses Linux syscall numbers
 for these targets. A missing or blocked syscall, unsupported ABI or missing
 denial proof fails the run. No elevated privileges or fallback are used.
 The default command runs without Landlock. The marker binds the requested mode.
+
+Only `--confined` changes the disposable layout. After setup and before scan,
+the driver rewrites `OZMA_MEDIA_INDEX_PATH` in the generated `media.env`
+to `index/media-index.sqlite` under the same root. Scan, both packaged Python
+owners and Rust use that one path. No database or sidecar is copied or moved.
+The driver also sets `OZMA_MEDIA_TICKET_KEY_FILE=<root>/state/media-ticket.key`
+for the service to provision on startup. The normal rehearsal still uses
+`state/media-index.sqlite` and leaves the separate ticket key disabled.
+
+The first Python owner issues one native `ozma_media_content` cookie. The
+driver clears the client's cookie jar and checks both before handoff and on
+the fresh successor client before login: anonymous content must return 401,
+and the original cookie alone must return 200 with the synthetic clip's SHA-256.
+The ticket key must retain its identity, change time and contents through
+restart. Success sets `original_media_cookie_recovered` in each confined case.
 
 Landlock leaves previously opened descriptors usable. The driver first passes
 a writable foreign sentinel descriptor deliberately and requires silent exit
@@ -38,19 +53,29 @@ fixture: only null stdin and the two output pipes may be inherited.
 
 Under the owner lock, before opening SQLite, the single-threaded Rust helper
 sets `no_new_privs` and applies a Landlock rule allowing file writes, regular
-file creation, truncation and file removal only under `state/`. This permits
-SQLite journals, WAL and shared-memory sidecars. The same process must get
+file creation, truncation and file removal only under `index/`. Rust requires
+the index to be the sole entry at handoff. SQLite can create and clean up its
+own journal, WAL and shared-memory sidecars there. The same process must get
 `EACCES` for writable open, creation, path truncation and unlink in **each**
-of the control root and its `foreign/` sibling of `state/`. Only then can it
-open the index and report the denial proof with the expected transaction
-phase. After SIGKILL the driver checks both sentinels' identity, change time
-and contents and the absence of both attempted creations. Each passing case
-reports `landlock_denials_verified` and `inherited_fd_refused` as true.
+of the control root and `foreign/`, using disposable sentinels.
+
+Rust probes the actual `state/jellyfin-compat.sqlite`, `state/controller-jwt.key`,
+`state/controller-master.key`, `state/media-ticket.key` and every file in the single `hls/` package,
+including the master, variant playlists and segments. For each file it requires
+a successful write-only open before confinement, closes that handle immediately,
+then requires `EACCES` for the same open under Landlock. These opens never
+create, truncate or write. Only then can Rust open the index and report all
+six denial groups with the expected transaction phase. After SIGKILL Python
+checks the protected files and sentinels for unchanged identity, change time
+and contents and verifies neither attempted creation succeeded. Each passing case
+reports `landlock_denials_verified` and `inherited_fd_refused` as true and
+lists `control`, `foreign`, `compat`, `keys`, `ticket` and `hls` in `landlock_denial_groups`.
 
 The boundary covers Landlock ABI 3 filesystem write rights for the Rust turn.
 It leaves reads, metadata operations such as chmod, networking and the Python
-owners outside its scope. The compatibility store shares `state/` and is
-within the grant; the existing SQL and compatibility audits still apply.
+owners outside its scope. The grant covers the entire index directory and
+all tables in the index, including HLS session metadata. The existing SQL
+and compatibility audits still apply.
 The policy persists until process death; the lock and confirmed SIGKILL
 remain necessary for handoff.
 

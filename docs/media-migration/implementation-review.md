@@ -20,9 +20,11 @@ The [disposable delivery listener](delivery-listener.md) verified GET, HEAD,
 byte ranges and grant revocation with separate test keys. `If-Range` selected
 the expected partial or full response. Once the file and grant are verified,
 a stale `If-Match` returns 412 and a matching `If-None-Match` returns 304
-before range processing. Verify the browser and Kodi credential flow before
-deploying a separate origin. A host-only cookie does not isolate two listeners
-on different ports.
+before range processing. The browser renewed a ticket signed with the
+dedicated media key, and a simulated Kodi receiver fetched the expected
+byte range. The controller login key could verify neither ticket. A host-only
+cookie does not isolate two listeners on different ports. Physical Kodi
+playback and coordinated key rotation still need deployment tests.
 
 ## Provider access
 
@@ -86,7 +88,7 @@ it does not own compatibility mutations or provider writes.
 | A named player for one viewer | [SQLite process handoff](process-handoff.md) rejects stale playback events after expiry and reacquisition. | Other stores can still have independent writers. |
 | A packaged service root | The [service launcher](../../deploy/media/README.md) holds a local directory lock while serving. | Different roots can refer to the same external storage. A process that ignores the advisory lock can still open files. |
 | A capability generation | [Host lease tests](storage-handoff.md) check grants, epoch changes and ordered replacement over a private Unix socket. The [opt-in provider](storage-recovery.md) publishes evidence before registration. | Production must enforce ownership for each writable resource, including after a crash. |
-| A Linux worker process | [Landlock confinement](storage-isolation.md) denied writes to the successor and control roots even when the worker ignored storage markers. | A running process retains its original access. Stop and reap it before transferring writable state. |
+| A Linux worker process | [Landlock confinement](storage-isolation.md) denied writes to the successor and control roots. In the [confined transfer](cross-owner.md), Rust could write the index, while the compatibility database, controller keys and HLS files refused writable opens. | The grant covers every table in the index. Stop and reap the writer before transferring its writable state. |
 
 Before switching writers, drain the old owner, stop its encoder processes,
 and confirm it can no longer write the catalog, compatibility store or HLS
@@ -113,10 +115,12 @@ playback sessions from private Python-created SQLite stores for all three
 routes. In SQLite mode, playback and Continue Watching load the current
 catalog, offers and grants from the synthetic Python-created index. Playback
 rechecks authorization after reading the separate session store. Those reads
-cannot provide an atomic snapshot across databases. The reader currently
-supports the Jellyfin movie and TMDB identity format used by the fixtures.
-The separate-process
-tests use a private Unix socket and a test manifest. They exercise ABI 1.6 admission, mutation
+cannot provide an atomic snapshot across databases. The reader supports
+Jellyfin movies with TMDB identities and unreviewed `ozma-local` movies
+without metadata overrides. It checks the indexed evidence; file changes
+become visible after a new scan publishes the revision.
+The separate-process tests use a private Unix socket and a test manifest.
+They exercise ABI 1.6 admission, mutation
 refusal, disconnect and fencing of an in-flight read. On worker loss the test
 issues a fresh GET to a disposable Python controller. Marking one edition
 watched changes the list, and revoking a grant changes playback from 200 to

@@ -6,6 +6,10 @@ name: Media intent
 on:
   pull_request:
     paths:
+      - 'scripts/qualify_media_cookie_boundary.py'
+      - 'tests/unit/test_media_ticket_authority.py'
+      - 'tests/unit/controller/test_media_delivery_listener.py'
+      - 'tests/unit/controller/test_media_receiver_api.py'
       - 'ozma-controller/tests/fixtures/media_credential_edge.py'
       - 'scripts/prepare_media_contract.py'
       - 'tests/unit/test_prepare_media_contract.py'
@@ -62,6 +66,10 @@ on:
   push:
     branches: [main, 'release/**']
     paths:
+      - 'scripts/qualify_media_cookie_boundary.py'
+      - 'tests/unit/test_media_ticket_authority.py'
+      - 'tests/unit/controller/test_media_delivery_listener.py'
+      - 'tests/unit/controller/test_media_receiver_api.py'
       - 'ozma-controller/tests/fixtures/media_credential_edge.py'
       - 'scripts/prepare_media_contract.py'
       - 'tests/unit/test_prepare_media_contract.py'
@@ -258,6 +266,7 @@ jobs:
             tests/unit/test_review_media_inventory.py \
             tests/unit/test_media_loaded_rollback.py \
             tests/unit/test_packaged_media_owner.py \
+            tests/unit/test_media_ticket_authority.py \
             tests/unit/test_media_process_handoff.py \
             tests/unit/test_media_sustained.py \
             tests/unit/controller/test_auth.py \
@@ -276,5 +285,6 @@ jobs:
         run: |
           uv pip install --system playwright
           python -m playwright install --with-deps chromium
+          python scripts/qualify_media_cookie_boundary.py
           python scripts/qualify_media_intent.py
           python scripts/qualify_media_receiver.py

@@ -81,9 +81,52 @@ mod fixture {
             && fs::read_dir(fds)?.collect::<io::Result<Vec<_>>>()?.len() == 4)
     }
 
+    fn protected_files(root: &Path) -> Result<Vec<PathBuf>> {
+        let state = root.join("state");
+        private(&state, true)?;
+        let mut paths = vec![
+            state.join("jellyfin-compat.sqlite"),
+            state.join("controller-master.key"),
+            state.join("controller-jwt.key"),
+            state.join("media-ticket.key"),
+        ];
+        for path in &paths {
+            private(path, false)?;
+        }
+        // Exactly one real package, with variant directories one level down.
+        let hls = root.join("hls");
+        private(&hls, true)?;
+        let packages = fs::read_dir(hls)?.collect::<io::Result<Vec<_>>>()?;
+        require(packages.len() == 1)?;
+        let package = packages[0].path();
+        private(&package, true)?;
+        let mut pending = vec![package.clone()];
+        while let Some(dir) = pending.pop() {
+            for entry in fs::read_dir(&dir)? {
+                let entry = entry?;
+                if entry.file_type()?.is_dir() {
+                    require(dir == package)?;
+                    private(&entry.path(), true)?;
+                    pending.push(entry.path());
+                } else {
+                    private(&entry.path(), false)?;
+                    paths.push(entry.path());
+                }
+            }
+        }
+        require(
+            paths.contains(&package.join("master.m3u8"))
+                && paths.iter().any(|p| p.ends_with("index.m3u8"))
+                && paths
+                    .iter()
+                    .any(|p| p.extension().is_some_and(|ext| ext == "ts")),
+        )?;
+        Ok(paths)
+    }
+
     // Linux UAPI syscall numbers for these LP64 targets only. Fail closed
     // elsewhere. ABI 3 includes path-based truncate; also mediate REFER.
-    fn confine(root: &Path) -> Result<()> {
+    fn confine(root: &Path, index_dir: &Path) -> Result<()> {
         require(cfg!(all(
             target_pointer_width = "64",
             any(
@@ -112,10 +155,16 @@ mod fixture {
             allowed_access: u64,
             parent_fd: i32,
         }
-        let state = File::open(root.join("state"))?;
+        let protected = protected_files(root)?;
+        // Establish ordinary write access and close each handle before restriction.
+        // Neither probe creates, writes, nor truncates a protected file.
+        for path in &protected {
+            drop(File::options().write(true).open(path)?);
+        }
+        let directory = File::open(index_dir)?;
         let rule = PathBeneath {
             allowed_access: WRITE | REMOVE_FILE | MAKE_REG | TRUNCATE,
-            parent_fd: state.as_raw_fd(),
+            parent_fd: directory.as_raw_fd(),
         };
         // SAFETY: VERSION takes NULL/0. The ruleset prefix and packed rule
         // reference live storage and a live directory; create returns a new fd.
@@ -138,6 +187,9 @@ mod fixture {
         }
         fn denied<T>(result: io::Result<T>) -> Result<()> {
             require(result.err().and_then(|e| e.raw_os_error()) == Some(13)) // EACCES
+        }
+        for path in protected {
+            denied(File::options().write(true).open(path))?;
         }
         for dir in [root.to_owned(), root.join("foreign")] {
             private(&dir, true)?;
@@ -185,19 +237,20 @@ mod fixture {
             Err(e) => return Err(e.into()),
             Ok(()) => (),
         }
+        let index_dir = root.join(if confined { "index" } else { "state" });
+        let path = index_dir.join("media-index.sqlite");
         let verify = || -> Result<()> {
             for meta in [owner.metadata()?, private(&root, true)?] {
                 require((meta.dev(), meta.ino()) == (before.dev(), before.ino()))?;
             }
-            private(&root.join("state"), true)?;
-            let db = private(&root.join("state/media-index.sqlite"), false)?;
+            private(&index_dir, true)?;
+            let db = private(&path, false)?;
             require((db.dev(), db.ino()) == (m.device, m.inode) && db.len() <= 16 << 20)
         };
         verify()?;
         private(&root.join("media"), true)?;
         let title = format!("Synthetic {id}");
         private(&root.join(format!("media/{title}.mp4")), false)?;
-        let path = root.join("state/media-index.sqlite");
         for suffix in ["-wal", "-shm", "-journal"] {
             require(
                 matches!(path.with_file_name(format!("media-index.sqlite{suffix}")).symlink_metadata(),
@@ -205,13 +258,19 @@ mod fixture {
             )?;
         }
         let proof = if confined {
-            confine(&root)?;
-            "landlock-denied:control+foreign "
+            require(
+                fs::read_dir(&index_dir)?
+                    .collect::<io::Result<Vec<_>>>()?
+                    .len()
+                    == 1,
+            )?;
+            confine(&root, &index_dir)?;
+            "landlock-denied:control+foreign+compat+keys+ticket+hls "
         } else {
             ""
         };
         let mut db = Connection::open_with_flags(
-            path,
+            &path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
         db.busy_timeout(Duration::ZERO)?;

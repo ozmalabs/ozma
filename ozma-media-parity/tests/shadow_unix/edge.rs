@@ -261,6 +261,120 @@ async fn sqlite_continue_watching() {
 }
 
 #[tokio::test]
+async fn sqlite_local_library() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
+        .arg(harness_path("scripts/shadow_controller_capture.py"))
+        .arg("--local-index")
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = python.stdin.take().unwrap();
+    let mut lines = BufReader::new(python.stdout.take().unwrap()).lines();
+    let (root, snapshot): (PathBuf, ShadowSnapshot) =
+        serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    assert!(
+        snapshot.catalog_items.is_empty()
+            && snapshot.delivery_offers.is_empty()
+            && snapshot.offer_grants.is_empty()
+            && snapshot.progress.is_empty()
+            && snapshot.playback_sessions.is_empty()
+            && snapshot.now_ms == 0
+    );
+    let process = UnixShadowProcess::spawn_with_index(
+        &snapshot,
+        signed_manifest_bytes(6).1,
+        None,
+        Some((&root, "playback.sqlite", "PLAYBACK")),
+    )
+    .await;
+    let (router, auth) = router(&process);
+    let contents = || {
+        [
+            "progress.sqlite",
+            "progress.sqlite-wal",
+            "playback.sqlite",
+            "playback.sqlite-wal",
+        ]
+        .map(|file| fs::read(root.join(file)).unwrap())
+    };
+    let cases = [
+        ("mixed", 200),
+        ("native", 200),
+        ("local", 200),
+        ("remote", 200),
+        ("wrong-continue-watching", 403),
+        ("wrong-progress", 403),
+        ("wrong-playback", 403),
+        ("revoked-list", 200),
+        ("revoked", 404),
+        ("retained", 200),
+        ("old-source", 409),
+        ("new-source", 200),
+        ("rescanned", 200),
+        ("same-asset", 200),
+        ("digest", 503),
+        ("digest-list", 503),
+        ("path", 503),
+        ("path-list", 503),
+        ("identity", 503),
+        ("identity-list", 503),
+        ("kind", 503),
+        ("kind-list", 503),
+        ("wrong-root", 503),
+        ("wrong-root-list", 503),
+    ];
+    for (expected, status) in cases {
+        let (label, uri, user): (String, String, String) =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(label, expected);
+        let jwt = auth.issue(&user, &[Scope::Read]);
+        let before = contents();
+        let actual = send(&router, "GET", &uri, Some(&jwt)).await;
+        assert!(before == contents(), "worker wrote to storage: {label}");
+        assert_eq!(actual.status, status, "{label}: {}", actual.body);
+        input.write_all(b"read\n").await.unwrap();
+        if status == 503 {
+            let detail = if label.ends_with("-list") {
+                "Continue watching is unavailable"
+            } else {
+                "Media playback authorization is unavailable"
+            };
+            assert_eq!(actual.body, json!({"detail": detail}));
+            continue;
+        }
+        let observed: ShadowObservedResponse =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_projected_matches_observed(&actual, &observed, &label);
+        match expected {
+            "mixed" | "rescanned" => {
+                assert_eq!(actual.body["items"][0]["provider"], "ozma-local");
+                assert_eq!(actual.body["items"][1]["provider"], "jellyfin");
+            }
+            "revoked-list" => {
+                assert_eq!(actual.body["items"].as_array().unwrap().len(), 1);
+                assert_eq!(actual.body["items"][0]["provider"], "jellyfin");
+            }
+            "native" | "retained" | "same-asset" => {
+                assert_eq!(actual.body["progress"]["position_ms"], 1234);
+                assert!(actual.body["provider_progress"].is_null());
+            }
+            _ => {}
+        }
+    }
+    check_dispatches(&process, cases.len());
+    drop((router, auth));
+    process.assert_files_unchanged();
+    process.graceful_shutdown().await;
+    input.write_all(b"done\n").await.unwrap();
+    drop(input);
+    assert!(python.wait().await.unwrap().success());
+    assert!(!root.exists());
+}
+
+#[tokio::test]
 async fn sqlite_playback_registry() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))

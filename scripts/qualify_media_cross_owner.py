@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 DEFAULT_HELPER = (Path(__file__).resolve().parents[1] /
                   'ozma-media-parity/target/debug/cross_owner_fixture')
 COMMITTED_AT = '2030-01-02T03:04:05+00:00'
+DENIAL_GROUPS = ('control', 'foreign', 'compat', 'keys', 'ticket', 'hls')
 
 
 class RehearsalError(RuntimeError):
@@ -155,7 +156,7 @@ def invalid_access(client, event, master):
           'Invalid compatibility credential accepted')
 
 def audit_compat(path):
-    # Install only in the stopped, disposable compatibility store. Rust never opens it.
+    # Only Python uses SQLite on the disposable compatibility store.
     with closing(sqlite3.connect(path.as_uri() + '?mode=rw', uri=True)) as db:
         db.execute('CREATE TABLE rehearsal_events(action TEXT)')
         for table in ('compat_sessions', 'compat_session_hls', 'compat_tokens', 'compat_stream_tickets'):
@@ -227,15 +228,35 @@ def canaries(root, command, env, base):
               and not os.path.lexists(target.parent / 'forbidden'), 'Outside-state mutation')
 
 
+def verify_content_cookie(client, url, cookie, digest):
+    check(cookie and client.get(url).status_code == 401, 'Missing cookie or unprotected content')
+    response = client.get(url, headers={'Cookie': f'ozma_media_content={cookie}'})
+    check(response.status_code == 200 and hashlib.sha256(response.content).hexdigest() == digest,
+          'Original media cookie failed')
+
+
+def protected_snapshot(root):
+    paths = [root / 'state' / name for name in (
+        'jellyfin-compat.sqlite', 'controller-master.key', 'controller-jwt.key', 'media-ticket.key')]
+    paths.extend(path for path in (root / 'hls').rglob('*') if path.is_file())
+    result = {}
+    for path in paths:
+        stat = path.lstat()
+        check(path.resolve(strict=True) == path and stat.st_nlink == 1 and path.is_file(),
+              'Unsafe protected file')
+        result[path] = (stat.st_dev, stat.st_ino, stat.st_ctime_ns, hashlib.sha256(path.read_bytes()).digest())
+    return result
+
+
 def rust_turn(command, python, env, *, committed, confined=False):
     phase = b'committed\n' if committed else b'updated-uncommitted\n'
     if confined:
-        phase = b'landlock-denied:control+foreign ' + phase
+        phase = b'landlock-denied:' + '+'.join(DENIAL_GROUPS).encode() + b' ' + phase
     child = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, close_fds=True,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         check(select.select([child.stdout], [], [], 6)[0] and
-              child.stdout.read1(64) == phase, 'Missing Landlock denial proof or unexpected transaction phase'
+              child.stdout.read1(128) == phase, 'Missing Landlock denial proof or unexpected transaction phase'
               if confined else 'Unexpected Rust transaction phase')
         refusal(python, env, rust=False)
         check(child.poll() is None, 'Rust owner exited early')
@@ -289,6 +310,20 @@ def run_case(helper, *, committed, confined=False):
               and {k for k in settings if k.startswith('OZMA_JELLYFIN_')} <= {
                   'OZMA_JELLYFIN_COMPAT', 'OZMA_JELLYFIN_COMPAT_DB', 'OZMA_JELLYFIN_COMPAT_SERVER_NAME'},
               'Unsafe setup')
+        if confined:
+            check(settings['OZMA_JWT_KEY_FILE'] == str(root / 'state/controller-jwt.key') and
+                  settings['OZMA_CONTROLLER_MASTER_KEY_FILE'] == str(root / 'state/controller-master.key'),
+                  'Unexpected key paths')
+            index = root / 'index/media-index.sqlite'
+            index.parent.mkdir(mode=0o700)
+            base._write_private_env_rewrite(root / 'media.env', replace_key='OZMA_MEDIA_INDEX_PATH',
+                                            replacement=str(index))
+            ticket_key = root / 'state/media-ticket.key'
+            with (root / 'media.env').open('a', encoding='utf-8') as output:
+                output.write(f'OZMA_MEDIA_TICKET_KEY_FILE={ticket_key}\n')
+            check(base._read_private_env(root / 'media.env') == dict(
+                settings, OZMA_MEDIA_INDEX_PATH=str(index), OZMA_MEDIA_TICKET_KEY_FILE=str(ticket_key)),
+                  'Unexpected isolated settings')
         credentials = (settings['OZMA_MEDIA_SERVICE_LOGIN_USERNAME'],
                        settings['OZMA_MEDIA_SERVICE_LOGIN_PASSWORD'])
         clip = root / 'media' / f'Synthetic {nonce}.mp4'
@@ -306,6 +341,14 @@ def run_case(helper, *, committed, confined=False):
         with owner(python, env, origin) as (first, client):
             token, user = base._login(client, *credentials)
             offer = body(base._select_offer(client, token, work, edition))['offer']['offer_id']
+            if confined:
+                base._require_private_file(ticket_key, 'media ticket key')
+                content_url = base._content_url(offer)
+                issued = client.post(content_url + '-ticket', headers={'Authorization': f'Bearer {token}'})
+                check(issued.status_code == 200, 'Media cookie issuance failed')
+                cookie = issued.cookies.get('ozma_media_content')
+                client.cookies.clear()
+                verify_content_cookie(client, content_url, cookie, digest)
             seed = body(base._save_progress(client, token, offer, 500, 3000))['progress']
             original = progress(item, timestamp=seed['updated_at'])
             exact(seed, original)
@@ -331,8 +374,10 @@ def run_case(helper, *, committed, confined=False):
         snapshot = inspect_compat(compat, state, user)
         before = inspect(index, original, clean_seed=True, package=package)
         if confined:
+            protected = protected_snapshot(root)
             with canaries(root, rust, env, base):
                 rust_turn(rust, python, env, committed=committed, confined=True)
+            check(protected_snapshot(root) == protected, 'Protected file drift')
         else:
             rust_turn(rust, python, env, committed=committed)
         if not committed:
@@ -341,6 +386,9 @@ def run_case(helper, *, committed, confined=False):
         check(before[0] == after[0] and (before != after) == committed, 'Unexpected committed index changes')
         check(inspect_compat(compat, state, user) == snapshot, 'Compatibility transfer drift')
         with owner(python, env, origin) as (last, client):
+            if confined:
+                verify_content_cookie(client, content_url, cookie, digest)
+                check(protected_snapshot(root)[ticket_key] == protected[ticket_key], 'Media ticket key drift')
             token, recovered = base._login(client, *credentials)
             check(user == recovered, 'Identity changed')
 
@@ -365,12 +413,16 @@ def run_case(helper, *, committed, confined=False):
             check(last.poll() is None, 'Successor exited early')
         inspect_compat(compat, state, user, stopped=True)
         check(inspect(index, expected, package=package, stopped=True)[1] == after[1], 'Cleanup index drift')
-    return dict(rust_contender_refused=True, python_contender_refused=True,
+    result = dict(rust_contender_refused=True, python_contender_refused=True,
                 landlock_denials_verified=confined, inherited_fd_refused=confined,
                 rust_commits=int(before != after), rust_sigkill=True,
                 compat_user_recovered=True, existing_hls_recovered=True, invalid_credentials_denied=True,
                 missing_package_checked=committed, hls_cleaned=True, duplicate_compat_mutations=False,
                 successor_gets=reads, position_ms=expected['position_ms'], sqlite_integrity=True)
+    if confined:
+        result['landlock_denial_groups'] = list(DENIAL_GROUPS)
+        result['original_media_cookie_recovered'] = True
+    return result
 
 
 def run_rehearsal(helper=DEFAULT_HELPER, *, confined=False):

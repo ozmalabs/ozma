@@ -80,7 +80,7 @@ in-flight interruption, real-time long playback, automatic renewal, production
 key distribution and coordinated live rotation remain untested. The controller
 binding tests exercise two-key overlap and removal in process.
 
-## Client boundaries still open
+## Client boundaries
 
 - The HTTP cookie is host-only, path-scoped, HttpOnly and SameSite=Strict.
   Cookies do not isolate ports. HTTPX sends it on the same IP and matching
@@ -88,11 +88,12 @@ binding tests exercise two-key overlap and removal in process.
   or `localhost` instead of `127.0.0.1`. The latter is a prepared request only.
   Other services on the same host could receive it at that path. A different
   delivery hostname cannot rely on this host-only cookie.
-- Ports change browser origin. HTTPX jar transfer does not establish browser
-  credential mode, CORS, SameSite enforcement, HTTPS/Secure behavior, redirect
-  handling or media-element seeking. The issuer still returns a relative URL;
-  a browser would normally resolve it on the controller origin.
-- Kodi's existing playback path explicitly supplies a Cookie option. No Kodi
-  request was made. Verify actual cookie forwarding and containment across
-  redirects, range retries, expiry and renewal on the intended origins before
-  relying on that path. This test establishes no client cutover readiness.
+- The separate [Chromium check](browser-cookie.md) confirmed cookie delivery
+  across ports and to descendant paths both directly and through a 302.
+  The login bearer appeared only on issuance. Keep other services off the
+  delivery hostname unless they can be trusted with these tickets. TLS and
+  other browsers still need testing.
+- `scripts/qualify_media_receiver.py` extracted the explicit Cookie option
+  from the simulated Kodi request and retrieved bytes 32–95 with HTTP 206.
+  Physical Kodi redirect handling, range retries and long playback across
+  expiry remain unverified.

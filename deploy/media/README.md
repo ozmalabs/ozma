@@ -256,6 +256,32 @@ private `0600` environment file. `health` authenticates through
 Keep the API on loopback; put TLS and an authenticated reverse proxy in front
 of it before exposing it beyond the host.
 
+### Optional dedicated media ticket key
+
+By default, the isolated service uses its login JWT key for native media
+content tickets. To separate signing, add this line to the private `media.env`
+with your actual absolute path, then run `validate`, `preflight`, and `restart`:
+
+```ini
+OZMA_MEDIA_TICKET_KEY_FILE=/absolute/service/root/state/media-ticket.key
+```
+
+Use a private `0700` parent and a unique `0600` regular file. Keep the key
+outside media sources, HLS, backups and runtime directories. Symlinks, hard
+links, database and SQLite sidecar paths, and other service file collisions
+are rejected. Never reuse login, master, or mesh identity key material. This
+service does not load a mesh identity. Safe configuration output reports only
+`media_ticket_key_configured` for this setting.
+
+Validation and preflight do not provision signing keys. On first startup a
+missing file is created as an encrypted Ed25519 key under the service's
+controller master key. The existing JWT loader also accepts an independently
+provisioned raw 32-byte seed or 64-byte libsodium secret; raw files remain
+unencrypted. Invalid keys block startup. Keep the file across restarts.
+Changing it, deleting it, or removing the setting invalidates outstanding
+media tickets; request fresh tickets after the restart. Login JWTs continue
+to use `OZMA_JWT_KEY_FILE`.
+
 ## Systemd deployment
 
 `ozma-media-controller.service` and `media.env.example` are examples for a
@@ -298,6 +324,10 @@ source library, and HLS packages are derived and regenerable.
    The snapshot is written under `<root>/backups/` with mode `0600`; each
    backup result includes exact stop/restore/restart/health commands. Restrict
    `--include-config` backups because the copied env file may contain secrets.
+   Neither backup mode copies signing keys or the master key. The optional
+   environment copy records the ticket key path. Back up the dedicated key
+   and its matching master key separately in protected storage and restore
+   them before startup to preserve the signing identity.
 2. To replace/restore the index, stop the service first:
    ```bash
    $PY scripts/ozma_media_service.py stop --root "$ROOT"
@@ -331,5 +361,6 @@ controller state:
 ```bash
 ../ozma/.venv/bin/python -m pytest -q \
   tests/unit/test_ozma_media_service.py \
+  tests/unit/test_media_ticket_authority.py \
   tests/unit/test_packaged_media_owner.py
 ```

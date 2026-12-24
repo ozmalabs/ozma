@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Read the narrow Jellyfin movie/TMDB fixture dialect. No launch-time
+//! Read Jellyfin TMDB movies and unreviewed local scan assets. No launch-time
 //! catalog, offer, permission, or wall-clock value enters this projection.
 use crate::shadow::{
     is_hex_fingerprint, validate_snapshot, ShadowCatalogItem, ShadowDeliveryOffer,
@@ -41,26 +41,54 @@ fn catalog(row: &Row<'_>, scope: &str) -> Result<ShadowCatalogItem> {
     let id: String = row.get(1)?;
     let media_type: String = row.get(3)?;
     let ids = json(row, 4)?;
-    let tmdb = text(&ids, "tmdb")?;
-    if provider != "jellyfin"
-        || media_type != "movie"
-        || ids.as_object().map(|v| v.len()) != Some(1)
-        || !tmdb.bytes().all(|b| b.is_ascii_digit())
-        || !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b))
-    {
+    let source_revision: String = row.get(5)?;
+    if media_type != "movie" || !row.get::<_, bool>(8)? || json(row, 9)? != serde_json::json!({}) {
         return Err(InvalidQuery);
     }
+    let edition_id = format!("{provider}:{id}");
+    let work_id = match provider.as_str() {
+        "jellyfin" => {
+            let tmdb = text(&ids, "tmdb")?;
+            if ids.as_object().map(|v| v.len()) != Some(1)
+                || !tmdb.bytes().all(|b| b.is_ascii_digit())
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b))
+            {
+                return Err(InvalidQuery);
+            }
+            format!("movie:tmdb:{tmdb}")
+        }
+        "ozma-local" => {
+            let reference = json(row, 7)?;
+            let root = reference["root_index"].as_u64().ok_or(InvalidQuery)?;
+            let relative = text(&reference, "relative_path")?;
+            // Match register_local_library without resolving or opening any path.
+            let key = Sha256::digest(format!("{root}\0{relative}"));
+            if ids != serde_json::json!({})
+                || reference.as_object().map(|v| v.len()) != Some(2)
+                || relative.contains('\0')
+                || relative
+                    .split('/')
+                    .any(|part| matches!(part, "" | "." | ".."))
+                || id != format!("{key:x}")
+                || !is_hex_fingerprint(&source_revision)
+            {
+                return Err(InvalidQuery);
+            }
+            format!("asset:{edition_id}")
+        }
+        _ => return Err(InvalidQuery),
+    };
     Ok(ShadowCatalogItem {
-        work_id: format!("movie:tmdb:{tmdb}"),
-        edition_id: format!("jellyfin:{id}"),
+        work_id,
+        edition_id,
         provider,
         provider_item_id: id,
         principal_scope: scope.into(),
         title: row.get(2)?,
         media_type,
-        source_revision: row.get(5)?,
+        source_revision,
         freshness: row.get(6)?,
         observed_at: None,
         provider_user_data: None,
@@ -80,8 +108,6 @@ fn offer(row: &Row<'_>, scope: &str) -> Result<ShadowDeliveryOffer> {
     let destination = text(e, "destination_path_sha256")?;
     if p.as_object().map(|o| o.len()) != Some(18)
         || e.as_object().map(|o| o.len()) != Some(12)
-        || p["audio_track_ids"] != serde_json::json!([])
-        || p["subtitle_track_ids"] != serde_json::json!([])
         || e.get("location_id") != Some(&Value::Null)
         || scope != text(&p, "principal_scope")?
         || offer_id != row.get::<_, String>(0)?
@@ -97,7 +123,46 @@ fn offer(row: &Row<'_>, scope: &str) -> Result<ShadowDeliveryOffer> {
     {
         return Err(InvalidQuery);
     }
-    text(e, "reference")?;
+    let reference = text(e, "reference")?;
+    let provider = text(&p, "provider")?;
+    let provider_item_id = text(&p, "provider_item_id")?;
+    if text(e, "provider_item_id")? != provider_item_id || p["readiness"] != "ready" {
+        return Err(InvalidQuery);
+    }
+    match provider.as_str() {
+        "ozma-local" => {
+            if !is_hex_fingerprint(&provider_item_id)
+                || offer_id != format!("ozma-local:{provider_item_id}")
+                || work_id != format!("asset:{offer_id}")
+                || p["edition_id"] != offer_id
+                || p["rendition_id"] != "source"
+                || reference != format!("local-readback:{provider_item_id}")
+                || content != source_revision
+                || e["observed_at"] != observed
+                || ["video_codec", "width", "height"]
+                    .iter()
+                    .any(|key| p[*key] != e[*key])
+            {
+                return Err(InvalidQuery);
+            }
+            let mut streams = std::collections::HashSet::new();
+            for key in ["audio_track_ids", "subtitle_track_ids"] {
+                for value in p[key].as_array().ok_or(InvalidQuery)? {
+                    let id = value.as_str().ok_or(InvalidQuery)?;
+                    let index = id.parse::<u32>().map_err(|_| InvalidQuery)?;
+                    if index.to_string() != id || !streams.insert(index) {
+                        return Err(InvalidQuery);
+                    }
+                }
+            }
+        }
+        "jellyfin"
+            if p["audio_track_ids"] == serde_json::json!([])
+                && p["subtitle_track_ids"] == serde_json::json!([])
+                && p["edition_id"] == format!("jellyfin:{provider_item_id}")
+                && !offer_id.starts_with("ozma-local:") => {}
+        _ => return Err(InvalidQuery),
+    }
     for facts in [&p, e] {
         text(facts, "video_codec")?;
         if facts["width"].as_u64().unwrap_or_default() == 0
@@ -111,8 +176,8 @@ fn offer(row: &Row<'_>, scope: &str) -> Result<ShadowDeliveryOffer> {
         work_id,
         edition_id: text(&p, "edition_id")?,
         rendition_id: text(&p, "rendition_id")?,
-        provider: text(&p, "provider")?,
-        provider_item_id: text(&p, "provider_item_id")?,
+        provider,
+        provider_item_id,
         principal_scope: scope.into(),
         source_revision: source_revision.clone(),
         readiness: text(&p, "readiness")?,
@@ -174,7 +239,10 @@ pub(super) fn load(tx: &Transaction<'_>, viewer: &ShadowViewerBinding) -> Result
         }
     }
     let scope = viewer.principal_scope.as_str();
-    let catalog_items = tx.prepare("SELECT provider,provider_item_id,title,media_type,provider_ids,source_revision,freshness
+    let catalog_items = tx.prepare("SELECT provider,provider_item_id,title,media_type,provider_ids,source_revision,freshness,
+        raw_reference,identity_review_namespace IS NULL AND identity_review_value IS NULL AND
+        identity_review_source_revision IS NULL AND identity_reviewed_by IS NULL AND identity_reviewed_at IS NULL,
+        metadata_overrides
         FROM main.provider_media_items WHERE principal_scope COLLATE BINARY=?1")?
         .query_map([scope], |r| catalog(r,scope))?.collect::<Result<Vec<_>>>()?;
     let delivery_offers = tx

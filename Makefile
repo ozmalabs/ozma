@@ -120,6 +120,7 @@ media-test:
 		tests/unit/controller/test_content_ticket_binding.py tests/unit/controller/test_hls_preparation.py \
 		tests/unit/controller/test_continue_watching.py \
 		tests/unit/test_ozma_media_service.py tests/unit/test_packaged_media_owner.py \
+		tests/unit/test_media_ticket_authority.py \
 		tests/unit/test_media_cutover.py tests/unit/test_review_media_inventory.py \
 		tests/unit/test_manifest_gen_guard_scope.py
 
@@ -136,6 +137,7 @@ media-owner-test: media-client media-cross-owner-test
 		tests/unit/test_media_process_handoff.py \
 		tests/unit/test_media_handoff.py
 	$(PYTHON) scripts/qualify_media_handoff.py
+	$(PYTHON) scripts/qualify_media_cookie_boundary.py
 	$(PYTHON) scripts/qualify_media_receiver.py
 	$(PYTHON) scripts/qualify_media_rollback.py
 
