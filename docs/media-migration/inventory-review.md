@@ -6,14 +6,16 @@ The receiver scan adjustment and ownership repairs are described in [candidate.m
 
 ## Reproduce from the integration checkout
 
-```sh
+```bash
 TMPDIR=/tmp/opencode PATH=$PWD/../ozma/.venv/bin:$PATH make media-contract-review
-TMPDIR=/tmp/opencode ../ozma/.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_review_media_inventory.py tests/unit/test_prepare_media_contract.py tests/unit/test_media_cutover.py tests/unit/test_manifest_gen_guard_scope.py
+TMPDIR=/tmp/opencode PATH=$PWD/../ozma/.venv/bin:$PATH python -m pytest -q tests/unit/test_{prepare_media_contract,review_media_inventory,media_cutover,manifest_gen_guard_scope}.py
 ```
 
 The reviewer reads `report.json`, `candidate/`, `candidate/opt-in/` and both
-`candidate/recaptured-m0/` trees. It compares artifact digests, controller and
-fixture inventories, capture inputs, core/media ABI and actual route rows. It
+`candidate/recaptured-m0/` trees. `verify_outputs` requires the exact 16 paths
+per variant and rehashes every file, including the Markdown maps. The reviewer
+also compares controller and fixture inventories, capture inputs, core/media ABI
+and actual route rows. It
 checks policy membership separately because the report omits local-policy digests.
 It requires both OpenAPI generation and post-checks to exit 0 in both variants,
 compares the OpenAPI files with the report, A3 and inventory digests, and rejects
@@ -30,11 +32,11 @@ Exit 2 indicates unusable evidence; 1 flags unexpected differences in the JSON;
 0 means the comparison completed with the expected differences. These are
 consistency checks against a local capture, without independent attestation.
 
-Controller SHA-256: `7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910`.
-Reviewed Git SHA: `2866c3ebfa9c41a79e8048216a8bda0d25365c25` (379 controller files).
+Controller SHA-256: `347d84d1fcb8550812efa90cd06bbecd45fd7f64dfd4d764fbb92c28c7cd7a05`.
+Reviewed Git SHA: `624b0b66fbbbfb380d1c27a9fb1806f1a3abf380` (379 controller files).
 All 440 input digests matched the checkout (379 controller files and 61 other
-inputs). All six maps and both recaptured ownership copies passed review.
-The four targeted test suites passed (161 tests).
+inputs). All 32 output digests, all six map revisions and both recaptured
+ownership copies passed review. The four targeted suites passed (179 tests in 35.79s).
 The [checklist](../../capabilities/media/SIGNOFF.md) at SHA-256
 `e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980`
 describes ABI 1.4 and inventory `434842ec…`. The tracked media manifest says
@@ -52,17 +54,24 @@ returned zero, with 14 files each (SIGNOFF §8 says 13; `provider-rpc.json`
 is additional). The inventory's `captured_utc_date` remains the override's
 2026-12-15; the recapture provenance records 2026-12-24.
 
-Both media manifests and both OpenAPI documents match the `55797abf5` capture.
-The ETag change moved 17 `api.py` references in 14 M0 inventory location fields
-down nine lines per variant. `_require_scope` still reads the registry at line
-1324. The refreshed M0 provenance SHA-256 values are
-`3ec674431ef2ace48c2f932d0a2d22c8a1748144ced41591c601676a0bd419df` (default)
-and `5e70d3d76602d8501fd98cff86be741646ec3ec36af18ea3c9a93bf833f365df` (receiver).
-The run in `/tmp/opencode/ozma-media-review.iaDL2F3s` at `2026-12-24T09:13:44.832822+00:00` passed
+Compared with `/tmp/opencode/ozma-media-review.iaDL2F3s` (`2866c3ebf`), only
+`controller/api.py` and `controller/auth.py` changed among the inputs. Both
+media manifests and both OpenAPI documents match byte-for-byte. In each M0
+set only the embedded inventory changed in 13 files; `rust-wire-parity.json`
+was identical. The three `_require_scope` lookup records at `api.py:1324`
+are unchanged. The [callback comparison](candidate.md#registry-lookup-behind-the-scope-guard)
+details the separate `RES-09` ticket authority edge and `key_store` line move.
+The refreshed M0 provenance SHA-256 values are
+`59673445488ddfc349d2367d55caf0221c1d7310c4d92128ca15dd1889599d4b` (default)
+and `39921245a024c6743b74db83fdfb03a5856496f6e455cbd732e90a1ff6a6c019` (receiver).
+The run in `/tmp/opencode/ozma-media-review.1FFgZfA8` at `2026-12-24T10:01:18.732253+00:00` passed
 both OpenAPI post-checks and the updated inventory CLI (exit 0, `unexpected=[]`). The pinned workflow
 schema was byte-identical across seeds; see [reproduction evidence](candidate.md#openapi-reproducibility). Both
-cutover checks still report nine blockers each (five sign-off findings and four
-manual gates). Each pair has zero core issues and 12 media issues; see [candidate.md](candidate.md).
+cutover checks still report nine blockers each. Sign-off has 58 unchecked items,
+no signature date, stale ABI and SDK revisions, and an open direct-stream
+credential finding. Formal B1, G-core, Rust parity and single-owner rollback
+still require manual evidence. Each pair has zero core issues and 12 media
+issues; see [the gate and issue tables](candidate.md#handoff-mapping-each-remaining-finding-to-evidence-required).
 
 ## Routes against SIGNOFF §§1–2
 

@@ -18,7 +18,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = Path('capabilities/media')
-INVENTORY = '7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910'
+INVENTORY = '347d84d1fcb8550812efa90cd06bbecd45fd7f64dfd4d764fbb92c28c7cd7a05'
 SIGNOFF = 'e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980'
 ABI = {'major': 1, 'minor': 6}
 # Recorded inputs of snapshot_repo for this pinned review. Keep optional
@@ -215,6 +215,26 @@ def reviewed_override_digest(cap):
     return hashlib.sha256(revised).hexdigest()
 
 
+REVIEW_OUTPUTS = frozenset({
+    'capabilities/index.json', 'capabilities/core/core.json',
+    'capabilities/media/manifest.json', 'capabilities/media/inventory.json',
+    'capabilities/media/fixtures/PROVENANCE.json',
+    'docs/controller-migration/openapi-working-tree.json',
+    *(f'capabilities/{cap}/contract.{ext}' for cap in ('core', 'media')
+      for ext in ('md', 'schema.json')),
+    *(f'docs/controller-migration/{name}.{ext}' for name in
+      ('ownership-map', 'capability-map', 'callback-graph') for ext in ('json', 'md')),
+})
+
+
+def verify_outputs(root, hashes, label):
+    require(isinstance(hashes, dict) and hashes.keys() == REVIEW_OUTPUTS,
+            f'{label}: unexpected candidate output inventory')
+    for rel in sorted(REVIEW_OUTPUTS):
+        require(digest(checked_source(root, rel)) == hashes[rel],
+                f'{label}: digest mismatch: {rel}')
+
+
 def verify_variant(out, report, label):
     base = out / 'candidate'
     root = base if label == 'default' else base / 'opt-in'
@@ -224,11 +244,7 @@ def verify_variant(out, report, label):
             and rec['capture_returncode'] == rec['check_returncode'] == 0
             and rec['status'] == 'recaptured', f'{label}: unverified recapture')
     hashes = meta['candidate_output_hashes']
-    for rel in ('capabilities/media/manifest.json', 'capabilities/media/contract.md',
-                'capabilities/media/inventory.json', 'capabilities/core/core.json',
-                'capabilities/media/fixtures/PROVENANCE.json', 'capabilities/index.json',
-                'docs/controller-migration/openapi-working-tree.json'):
-        require(digest(root / rel) == hashes[rel], f'{label}: digest mismatch: {rel}')
+    verify_outputs(root, hashes, label)
     capture = base / 'recaptured-m0' / label
     capmap_inventory = verify_revisions(root, capture, report['snapshot'], hashes, label)
     manifest = load(root / MEDIA / 'manifest.json')['manifest']

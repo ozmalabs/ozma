@@ -12,6 +12,39 @@ from scripts import review_media_inventory as review
 
 
 @pytest.fixture
+def candidate_outputs(tmp_path):
+    hashes = {}
+    for rel in review.REVIEW_OUTPUTS:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(rel)
+        hashes[rel] = review.digest(path)
+    assert len(hashes) == 16
+    review.verify_outputs(tmp_path, hashes, 'default')
+    return hashes
+
+
+@pytest.mark.parametrize('rel', sorted(review.REVIEW_OUTPUTS))
+def test_every_output_digest_is_checked(tmp_path, candidate_outputs, rel):
+    (tmp_path / rel).write_text('changed')
+    with pytest.raises(ValueError, match='digest mismatch'):
+        review.verify_outputs(tmp_path, candidate_outputs, 'opt-in')
+
+
+def test_output_names_are_fixed(tmp_path, candidate_outputs):
+    candidate_outputs['../foreign'] = candidate_outputs.pop('capabilities/index.json')
+    with pytest.raises(ValueError, match='output inventory'):
+        review.verify_outputs(tmp_path, candidate_outputs, 'default')
+
+
+def test_reject_linked_output_with_correct_digest(tmp_path, candidate_outputs):
+    path = tmp_path / 'docs/controller-migration/ownership-map.md'
+    path.symlink_to(path.rename(tmp_path / 'copy'))
+    with pytest.raises(ValueError, match='symlink'):
+        review.verify_outputs(tmp_path, candidate_outputs, 'default')
+
+
+@pytest.fixture
 def revision_inputs(tmp_path):
     head = '1234567890abcdef' * 2 + '12345678'
     capture = tmp_path / 'recaptured-m0'
@@ -285,9 +318,16 @@ def test_missing_malformed_or_tampered_variant(tmp_path, label, meta):
     if label == 'opt-in':
         root /= label
     path = root / review.MEDIA / 'manifest.json'
+    with pytest.raises(ValueError, match='output inventory'):
+        review.verify_variant(tmp_path, report, label)
+    hashes = report[meta]['candidate_output_hashes']
+    for rel in review.REVIEW_OUTPUTS - hashes.keys():
+        other = root / rel
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_text('{}')
+        hashes[rel] = review.digest(other)
     with pytest.raises(FileNotFoundError):
         review.verify_variant(tmp_path, report, label)
-    path.parent.mkdir(parents=True)
     path.write_text(json.dumps(tracked()))
     with pytest.raises(ValueError, match='digest mismatch'):
         review.verify_variant(tmp_path, report, label)

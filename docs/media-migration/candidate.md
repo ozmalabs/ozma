@@ -45,18 +45,19 @@ Outputs below `$OUT`: `report.json` / `report.md`, `candidate/` (default),
 
 ## Verified snapshot and source hashes
 
-Verified run generated at `2026-12-24T09:13:44.832822+00:00` (as-of
+Verified run generated at `2026-12-24T10:01:18.732253+00:00` (as-of
 `2026-12-24`). The snapshot was pinned at run start; a 379-file controller
 inventory hash was computed from those exact bytes:
 
 | Item | Observed value |
 |---|---|
-| Git HEAD | `2866c3ebfa9c41a79e8048216a8bda0d25365c25` |
+| Git HEAD | `624b0b66fbbbfb380d1c27a9fb1806f1a3abf380` |
 | Source `scripts/check_media_cutover.py` | `5f18396b1e0b065558196e3ef6cb35b123c14a41c47ad729460cf97e2812ced3` |
-| Controller inventory (`controller/**/*.py`, 379 files) | `7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910` |
-| Default candidate A3 inventory | `7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910` |
-| Opt-in candidate A3 inventory | `7c75663050767a91cdf0d88ea119405839f4dab7a1020a2226127087b4e65910` |
-| Source `controller/api.py` | `63dd8c693da91ab1255f000f123cdef36f7f5243df3e9489320da8de79030cf8` |
+| Controller inventory (`controller/**/*.py`, 379 files) | `347d84d1fcb8550812efa90cd06bbecd45fd7f64dfd4d764fbb92c28c7cd7a05` |
+| Default candidate A3 inventory | `347d84d1fcb8550812efa90cd06bbecd45fd7f64dfd4d764fbb92c28c7cd7a05` |
+| Opt-in candidate A3 inventory | `347d84d1fcb8550812efa90cd06bbecd45fd7f64dfd4d764fbb92c28c7cd7a05` |
+| Source `controller/api.py` | `ff7aa43595bb7093b695c0758ef37e1afdae3143535fcc3c34356e7d8ff14b13` |
+| Source `controller/auth.py` | `8c47272242a138bb06054dbec1adc809fae136bc22d8f1163e0bbb5ec775ec97` |
 | Source `controller/media_delivery.py` | `e2a32a451d35ac260406d6c3d750c01bbe6ac9f5b303cac57e65284087482d05` |
 | Source `controller/graphql_api.py` | `5896d62158adfb1cc3a6df586dd25137bb242cc408c99212f87d73211144f78b` |
 | Source `controller/gql/subscriptions.py` | `3f64168abd66fcaa4cebc80b23dff9dc481ecc8471d52d03946518073d598e81` |
@@ -78,15 +79,21 @@ inventory hash was computed from those exact bytes:
 | Existing repo `capabilities/media/manifest.json` | `185b2ca413594fd92856b73312bcb4ba6ba8879ef8c719a31668cd3662996ae5` |
 | Existing repo `capabilities/media/SIGNOFF.md` | `e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980` |
 
-At the time this note was refreshed, the working-tree controller inventory was
-recomputed and matched the run snapshot exactly (`7c756630…`, 379 files; 0
-changed, added, or removed controller files). `git diff 5b42395d5..2866c3ebf -- controller`
-shows only ETag precondition handling in `api.py` and `media_delivery.py`.
-The first 2,866 lines of `api.py`, including `_require_scope` and its node
-lookup at line 1324, are byte-identical. The five other `_NODE_LOOKUP_INPUTS`
-files match their previous pins. The five handler locations below moved down
-nine lines. After any controller edit, rerun into a fresh `mktemp` directory
-and refresh the inventory pin and evidence.
+`git diff 01d941707..624b0b66f -- controller/api.py controller/auth.py` shows
+`MediaTicketAuthority` selecting the signer for native and receiver tickets
+and verifying media-audience cookies with the current or previous public key.
+With no media keys configured it retains the controller key; verification-only
+configuration leaves issuance unavailable. The only controller change since
+`5cbea6700` adds `load_jwt_keypair(create_if_missing=False)`: a missing key
+raises `KeyAtRestError` before generation. The default still permits creation.
+This review does not establish key provisioning or close `MEDIA-CONTENT-COOKIE`.
+
+The source of `_require_scope`, `_require_node_use`, `_require_esphome_scope`,
+`_media_playback_context`, `_media_router_for_user` and `_require_node_component_admin`
+matches both `01d941707` and the prior capture revision `2866c3ebf` exactly.
+The lookup remains at line 1324. The other five `_NODE_LOOKUP_INPUTS` pins
+still match. After any controller edit, review the diff and repeat the capture
+in a fresh directory before updating pins and evidence.
 
 ## Included modules
 
@@ -172,6 +179,13 @@ the generic run. The callback graph retains all three rows:
 | media | `media_receiver_api`: `_media_playback_context` and `_media_router_for_user` (two occurrences) | None of the three receiver paths binds `node_id`. Both graphs include the static wiring. |
 | msp-it | `node_component_distribution`: `_require_node_component_admin` | Admin status, assignment and credential management routes with `{node_id}` reach the guard. The lookup reads no credential. |
 
+Compared with `2866c3ebf`, both graphs retain these exact records with
+occurrence counts 1/2/1. Elsewhere, the `key_store.<reference>` injection into
+`workflow_host` moved from `controller/api.py:713` to `:712`. A new static
+mesh-connect → core RPC record at `:740` traces `pairing.controller_keypair`
+to the first argument of `MediaTicketAuthority` (`RES-09`). This records the
+signing-key fallback path. It does not establish which key a deployment uses.
+
 `nodes.get({node_id})` returns `nodeView`. For a known owned node with the
 gateway active, `_require_node_use` uses `owner_id` and, for a named user,
 `check_node_permission(..., "use", state)` consults `parent_node_id`, the
@@ -200,21 +214,21 @@ Candidate output hashes from this run:
 | Candidate output | Default | Opt-in |
 |---|---|---|
 | `docs/controller-migration/openapi-working-tree.json` | `8badfd43a82740a4b2d872d1f56708dd95517f106834176fe83271d168164a82` | `acf82ad110f1bd18989814e8c45e072336a7303f9f98b1effd43436b4c46d20c` |
-| `docs/controller-migration/ownership-map.json` | `2ebdf4998a4745b37d4e9d09c946e09fd80f4406b7a855d1b57dd0688c56e012` | `73171d6eb692c6e89e61b22a6638e53b4283c3d7fd3597bf6c9036923c9c0dab` |
-| `docs/controller-migration/ownership-map.md` | `ca5495b277bbfbab4a565a53679db769c75d6072f04d4c69c5106db6fb0a5ab8` | `16aa40ffdeeae4e60d3e34e1121c417cf65cfbb3a493f2c6e3516d557895a96a` |
-| `docs/controller-migration/capability-map.json` | `5ca27bcfd997851c986d694da4b7a68c3d3da65a6abe623f0a463df1bd3063cd` | `39c01f6c1a69c21886356ca8b8391894d282cfbc0cd0755e012771f5e0f4f736` |
-| `docs/controller-migration/capability-map.md` | `554b0b2e0d49bf11726d982c5907db670445a3f999088ace67145e10498f4054` | `d4b07b0e15785ec169650a86407c210336480513075e3fccdb9e666d0baefdb2` |
-| `docs/controller-migration/callback-graph.json` | `568d1f07ad8227199a7d9e4058518d011b4cc80f2c31166d645f7b206c53f836` | `29a7614186ff1e324420a7705b29fde27c0267b92f875191af212a788a03aa87` |
-| `docs/controller-migration/callback-graph.md` | `90edfae79af939ebe3cfdceb65b083b32f128ba1725f37db838692e8732d035b` | `90edfae79af939ebe3cfdceb65b083b32f128ba1725f37db838692e8732d035b` |
+| `docs/controller-migration/ownership-map.json` | `d08176885bdde71a63b1b7c92c1f327f528947de3f950764858c7c922a24ae8a` | `446a479327f56726dd22e80352c37b62fb5c8061ca38706baf11693db73a5918` |
+| `docs/controller-migration/ownership-map.md` | `a888af6ea58ede70738af6a3f52873b336b0804456af9ea4153733ef1143e604` | `064d689dbdc65c6ba0df975087a09680527e176524675f75a39f0738f34e765f` |
+| `docs/controller-migration/capability-map.json` | `8ccf463260ec0e19a1a673d7c6bc09e2e979dcebe05195f25cbecd8e84f37d51` | `a52848324094c532179b760f48f61d6efc6d78463b7784c12b9951531969ac14` |
+| `docs/controller-migration/capability-map.md` | `63cac0f3328a9fbd807e7b611ed785aad3aae24e87f864f866168b5e2b2ba2e3` | `512b491e218ccc14a8fe3e14532e104a6b15f62cc0f131058e2b9d6ace480399` |
+| `docs/controller-migration/callback-graph.json` | `2868bc25c2328838f49a8bc8ac23b07a9cdc217c410a7727874bcf6623a27df2` | `ec46b6a0597ba32f281378228aa0bdab58d5e7b7afdeaf2da1b266f6d678f375` |
+| `docs/controller-migration/callback-graph.md` | `d3f580ddc19f2e0b28245ed16f0ba3bb25d26d3d01adf9d3f115336b0afb53f9` | `d3f580ddc19f2e0b28245ed16f0ba3bb25d26d3d01adf9d3f115336b0afb53f9` |
 | `capabilities/media/manifest.json` | `7bcbdcbcd7dc6c96bf34acae8aa8e54549bd9dfacefc909e1e905400fd9d987e` | `c9cb3b49d8bd82613fe5de99d5d09854fdb0d83d80e0055d85816a6abd26bffa` |
-| `capabilities/media/contract.md` | `2704a0496dc834f0141b7f85aed4bdd3aca25b60a6878914438b67fff36565da` | `cb2abf678c3726d6c9286a35a668a16065a36db9d76e085ec8209f446ee53046` |
-| `capabilities/media/contract.schema.json` | `8705b45ef2ba673a879783c15fd3158de6127def3434feddfd6caec320e2d73d` | `736839a6ddffc8eca6b4351fe7477e5d20f5d4e2b714be7701dd8b9607dd79a1` |
-| `capabilities/media/inventory.json` | `3956c15bf52570b0ff03d5a611952ce4e7fc1a2e129be175a5c3fad531d3cc8b` | `b5162d7dc9627485069effc83162246049f8e619aef7d80a00c5c95c65002f11` |
-| `capabilities/media/fixtures/PROVENANCE.json` | `3ec674431ef2ace48c2f932d0a2d22c8a1748144ced41591c601676a0bd419df` | `5e70d3d76602d8501fd98cff86be741646ec3ec36af18ea3c9a93bf833f365df` |
-| `capabilities/index.json` | `ec6a2a99322f25235cc5b96f00b20957e0b9b9fa35a93cbf18809a261e35f001` | `224df4899a7c697502e4ddc530487bf991c5c59e55afd51c0343387c8274bccb` |
-| `capabilities/core/core.json` | `386fda181624a1123bbb96d7b50ef517b8b584e2c9eb71597874cff7d06775cf` | `386fda181624a1123bbb96d7b50ef517b8b584e2c9eb71597874cff7d06775cf` |
-| `capabilities/core/contract.md` | `9342161755dfe2d4f58556fbd804176f919fb1f95929613efe8b8f4b8e58223b` | `9342161755dfe2d4f58556fbd804176f919fb1f95929613efe8b8f4b8e58223b` |
-| `capabilities/core/contract.schema.json` | `82bcf08694c34bfdf47528760fd0a8e2a952627d8a26547e4c6681c32c1504cc` | `82bcf08694c34bfdf47528760fd0a8e2a952627d8a26547e4c6681c32c1504cc` |
+| `capabilities/media/contract.md` | `1cdf99782aa34e2441850641784c8c0c73920b2110b9ba7a7aac1a277ad979bf` | `0f2102276890baf2660f055fbf86eaff08c91f19518ed5b6c34a11390f9dcd51` |
+| `capabilities/media/contract.schema.json` | `a993b9322a7ae848ba60b208c0bcd0f7462650f10b86e912201dd6b0ac4b28c5` | `5b4c09834091fb4af11da338648ab7da2fba8a92054c3008decff5a1b9175bbb` |
+| `capabilities/media/inventory.json` | `21271a3e4c5177a3dabf5c2271fb9a80d0427f4836cecc9c2be7ccfa1d25bfef` | `a65af1f7dd81864a55d1ebde24ed6da0a464e3804b9b196bcdcc72bdb7c300f0` |
+| `capabilities/media/fixtures/PROVENANCE.json` | `59673445488ddfc349d2367d55caf0221c1d7310c4d92128ca15dd1889599d4b` | `39921245a024c6743b74db83fdfb03a5856496f6e455cbd732e90a1ff6a6c019` |
+| `capabilities/index.json` | `c7884d90b5e3f1ac3c1892a7a8dcf922bbfb35046563aa0bef038b9934fe9536` | `473cad865ffa245acd869f07557db8aa3a597684cf6dd8501e20753a32e74f09` |
+| `capabilities/core/core.json` | `623c277655fc13ee72ed3d9c3cd06299e4bf37c05f5f4f78370c7ab08bee9d7d` | `623c277655fc13ee72ed3d9c3cd06299e4bf37c05f5f4f78370c7ab08bee9d7d` |
+| `capabilities/core/contract.md` | `6b6ed08e9c12ba403d65225979d9370e679bca99dea651be272be26293342685` | `6b6ed08e9c12ba403d65225979d9370e679bca99dea651be272be26293342685` |
+| `capabilities/core/contract.schema.json` | `3f971c217a7bed7bb6260365a70daffad4c9c0bb9e9ff61d4bcfc6e282f0a81b` | `3f971c217a7bed7bb6260365a70daffad4c9c0bb9e9ff61d4bcfc6e282f0a81b` |
 
 ## M0 provenance and isolated recapture
 
@@ -227,17 +241,17 @@ isolated candidate copies:
 
 | Variant | Capture rc | `--check` rc | Verified | Final provenance SHA-256 | Inventory matches candidate A3 |
 |---|---|---|---|---|---|
-| `default` | `0` | `0` | `true` | `3ec674431ef2ace48c2f932d0a2d22c8a1748144ced41591c601676a0bd419df` | `true` (`7c756630…`) |
-| `opt-in` | `0` | `0` | `true` | `5e70d3d76602d8501fd98cff86be741646ec3ec36af18ea3c9a93bf833f365df` | `true` (`7c756630…`) |
+| `default` | `0` | `0` | `true` | `59673445488ddfc349d2367d55caf0221c1d7310c4d92128ca15dd1889599d4b` | `true` (`347d84d1…`) |
+| `opt-in` | `0` | `0` | `true` | `39921245a024c6743b74db83fdfb03a5856496f6e455cbd732e90a1ff6a6c019` | `true` (`347d84d1…`) |
 
-Both M0 `--check` runs printed `M0 fixtures up to date`. Compared with the
-`55797abf5` capture, 12 fixtures per variant changed only in their embedded
-`controller_inventory_sha256`; `rust-wire-parity.json` was byte-identical.
-`inventory.json` also moved 17 `api.py` references across 14 location fields
-down nine lines in each variant. Both media manifests and both working-tree
-OpenAPI documents remained byte-identical to that capture.
-Default and opt-in
-recapture differ as expected in `coverage.json` / `inventory.json` route
+Both M0 `--check` runs printed `M0 fixtures up to date`. Compared with
+`/tmp/opencode/ozma-media-review.iaDL2F3s` (`2866c3ebf`), only `controller/api.py`
+and `controller/auth.py` changed among the 440 inputs. In each variant, 13
+fixtures changed only in their embedded `controller_inventory_sha256`;
+`rust-wire-parity.json` was byte-identical. Of the 16 outputs per variant,
+14 changed. The media manifest and working-tree OpenAPI document matched
+byte-for-byte. The cutover results also matched the previous pair exactly.
+Default and opt-in recaptures differ in `coverage.json` / `inventory.json` route
 coverage (133 vs 136 routes); recaptured copies are under
 `candidate/recaptured-m0/{default,opt-in}/`. Original repository fixtures and
 provenance were untouched.
@@ -372,8 +386,8 @@ candidate ABI `1.6`; no generic ABI claim is made. Fresh blockers rows report
 `| ozma-media-probe | ... | yes |` in both variants, so
 `establishes_library_edge=true` and `blockers_report_generated=true`; fresh
 blockers SHA-256 values are
-`842759ddbb16f36964108393f1eb1069678061d6d86b7561744c1b337057c686` (default)
-and `67c3df9e0ef90aa118b3e166871c99b2cfe2c6b710db3f6d18b5651ce8bf2bca`
+`d1c64a8e1d49fb0626c63cc868f3d7310714b7fae36391c9ece6c292d4f475e1` (default)
+and `b0f8f47b10939ba48060c5ff26aef685ae8db7836e11de214efbff81c3164330`
 (opt-in), copied under `candidate/generic-all/` and
 `candidate/opt-in/generic-all/`. The temp working copy's original copied
 `BLOCKERS.md` was restored unchanged and tracked `capabilities/BLOCKERS.md`
@@ -440,12 +454,15 @@ requires manual owner verification (`manual.signoff_required`).
 
 ## Validation and overwrite boundaries
 
-- `make media-contract-review` returned 0 in `/tmp/opencode/ozma-media-review.iaDL2F3s`.
+- `make media-contract-review` returned 0 in `/tmp/opencode/ozma-media-review.1FFgZfA8`.
+  SHA-256 of `report.json`: `d22c91a56db1a9a0f84670cd38c1549811608a9dac0755fc6fd8250dd2ee14b0`;
+  `inventory-review.json`: `ca6206c9b3729ce627288542ae8e29e869a19be7b2feb7a7cefd0aa05979df2e`.
   `inventory-review.json` reported `unexpected=[]`. All 440 recorded digests
   (379 controller and 61 other inputs) matched the checkout on rehash. The
-  reviewer verified both variants' maps and recaptured ownership copies.
+  reviewer verified all 32 output digests (16 per variant), including all six
+  JSON maps, and both recaptured ownership copies.
 
-- `TMPDIR=/tmp/opencode ../ozma/.venv/bin/python -B -m pytest -p no:cacheprovider -q tests/unit/test_review_media_inventory.py tests/unit/test_prepare_media_contract.py tests/unit/test_media_cutover.py tests/unit/test_manifest_gen_guard_scope.py` → **161 passed** in 36.97s, including missing, duplicate, additional and changed node callbacks, source drift, isolated patch evidence and a relative virtualenv path.
+- `TMPDIR=/tmp/opencode PATH=$PWD/../ozma/.venv/bin:$PATH python -m pytest -q tests/unit/test_{prepare_media_contract,review_media_inventory,media_cutover,manifest_gen_guard_scope}.py` → **179 passed** in 35.79s.
 
 Earlier validation:
 

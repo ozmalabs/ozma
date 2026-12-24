@@ -1599,7 +1599,7 @@ def _attempt_summary(result: dict[str, Any]) -> dict[str, Any]:
 # A legacy alias is global. Pin both the guard/callers and the wire definition
 # so a new use (especially credentials) cannot inherit this review silently.
 _NODE_LOOKUP_INPUTS = {
-    "controller/api.py": "63dd8c693da91ab1255f000f123cdef36f7f5243df3e9489320da8de79030cf8",
+    "controller/api.py": "ff7aa43595bb7093b695c0758ef37e1afdae3143535fcc3c34356e7d8ff14b13",
     "controller/permissions.py": "954429827b6ce0cd30619ebbe0934fa76209d6c86405ca055dd14065549879e9",
     "controller/esphome_bridge_api.py": "dec1905cf95a5954b7cfc32dda49fc80f2ad97d6d8e611a612555b24f705c1e6",
     "controller/node_component_distribution.py": "0456a69358b23d933826c433751dede367a6522f3c8d454f83588662499aa43d",
