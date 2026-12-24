@@ -75,7 +75,10 @@ fn authentication(root: &Path) -> CoreAuth {
     )
 }
 
+use ozma_media_parity::hls_jobs::subtitles::{Bundle, Fixture, MAX_BUNDLE};
+
 struct Worker {
+    captions: Vec<Bundle>,
     queue: Arc<Queue>,
     grant: Grant,
     session: String,
@@ -123,6 +126,27 @@ impl Capability for Worker {
         let Ok(job) = self.queue.published(&self.grant) else {
             return Ok(denied(404, GRANT));
         };
+        if let Some(key) = asset.strip_prefix("subtitles/") {
+            let Some((language, name)) = key.split_once('/') else {
+                return Ok(denied(404, ASSET));
+            };
+            let Some(bundle) = self.captions.iter().find(|b| b.track.language == language) else {
+                return Ok(denied(404, ASSET));
+            };
+            let Ok(bytes) = bundle.read(name) else {
+                return Ok(denied(404, ASSET));
+            };
+            let mut response = success(
+                if name == "captions.vtt" {
+                    "text/vtt; charset=utf-8"
+                } else {
+                    PLAYLIST
+                },
+                bytes.len(),
+            );
+            response.body = ResponseBody::Full(bytes.into());
+            return Ok(response);
+        }
         let Ok(package) = job.wait().await else {
             return Ok(denied(404, GRANT));
         };
@@ -288,8 +312,25 @@ async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &
         );
     }
     assert_eq!(worker.calls.load(Ordering::SeqCst), 3);
+    for bundle in &worker.captions {
+        for (name, mime) in [
+            ("index.m3u8", PLAYLIST),
+            ("captions.vtt", "text/vtt; charset=utf-8"),
+        ] {
+            let path = format!("{base}subtitles/{}/{name}", bundle.track.language);
+            get(addr, &path, None, 401).await;
+            get(addr, &path, Some(&other), 403).await;
+            let response = get(addr, &path, Some(&viewer), 200).await;
+            response.header("content-type", mime);
+            response.header("cache-control", CACHE);
+            response.header("x-content-type-options", "nosniff");
+            assert_eq!(response.body().await, bundle.read(name).unwrap());
+        }
+    }
     for path in [
         format!("{base}private.txt"),
+        format!("{base}subtitles/jpn/captions.vtt"),
+        format!("{base}subtitles/eng/private.txt"),
         format!("{base}720p/segment_99999.ts"),
         format!("/api/v1/media/hls/{}/master.m3u8", "f".repeat(32)),
     ] {
@@ -328,6 +369,13 @@ async fn exercise(addr: SocketAddr, worker: &Worker, auth: &CoreAuth, package: &
     assert!(first == expected[..65536] && expected.len() > first.len());
     worker.grant.revoke();
     resume.send(()).unwrap();
+    get(
+        addr,
+        &format!("{base}subtitles/fra/captions.vtt"),
+        Some(&viewer),
+        404,
+    )
+    .await;
     let err = response.reader.read_u8().await.unwrap_err();
     assert!(matches!(
         err.kind(),
@@ -357,7 +405,20 @@ async fn recovered_hls_over_authenticated_host() {
     let job = queue.published(&grant).unwrap();
     let package = job.wait().await.unwrap();
     let auth = authentication(queue.directory());
+    let (fixture, _) = Fixture::synthetic().await.unwrap();
+    let mut captions = Vec::new();
+    for language in ["eng", "fra"] {
+        captions.push(
+            fixture
+                .prepare(&grant, None, Some(language), MAX_BUNDLE)
+                .await
+                .unwrap()
+                .publish()
+                .unwrap(),
+        );
+    }
     let worker = Arc::new(Worker {
+        captions,
         queue: Arc::new(queue),
         grant,
         session: package.file_name().unwrap().to_str().unwrap().to_owned(),

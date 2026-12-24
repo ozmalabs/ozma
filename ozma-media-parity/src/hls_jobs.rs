@@ -14,6 +14,7 @@ use tokio::sync::{watch, Semaphore};
 use tokio::time::{interval, sleep};
 
 mod reservations;
+pub mod subtitles;
 pub use reservations::Restart;
 #[cfg(target_os = "linux")]
 mod crash;

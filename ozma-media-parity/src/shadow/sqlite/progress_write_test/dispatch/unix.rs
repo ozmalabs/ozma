@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Real Unix transport, private storage grants and a lost POST response.
 mod playback;
+mod stores;
 use super::*;
 use ozma_capability::{
     client::CapabilityRuntime,
@@ -71,9 +72,11 @@ async fn send_to(router: &Loopback, path: &str, token: Option<&str>, raw: &str) 
     }).await.unwrap()
 }
 
-const STORES: [(&str, &str, &str); 2] = [
+pub(super) const STORES: [(&str, &str, &str); 4] = [
     ("media-index", "media/index", "index"),
     ("playback-registry", "media/playback", "registry"),
+    ("jellyfin-compat-state", "media/jellyfin-compat", "compat"),
+    ("hls-packages", "media/hls", "hls"),
 ];
 
 fn grant(root: &Path, id: &str) -> LeaseGrant {
@@ -124,7 +127,15 @@ impl Writer {
                 wire
             })
             .collect();
-        if holder.minor != 6 || records.len() != STORES.len() || cx.core.leases() != expected {
+        if holder.minor != 6
+            || records.len() != STORES.len()
+            || cx.core.leases() != expected
+            || !expected
+                .iter()
+                .zip(STORES)
+                .all(|(wire, (id, _, _))| wire.id == id)
+            || !stores::valid(&self.root)
+        {
             return Err(FaultError::new(Fault::Conflict, "unexpected storage grant"));
         }
         Ok(())
@@ -134,7 +145,7 @@ impl Writer {
 #[async_trait]
 impl Capability for Writer {
     async fn lifecycle(&self, phase: Phase, cx: &Cx) -> Result<Option<String>, HandlerError> {
-        if matches!(phase, Phase::Register | Phase::Serve) {
+        if matches!(phase, Phase::Register | Phase::Health | Phase::Serve) {
             self.verified(cx)?;
         }
         if matches!(phase, Phase::Serve) {
@@ -172,8 +183,15 @@ impl Capability for Writer {
             .unwrap();
         let response = write(&db, request, &now, || {
             // Fault injection after the progress row and audit trigger ran.
-            if self.root.join("interrupt").exists() {
-                fs::write(self.root.join("index/.ozma-lease-epoch"), "99").unwrap();
+            if let Ok(dir) = fs::read_to_string(self.root.join("interrupt")) {
+                assert!(STORES.iter().any(|s| s.2 == dir));
+                fs::write(
+                    self.root
+                        .join(dir)
+                        .join(ozma_capability::leases::EPOCH_FILE),
+                    "99",
+                )
+                .unwrap();
             }
             self.verified(&cx).is_ok()
         })
@@ -228,7 +246,7 @@ fn reject_stale(root: &Path, manifest: &Manifest) {
 fn workspace(fixture: &Fixture) -> (Scratch, playback::Trace) {
     let (scratch, _) = seeded(fixture);
     let root = scratch.0.canonicalize().unwrap();
-    for dir in ["private", "index", "registry"] {
+    for dir in std::iter::once("private").chain(STORES.map(|s| s.2)) {
         fs::DirBuilder::new()
             .mode(0o700)
             .create(root.join(dir))
@@ -236,6 +254,7 @@ fn workspace(fixture: &Fixture) -> (Scratch, playback::Trace) {
     }
     let playback = playback::Trace::seed(&root);
     fs::rename(root.join("native.sqlite"), root.join("index/native.sqlite")).unwrap();
+    stores::seed(&root);
     (scratch, playback)
 }
 
@@ -255,8 +274,7 @@ async fn unix_progress_handoff() {
     db.open().execute_batch("CREATE TABLE writes(at TEXT);
         CREATE TRIGGER inserted AFTER INSERT ON media_playback_progress BEGIN INSERT INTO writes VALUES(new.updated_at); END;
         CREATE TRIGGER updated AFTER UPDATE ON media_playback_progress BEGIN INSERT INTO writes VALUES(new.updated_at); END;").unwrap();
-    let check = |expected: &[&str]| {
-        let aborted = usize::from(root.join("aborted").exists());
+    let check = |expected: &[&str], aborted: usize| {
         assert_eq!(
             fs::read(&log).unwrap(),
             b"post\n".repeat(expected.len() + aborted)
@@ -287,6 +305,9 @@ async fn unix_progress_handoff() {
             let before = progress_rows(&db.open());
             let read = auth.issue("fixture-user-1", &[Scope::Read]);
             assert_eq!(send(router, Some(&read), &insert.raw).await.0, 403);
+            stores::drift(&root, router, auth, &insert.raw).await;
+            check(&[], 0);
+            assert_eq!(progress_rows(&db.open()), before);
             let epoch = db.0.join(".ozma-lease-epoch");
             fs::write(&epoch, "99").unwrap();
             assert_eq!(
@@ -294,18 +315,22 @@ async fn unix_progress_handoff() {
                 (503, json!({"detail":"storage unavailable"}))
             );
             fs::write(&epoch, "1").unwrap();
-            check(&[]);
+            check(&[], 0);
             assert_eq!(progress_rows(&db.open()), before);
-            fs::write(root.join("interrupt"), []).unwrap();
-            assert_eq!(
-                send(router, Some(&token), &insert.raw).await,
-                (503, json!({"detail":"storage unavailable"}))
-            );
-            assert_eq!(fs::read(&epoch).unwrap(), b"99");
-            fs::rename(root.join("interrupt"), root.join("aborted")).unwrap();
-            check(&[]);
-            assert_eq!(progress_rows(&db.open()), before);
-            fs::write(&epoch, "1").unwrap();
+            for (n, (_, _, dir)) in STORES.iter().enumerate() {
+                let epoch = root.join(dir).join(ozma_capability::leases::EPOCH_FILE);
+                let prior = fs::read(&epoch).unwrap();
+                fs::write(root.join("interrupt"), dir).unwrap();
+                assert_eq!(
+                    send(router, Some(&token), &insert.raw).await,
+                    (503, json!({"detail":"storage unavailable"}))
+                );
+                assert_eq!(fs::read(&epoch).unwrap(), b"99");
+                fs::remove_file(root.join("interrupt")).unwrap();
+                check(&[], n + 1);
+                assert_eq!(progress_rows(&db.open()), before);
+                fs::write(&epoch, prior).unwrap();
+            }
             assert_eq!(
                 send(router, Some(&token), &insert.raw).await,
                 (200, insert.body.clone())
@@ -318,11 +343,11 @@ async fn unix_progress_handoff() {
             worker.retire(true).await;
             fs::remove_file(&lose).unwrap();
             assert_eq!(progress_rows(&db.open()), update.rows);
-            check(&[&insert.now, &update.now]);
+            check(&[&insert.now, &update.now], STORES.len());
         } else {
             playback.resume(router, auth).await;
             assert_eq!(progress_rows(&db.open()), update.rows);
-            check(&[&insert.now, &update.now]);
+            check(&[&insert.now, &update.now], STORES.len());
             fs::write(&clock, &replacement.now).unwrap();
             assert_eq!(
                 send(router, Some(&token), &replacement.raw).await,
@@ -335,7 +360,10 @@ async fn unix_progress_handoff() {
                 send(router, Some(&admin), &reset.raw).await,
                 (200, reset.body.clone())
             );
-            check(&[&insert.now, &update.now, &replacement.now, &reset.now]);
+            check(
+                &[&insert.now, &update.now, &replacement.now, &reset.now],
+                STORES.len(),
+            );
             worker.retire(false).await;
             assert_eq!(progress_rows(&db.open()), reset.rows);
         }
@@ -357,6 +385,12 @@ struct Generation {
 
 impl Generation {
     async fn start(root: &Path, generation: u64) -> Self {
+        Self::activate(root, generation)
+            .await
+            .expect("Unix worker activation")
+    }
+
+    async fn activate(root: &Path, generation: u64) -> Option<Self> {
         let (doc, verifier) = signed(true);
         let start = if generation == 1 {
             StorageStart::Provision
@@ -378,7 +412,7 @@ impl Generation {
             .unwrap();
         let ticket = host.admit(&doc).unwrap();
         assert_eq!(ticket.generation, generation);
-        let child = Command::new(env::current_exe().unwrap())
+        let mut child = Command::new(env::current_exe().unwrap())
             .args([
                 "--ignored",
                 "--exact",
@@ -393,7 +427,22 @@ impl Generation {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        host.activate(&ticket).await.unwrap();
+        if host.activate(&ticket).await.is_err() {
+            assert_eq!(host.active_generation("probe"), None);
+            assert!(timeout(LIMIT, child.wait())
+                .await
+                .unwrap()
+                .unwrap()
+                .success());
+            for (_, name, _) in STORES {
+                assert!(table
+                    .holders(&ResourceKey::new(LeaseKind::Storage, name))
+                    .is_empty());
+            }
+            reject_stale(root, &doc.manifest);
+            listener.abort();
+            return None;
+        }
         assert_eq!(host.negotiated_minor("probe", generation), Some(6));
         let keys = STORES.map(|(_, name, _)| ResourceKey::new(LeaseKind::Storage, name));
         for key in &keys {
@@ -409,7 +458,7 @@ impl Generation {
         if generation == 2 {
             reject_stale(root, &doc.manifest);
         }
-        Self {
+        Some(Self {
             router,
             auth,
             host,
@@ -419,7 +468,7 @@ impl Generation {
             manifest: ticket.manifest.clone(),
             root: root.into(),
             generation,
-        }
+        })
     }
 
     async fn retire(&mut self, lost: bool) {

@@ -1,6 +1,7 @@
 # Authenticated progress and playback POST dispatch
 
-Run from `ozma-media-parity` on Linux with the controller Python environment on `PATH`:
+Run from `ozma-media-parity` on Linux with the controller Python environment
+and FFmpeg with `libx264` on `PATH`:
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib progress_write_test::dispatch
@@ -44,17 +45,26 @@ that carrier and the bearer header before forwarding the authenticated context.
 `unix_progress_handoff` launches the library test executable twice using
 `current_exe` and an exact filter for the ignored `worker` helper. Each child
 connects to the Host's private Unix socket through `CapabilityRuntime`. The
-`rust-process` manifest requests separate exclusive read-write `media-index` and
-`playback-registry` leases. `DurableStorageLeases` publishes both grants. At
-register, serve and before each write, the child checks the ABI and both grants against the fixed
-directory policy and live generation evidence. A read-only JWT returns 403.
+`rust-process` manifest requests four exclusive read-write storage leases:
+
+| Resource | Lease name | Private directory |
+| --- | --- | --- |
+| `media-index` | `media/index` | `index` |
+| `playback-registry` | `media/playback` | `registry` |
+| `jellyfin-compat-state` | `media/jellyfin-compat` | `compat` |
+| `hls-packages` | `media/hls` | `hls` |
+
+`DurableStorageLeases` publishes all four grants. At register, health, serve
+and request dispatch, the child compares the complete ordered ABI 1.6 grant
+list with fixed directory policy and verified live generation evidence. A
+read-only JWT returns 403 on writes.
 At serve time each Linux child reopens the marked registry against the kernel
 boot ID from `/proc/sys/kernel/random/boot_id`. It pins that boot ID across
 requests. Changing the metadata boot ID after activation causes a 503 on open.
 Changing the epoch file after activation causes a 503 before `post` runs.
-The progress writer checks again immediately before commit. Injecting epoch drift after
-the upsert returns 503 and rolls back both the row and its audit trigger.
-The dispatch log records one aborted attempt. The file check and SQLite
+The progress writer checks again immediately before commit. For each store,
+injecting epoch drift after the upsert returns 503 and rolls back both the row
+and its audit trigger. The dispatch log records four aborted attempts. The file check and SQLite
 commit are separate operations; the single-owner requirement still applies.
 
 Generation 1 acknowledges a direct insert. For the next HLS update, the child
@@ -68,6 +78,32 @@ The test rejects readmission of generation 1 after retirement and again while
 a fresh Host owns epoch 2. It verifies that no replay occurred before issuing
 two new POSTs (replacement grant and admin reset), compares their responses
 and rows with Python, then checks the final rows after graceful unload.
+
+## Compatibility and HLS storage checks
+
+The private fixture uses `JellyfinCompatibilityRuntime` to create the SQLite
+schema and resolve Alice's synthetic item mapping. FFmpeg generates a one-second
+VOD variant and transport stream. Python checks the complete package inventory
+with `inspect_published_hls_vod` and updates the disposable ready session's
+package path and byte counts. The worker checks the mapping through a read-only
+SQLite connection, the private package files, and their combined size against
+the index. Missing resources block startup, retire the failed generation and
+leave no serving route. A subsequent generation starts after repair.
+
+Drift in either additional epoch denies authenticated progress and playback
+opens with 503. Removing the database or segment also blocks progress without
+recreating files. A separate provider test removes one snapshot entry at a
+time: failed retirement retains all four reservations, and neither a partial
+snapshot nor a missing marker restores any reservation. With no writer running,
+restoring the original evidence permits complete readmission and retirement.
+
+These resources are read-only checks in the worker. The probe does not issue
+Jellyfin credentials, mutate compatibility sessions, transcode on request,
+publish or delete packages, or serve HLS assets. The package is synthetic;
+the check does not establish source provenance or detect same-size content
+changes. Playback operations verify the grants before entering the registry;
+only progress has an additional check immediately before commit. The test
+does not establish atomic transactions across stores.
 
 ## Playback owner sessions across the same handoff
 
@@ -105,7 +141,7 @@ token also fails against the new session; the new token starts playback. This se
 trace skips unrelated Python capacity operations, so the closed row remains
 present and returns 409 rather than the full trace's post-eviction 404.
 
-After each process exits and both storage leases retire, Python backs up the
+After each process exits and all four storage leases retire, Python backs up the
 stopped registry to a fresh temporary database. `SqlitePlaybackOwnerRegistry`
 reads the active Rust session, checks its generation and grant, and compares
 all eight ordered binding fields to the corresponding media index payload.
@@ -115,7 +151,7 @@ closes the session. The worker database remains unchanged.
 
 ## Lost playback replies
 
-Two independent tests use fresh copies of both stores and the same Host,
+Two independent tests use fresh copies of all four stores and the same Host,
 loopback router, boot checks and live offer authorization as the progress test.
 Run just these tests with:
 
@@ -126,7 +162,7 @@ CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib progress_write_test::disp
 Each test selects a single POST path through a private fault file. After the
 registry writer commits successfully, the child exits with code 73 before the
 handler returns a response. The caller sees 504. The parent reaps the child,
-fences the old generation, verifies both leases were released and starts a
+fences the old generation, verifies all four leases were released and starts a
 fresh Host at epoch 2. A separate append-only file records one byte per open
 or event attempt, including rejected commands. The tests check this count
 before and after restart and again after graceful shutdown. This detects even

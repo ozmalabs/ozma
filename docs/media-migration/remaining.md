@@ -86,7 +86,7 @@ flowchart LR
    fixtures for effects and never retry an ambiguous mutation automatically.
    The [authenticated progress harness](progress-dispatch.md) matched 35
    Python cases in process. Loopback HTTP and a Unix worker now exercise
-   separate index and registry leases, including playback across retirement
+   four storage leases, including playback across retirement
    and rejection after grant revocation. Python can pause and close both
    generations of Rust-issued sessions on private registry backups.
    After a lost acquisition the caller waits for expiry. After a lost event
@@ -108,8 +108,10 @@ flowchart LR
    survive HLS queue recreation and publisher SIGKILL on either side of commit.
    The recovered package passes authenticated loopback delivery, viewer
    isolation and mid-segment revocation checks. A fresh process recovers after
-   queue-owner loss using independent supervisor authorization. These components
-   still need a common authenticated worker with all four stores, full offer
+   queue-owner loss using independent supervisor authorization. English and
+   French [subtitle bundles](hls-subtitles.md) pass authenticated HTTP checks.
+   The Unix worker verifies compatibility and HLS resources read-only. It
+   still needs their mutation and delivery operations, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

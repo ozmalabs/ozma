@@ -122,8 +122,7 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
     let (implementation, resources) = if process {
         (
             "rust-process",
-            json!([{"id":"media-index", "kind":"storage", "name":"media/index", "use":"exclusive", "access":"read-write"},
-                   {"id":"playback-registry", "kind":"storage", "name":"media/playback", "use":"exclusive", "access":"read-write"}]),
+            json!(unix::STORES.map(|(id, name, _)| json!({"id":id, "kind":"storage", "name":name, "use":"exclusive", "access":"read-write"}))),
         )
     } else {
         ("rust-inproc", json!([]))
