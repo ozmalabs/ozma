@@ -1,0 +1,18 @@
+{
+  "exit_statuses": {
+    "D1": 0,
+    "D2": 0,
+    "smoke": 0
+  },
+  "finished_utc": "2026-12-24T09:35:55.965Z",
+  "order": [
+    "D1",
+    "D2"
+  ],
+  "pins_after": {
+    "files_checked": 28,
+    "mismatched": [],
+    "missing": [],
+    "ok": true
+  }
+}

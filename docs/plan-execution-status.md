@@ -3,7 +3,9 @@
 ## Cross-host JavaScript aperture
 
 [J14](../scripts/intent_pilot/js_runner/j14/README.md) — default repeatability
-in progress. Opt-in graph placement passed on the owned formatter only.
+complete. D1/D2 reproduced the two archived default histories; the pair
+failed exact accounting at index 601. No policy promotion. Opt-in graph
+placement passed on the owned formatter only.
 The pinned application inventory identified no matching operation. Offline
 reference replay reproduced the J13 pass and failure without gate changes.
 

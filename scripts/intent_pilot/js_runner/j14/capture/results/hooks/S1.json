@@ -1,0 +1,1802 @@
+{
+  "arm": "S1",
+  "breakdown_events": [
+    {
+      "age_s": 0.033927,
+      "breakdown": [
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245896,
+          "pss_anon_kib": 12668,
+          "pss_file_kib": 21127,
+          "pss_kib": 33795,
+          "relation": "root",
+          "rss_kib": 57056
+        },
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245910,
+          "pss_anon_kib": 225880,
+          "pss_file_kib": 62446,
+          "pss_kib": 288326,
+          "relation": "descendant",
+          "rss_kib": 311896
+        }
+      ],
+      "breakdown_requested_at_utc": "2026-12-24T09:02:17.819Z",
+      "breakdown_requested_monotonic_s": 1811605.848013,
+      "captured_at_utc": "2026-12-24T09:02:17.785Z",
+      "captured_monotonic_s": 1811605.814086,
+      "child_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "root",
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "descendant",
+          "script_basename": "index.js"
+        }
+      ],
+      "generation": 1,
+      "pid": 1245896,
+      "processes": 2,
+      "stale_reuse": false,
+      "sums_from_breakdown": {
+        "processes": 2,
+        "pss_anon_kib": 238548,
+        "pss_file_kib": 83573,
+        "pss_kib": 322121,
+        "rss_kib": 368952
+      },
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 238548,
+        "pss_file_kib": 83573,
+        "pss_kib": 322121,
+        "rss_kib": 368952
+      },
+      "totals_match_breakdown": true
+    },
+    {
+      "age_s": 0.035133,
+      "breakdown": [
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245896,
+          "pss_anon_kib": 12668,
+          "pss_file_kib": 21134,
+          "pss_kib": 33802,
+          "relation": "root",
+          "rss_kib": 57056
+        },
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245910,
+          "pss_anon_kib": 402468,
+          "pss_file_kib": 68025,
+          "pss_kib": 470493,
+          "relation": "descendant",
+          "rss_kib": 494080
+        }
+      ],
+      "breakdown_requested_at_utc": "2026-12-24T09:02:27.218Z",
+      "breakdown_requested_monotonic_s": 1811615.247126,
+      "captured_at_utc": "2026-12-24T09:02:27.183Z",
+      "captured_monotonic_s": 1811615.211993,
+      "child_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "root",
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "descendant",
+          "script_basename": "index.js"
+        }
+      ],
+      "generation": 11,
+      "pid": 1245896,
+      "processes": 2,
+      "stale_reuse": false,
+      "sums_from_breakdown": {
+        "processes": 2,
+        "pss_anon_kib": 415136,
+        "pss_file_kib": 89159,
+        "pss_kib": 504295,
+        "rss_kib": 551136
+      },
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 415136,
+        "pss_file_kib": 89159,
+        "pss_kib": 504295,
+        "rss_kib": 551136
+      },
+      "totals_match_breakdown": true
+    },
+    {
+      "age_s": 0.037783,
+      "breakdown": [
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245896,
+          "pss_anon_kib": 12668,
+          "pss_file_kib": 21132,
+          "pss_kib": 33800,
+          "relation": "root",
+          "rss_kib": 57056
+        },
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245910,
+          "pss_anon_kib": 510072,
+          "pss_file_kib": 68023,
+          "pss_kib": 578095,
+          "relation": "descendant",
+          "rss_kib": 601684
+        }
+      ],
+      "breakdown_requested_at_utc": "2026-12-24T09:02:36.598Z",
+      "breakdown_requested_monotonic_s": 1811624.627398,
+      "captured_at_utc": "2026-12-24T09:02:36.560Z",
+      "captured_monotonic_s": 1811624.589615,
+      "child_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "root",
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "descendant",
+          "script_basename": "index.js"
+        }
+      ],
+      "generation": 21,
+      "pid": 1245896,
+      "processes": 2,
+      "stale_reuse": false,
+      "sums_from_breakdown": {
+        "processes": 2,
+        "pss_anon_kib": 522740,
+        "pss_file_kib": 89155,
+        "pss_kib": 611895,
+        "rss_kib": 658740
+      },
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 522740,
+        "pss_file_kib": 89155,
+        "pss_kib": 611895,
+        "rss_kib": 658740
+      },
+      "totals_match_breakdown": true
+    },
+    {
+      "age_s": 0.036492,
+      "breakdown": [
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245896,
+          "pss_anon_kib": 12668,
+          "pss_file_kib": 21147,
+          "pss_kib": 33815,
+          "relation": "root",
+          "rss_kib": 57056
+        },
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245910,
+          "pss_anon_kib": 549892,
+          "pss_file_kib": 68041,
+          "pss_kib": 617933,
+          "relation": "descendant",
+          "rss_kib": 641504
+        }
+      ],
+      "breakdown_requested_at_utc": "2026-12-24T09:02:46.173Z",
+      "breakdown_requested_monotonic_s": 1811634.201805,
+      "captured_at_utc": "2026-12-24T09:02:46.136Z",
+      "captured_monotonic_s": 1811634.165313,
+      "child_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "root",
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "descendant",
+          "script_basename": "index.js"
+        }
+      ],
+      "generation": 31,
+      "pid": 1245896,
+      "processes": 2,
+      "stale_reuse": false,
+      "sums_from_breakdown": {
+        "processes": 2,
+        "pss_anon_kib": 562560,
+        "pss_file_kib": 89188,
+        "pss_kib": 651748,
+        "rss_kib": 698560
+      },
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 562560,
+        "pss_file_kib": 89188,
+        "pss_kib": 651748,
+        "rss_kib": 698560
+      },
+      "totals_match_breakdown": true
+    },
+    {
+      "age_s": 0.035659,
+      "breakdown": [
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245896,
+          "pss_anon_kib": 12668,
+          "pss_file_kib": 21148,
+          "pss_kib": 33816,
+          "relation": "root",
+          "rss_kib": 57056
+        },
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245910,
+          "pss_anon_kib": 617416,
+          "pss_file_kib": 68070,
+          "pss_kib": 685486,
+          "relation": "descendant",
+          "rss_kib": 709028
+        }
+      ],
+      "breakdown_requested_at_utc": "2026-12-24T09:02:54.782Z",
+      "breakdown_requested_monotonic_s": 1811642.810957,
+      "captured_at_utc": "2026-12-24T09:02:54.746Z",
+      "captured_monotonic_s": 1811642.775298,
+      "child_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "root",
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "descendant",
+          "script_basename": "index.js"
+        }
+      ],
+      "generation": 41,
+      "pid": 1245896,
+      "processes": 2,
+      "stale_reuse": false,
+      "sums_from_breakdown": {
+        "processes": 2,
+        "pss_anon_kib": 630084,
+        "pss_file_kib": 89218,
+        "pss_kib": 719302,
+        "rss_kib": 766084
+      },
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 630084,
+        "pss_file_kib": 89218,
+        "pss_kib": 719302,
+        "rss_kib": 766084
+      },
+      "totals_match_breakdown": true
+    },
+    {
+      "age_s": 0.040034,
+      "breakdown": [
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245896,
+          "pss_anon_kib": 12668,
+          "pss_file_kib": 21132,
+          "pss_kib": 33800,
+          "relation": "root",
+          "rss_kib": 57056
+        },
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245910,
+          "pss_anon_kib": 786928,
+          "pss_file_kib": 68032,
+          "pss_kib": 854960,
+          "relation": "descendant",
+          "rss_kib": 878540
+        }
+      ],
+      "breakdown_requested_at_utc": "2026-12-24T09:03:04.577Z",
+      "breakdown_requested_monotonic_s": 1811652.606057,
+      "captured_at_utc": "2026-12-24T09:03:04.537Z",
+      "captured_monotonic_s": 1811652.566024,
+      "child_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "root",
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "descendant",
+          "script_basename": "index.js"
+        }
+      ],
+      "generation": 51,
+      "pid": 1245896,
+      "processes": 2,
+      "stale_reuse": false,
+      "sums_from_breakdown": {
+        "processes": 2,
+        "pss_anon_kib": 799596,
+        "pss_file_kib": 89164,
+        "pss_kib": 888760,
+        "rss_kib": 935596
+      },
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 799596,
+        "pss_file_kib": 89164,
+        "pss_kib": 888760,
+        "rss_kib": 935596
+      },
+      "totals_match_breakdown": true
+    },
+    {
+      "age_s": 0.043537,
+      "breakdown": [
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245896,
+          "pss_anon_kib": 12668,
+          "pss_file_kib": 21130,
+          "pss_kib": 33798,
+          "relation": "root",
+          "rss_kib": 57056
+        },
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245910,
+          "pss_anon_kib": 804912,
+          "pss_file_kib": 68031,
+          "pss_kib": 872943,
+          "relation": "descendant",
+          "rss_kib": 896524
+        }
+      ],
+      "breakdown_requested_at_utc": "2026-12-24T09:03:14.953Z",
+      "breakdown_requested_monotonic_s": 1811662.981977,
+      "captured_at_utc": "2026-12-24T09:03:14.909Z",
+      "captured_monotonic_s": 1811662.93844,
+      "child_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "root",
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "descendant",
+          "script_basename": "index.js"
+        }
+      ],
+      "generation": 61,
+      "pid": 1245896,
+      "processes": 2,
+      "stale_reuse": false,
+      "sums_from_breakdown": {
+        "processes": 2,
+        "pss_anon_kib": 817580,
+        "pss_file_kib": 89161,
+        "pss_kib": 906741,
+        "rss_kib": 953580
+      },
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 817580,
+        "pss_file_kib": 89161,
+        "pss_kib": 906741,
+        "rss_kib": 953580
+      },
+      "totals_match_breakdown": true
+    },
+    {
+      "age_s": 0.036542,
+      "breakdown": [
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245896,
+          "pss_anon_kib": 12668,
+          "pss_file_kib": 21143,
+          "pss_kib": 33811,
+          "relation": "root",
+          "rss_kib": 57056
+        },
+        {
+          "exe_basename": "ozma-js",
+          "pid": 1245910,
+          "pss_anon_kib": 706172,
+          "pss_file_kib": 68047,
+          "pss_kib": 774219,
+          "relation": "descendant",
+          "rss_kib": 797784
+        }
+      ],
+      "breakdown_requested_at_utc": "2026-12-24T09:03:24.618Z",
+      "breakdown_requested_monotonic_s": 1811672.647384,
+      "captured_at_utc": "2026-12-24T09:03:24.582Z",
+      "captured_monotonic_s": 1811672.610842,
+      "child_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "root",
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "relation": "descendant",
+          "script_basename": "index.js"
+        }
+      ],
+      "generation": 71,
+      "pid": 1245896,
+      "processes": 2,
+      "stale_reuse": false,
+      "sums_from_breakdown": {
+        "processes": 2,
+        "pss_anon_kib": 718840,
+        "pss_file_kib": 89190,
+        "pss_kib": 808030,
+        "rss_kib": 854840
+      },
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 718840,
+        "pss_file_kib": 89190,
+        "pss_kib": 808030,
+        "rss_kib": 854840
+      },
+      "totals_match_breakdown": true
+    }
+  ],
+  "child_flag_inheritance": {
+    "all_samples_app_child_has_options": true,
+    "all_samples_loader_has_options": true,
+    "baseline_entries": [
+      {
+        "all_expected_options_present": true,
+        "exe_basename": "ozma-js",
+        "node_options_present": [],
+        "script_basename": "npm-loader.js"
+      },
+      {
+        "all_expected_options_present": true,
+        "exe_basename": "ozma-js",
+        "node_options_present": [],
+        "script_basename": "index.js"
+      }
+    ],
+    "breakdown_sample_count": 8,
+    "child_inherited_options": true,
+    "expected_node_options": [],
+    "samples_with_app_child": 8,
+    "samples_with_loader": 8,
+    "whole_snapshot_count": 71
+  },
+  "plan_sha256": "7913538866d86252af22c86add08163c6d42d89576d444e64eddb3dbc508e122",
+  "schema": "ozma-j13-capture-memory-hook-v1",
+  "summary": {
+    "all_checkpoint_totals_match_breakdown": true,
+    "all_checkpoint_totals_match_rows": true,
+    "all_ok": true,
+    "all_totals_match_breakdown_sums": true,
+    "baseline_totals_match_baseline_breakdown": true,
+    "capture_monotonic_ordered": true,
+    "child_flag_inheritance": {
+      "all_samples_app_child_has_options": true,
+      "all_samples_loader_has_options": true,
+      "baseline_entries": [
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "script_basename": "npm-loader.js"
+        },
+        {
+          "all_expected_options_present": true,
+          "exe_basename": "ozma-js",
+          "node_options_present": [],
+          "script_basename": "index.js"
+        }
+      ],
+      "breakdown_sample_count": 8,
+      "child_inherited_options": true,
+      "expected_node_options": [],
+      "samples_with_app_child": 8,
+      "samples_with_loader": 8,
+      "whole_snapshot_count": 71
+    },
+    "expected_generations": [
+      1,
+      11,
+      21,
+      31,
+      41,
+      51,
+      61,
+      71
+    ],
+    "max_breakdown_age_s": 0.043537,
+    "method": "single per-process smaps_rollup snapshot per tree reading; totals and breakdown derived from same entries; hook consumes each pending snapshot at most once",
+    "no_stale_snapshot_reuse": true,
+    "observed_breakdown_generations": [
+      1,
+      11,
+      21,
+      31,
+      41,
+      51,
+      61,
+      71
+    ],
+    "process_breakdown_calls": 8,
+    "timestamps_ordered": true,
+    "whole_tree_calls": 71
+  },
+  "whole_tree_events": [
+    {
+      "breakdown_consumed": true,
+      "breakdown_consumed_at_utc": "2026-12-24T09:02:17.819Z",
+      "captured_at_utc": "2026-12-24T09:02:17.785Z",
+      "captured_monotonic_s": 1811605.814086,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 1,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 238548,
+        "pss_file_kib": 83573,
+        "pss_kib": 322121,
+        "rss_kib": 368952
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:19.032Z",
+      "captured_monotonic_s": 1811607.06093,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 2,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 336500,
+        "pss_file_kib": 89147,
+        "pss_kib": 425647,
+        "rss_kib": 472500
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:20.231Z",
+      "captured_monotonic_s": 1811608.260252,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 3,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 351596,
+        "pss_file_kib": 89140,
+        "pss_kib": 440736,
+        "rss_kib": 487596
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:21.072Z",
+      "captured_monotonic_s": 1811609.100899,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 4,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 365688,
+        "pss_file_kib": 89141,
+        "pss_kib": 454829,
+        "rss_kib": 501688
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:21.922Z",
+      "captured_monotonic_s": 1811609.951417,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 5,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 381944,
+        "pss_file_kib": 89144,
+        "pss_kib": 471088,
+        "rss_kib": 517944
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:22.810Z",
+      "captured_monotonic_s": 1811610.838875,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 6,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 394824,
+        "pss_file_kib": 89148,
+        "pss_kib": 483972,
+        "rss_kib": 530824
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:23.655Z",
+      "captured_monotonic_s": 1811611.683935,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 7,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 408084,
+        "pss_file_kib": 89147,
+        "pss_kib": 497231,
+        "rss_kib": 544084
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:24.597Z",
+      "captured_monotonic_s": 1811612.626653,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 8,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 413880,
+        "pss_file_kib": 89153,
+        "pss_kib": 503033,
+        "rss_kib": 549880
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:25.419Z",
+      "captured_monotonic_s": 1811613.448272,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 9,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 416088,
+        "pss_file_kib": 89151,
+        "pss_kib": 505239,
+        "rss_kib": 552088
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:26.288Z",
+      "captured_monotonic_s": 1811614.317458,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 10,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 420152,
+        "pss_file_kib": 89152,
+        "pss_kib": 509304,
+        "rss_kib": 556152
+      }
+    },
+    {
+      "breakdown_consumed": true,
+      "breakdown_consumed_at_utc": "2026-12-24T09:02:27.218Z",
+      "captured_at_utc": "2026-12-24T09:02:27.183Z",
+      "captured_monotonic_s": 1811615.211993,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 11,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 415136,
+        "pss_file_kib": 89159,
+        "pss_kib": 504295,
+        "rss_kib": 551136
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:28.083Z",
+      "captured_monotonic_s": 1811616.111866,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 12,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 418536,
+        "pss_file_kib": 89159,
+        "pss_kib": 507695,
+        "rss_kib": 554536
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:28.946Z",
+      "captured_monotonic_s": 1811616.975015,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 13,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 422236,
+        "pss_file_kib": 89160,
+        "pss_kib": 511396,
+        "rss_kib": 558236
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:29.781Z",
+      "captured_monotonic_s": 1811617.809942,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 14,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 465688,
+        "pss_file_kib": 89169,
+        "pss_kib": 554857,
+        "rss_kib": 601688
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:30.686Z",
+      "captured_monotonic_s": 1811618.71514,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 15,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 471608,
+        "pss_file_kib": 89172,
+        "pss_kib": 560780,
+        "rss_kib": 607608
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:31.560Z",
+      "captured_monotonic_s": 1811619.588961,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 16,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 476104,
+        "pss_file_kib": 89171,
+        "pss_kib": 565275,
+        "rss_kib": 612104
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:32.432Z",
+      "captured_monotonic_s": 1811620.461358,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 17,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 493712,
+        "pss_file_kib": 89154,
+        "pss_kib": 582866,
+        "rss_kib": 629712
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:33.381Z",
+      "captured_monotonic_s": 1811621.410404,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 18,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 512248,
+        "pss_file_kib": 89160,
+        "pss_kib": 601408,
+        "rss_kib": 648248
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:34.260Z",
+      "captured_monotonic_s": 1811622.289106,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 19,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 530020,
+        "pss_file_kib": 89160,
+        "pss_kib": 619180,
+        "rss_kib": 666020
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:35.406Z",
+      "captured_monotonic_s": 1811623.434833,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 20,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 513168,
+        "pss_file_kib": 89147,
+        "pss_kib": 602315,
+        "rss_kib": 649168
+      }
+    },
+    {
+      "breakdown_consumed": true,
+      "breakdown_consumed_at_utc": "2026-12-24T09:02:36.598Z",
+      "captured_at_utc": "2026-12-24T09:02:36.560Z",
+      "captured_monotonic_s": 1811624.589615,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 21,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 522740,
+        "pss_file_kib": 89155,
+        "pss_kib": 611895,
+        "rss_kib": 658740
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:37.474Z",
+      "captured_monotonic_s": 1811625.503165,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 22,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 528236,
+        "pss_file_kib": 89149,
+        "pss_kib": 617385,
+        "rss_kib": 664236
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:38.429Z",
+      "captured_monotonic_s": 1811626.458578,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 23,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 537192,
+        "pss_file_kib": 89154,
+        "pss_kib": 626346,
+        "rss_kib": 673192
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:39.474Z",
+      "captured_monotonic_s": 1811627.50295,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 24,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 542908,
+        "pss_file_kib": 89152,
+        "pss_kib": 632060,
+        "rss_kib": 678908
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:40.773Z",
+      "captured_monotonic_s": 1811628.802522,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 25,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 552148,
+        "pss_file_kib": 89162,
+        "pss_kib": 641310,
+        "rss_kib": 688148
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:41.666Z",
+      "captured_monotonic_s": 1811629.694765,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 26,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 559356,
+        "pss_file_kib": 89165,
+        "pss_kib": 648521,
+        "rss_kib": 695356
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:42.592Z",
+      "captured_monotonic_s": 1811630.621204,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 27,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 522848,
+        "pss_file_kib": 89178,
+        "pss_kib": 612026,
+        "rss_kib": 658848
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:43.528Z",
+      "captured_monotonic_s": 1811631.55695,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 28,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 533564,
+        "pss_file_kib": 89184,
+        "pss_kib": 622748,
+        "rss_kib": 669564
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:44.471Z",
+      "captured_monotonic_s": 1811632.500662,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 29,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 541416,
+        "pss_file_kib": 89184,
+        "pss_kib": 630600,
+        "rss_kib": 677416
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:45.305Z",
+      "captured_monotonic_s": 1811633.334344,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 30,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 553128,
+        "pss_file_kib": 89184,
+        "pss_kib": 642312,
+        "rss_kib": 689128
+      }
+    },
+    {
+      "breakdown_consumed": true,
+      "breakdown_consumed_at_utc": "2026-12-24T09:02:46.173Z",
+      "captured_at_utc": "2026-12-24T09:02:46.136Z",
+      "captured_monotonic_s": 1811634.165313,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 31,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 562560,
+        "pss_file_kib": 89188,
+        "pss_kib": 651748,
+        "rss_kib": 698560
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:46.976Z",
+      "captured_monotonic_s": 1811635.005058,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 32,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 571336,
+        "pss_file_kib": 89188,
+        "pss_kib": 660524,
+        "rss_kib": 707336
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:47.809Z",
+      "captured_monotonic_s": 1811635.838325,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 33,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 578468,
+        "pss_file_kib": 89188,
+        "pss_kib": 667656,
+        "rss_kib": 714468
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:48.656Z",
+      "captured_monotonic_s": 1811636.685685,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 34,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 587916,
+        "pss_file_kib": 89188,
+        "pss_kib": 677104,
+        "rss_kib": 723916
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:49.497Z",
+      "captured_monotonic_s": 1811637.526646,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 35,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 606136,
+        "pss_file_kib": 89222,
+        "pss_kib": 695358,
+        "rss_kib": 742136
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:50.337Z",
+      "captured_monotonic_s": 1811638.366385,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 36,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 631452,
+        "pss_file_kib": 89222,
+        "pss_kib": 720674,
+        "rss_kib": 767452
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:51.192Z",
+      "captured_monotonic_s": 1811639.221187,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 37,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 656260,
+        "pss_file_kib": 89222,
+        "pss_kib": 745482,
+        "rss_kib": 792260
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:51.982Z",
+      "captured_monotonic_s": 1811640.011565,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 38,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 678928,
+        "pss_file_kib": 89222,
+        "pss_kib": 768150,
+        "rss_kib": 814928
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:52.849Z",
+      "captured_monotonic_s": 1811640.878375,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 39,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 702548,
+        "pss_file_kib": 89216,
+        "pss_kib": 791764,
+        "rss_kib": 838548
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:53.849Z",
+      "captured_monotonic_s": 1811641.878518,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 40,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 617560,
+        "pss_file_kib": 89218,
+        "pss_kib": 706778,
+        "rss_kib": 753560
+      }
+    },
+    {
+      "breakdown_consumed": true,
+      "breakdown_consumed_at_utc": "2026-12-24T09:02:54.782Z",
+      "captured_at_utc": "2026-12-24T09:02:54.746Z",
+      "captured_monotonic_s": 1811642.775298,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 41,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 630084,
+        "pss_file_kib": 89218,
+        "pss_kib": 719302,
+        "rss_kib": 766084
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:55.689Z",
+      "captured_monotonic_s": 1811643.717866,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 42,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 645744,
+        "pss_file_kib": 89217,
+        "pss_kib": 734961,
+        "rss_kib": 781744
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:56.598Z",
+      "captured_monotonic_s": 1811644.627623,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 43,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 655724,
+        "pss_file_kib": 89207,
+        "pss_kib": 744931,
+        "rss_kib": 791724
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:57.627Z",
+      "captured_monotonic_s": 1811645.656157,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 44,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 671100,
+        "pss_file_kib": 89207,
+        "pss_kib": 760307,
+        "rss_kib": 807100
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:58.542Z",
+      "captured_monotonic_s": 1811646.571185,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 45,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 686564,
+        "pss_file_kib": 89222,
+        "pss_kib": 775786,
+        "rss_kib": 822564
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:02:59.459Z",
+      "captured_monotonic_s": 1811647.487878,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 46,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 703392,
+        "pss_file_kib": 89198,
+        "pss_kib": 792590,
+        "rss_kib": 839392
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:00.476Z",
+      "captured_monotonic_s": 1811648.505373,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 47,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 713028,
+        "pss_file_kib": 89189,
+        "pss_kib": 802217,
+        "rss_kib": 849028
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:01.458Z",
+      "captured_monotonic_s": 1811649.486926,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 48,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 723756,
+        "pss_file_kib": 89192,
+        "pss_kib": 812948,
+        "rss_kib": 859756
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:02.444Z",
+      "captured_monotonic_s": 1811650.473472,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 49,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 741424,
+        "pss_file_kib": 89178,
+        "pss_kib": 830602,
+        "rss_kib": 877424
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:03.496Z",
+      "captured_monotonic_s": 1811651.525066,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 50,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 771012,
+        "pss_file_kib": 89160,
+        "pss_kib": 860172,
+        "rss_kib": 907012
+      }
+    },
+    {
+      "breakdown_consumed": true,
+      "breakdown_consumed_at_utc": "2026-12-24T09:03:04.577Z",
+      "captured_at_utc": "2026-12-24T09:03:04.537Z",
+      "captured_monotonic_s": 1811652.566024,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 51,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 799596,
+        "pss_file_kib": 89164,
+        "pss_kib": 888760,
+        "rss_kib": 935596
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:05.529Z",
+      "captured_monotonic_s": 1811653.558099,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 52,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 828832,
+        "pss_file_kib": 89167,
+        "pss_kib": 917999,
+        "rss_kib": 964832
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:06.566Z",
+      "captured_monotonic_s": 1811654.595528,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 53,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 671988,
+        "pss_file_kib": 89163,
+        "pss_kib": 761151,
+        "rss_kib": 807988
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:07.610Z",
+      "captured_monotonic_s": 1811655.639031,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 54,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 693032,
+        "pss_file_kib": 89163,
+        "pss_kib": 782195,
+        "rss_kib": 829032
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:08.631Z",
+      "captured_monotonic_s": 1811656.660307,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 55,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 711652,
+        "pss_file_kib": 89170,
+        "pss_kib": 800822,
+        "rss_kib": 847652
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:09.664Z",
+      "captured_monotonic_s": 1811657.693203,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 56,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 721824,
+        "pss_file_kib": 89183,
+        "pss_kib": 811007,
+        "rss_kib": 857824
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:10.669Z",
+      "captured_monotonic_s": 1811658.698501,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 57,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 740404,
+        "pss_file_kib": 89182,
+        "pss_kib": 829586,
+        "rss_kib": 876404
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:11.723Z",
+      "captured_monotonic_s": 1811659.751726,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 58,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 759620,
+        "pss_file_kib": 89184,
+        "pss_kib": 848804,
+        "rss_kib": 895620
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:12.814Z",
+      "captured_monotonic_s": 1811660.842723,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 59,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 779792,
+        "pss_file_kib": 89183,
+        "pss_kib": 868975,
+        "rss_kib": 915792
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:13.871Z",
+      "captured_monotonic_s": 1811661.900435,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 60,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 803332,
+        "pss_file_kib": 89180,
+        "pss_kib": 892512,
+        "rss_kib": 939332
+      }
+    },
+    {
+      "breakdown_consumed": true,
+      "breakdown_consumed_at_utc": "2026-12-24T09:03:14.953Z",
+      "captured_at_utc": "2026-12-24T09:03:14.909Z",
+      "captured_monotonic_s": 1811662.93844,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 61,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 817580,
+        "pss_file_kib": 89161,
+        "pss_kib": 906741,
+        "rss_kib": 953580
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:16.005Z",
+      "captured_monotonic_s": 1811664.034133,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 62,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 828684,
+        "pss_file_kib": 89151,
+        "pss_kib": 917835,
+        "rss_kib": 964684
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:17.050Z",
+      "captured_monotonic_s": 1811665.078793,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 63,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 849876,
+        "pss_file_kib": 89174,
+        "pss_kib": 939050,
+        "rss_kib": 985876
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:18.145Z",
+      "captured_monotonic_s": 1811666.174207,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 64,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 707620,
+        "pss_file_kib": 89178,
+        "pss_kib": 796798,
+        "rss_kib": 843620
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:19.050Z",
+      "captured_monotonic_s": 1811667.079617,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 65,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 705628,
+        "pss_file_kib": 89182,
+        "pss_kib": 794810,
+        "rss_kib": 841628
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:20.010Z",
+      "captured_monotonic_s": 1811668.039376,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 66,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 710440,
+        "pss_file_kib": 89182,
+        "pss_kib": 799622,
+        "rss_kib": 846440
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:20.888Z",
+      "captured_monotonic_s": 1811668.916807,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 67,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 709304,
+        "pss_file_kib": 89188,
+        "pss_kib": 798492,
+        "rss_kib": 845304
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:21.823Z",
+      "captured_monotonic_s": 1811669.852285,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 68,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 714536,
+        "pss_file_kib": 89188,
+        "pss_kib": 803724,
+        "rss_kib": 850536
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:22.741Z",
+      "captured_monotonic_s": 1811670.769981,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 69,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 713836,
+        "pss_file_kib": 89188,
+        "pss_kib": 803024,
+        "rss_kib": 849836
+      }
+    },
+    {
+      "breakdown_consumed": false,
+      "captured_at_utc": "2026-12-24T09:03:23.687Z",
+      "captured_monotonic_s": 1811671.716161,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 70,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 719280,
+        "pss_file_kib": 89202,
+        "pss_kib": 808482,
+        "rss_kib": 855280
+      }
+    },
+    {
+      "breakdown_consumed": true,
+      "breakdown_consumed_at_utc": "2026-12-24T09:03:24.618Z",
+      "captured_at_utc": "2026-12-24T09:03:24.582Z",
+      "captured_monotonic_s": 1811672.610842,
+      "child_app_ok": true,
+      "child_loader_ok": true,
+      "entry_count": 2,
+      "generation": 71,
+      "pid": 1245896,
+      "totals": {
+        "processes": 2,
+        "pss_anon_kib": 718840,
+        "pss_file_kib": 89190,
+        "pss_kib": 808030,
+        "rss_kib": 854840
+      }
+    }
+  ]
+}

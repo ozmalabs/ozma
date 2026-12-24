@@ -1,0 +1,30 @@
+{
+  "default_first_order": [
+    "D1",
+    "D2"
+  ],
+  "exit_status": 1,
+  "input_sha256": [
+    "287be78371442c15605676ae44a03f48da33fc129a44164730db676388cf2f9d",
+    "d6e39d7abd0ffa8261a433faaef3049e780f139e4197284cd1960a877d60fe85"
+  ],
+  "inputs": [
+    "results/D1/report.json",
+    "results/D2/report.json"
+  ],
+  "output_sha256": "32cc2938f641f9e4673e6839b6e3212b9620334043f89af9ae45524dfe333ff3",
+  "pins_after": {
+    "files_checked": 28,
+    "mismatched": [],
+    "missing": [],
+    "ok": true
+  },
+  "pins_before": {
+    "files_checked": 28,
+    "mismatched": [],
+    "missing": [],
+    "ok": true
+  },
+  "status": "invalid",
+  "tool_sha256": "72533c892287ade0140417e9a26a750286f6412a7795159481a77cade1b694f5"
+}

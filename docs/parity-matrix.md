@@ -3,7 +3,8 @@
 [J14](../scripts/intent_pilot/js_runner/j14/README.md) — archived J13 evidence
 replayed exactly. Owned fixture placement matched 650 output hashes and 60
 boundary cases; no matching Copilot formatter was identified. Default
-replication is pending.
+replication: D1 matched A1 and D2 matched A2. The strict D1/D2 comparison
+failed at turn index 601; both runs passed individually.
 
 [J13](../scripts/intent_pilot/js_runner/j13/README.md) — all 2,600 visible turns passed.
 One default run omitted assistant marker 534 at turn index 601; the other

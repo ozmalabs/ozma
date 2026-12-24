@@ -1,5 +1,30 @@
 # J14 · Default repeatability and placement eligibility
 
+**Decision: keep RC2 unchanged.** Both new default captures completed 650
+turns and 651 provider calls each. Each report passed individually. The
+[strict D1/D2 comparison](capture/results/audits/D1_D2.json) failed on the
+same request as J13. The [six-pair analysis](repeatability/results.json)
+reproduced two distinct sequences of recorded context metadata:
+
+| Default runs | Messages at turn index 601 | Direct assistant IDs | Request bytes |
+|---|---:|---|---:|
+| A1, D1 | 133 | 535–600 | 3,882,731 |
+| A2, D2 | 135 | 534–600 | 3,937,876 |
+
+A1/D1 and A2/D2 matched across all 651 records. Each of the four other
+default pairs differed only at request index 602 (turn index 601). The
+ordered prompt IDs matched, but assistant marker 534 was absent in A1/D1.
+The records matched again at index 603. Each run had 587 calls with quoted
+markers; these were preserved separately from direct assistant content.
+The two archived fixed runs matched each other. Four default trials cannot
+establish a population rate, and the observed split does not identify a cause.
+
+From `j14/`, run `python3 -B -m unittest discover -s capture -p test_repeats.py`
+and `cargo run --release --offline --locked --manifest-path repeatability/Cargo.toml -- ../j13/capture/results capture/results`.
+The comparator's success means the evidence was valid, not that every pair
+matched. See [capture](capture/README.md) for the original environment and
+[repeatability](repeatability/README.md) for validation and interpretation.
+
 J13 observed two histories under default settings. The first default run
 omitted assistant marker 534 one request earlier than the second. The two
 fixed runs matched the second default. [J13 evidence](../j13/README.md)

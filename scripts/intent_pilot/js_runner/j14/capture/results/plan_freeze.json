@@ -1,0 +1,17 @@
+{
+  "frozen_utc": "2026-12-24T09:02:14.020Z",
+  "no_exclusions": true,
+  "no_rerolls": true,
+  "order": [
+    "D1",
+    "D2"
+  ],
+  "pins_before": {
+    "files_checked": 28,
+    "mismatched": [],
+    "missing": [],
+    "ok": true
+  },
+  "pins_manifest_sha256": "0b23274a2c0f52cf161631370f4fc463b192b2f0c9228b3e29c7306d2c65eaf0",
+  "plan_sha256": "7913538866d86252af22c86add08163c6d42d89576d444e64eddb3dbc508e122"
+}

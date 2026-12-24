@@ -1,0 +1,476 @@
+{
+  "default_independent_runs": 4,
+  "default_pair_count": 6,
+  "default_pairs": [
+    {
+      "differing_requests": [
+        {
+          "index": 602,
+          "input_tokens": [
+            970682,
+            984469
+          ],
+          "message_counts": [
+            133,
+            135
+          ],
+          "observer_ambiguity": [
+            [
+              "markers_outside_direct_roles"
+            ],
+            [
+              "markers_outside_direct_roles"
+            ]
+          ],
+          "ordered_message_ids_equal": false,
+          "projection_equal": false,
+          "prompt": {
+            "left_only": [],
+            "ordered_ids_equal": true,
+            "repeated": [],
+            "right_only": [],
+            "shared_sequence_equal": true
+          },
+          "quoted_prompt_counts": [
+            0,
+            0
+          ],
+          "quoted_reply_counts": [
+            1,
+            1
+          ],
+          "reply": {
+            "left_only": [],
+            "ordered_ids_equal": false,
+            "repeated": [],
+            "right_only": [
+              534
+            ],
+            "shared_sequence_equal": true
+          },
+          "request_bytes": [
+            3882731,
+            3937876
+          ],
+          "role_sequence_equal": false,
+          "turns": [
+            601,
+            601
+          ]
+        }
+      ],
+      "differing_turns": [
+        601
+      ],
+      "exact_records_equal": false,
+      "final_projection_equal": true,
+      "final_record_equal": true,
+      "full_reconvergence": [
+        {
+          "index": 603,
+          "turn": 602
+        }
+      ],
+      "left": "A1",
+      "projection_differing_turns": [
+        601
+      ],
+      "projection_equal": false,
+      "projection_reconvergence": [
+        {
+          "index": 603,
+          "turn": 602
+        }
+      ],
+      "right": "A2"
+    },
+    {
+      "differing_requests": [],
+      "differing_turns": [],
+      "exact_records_equal": true,
+      "final_projection_equal": true,
+      "final_record_equal": true,
+      "full_reconvergence": [],
+      "left": "A1",
+      "projection_differing_turns": [],
+      "projection_equal": true,
+      "projection_reconvergence": [],
+      "right": "D1"
+    },
+    {
+      "differing_requests": [
+        {
+          "index": 602,
+          "input_tokens": [
+            970682,
+            984469
+          ],
+          "message_counts": [
+            133,
+            135
+          ],
+          "observer_ambiguity": [
+            [
+              "markers_outside_direct_roles"
+            ],
+            [
+              "markers_outside_direct_roles"
+            ]
+          ],
+          "ordered_message_ids_equal": false,
+          "projection_equal": false,
+          "prompt": {
+            "left_only": [],
+            "ordered_ids_equal": true,
+            "repeated": [],
+            "right_only": [],
+            "shared_sequence_equal": true
+          },
+          "quoted_prompt_counts": [
+            0,
+            0
+          ],
+          "quoted_reply_counts": [
+            1,
+            1
+          ],
+          "reply": {
+            "left_only": [],
+            "ordered_ids_equal": false,
+            "repeated": [],
+            "right_only": [
+              534
+            ],
+            "shared_sequence_equal": true
+          },
+          "request_bytes": [
+            3882731,
+            3937876
+          ],
+          "role_sequence_equal": false,
+          "turns": [
+            601,
+            601
+          ]
+        }
+      ],
+      "differing_turns": [
+        601
+      ],
+      "exact_records_equal": false,
+      "final_projection_equal": true,
+      "final_record_equal": true,
+      "full_reconvergence": [
+        {
+          "index": 603,
+          "turn": 602
+        }
+      ],
+      "left": "A1",
+      "projection_differing_turns": [
+        601
+      ],
+      "projection_equal": false,
+      "projection_reconvergence": [
+        {
+          "index": 603,
+          "turn": 602
+        }
+      ],
+      "right": "D2"
+    },
+    {
+      "differing_requests": [
+        {
+          "index": 602,
+          "input_tokens": [
+            984469,
+            970682
+          ],
+          "message_counts": [
+            135,
+            133
+          ],
+          "observer_ambiguity": [
+            [
+              "markers_outside_direct_roles"
+            ],
+            [
+              "markers_outside_direct_roles"
+            ]
+          ],
+          "ordered_message_ids_equal": false,
+          "projection_equal": false,
+          "prompt": {
+            "left_only": [],
+            "ordered_ids_equal": true,
+            "repeated": [],
+            "right_only": [],
+            "shared_sequence_equal": true
+          },
+          "quoted_prompt_counts": [
+            0,
+            0
+          ],
+          "quoted_reply_counts": [
+            1,
+            1
+          ],
+          "reply": {
+            "left_only": [
+              534
+            ],
+            "ordered_ids_equal": false,
+            "repeated": [],
+            "right_only": [],
+            "shared_sequence_equal": true
+          },
+          "request_bytes": [
+            3937876,
+            3882731
+          ],
+          "role_sequence_equal": false,
+          "turns": [
+            601,
+            601
+          ]
+        }
+      ],
+      "differing_turns": [
+        601
+      ],
+      "exact_records_equal": false,
+      "final_projection_equal": true,
+      "final_record_equal": true,
+      "full_reconvergence": [
+        {
+          "index": 603,
+          "turn": 602
+        }
+      ],
+      "left": "A2",
+      "projection_differing_turns": [
+        601
+      ],
+      "projection_equal": false,
+      "projection_reconvergence": [
+        {
+          "index": 603,
+          "turn": 602
+        }
+      ],
+      "right": "D1"
+    },
+    {
+      "differing_requests": [],
+      "differing_turns": [],
+      "exact_records_equal": true,
+      "final_projection_equal": true,
+      "final_record_equal": true,
+      "full_reconvergence": [],
+      "left": "A2",
+      "projection_differing_turns": [],
+      "projection_equal": true,
+      "projection_reconvergence": [],
+      "right": "D2"
+    },
+    {
+      "differing_requests": [
+        {
+          "index": 602,
+          "input_tokens": [
+            970682,
+            984469
+          ],
+          "message_counts": [
+            133,
+            135
+          ],
+          "observer_ambiguity": [
+            [
+              "markers_outside_direct_roles"
+            ],
+            [
+              "markers_outside_direct_roles"
+            ]
+          ],
+          "ordered_message_ids_equal": false,
+          "projection_equal": false,
+          "prompt": {
+            "left_only": [],
+            "ordered_ids_equal": true,
+            "repeated": [],
+            "right_only": [],
+            "shared_sequence_equal": true
+          },
+          "quoted_prompt_counts": [
+            0,
+            0
+          ],
+          "quoted_reply_counts": [
+            1,
+            1
+          ],
+          "reply": {
+            "left_only": [],
+            "ordered_ids_equal": false,
+            "repeated": [],
+            "right_only": [
+              534
+            ],
+            "shared_sequence_equal": true
+          },
+          "request_bytes": [
+            3882731,
+            3937876
+          ],
+          "role_sequence_equal": false,
+          "turns": [
+            601,
+            601
+          ]
+        }
+      ],
+      "differing_turns": [
+        601
+      ],
+      "exact_records_equal": false,
+      "final_projection_equal": true,
+      "final_record_equal": true,
+      "full_reconvergence": [
+        {
+          "index": 603,
+          "turn": 602
+        }
+      ],
+      "left": "D1",
+      "projection_differing_turns": [
+        601
+      ],
+      "projection_equal": false,
+      "projection_reconvergence": [
+        {
+          "index": 603,
+          "turn": 602
+        }
+      ],
+      "right": "D2"
+    }
+  ],
+  "descriptive_control_pair": {
+    "differing_requests": [],
+    "differing_turns": [],
+    "exact_records_equal": true,
+    "final_projection_equal": true,
+    "final_record_equal": true,
+    "full_reconvergence": [],
+    "left": "B1",
+    "projection_differing_turns": [],
+    "projection_equal": true,
+    "projection_reconvergence": [],
+    "right": "B2"
+  },
+  "descriptive_control_runs": 2,
+  "new_default_runs": 2,
+  "runs": [
+    {
+      "ambiguity_codes": [
+        "markers_outside_direct_roles"
+      ],
+      "ambiguous_requests": 587,
+      "arm": "A1",
+      "first_ambiguous": {
+        "index": 64,
+        "turn": 63
+      },
+      "last_ambiguous": {
+        "index": 650,
+        "turn": 649
+      },
+      "requests": 651
+    },
+    {
+      "ambiguity_codes": [
+        "markers_outside_direct_roles"
+      ],
+      "ambiguous_requests": 587,
+      "arm": "A2",
+      "first_ambiguous": {
+        "index": 64,
+        "turn": 63
+      },
+      "last_ambiguous": {
+        "index": 650,
+        "turn": 649
+      },
+      "requests": 651
+    },
+    {
+      "ambiguity_codes": [
+        "markers_outside_direct_roles"
+      ],
+      "ambiguous_requests": 587,
+      "arm": "D1",
+      "first_ambiguous": {
+        "index": 64,
+        "turn": 63
+      },
+      "last_ambiguous": {
+        "index": 650,
+        "turn": 649
+      },
+      "requests": 651
+    },
+    {
+      "ambiguity_codes": [
+        "markers_outside_direct_roles"
+      ],
+      "ambiguous_requests": 587,
+      "arm": "D2",
+      "first_ambiguous": {
+        "index": 64,
+        "turn": 63
+      },
+      "last_ambiguous": {
+        "index": 650,
+        "turn": 649
+      },
+      "requests": 651
+    },
+    {
+      "ambiguity_codes": [
+        "markers_outside_direct_roles"
+      ],
+      "ambiguous_requests": 587,
+      "arm": "B1",
+      "first_ambiguous": {
+        "index": 64,
+        "turn": 63
+      },
+      "last_ambiguous": {
+        "index": 650,
+        "turn": 649
+      },
+      "requests": 651
+    },
+    {
+      "ambiguity_codes": [
+        "markers_outside_direct_roles"
+      ],
+      "ambiguous_requests": 587,
+      "arm": "B2",
+      "first_ambiguous": {
+        "index": 64,
+        "turn": 63
+      },
+      "last_ambiguous": {
+        "index": 650,
+        "turn": 649
+      },
+      "requests": 651
+    }
+  ],
+  "schema": 1,
+  "scope": "Observed context metadata only. Pairs share runs. No population, causal, semantic equivalence or performance claims.",
+  "status": "valid"
+}
