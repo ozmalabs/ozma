@@ -216,10 +216,15 @@ flowchart LR
    operations cover concurrent changes and lost replies. A foreign admin-only
    token receives 403 from both implementations; Rust reports insufficient
    scope while Python reports a movie-watch user mismatch.
-   The [route inventory](route-coverage.md) records 34 of 130 manifest
+   Seven workflow routes cover job and tuner state through inert queue admission.
+   Successful resume remains unverified: Python's lease and resume checks require
+   disjoint states. Cancellation leaves indexed state unchanged and submitting
+   `{}` returns 500. Review these [workflow findings](progress-dispatch.md#workflow-jobs-57027af9f)
+   before qualifying execution and scheduler recovery.
+   The [route inventory](route-coverage.md) records 41 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   The remaining 96 comprise 21 native and 75 compatibility operations.
+   The remaining 89 comprise 14 native and 75 compatibility operations.
 
 ## Wave 3 — release rehearsal and decision
 

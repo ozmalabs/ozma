@@ -71,6 +71,13 @@ const MOVIES: &str = "/api/v1/media/movie-watches";
 const CANCEL_MOVIE: &str = "/api/v1/media/movie-watches/{watch_id}/cancel";
 const MOVIE_READ: &str = "media.movie-watches.read";
 const MOVIE_CANCEL: &str = "media.movie-watches.watch_id.cancel.write";
+const WF_LIST: &str = "media.workflows.jobs.read";
+const WF_GET: &str = "media.workflows.jobs.job_id.read";
+const WF_SUBMIT: &str = "media.workflows.jobs.write";
+const WF_CANCEL: &str = "media.workflows.jobs.job_id.cancel.write";
+const WF_RECONSIDER: &str = "media.workflows.jobs.job_id.reconsider.write";
+const WF_RESUME: &str = "media.workflows.jobs.job_id.resume.write";
+const WF_DISPATCH: &str = "media.workflows.jobs.job_id.dispatch.write";
 const JOB_GET: &str = "media.hls-jobs.job_id.read";
 const JOB_CANCEL: &str = "media.hls-jobs.job_id.write";
 const HLS_CLOSE: &str = "media.hls.session_id.write";
@@ -154,6 +161,8 @@ fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
                     | CANDIDATES
                     | WATCH_READ
                     | MOVIE_READ
+                    | WF_LIST
+                    | WF_GET
             )
         {
             Method::Get
@@ -363,6 +372,30 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
         assert_eq!(close["methods"], json!(["DELETE"]));
         assert_eq!(close["scope"], "write");
         routes.push(close.clone());
+        for (id, suffix) in [
+            (WF_LIST, ""),
+            (WF_GET, "/{job_id}"),
+            (WF_SUBMIT, ""),
+            (WF_CANCEL, "/{job_id}/cancel"),
+            (WF_RECONSIDER, "/{job_id}/reconsider"),
+            (WF_RESUME, "/{job_id}/resume"),
+            (WF_DISPATCH, "/{job_id}/dispatch"),
+        ] {
+            let route = media["manifest"]["routes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap();
+            let read = matches!(id, WF_LIST | WF_GET);
+            assert_eq!(
+                route["path"],
+                format!("/api/v1/media/workflows/jobs{suffix}")
+            );
+            assert_eq!(route["methods"], json!([if read { "GET" } else { "POST" }]));
+            assert_eq!(route["scope"], if read { "read" } else { "write" });
+            routes.push(route.clone());
+        }
         for (id, methods, scope) in [
             (WATCH_READ, json!(["GET"]), "read"),
             (WATCH_WRITE, json!(["POST", "DELETE"]), "write"),

@@ -22,7 +22,7 @@ pub(super) fn signer(tx: &Transaction) -> Result<Signer> {
     Signer::new_from_slice(&key).map_err(|_| InvalidQuery)
 }
 
-pub(super) fn compact(mut value: Value) -> String {
+pub(in super::super::super::super) fn compact(mut value: Value) -> String {
     value.sort_all_objects();
     let mut body = String::new();
     for unit in value.to_string().encode_utf16() {

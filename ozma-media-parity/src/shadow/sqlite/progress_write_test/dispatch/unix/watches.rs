@@ -17,7 +17,7 @@ fn detail(status: u16, message: &str) -> HttpResponse {
     HttpResponse::json(status, &json!({"detail":message}))
 }
 
-fn fence(worker: &Writer, cx: &Cx) -> Result<()> {
+pub(super) fn fence(worker: &Writer, cx: &Cx) -> Result<()> {
     worker
         .progress
         .get()
@@ -109,19 +109,32 @@ fn mutate(
             .and_then(|mut f| f.write_all(b"W"))
             .map_err(|_| InvalidQuery)?;
     }
-    let mut db = Connection::open_with_flags(
-        INDEX,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
-    db.busy_timeout(Duration::from_secs(1))?;
-    db.pragma_update(None, "trusted_schema", false)?;
-    db.pragma_update(None, "foreign_keys", true)?;
+    let mut db = writable_index()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     fence(worker, cx)?;
     let response = apply(&tx)?;
     if !matches!(response.status, 200 | 201) {
         return Ok(response);
     }
+    commit(worker, cx, tx)?;
+    if worker.root.join("lose-response").exists() {
+        std::process::exit(LOST);
+    }
+    Ok(response)
+}
+
+pub(super) fn writable_index() -> Result<Connection> {
+    let db = Connection::open_with_flags(
+        INDEX,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.busy_timeout(Duration::from_secs(1))?;
+    db.pragma_update(None, "trusted_schema", false)?;
+    db.pragma_update(None, "foreign_keys", true)?;
+    Ok(db)
+}
+
+pub(super) fn commit(worker: &Writer, cx: &Cx, tx: Transaction) -> Result<()> {
     if let Ok(dir) = fs::read_to_string(worker.root.join("interrupt")) {
         if !STORES.iter().any(|s| s.2 == dir) {
             return Err(InvalidQuery);
@@ -136,11 +149,7 @@ fn mutate(
         .map_err(|_| InvalidQuery)?;
     }
     fence(worker, cx)?;
-    tx.commit()?;
-    if worker.root.join("lose-response").exists() {
-        std::process::exit(LOST);
-    }
-    Ok(response)
+    tx.commit()
 }
 
 fn entry(row: &Row<'_>) -> Result<Value> {

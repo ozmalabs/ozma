@@ -9,6 +9,7 @@ mod schedule;
 mod stores;
 pub(super) mod tickets;
 mod watches;
+mod workflows;
 use super::*;
 use ozma_capability::{
     client::CapabilityRuntime,
@@ -244,6 +245,12 @@ impl Capability for Writer {
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
+        if matches!(
+            request.route.as_str(),
+            WF_LIST | WF_GET | WF_SUBMIT | WF_CANCEL | WF_RECONSIDER | WF_RESUME | WF_DISPATCH
+        ) {
+            return Ok(workflows::handle(self, request, &cx).await);
+        }
         if matches!(
             request.route.as_str(),
             WATCH_READ | WATCH_WRITE | MOVIE_READ | MOVIE_CANCEL

@@ -8,6 +8,7 @@ use super::*;
 use crate::shadow::{query_values, sqlite::authorization, ShadowViewerBinding};
 use rusqlite::{Row, Transaction};
 mod cursor;
+pub(in super::super::super) use cursor::compact;
 mod edit;
 pub(in super::super::super) use edit::put;
 mod imported;

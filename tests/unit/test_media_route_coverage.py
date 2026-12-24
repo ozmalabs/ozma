@@ -5,6 +5,15 @@ import unittest
 
 from scripts import media_route_coverage as coverage
 
+JOBS = 'workflows/jobs'
+WORKFLOWS = [
+    ('GET', JOBS, 'media.workflows.jobs.read'),
+    ('POST', JOBS, 'media.workflows.jobs.write'),
+    ('GET', JOBS + '/{job_id}', 'media.workflows.jobs.job_id.read'),
+    *(('POST', JOBS + '/{job_id}/' + action, f'media.workflows.jobs.job_id.{action}.write')
+      for action in ('cancel', 'dispatch', 'reconsider', 'resume')),
+]
+
 WATCHES = [
     ('GET', 'watchlist', 'media.watchlist.read'),
     ('POST', 'watchlist', 'media.watchlist.write'),
@@ -34,9 +43,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(self.counts["manifest_operations"], 130)
         self.assertEqual(self.counts["python_operations"], 137)
         self.assertEqual(self.counts["media"], dict(
-            registered_routes=40, registered_operations=42, manifest_registered=34,
-            manifest_missing=96, python_registered_outside_manifest=7,
-            python_missing=96, fixture_only=1,
+            registered_routes=47, registered_operations=49, manifest_registered=41,
+            manifest_missing=89, python_registered_outside_manifest=7,
+            python_missing=89, fixture_only=1,
         ))
         for row in self.rows.values():
             if row["manifest"]:
@@ -48,13 +57,20 @@ class RouteCoverageTest(unittest.TestCase):
         offer = coverage.PREFIX + "offers/{offer_id}/content"
         self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
                          [("POST", offer + "-ticket")])
-        self.assertEqual(self.counts["probe"], dict(registered_routes=39, registered_operations=41,
-                         manifest_registered=33, manifest_missing=97, python_missing=97,
+        self.assertEqual(self.counts["probe"], dict(registered_routes=46, registered_operations=48,
+                         manifest_registered=40, manifest_missing=90, python_missing=90,
                          python_registered_outside_manifest=7, fixture_only=1))
         for verb in ("GET", "HEAD"):
             self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
         for prefix in ("", "/emby"):
             self.assertTrue(self.rows["GET", prefix + "/Videos/{item_id}/stream"]["media"])
+
+    def test_workflow_operations(self):
+        for method, path, route in WORKFLOWS:
+            row = self.rows[method, coverage.PREFIX + path]
+            self.assertTrue(row['python'])
+            for key in ('manifest', 'media', 'probe'):
+                self.assertEqual(row[key], route)
 
     def test_watch_operations(self):
         for method, path, route in WATCHES:
@@ -100,7 +116,7 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(report["counts"]["media"]["manifest_registered"], 21)
         self.assertEqual(report["counts"]["probe"]["manifest_registered"], 20)
         baseline = {(r["method"], r["path"]): r for r in report["operations"]}
-        for method, path, _ in WATCHES:
+        for method, path, _ in WATCHES + WORKFLOWS:
             row = baseline[method, coverage.PREFIX + path]
             self.assertIsNone(row['media'])
             self.assertIsNone(row['probe'])

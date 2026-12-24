@@ -140,6 +140,75 @@ update. SQLite triggers and the dispatch log verify one native write, no
 automatic replay and only the provider changes injected by the parent.
 This test uses no Jellyfin service or provider writeback.
 
+## Workflow jobs (`57027af9f`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib workflow_jobs_match_python_over_tcp
+```
+
+Both signed four-store processes clone seven native registrations below
+`/api/v1/media/workflows/jobs`. GET lists jobs or reads `/{job_id}`. POST
+submits a definition or addresses `cancel`, `reconsider`, `resume` or
+`dispatch` under a job. The test sends each request over loopback TCP.
+Python's TestClient calls the real handlers on a private SQLite backup.
+Both sides use the same fixed UTC clock and synthetic worker generation IDs.
+Python's task factory holds queued workflows without starting the execution
+coroutine. The worker appends the job ID to a private queue trace after
+commit. No adapter, tuner, provider, scheduler or delivery service runs.
+
+The comparison checks status and body, every column of `media_workflow_jobs`,
+`media_tuner_reservations` and `media_workflow_worker_leases`, and the ordered
+queue trace. Cases cover two named JWT owners, read/write permissions, admin
+listing, anonymous, revoked and wrong-scope tokens, spoofed query scope,
+foreign job IDs, list limits, state filters, definition validation, Unicode
+trigger keys and conflicting definitions with the same idempotency key.
+
+Concurrent TCP requests are compared with two serialized Python calls in
+either response order. Duplicate submission persists one job; two dispatches
+queue it once. Two running-job cancellations advance the revision twice.
+Of two reconsiderations using one revision, only one can update the conflict.
+Overlaps on the same tuner count across owners. Cancelling the scheduled job
+lets the other owner reconsider and dispatch. The test exercises missing,
+conflicting, future, current and elapsed reservations. At the end boundary,
+dispatch commits `missed` even though the response is 409.
+
+For submit, cancel, reconsider, dispatch and a rejected resume that releases
+its temporary lease, each of the four storage epochs
+is invalidated at entry and immediately before commit. A deferred foreign-key
+violation also forces rollback. The fixture requires 503, unchanged rows and
+no queue append. A separate worker exit after commit and before reply yields
+504. The test compares persistent rows before and after replacement, reads
+the job, and counts mutation attempts separately from queue admissions to
+detect retries. Live worker leases block replacement dispatch; an explicit
+request after simulated expiry acquires the lease with a new revision.
+
+### Python behavior and limits
+
+* Resume first requires a lease, available only for indexed `planned` and
+  `running` jobs. The resume function requires `failed` or `partial`. On
+  consistent rows those latter states return 409; planned and running jobs
+  without a competing lease return 404 and retain no new lease. The test also
+  covers missing runtime (503), missing job, foreign owner and local or remote
+  worker conflicts. A successful resume and its lost reply remain unverified.
+  Python can briefly acquire a lease before checking ownership. The fixture
+  avoids claiming foreign jobs and compares final lease rows. Transient
+  cross-owner contention and foreign expired leases are unverified.
+* Python cancellation updates the payload, timestamp and revision while
+  leaving the indexed state unchanged. A cancelled payload can still appear
+  under `state=planned`. The fixture preserves this behavior. Submitting `{}`
+  also reproduces Python's plain-text 500: the handler references `CatalogError`
+  before its local import. Production code is unchanged.
+* Only the synthetic five-step provider and one-off tuner definitions,
+  empty checkpoints and whole-second UTC windows are covered. Arbitrary graphs,
+  real execution, completion, lease renewal and scheduler recovery are unverified.
+  The fixture combines job creation and reservation in one transaction;
+  Python commits these separately. Fault injection checks worker rollback,
+  not Python crash parity between those commits. The gap between lease commit
+  and queue append is also untested. No automatic replay was observed at the
+  tested post-commit reply boundary.
+
 ## Watchlist and movie watches (`94d6ee0ba`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
