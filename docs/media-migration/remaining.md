@@ -136,7 +136,9 @@ flowchart LR
    lease; transient failures preserve it. The replacement worker reconciles
    lost progress responses through authenticated progress and Continue Watching
    reads on the shared index. Grant revocation hides the item while retaining
-   native progress. Remaining work includes provider progress and the other
+   native progress. Native and Jellyfin progress now share a read transaction;
+   22 Python comparisons cover competing positions, stale and malformed rows,
+   and replacement. Remaining work includes provider writeback and the other
    manifest operations and qualification outside the two synthetic catalogs.
 
 ## Wave 3 — release rehearsal and decision

@@ -66,12 +66,97 @@ impl SyntheticIndex {
         auth: &ShadowCallAuth,
         query: &str,
     ) -> ShadowProjectedResponse {
+        #[cfg(all(test, target_os = "linux"))]
+        if self.leased_progress {
+            return self.worker_progress_read(snapshot, auth, query);
+        }
         project_progress_with(snapshot, auth, query, |scope, work, edition| {
-            self.read_progress(|tx| tx.query_row(
-                "SELECT position_ms,duration_ms,watched,updated_at FROM main.media_playback_progress
-                 WHERE principal_scope COLLATE BINARY=?1 AND work_id COLLATE BINARY=?2 AND edition_id COLLATE BINARY=?3",
-                [scope, work, edition], Self::decode_progress).optional()).map_err(|_| ())
+            self.read_progress(|tx| Self::native(tx, scope, work, edition))
+                .map_err(|_| ())
         })
+    }
+
+    fn native(
+        tx: &rusqlite::Transaction<'_>,
+        scope: &str,
+        work: &str,
+        edition: &str,
+    ) -> rusqlite::Result<Option<NativeProgress>> {
+        tx.query_row(
+            "SELECT position_ms,duration_ms,watched,updated_at FROM main.media_playback_progress
+             WHERE principal_scope COLLATE BINARY=?1 AND work_id COLLATE BINARY=?2 AND edition_id COLLATE BINARY=?3",
+            [scope, work, edition], Self::decode_progress,
+        ).optional()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    fn provider_item(
+        tx: &rusqlite::Transaction<'_>,
+        scope: &str,
+        id: &str,
+    ) -> rusqlite::Result<Option<super::ShadowCatalogItem>> {
+        let sql = format!(
+            "SELECT {},observed_at FROM main.provider_media_items
+            WHERE provider COLLATE BINARY='jellyfin' AND principal_scope COLLATE BINARY=?1
+            AND provider_item_id COLLATE BINARY=?2 AND freshness COLLATE BINARY='fresh'",
+            authorization::CATALOG_COLUMNS
+        );
+        tx.query_row(&sql, [scope, id], |row| {
+            let mut item = authorization::catalog(row, scope)?;
+            let raw = authorization::json(row, 7)?;
+            if !raw.is_object() {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            let user = &raw["UserData"];
+            item.observed_at = Some(row.get(10)?);
+            item.provider_user_data =
+                user["Played"]
+                    .as_bool()
+                    .map(|played| super::ShadowProviderUserData {
+                        played,
+                        position_ticks: user["PlaybackPositionTicks"].as_i64(),
+                    });
+            item.provider_runtime_ticks = raw["RunTimeTicks"].as_i64();
+            Ok(item)
+        })
+        .optional()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    fn worker_progress_read(
+        &self,
+        snapshot: &ShadowSnapshot,
+        auth: &ShadowCallAuth,
+        query: &str,
+    ) -> ShadowProjectedResponse {
+        use super::{provider_playback_progress, query_values};
+        let provider = query_values(query, "provider_item_id")
+            .pop()
+            .unwrap_or_default();
+        let id = provider.trim();
+        // The projection invokes this lookup only after viewer and query validation.
+        // Resolve both positions in one snapshot. Never forward raw provider JSON.
+        let mut provider_progress = serde_json::Value::Null;
+        let mut response = project_progress_with(snapshot, auth, query, |scope, work, edition| {
+            self.read_progress(|tx| {
+                let native = Self::native(tx, scope, work, edition)?;
+                if !id.is_empty() {
+                    if let Some(item) = Self::provider_item(tx, scope, id)? {
+                        let mut live = snapshot.clone();
+                        live.catalog_items = vec![item];
+                        super::validate_snapshot(&live)
+                            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+                        provider_progress = provider_playback_progress(&live, scope, work, id);
+                    }
+                }
+                Ok(native)
+            })
+            .map_err(|_| ())
+        });
+        if response.status == 200 {
+            response.body["provider_progress"] = provider_progress;
+        }
+        response
     }
 
     pub fn project_continue_watching(

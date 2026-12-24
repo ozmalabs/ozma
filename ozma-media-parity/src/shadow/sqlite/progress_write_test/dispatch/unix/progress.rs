@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Read the same leased index as the progress writer, through the shadow adapter.
+mod provider;
 use super::*;
 use crate::shadow::{ShadowCallAuth, ShadowSnapshot, ShadowViewerBinding};
 

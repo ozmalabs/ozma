@@ -101,7 +101,8 @@ substituted database even with live sidecars, and succeed again when the
 original file is restored. Both routes return 503 after unload.
 
 `GET /api/v1/media/progress?work_id=…&edition_id=…` returns the saved native
-row without a Cache-Control header. This fixture has no provider progress.
+row without a Cache-Control header. Omitting `provider_item_id` leaves
+`provider_progress` null.
 Continue Watching returns `Cache-Control: no-store` and checks live grants
 and catalog revisions in its read transaction. Revoking the grant removes
 the item from the list while leaving the viewer’s saved row readable.
@@ -113,6 +114,31 @@ watched flag, normalized position and timestamp. The watched item is absent
 from Continue Watching. The test checks the POST log and commit triggers
 again at that point to rule out automatic mutation replay. It repeats the
 reads after the replacement-grant write and admin reset.
+
+### Jellyfin provider progress alongside native progress
+
+Run `cargo test --locked --offline --lib jellyfin_provider_progress`. The
+`provider` mode of `scripts/progress_write_fixture.py` captures the Python
+controller's responses using synthetic Jellyfin movie rows. The parent
+replays the same native POST and committed provider changes against the
+leased index and compares each TCP GET status and JSON body with Python.
+
+The worker reads both positions in one read-only transaction. Native progress
+uses the bound scope, work and requested edition. Provider progress uses the
+same scope, the requested Jellyfin item and its projected work identity. A
+different edition of that work can supply provider progress. The adapter
+passes the played flag, position and runtime ticks, revision and observation
+time to the shadow projection. Raw `UserData` stays inside the worker.
+
+The corpus starts with provider-only progress and then saves a different
+native position. It checks another viewer's overlapping and exclusive items,
+a forged scope, a mismatched work, stale and refreshed rows, tick conversion,
+duration clamping, played state and invalid field types. A malformed selected
+provider record returns 503 while native-only and unrelated reads still work.
+The replacement worker reads the last committed observation before the next
+update. SQLite triggers and the dispatch log verify one native write, no
+automatic replay and only the provider changes injected by the parent.
+This test uses no Jellyfin service or provider writeback.
 
 ## Compatibility and HLS storage checks
 

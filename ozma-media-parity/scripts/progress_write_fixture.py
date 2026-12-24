@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-"""Fixed POST corpus and pristine SQLite image. No caller paths or requests."""
+"""Fixed progress corpora and pristine SQLite image. No caller paths or requests."""
 import base64
 import json
 import sqlite3
@@ -12,6 +12,76 @@ from pathlib import Path
 from unittest.mock import patch
 
 import shadow_controller_capture as fixture
+
+
+def seed_provider(index, now):
+    def item(key, played, ticks, runtime, viewer=fixture.SCOPE):
+        return fixture._item(key, key, '1001', scope=viewer, observed_at=now.isoformat(),
+                             user_data={'Played': played, 'PlaybackPositionTicks': ticks,
+                                        'Private': 'fixture-private-user-data'}, runtime_ticks=runtime)
+
+    index.sync('jellyfin', fixture.SCOPE, [item('fx-a', False, 3_219_999, 10_000_000),
+                                          item('cut', True, 1, 40_000_000),
+                                          item('invalid', False, True, 20_000_000)],
+               cursor='provider', completed=True)
+    other = fixture.OTHER_SCOPE
+    index.sync('jellyfin', other, [item('fx-a', True, 1, 80_000_000, other),
+                                   item('foreign', False, 3_000_000, 20_000_000, other)],
+               cursor='foreign', completed=True)
+
+
+def provider_reads(harness, offer, now, cases, post):
+    """Capture the actual GET route before and after a native POST and provider changes."""
+    reads = []
+
+    def read(provider='fx-a', *, viewer=fixture.USER_ID, expected=200, change=None, **overrides):
+        params = dict(work_id=offer.work_id, edition_id=offer.edition_id, provider_item_id=provider)
+        params.update(overrides)
+        response = harness.client.get('/api/v1/media/progress', params=params,
+                                      headers=harness.auth(user_id=viewer)['headers'])
+        assert response.status_code == expected
+        reads.append(dict(viewer=viewer, query=response.request.url.query.decode('ascii'),
+                          status=expected, body=response.json(), change=change))
+        return response.json()
+
+    initial = read()
+    assert initial['progress'] is None and initial['provider_progress']['position_ms'] == 321
+    post('competing progress', dict(offer_id=offer.offer_id, position_ms=899, duration_ms=1000), 200)
+    both = read()
+    assert both['progress']['position_ms'] == 899 and both['provider_progress'] == initial['provider_progress']
+    read(viewer=fixture.OTHER_USER_ID, expected=403)
+    read(principal_scope=fixture.OTHER_SCOPE)
+    read('foreign')
+    read('cut')
+    read('invalid')
+    read('fx-b')
+    read(work_id='movie:tmdb:1002', edition_id='jellyfin:fx-b')
+    read('')
+    read(edition_id='other-cut')
+
+    def update(freshness, raw, revision, expected=200):
+        observed = (now + timedelta(seconds=len(reads))).isoformat()
+        change = [freshness, json.dumps(raw), revision, observed]
+        with closing(harness.index._connect()) as db, db:
+            assert db.execute("UPDATE provider_media_items SET freshness=?, raw_reference=?, "
+                              "source_revision=?, observed_at=? WHERE provider='jellyfin' "
+                              "AND principal_scope=? AND provider_item_id='fx-a'", (*change, fixture.SCOPE)).rowcount == 1
+        return read(change=change, expected=expected)
+
+    raw = {'UserData': {'Played': False, 'PlaybackPositionTicks': 99_999_999}, 'RunTimeTicks': 20_000_000}
+    assert update('stale', raw, 'r2')['provider_progress'] is None
+    assert update('fresh', raw, 'r2')['provider_progress']['position_ms'] == 2000
+    restart = len(reads)
+    read()
+    read(viewer=fixture.OTHER_USER_ID, expected=403)
+    assert update('fresh', {'UserData': {'Played': True}}, 'r3')['provider_progress']['watched']
+    update('fresh', {'UserData': {'Played': 1}}, 'r4')
+    update('fresh', [], 'r4', expected=503)
+    read('')
+    read('cut')
+    read(viewer=fixture.OTHER_USER_ID, expected=403)
+    update('fresh', {'UserData': {'Played': False, 'PlaybackPositionTicks': 4_560_000}}, 'r5')
+    return dict(cases=cases, reads=reads, restart=restart)
 
 
 def capture(root):
@@ -38,6 +108,8 @@ def capture(root):
             for grant in grants:
                 index.put_offer_grant(fixture._grant(local, now=now, grant_id=grant))
     a = offers['a']
+    if sys.argv[1:] == ['provider']:
+        seed_provider(index, now)
     index.save_playback_progress(fixture.OTHER_SCOPE, a.work_id, a.edition_id, 12, 1234, at=now)
     index.save_playback_progress(scope, a.work_id, 'other-cut', 13, 1234, at=now)
     for key in 'abc':
@@ -88,6 +160,10 @@ def capture(root):
                           now=instant.isoformat(), status=response.status_code,
                           body=response.json(), rows=rows))
 
+    if sys.argv[1:] == ['provider']:
+        return dict(seed=base64.b64encode(image.read_bytes()).decode('ascii'),
+                    **provider_reads(harness, a, now, cases, post))
+
     direct = dict(offer_id=a.offer_id, position_ms=899, duration_ms=1000)
     session = dict(session_id='a' * 32, position_ms=900, duration_ms=1000)
     post('anonymous', '{', 401, None)
@@ -122,7 +198,7 @@ def capture(root):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 1:
-        raise SystemExit('no arguments accepted')
+    if sys.argv[1:] not in ([], ['provider']):
+        raise SystemExit('unknown progress corpus')
     with tempfile.TemporaryDirectory(prefix='ozma-progress-') as directory:
         print(json.dumps(capture(Path(directory).resolve())))
