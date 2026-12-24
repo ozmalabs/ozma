@@ -144,8 +144,10 @@ flowchart LR
    survive worker replacement and return 409 after a catalog revision change.
    [Provider sync](provider-sync.md) matches 17 inbound scenarios using
    loopback peers. Preserve the controller's `provider-read-only` behavior:
-   native progress stays local. Remaining work includes persistent inbound
-   synchronization, other manifest operations and qualification outside the
+   native progress stays local. The disposable SQLite writer publishes the
+   catalog and cursor atomically. Python verifies both viewers after each
+   call. Remaining work includes worker-driven periodic synchronization,
+   other manifest operations and qualification outside the
    two synthetic catalogs.
 
 ## Wave 3 — release rehearsal and decision

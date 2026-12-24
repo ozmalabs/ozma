@@ -6,6 +6,8 @@
 mod peer;
 #[path = "provider_sync/reader.rs"]
 mod reader;
+#[path = "provider_sync/store.rs"]
+mod store;
 
 use serde_json::{json, Value};
 use std::{process::Stdio, time::Duration};
@@ -57,10 +59,9 @@ fn contained(bytes: &[u8]) -> bool {
     .all(|s| !bytes.windows(s.len()).any(|w| w == s.as_bytes()))
 }
 
-async fn python(port: u16) -> Vec<Value> {
-    let spec = json!({"port":port, "alice":Viewer::Alice.token(), "bob":Viewer::Bob.token(),
-        "steps":peer::STEPS.iter().map(|s|(s.viewer.name(),s.full)).collect::<Vec<_>>()});
-    let mut child = Command::new("python3")
+fn fixture() -> Command {
+    let mut command = Command::new("python3");
+    command
         .args([
             "-IB",
             concat!(
@@ -73,9 +74,14 @@ async fn python(port: u16) -> Vec<Value> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
+        .kill_on_drop(true);
+    command
+}
+
+async fn python(port: u16) -> Vec<Value> {
+    let spec = json!({"port":port, "alice":Viewer::Alice.token(), "bob":Viewer::Bob.token(),
+        "steps":peer::STEPS.iter().map(|s|(s.viewer.name(),s.full)).collect::<Vec<_>>()});
+    let mut child = fixture().spawn().unwrap();
     child
         .stdin
         .take()
@@ -109,13 +115,16 @@ async fn provider_progress_sync_matches_python_without_writeback() {
         assert_eq!(expected[1]["bob"]["items"][0][4]["watched"], true);
         assert_eq!(expected[1]["alice"]["native"]["position_ms"], 899);
         let peer = peer::Peer::start().await;
-        let mut sync = reader::Sync::default();
+        let mut sync = store::Store::new().await;
         for (i, step) in peer::STEPS.iter().enumerate() {
-            let actual = sync.run(peer.addr, step.viewer, step.full).await;
+            let result = sync.run(peer.addr, step.viewer, step.full).await;
+            let mut actual = sync.readback().await;
+            actual["result"] = result;
             assert!(contained(actual.to_string().as_bytes()));
             assert_eq!(actual, expected[i], "sync step {i}");
         }
         peer.finish().await;
+        sync.close().await;
     })
     .await
     .unwrap();

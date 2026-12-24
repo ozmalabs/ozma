@@ -1,6 +1,6 @@
 # Jellyfin progress: read-only provider sync
 
-The Python controller at `844a05629` has no outbound progress writeback
+The Python controller at `82987150b` has no outbound progress writeback
 operation. `controller/api.py` saves authenticated progress through
 `MediaIndex.save_playback_progress` in the native index. The progress GET
 returns native and provider positions separately. `controller/jellyfin_compat.py`
@@ -22,10 +22,41 @@ CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
 an ephemeral port for each client. `scripts/provider_sync_fixture.py` runs
 the real `JellyfinCatalogAdapter.sync` and `sync_incremental` against it with
 a temporary `MediaIndex`. The Rust test client runs the same sequence against
-a fresh peer. It buffers each bounded scan in memory and uses the existing
-shadow progress projection. The test compares both viewers after every call:
-sync result, cursor, timestamps, revision, error state, retained user data,
+a fresh peer and writes a second Python-created `MediaIndex`. After each of
+the 17 calls Rust closes its connection. Python reopens the database and
+compares both viewers with the reference run: sync result, cursor, timestamps,
+scope and sync revisions, error state, catalog metadata, retained user data,
 freshness, source revision, projected provider progress and native progress.
+Rust independently reopens the rows and checks its shadow progress projection
+against Python. The next request derives its overlap or full-scan decision
+from the persisted sync state.
+
+## Disposable SQLite boundary
+
+The parent creates a private directory and starts the Python readback helper
+there. The helper accepts no path, creates `sync.sqlite`, seeds Alice's native
+position and adds a random run marker. Triggers reject native progress inserts,
+updates and deletes. Rust opens the existing file without creation or symlink
+following, checks the pinned device and inode, private directory, ownership,
+file links and SQLite sidecars, and verifies the marker on open and inside
+each write transaction. The parent removes the directory on drop.
+
+The single writer stages each full or incremental page in `media_scan_items`
+under a scoped `media_scan_generations` row. No transaction spans a network
+wait. A complete count is required before an immediate transaction publishes
+the observations, marks missing rows stale for full scans, updates the cursor
+and revisions, and removes the generation with its staged rows. On provider
+failure a separate outcome transaction discards staging, marks fresh rows
+unknown and records the failure while preserving the prior watermark.
+
+`staged_rows_and_failed_commit_never_replace_the_live_snapshot` rejects an
+incomplete generation, then forces a deferred foreign-key failure at commit.
+An independent connection sees the previous rows, freshness and cursor both
+before publication and after rollback. The test explicitly discards the
+unpublished generation and compares Python readback with the original state.
+It also checks that a mismatched run marker prevents reopening.
+
+## Loopback transport
 
 The peer accepts only the scripted bodyless `GET /Users/Me` and `GET /Items`
 requests. It checks one viewer-specific MediaBrowser Authorization header,
@@ -49,7 +80,7 @@ fails the request trace.
   A mismatched viewer, redirect with an invalid page, inconsistent total or
   timeout produces `unavailable`. Previously fresh rows in that scope become
   unknown. A failed second page leaves the original tick values intact and
-  no staged Python scan rows. The next explicit incremental call performs a
+  no staged scan rows in either database. The next explicit incremental call performs a
   full scan after failure.
 - The timeout case withholds a valid second page for two seconds against a
   500 ms deadline. The ordered request trace rejects extra calls, retries,
