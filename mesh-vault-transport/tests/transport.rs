@@ -121,8 +121,19 @@ fn trial(case: Case) {
             assert_eq!(result[0], u8::from(case == Case::Allowed));
         }
         _ => {
-            assert!(outcome.is_err());
-            assert!(decision.is_err());
+            let err = if case == Case::WrongPeer {
+                assert!(outcome.is_err());
+                decision.unwrap_err()
+            } else {
+                assert!(decision.is_err());
+                outcome.unwrap_err()
+            };
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            assert!(matches!(
+                err.get_ref()
+                    .and_then(|cause| cause.downcast_ref::<rustls::Error>()),
+                Some(rustls::Error::InvalidCertificate(_))
+            ));
         }
     }
 }

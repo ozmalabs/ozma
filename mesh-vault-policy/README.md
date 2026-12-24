@@ -59,6 +59,11 @@ for both custody scenarios and restarts between individual deliveries.
   missing or uncertain witness block progress. Preserve both directories and
   evidence for independent recovery review. Do not promote a temporary file,
   re-provision, or choose the highest sequence. There is no automated repair.
+- A queued old-epoch commit blocks both delivery and further appends. Preserve
+  the writer and replica for explicit reconciliation. The controller never
+  relabels a stale commit under a new grant. Revocation checks epoch capacity
+  before modifying enrollment; an exhausted counter returns an error without
+  revoking the device. The caller must suspend service on that failure.
 - This models node restart with a surviving controller. The witness is an
   in-memory full copy outside both directories. Losing the harness loses that
   evidence; a fresh witness cannot restart existing nodes. There is no durable

@@ -172,6 +172,15 @@ impl Nodes {
         witness: &mut Witness,
     ) -> Result<Outcome> {
         let (mut journal, replica) = self.open(policy, context, witness)?;
+        // Do not extend a journal past an undeliverable policy boundary.
+        // An operator must reconcile pending metadata under new authority.
+        if journal
+            .commits
+            .get(replica.sequence() as usize)
+            .is_some_and(|next| next.epoch != policy.epoch())
+        {
+            return Err(Error::StaleEpoch);
+        }
         let mut latest = Replica(journal.latest);
         let outcome = latest.apply(policy, context, commit)?;
         if outcome == Outcome::Applied {

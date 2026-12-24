@@ -118,6 +118,11 @@ fn queued_changes_require_live_approval_and_current_epoch() {
     ));
     s.policy.revoke(77).unwrap();
     assert_eq!(
+        n.append(&s.policy, s.context, s.commit(2, Put(10)), &mut w),
+        Err(StaleEpoch)
+    );
+    assert_eq!(n.restart(&s.policy, s.context, &w).unwrap().0, 1);
+    assert_eq!(
         n.replicate_next(&s.policy, s.context, &mut w),
         Err(StaleEpoch)
     );

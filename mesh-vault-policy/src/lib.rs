@@ -142,10 +142,11 @@ impl Policy {
     }
 
     pub fn revoke(&mut self, device: Id) -> Result<()> {
+        let next = self.epoch().checked_add(1).ok_or(Error::Exhausted)?;
         self.removed.insert(device);
         self.enrolled.remove(&device);
         self.replicas.remove(&device);
-        self.registration.epoch = self.epoch().checked_add(1).ok_or(Error::Exhausted)?;
+        self.registration.epoch = next;
         Ok(())
     }
 
@@ -248,6 +249,18 @@ impl Policy {
         self.current(context, epoch)?;
         self.supports(Operation::Replicate)
     }
+}
+
+#[test]
+fn exhausted_epoch_leaves_policy_unchanged() {
+    let mut s = fixture::Scenario::personal();
+    s.policy.approve_replica(2).unwrap();
+    s.policy.registration.epoch = u64::MAX;
+    assert_eq!(s.policy.revoke(2), Err(Error::Exhausted));
+    assert!(s.policy.enrolled.contains(&2));
+    assert!(s.policy.replicas.contains(&2));
+    assert!(!s.policy.removed.contains(&2));
+    assert_eq!(s.policy.epoch(), u64::MAX);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
