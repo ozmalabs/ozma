@@ -96,7 +96,14 @@ impl Capability for Writer {
             .unwrap()
             .write_all(b"post\n")
             .unwrap();
-        let response = write(&db, request, &now).await;
+        let response = write(&db, request, &now, || {
+            // Fault injection after the progress row and audit trigger ran.
+            if self.root.join("interrupt").exists() {
+                fs::write(self.root.join("index/.ozma-lease-epoch"), "99").unwrap();
+            }
+            self.verified(&cx).is_ok()
+        })
+        .await;
         if response.status == 200 && self.root.join("lose-response").exists() {
             // SQLite committed, but the runtime has never seen the reply.
             std::process::exit(LOST);
@@ -167,7 +174,11 @@ async fn unix_progress_handoff() {
         CREATE TRIGGER inserted AFTER INSERT ON media_playback_progress BEGIN INSERT INTO writes VALUES(new.updated_at); END;
         CREATE TRIGGER updated AFTER UPDATE ON media_playback_progress BEGIN INSERT INTO writes VALUES(new.updated_at); END;").unwrap();
     let check = |expected: &[&str]| {
-        assert_eq!(fs::read(&log).unwrap(), b"post\n".repeat(expected.len()));
+        let aborted = usize::from(root.join("aborted").exists());
+        assert_eq!(
+            fs::read(&log).unwrap(),
+            b"post\n".repeat(expected.len() + aborted)
+        );
         let times: String = db
             .open()
             .query_row(
@@ -245,6 +256,16 @@ async fn unix_progress_handoff() {
             fs::write(&epoch, "1").unwrap();
             check(&[]);
             assert_eq!(progress_rows(&db.open()), before);
+            fs::write(root.join("interrupt"), []).unwrap();
+            assert_eq!(
+                send(&router, Some(&token), &insert.raw).await,
+                (503, json!({"detail":"storage unavailable"}))
+            );
+            assert_eq!(fs::read(&epoch).unwrap(), b"99");
+            fs::rename(root.join("interrupt"), root.join("aborted")).unwrap();
+            check(&[]);
+            assert_eq!(progress_rows(&db.open()), before);
+            fs::write(&epoch, "1").unwrap();
             assert_eq!(
                 send(&router, Some(&token), &insert.raw).await,
                 (200, insert.body.clone())

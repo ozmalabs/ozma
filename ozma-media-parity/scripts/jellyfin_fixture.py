@@ -5,44 +5,83 @@ import logging
 import os
 from pathlib import Path
 import sys
+from dataclasses import replace
 
 
-def capture():
+def capture(pipe):
     root = Path.cwd()
     assert not any(root.iterdir())
     repo = Path(__file__).resolve().parents[2]
     sys.path[:0] = [str(repo), str(repo / 'controller'),
                     str(repo / 'ozma-controller/tests/fixtures')]
     from fastapi.testclient import TestClient
-    from media_credential_edge import get, setup
+    from media_credential_edge import setup
+    from delivery_offers import OfferGrant
+    from media_index import ProviderMediaItem
 
     app, item, session, cases = setup(root)
     runtime = app.state.jellyfin_compat_runtime
-    _, _, scope, viewer = app.state.media_catalog_runtime
+    index, _, scope, viewer = app.state.media_catalog_runtime
+    # Use the shared reader's lowercase provider ID and explicit video facts.
+    index.sync('jellyfin', scope, [ProviderMediaItem(
+        'jellyfin', 'movie', scope, 'Sample', 'movie', 'rev', {}, provider_ids={'tmdb': '123'},
+    )], completed=True, cursor='direct')
+    offer = index.get_delivery_offer(scope, 'offer')
+    evidence = replace(offer.verified_readiness_evidence, width=offer.width,
+                       height=offer.height, video_codec=offer.video_codec)
+    assert index.put_delivery_offer(replace(offer, verified_readiness_evidence=evidence))
     users = [user.id for user in runtime.user_manager.list_users()]
-    rows = []
-    with TestClient(app) as client:
+    def batch(corpus):
+        rows = []
         for prefix in ('', '/emby'):
             path = f'{prefix}/Videos/{item}/stream'
-            for label, ticket, emby, auth, expected in cases:
+            for label, ticket, emby, auth, expected, *extra in corpus:
                 query = 'PlaySessionId=' + session + ('&api_key=' + ticket if ticket else '')
                 headers = []
-                if expected != 200:
+                if extra:
+                    headers.extend(extra)
+                elif expected != 200:
                     headers.append(('range', 'bytes=32-' if expected == 416 else 'bytes=5-10'))
                 if auth:
                     headers.append(('authorization', f'MediaBrowser Client="Edge", Token="{auth}"'))
                 if emby:
                     headers.append(('x-emby-token', emby))
-                status = get(client, path, query, headers)['status']
+                response = client.get(path + '?' + query, headers=headers)
+                status = response.status_code
                 assert status == expected, label
                 binding = runtime.authorize_stream_ticket(ticket, item) if ticket else None
                 rows.append(dict(label=label, path=path, ticket=ticket, headers=headers,
-                                 status=status, via_ticket=binding is not None))
-    return dict(users=users, scope=scope, viewer=viewer, rows=rows)
+                                 status=status, via_ticket=binding is not None,
+                                 response_headers=dict(response.headers), body=list(response.content)))
+        print(json.dumps(dict(users=users, scope=scope, viewer=viewer, rows=rows)),
+              file=pipe, flush=True)
+        assert sys.stdin.readline() == 'next\n'
+
+    with TestClient(app) as client:
+        batch(cases)
+        named = {case[0]: case for case in cases}
+        ticket = named['ticket-alone'][1]
+        login = named['fallback-emby'][2]
+        assert index.revoke_offer_grant(scope, 'grant')
+        pinned = ('old-ticket', ticket, login, None, 403)
+        batch([pinned, ('no-grant', None, login, None, 404)])
+        index.put_offer_grant(OfferGrant(grant_id='replacement', offer_id='offer',
+                                         principal_scope=scope, permissions=frozenset({'playback.read'})))
+        fresh = runtime.issue_stream_ticket(login, viewer, item, 'offer', 'replacement')
+        etag = '"' + evidence.content_sha256 + '"'
+        batch([pinned, ('new-login-grant', None, login, None, 206),
+               ('new-ticket', fresh, None, None, 206),
+               ('suffix', fresh, None, None, 206, ('range', 'bytes=-4')),
+               ('open', fresh, None, None, 206, ('range', 'bytes=12-')),
+               ('clamp', fresh, None, None, 206, ('range', 'bytes=8-40'), ('if-range', etag)),
+               ('changed', fresh, None, None, 200, ('range', 'bytes=8-'), ('if-range', '"old"')),
+               ('multiple', fresh, None, None, 416, ('range', 'bytes=0-1,3-4'))])
+        (root / 'source/sample.mp4').write_bytes(b'x' * 16)
+        batch([('changed-source', fresh, None, None, 404)])
 
 
 if __name__ == '__main__':
     logging.disable(logging.CRITICAL)
     with os.fdopen(os.dup(1), 'w') as pipe:
         os.dup2(2, 1)
-        json.dump(capture(), pipe)
+        capture(pipe)

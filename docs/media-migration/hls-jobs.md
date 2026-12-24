@@ -18,8 +18,9 @@ job state; cancellation cannot retract a completed rename.
 Limits per queue:
 
 - 1–4 workers, at most 128 pending plus running jobs, and at most 128 retained
-  entries including ready jobs. Failed jobs can be retried. The queue holds
-  weak references; dropping the last completed job releases its package.
+  entries including ready jobs. Failed jobs can be retried. The queue retains
+  ready packages even after clients drop their job handles. The last owner of
+  the disposable fixture releases the source, database and remaining packages.
 - 30 seconds for source generation, 60 seconds each for encoding and decode
   verification. Cancellation or timeout kills and reaps the active child.
 - Up to 16 MiB per package. The worker samples staging usage every 50 ms and
@@ -37,10 +38,38 @@ paired frames per playlist and 48 per segment, each with at least 30 dB PSNR
 against the reference. The [delivery checks](hls-delivery.md) separately exercise
 the Python HTTP handler with a temporary MediaIndex.
 
-The queue uses process-local synthetic grants. It has no production controller
-registration, durable reservation, restart recovery, GPU path, track selection,
-or multi-variant ladder. Published paths are local fixture data; revocation
-cannot recall a path already handed out.
+## Reservation and restart boundaries
+
+Admission inserts a row in a private `reservations.sqlite` before starting a
+worker. The row pins the synthetic grant ID, offer revision, source SHA-256
+and byte budget. Its integer ID determines the staging and published directory
+names. The database contains no paths. Ordinary failure and cancellation remove
+the output and release the reservation.
+
+After decode verification the worker hashes and syncs the four files and their
+directories. It updates the reservation with the package digest inside a SQLite
+transaction, renames the directory, syncs the parent and commits before reporting
+`Ready`. A crash between rename and commit leaves an uncommitted directory;
+recovery discards it even if its playlist looks valid.
+
+`queue.interrupt().await` consumes the queue, invalidates its handles and stops
+workers while deliberately retaining pending reservations and staging files.
+The returned single-use `Restart` owns the original synthetic source and limits.
+`restart.reopen(&current_grants).await` opens a fresh database connection and
+rebuilds the queue from disk. Supply the complete set of current grants. Omitted,
+revoked and superseded grants lose their packages. `grant.advance_revision()`
+models an offer change while offline. Recovery rechecks source identity, private
+file modes, layout, budget and the digest of the previously decoded package.
+`queue.published(&grant)` retrieves a surviving result without starting an
+encoder. Recovery never accepts a caller-selected directory.
+
+Tests interrupt a queued job and real FFmpeg verification, check preservation
+of a committed segment by inode, simulate rename before commit, and invalidate
+a segment without changing its length. They also revoke and supersede grants
+while offline. This exercises a queue restart within the disposable fixture;
+the fixture owner and synthetic grant authority stay in process. There is no
+production controller registration, process-crash discovery, GPU path, track
+selection or multi-variant ladder. Revocation cannot recall an exported path.
 
 From `ozma-media-parity`, with the controller environment, FFmpeg, ffprobe and
 cached Cargo dependencies:

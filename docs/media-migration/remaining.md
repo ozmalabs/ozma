@@ -86,14 +86,18 @@ flowchart LR
    fixtures for effects and never retry an ambiguous mutation automatically.
    The [authenticated progress harness](progress-dispatch.md) matched 35
    Python cases in process and exercised durable leases across a Unix socket.
-   Losing a response after commit returned 504 with no automatic replay.
+   Epoch drift before commit rolled back the row and audit trigger. Losing a
+   response after commit returned 504 with no automatic replay.
    [Recovery](progress-recovery.md) covers grant races and four SIGKILL cases.
    [Playback writes](playback-writes.md) cover 56 steps, including acquisition,
    and eight-process contention. [HLS preparation](hls-jobs.md) and
-   [delivery](hls-delivery.md) exercise a synthetic CPU package. Separate
-   checks cover [receiver commands](receiver-execution.md) on loopback and
-   [Jellyfin stream identity](jellyfin-reads.md). These components still need
-   a common authenticated worker with durable job recovery, full offer
+   [delivery](hls-delivery.md) exercise synthetic CPU packages, including four
+   filesystem changes during reads. [Receiver commands](receiver-execution.md)
+   now require a live playback lease on loopback. [Jellyfin delivery](jellyfin-reads.md)
+   matches 60 credential, grant and file response cases. SQLite reservations
+   survive HLS queue recreation and the recovered package passes delivery and
+   revocation checks. These components still need a common authenticated
+   worker with process-crash discovery, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

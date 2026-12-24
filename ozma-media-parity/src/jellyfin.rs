@@ -1,8 +1,16 @@
 //! Read-only direct-stream authorization for the disposable ControllerEdge fixture.
 
+use crate::shadow::{sqlite::handoff_binding_active, ShadowViewerBinding};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::Read,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 pub struct Catalog<'a> {
     pub viewer: &'a str,
@@ -107,7 +115,8 @@ pub fn authorize(
         return Ok(Decision::Forbidden);
     }
     let mapped: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM compat_item_ids WHERE compat_id=? AND user_id=? AND principal_scope=?)",
+        "SELECT EXISTS(SELECT 1 FROM compat_item_ids WHERE compat_id=? AND user_id=? AND principal_scope=?
+         AND provider='jellyfin' AND provider_item_id='movie')",
         params![item, user, catalog.scope], |r| r.get(0),
     )?;
     Ok(if mapped {
@@ -115,4 +124,233 @@ pub fn authorize(
     } else {
         Decision::Unavailable
     })
+}
+
+#[derive(Debug)]
+pub struct Response {
+    pub status: u16,
+    pub headers: BTreeMap<String, String>,
+    pub body: Vec<u8>,
+}
+
+impl Response {
+    fn new(status: u16, body: Vec<u8>, mime: &str) -> Self {
+        let mut headers = BTreeMap::from([
+            ("content-length".into(), body.len().to_string()),
+            ("content-type".into(), mime.into()),
+        ]);
+        if status != 401 {
+            headers.insert("vary".into(), "Origin".into());
+        }
+        Self {
+            status,
+            headers,
+            body,
+        }
+    }
+    fn error(status: u16, message: &str) -> Self {
+        let key = if status == 401 { "error" } else { "detail" };
+        Self::new(
+            status,
+            serde_json::json!({(key):message}).to_string().into_bytes(),
+            "application/json",
+        )
+    }
+}
+
+fn byte_range(value: &str, size: usize) -> Option<std::ops::Range<usize>> {
+    let (unit, spec) = value.trim().split_once('=')?;
+    let (start, end) = spec.split_once('-')?;
+    let number = |s: &str| {
+        (s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit())).then_some(())?;
+        Some(s.parse::<u128>().ok()?.min(size as u128) as usize)
+    };
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return None;
+    }
+    if start.is_empty() {
+        let n = number(end)?;
+        return (n > 0).then_some(size - n..size);
+    }
+    let start = number(start)?;
+    let end = if end.is_empty() {
+        size
+    } else {
+        (number(end)? + 1).min(size)
+    };
+    (start < end).then_some(start..end)
+}
+
+/// Only the launcher supplies the private fixture directory. No request or
+/// database field is interpreted as a filesystem name.
+pub struct DirectStream {
+    root: PathBuf,
+    identity: (u64, u64),
+}
+
+impl DirectStream {
+    pub fn open(root: &Path) -> std::io::Result<Self> {
+        let root = root.canonicalize()?;
+        let meta = root.metadata()?;
+        if !meta.is_dir() || meta.mode() & 0o077 != 0 {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        let mut stream = Self {
+            root,
+            identity: (0, 0),
+        };
+        stream.identity = stream
+            .source_identity()
+            .ok_or(std::io::ErrorKind::InvalidData)?;
+        Ok(stream)
+    }
+
+    fn source_identity(&self) -> Option<(u64, u64)> {
+        let dir = self.root.join("source").symlink_metadata().ok()?;
+        let file = self
+            .root
+            .join("source/sample.mp4")
+            .symlink_metadata()
+            .ok()?;
+        (dir.is_dir()
+            && dir.mode() & 0o077 == 0
+            && file.is_file()
+            && file.nlink() == 1
+            && file.len() == 16)
+            .then_some((file.dev(), file.ino()))
+    }
+
+    fn verified(&self, content: &str, destination: &str) -> Option<Vec<u8>> {
+        let path = self.root.join("source/sample.mp4");
+        if self.source_identity()? != self.identity
+            || format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes())) != destination
+        {
+            return None;
+        }
+        let file = fs::File::open(path).ok()?;
+        let meta = file.metadata().ok()?;
+        if (meta.dev(), meta.ino()) != self.identity {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(17).read_to_end(&mut bytes).ok()?;
+        (bytes.len() == 16
+            && format!("{:x}", Sha256::digest(&bytes)) == content
+            && self.source_identity()? == self.identity)
+            .then_some(bytes)
+    }
+
+    pub fn get(
+        &self,
+        catalog: &Catalog<'_>,
+        path: &str,
+        ticket: Option<&str>,
+        headers: &[(String, String)],
+    ) -> rusqlite::Result<Response> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?
+            .as_secs() as i64;
+        let decision = authorize(
+            &self.root.join("compat.sqlite"),
+            catalog,
+            path,
+            ticket,
+            headers,
+            now,
+        )?;
+        let pinned = match &decision {
+            Decision::Unauthorized => return Ok(Response::error(401, "Authentication required")),
+            Decision::Forbidden => {
+                return Ok(Response::error(
+                    403,
+                    "Media catalog is not bound to this user",
+                ))
+            }
+            Decision::Unavailable => return Ok(Response::error(404, "Item not found")),
+            Decision::Ticket { offer, grant } => Some((offer, grant)),
+            Decision::Login => None,
+        };
+        let viewer = ShadowViewerBinding {
+            principal_user_id: catalog.viewer.into(),
+            principal_scope: catalog.scope.into(),
+        };
+        let mut db = Connection::open_with_flags(
+            self.root.join("catalog.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        let tx = db.transaction()?;
+        // Single synthetic movie. Resolve grant candidates from the current index;
+        // the shared reader validates catalog revision, evidence, and permissions.
+        let mut stmt = tx.prepare(
+            "SELECT o.offer_id,g.grant_id,json_extract(o.payload,'$.source_revision'),
+            json_extract(o.payload,'$.verified_readiness_evidence.content_sha256'),
+            json_extract(o.payload,'$.verified_readiness_evidence.destination_path_sha256')
+            FROM media_delivery_offers o JOIN media_offer_grants g USING(principal_scope,offer_id)
+            WHERE o.principal_scope=? AND json_extract(o.payload,'$.provider')='jellyfin'
+            AND json_extract(o.payload,'$.provider_item_id')='movie' ORDER BY g.grant_id",
+        )?;
+        let mut rows = stmt.query([catalog.scope])?;
+        while let Some(row) = rows.next()? {
+            let offer: String = row.get(0)?;
+            let grant: String = row.get(1)?;
+            if pinned.is_some_and(|(o, g)| *o != offer || *g != grant)
+                || !handoff_binding_active(&tx, &viewer, &offer, &row.get::<_, String>(2)?, &grant)?
+            {
+                continue;
+            }
+            let content: String = row.get(3)?;
+            let Some(bytes) = self.verified(&content, &row.get::<_, String>(4)?) else {
+                return Ok(Response::error(404, "Verified media source is unavailable"));
+            };
+            return Ok(deliver(bytes, format!("\"{content}\""), headers));
+        }
+        Ok(if pinned.is_some() {
+            Response::error(403, "Playback offer grant is no longer active")
+        } else {
+            Response::error(404, "No ready direct-play offer is available")
+        })
+    }
+}
+
+fn deliver(bytes: Vec<u8>, etag: String, headers: &[(String, String)]) -> Response {
+    let header = |key: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v.as_str())
+    };
+    let size = bytes.len();
+    let mut response = if let Some(value) =
+        header("range").filter(|s| !s.is_empty() && header("if-range").is_none_or(|v| v == etag))
+    {
+        if let Some(range) = byte_range(value, size) {
+            let mut r = Response::new(206, bytes[range.clone()].to_vec(), "video/mp4");
+            r.headers.insert(
+                "content-range".into(),
+                format!("bytes {}-{}/{size}", range.start, range.end - 1),
+            );
+            r
+        } else {
+            let mut r = Response::error(416, "Requested byte range is not satisfiable");
+            r.headers
+                .insert("content-range".into(), format!("bytes */{size}"));
+            r
+        }
+    } else {
+        Response::new(200, bytes, "video/mp4")
+    };
+    response
+        .headers
+        .insert("accept-ranges".into(), "bytes".into());
+    if response.status != 416 {
+        response.headers.insert("etag".into(), etag);
+        response
+            .headers
+            .insert("cache-control".into(), "private, no-store".into());
+        response
+            .headers
+            .insert("x-content-type-options".into(), "nosniff".into());
+    }
+    response
 }

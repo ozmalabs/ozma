@@ -5,8 +5,10 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -67,12 +69,34 @@ fn authorized(db: &Connection, now: &str) -> bool {
     ).unwrap()
 }
 
+// Walk one component at a time beneath the private fixture, refusing links
+// even if a directory was replaced between validation and open.
+fn open_asset(root: &Path, asset: &str) -> Result<File, &'static str> {
+    let mut file = File::open(root).map_err(|_| ASSET)?;
+    let mut parts = asset.split('/').peekable();
+    while let Some(part) = parts.next() {
+        let name = CString::new(part).map_err(|_| ASSET)?;
+        let mut flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+        if parts.peek().is_some() {
+            flags |= libc::O_DIRECTORY;
+        }
+        // SAFETY: both file and the NUL-terminated component outlive openat.
+        let fd = unsafe { libc::openat(file.as_raw_fd(), name.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(ASSET);
+        }
+        // SAFETY: successful openat returned a new descriptor owned here.
+        file = unsafe { File::from_raw_fd(fd) };
+    }
+    Ok(file)
+}
+
 fn deliver(
     db: &Connection,
     root: &Path,
     now: &str,
     asset: &str,
-    mut on_block: impl FnMut(usize),
+    on_block: impl FnMut(usize),
 ) -> Result<Vec<u8>, &'static str> {
     if !allowed(asset) {
         return Err(ASSET);
@@ -91,7 +115,20 @@ fn deliver(
     if Path::new(&stored) != package || package.canonicalize().map_err(|_| MISSING)? != package {
         return Err(MISSING);
     }
-    if !authorized(db, now) {
+    read_package(root, &package, asset, || authorized(db, now), on_block)
+}
+
+fn read_package(
+    root: &Path,
+    package: &Path,
+    asset: &str,
+    current: impl Fn() -> bool,
+    mut on_block: impl FnMut(usize),
+) -> Result<Vec<u8>, &'static str> {
+    if !allowed(asset) {
+        return Err(ASSET);
+    }
+    if !current() {
         return Err(GRANT);
     }
     let target = package.join(asset);
@@ -105,20 +142,92 @@ fn deliver(
     if asset.ends_with(".m3u8") && info.len() > 1 << 20 {
         return Err("HLS playlist exceeds its size limit");
     }
-    let mut file = File::open(target).map_err(|_| ASSET)?;
-    let mut body = vec![0; info.len() as usize];
-    for block in body.chunks_mut(64 * 1024) {
-        if asset.ends_with(".ts") && !authorized(db, now) {
-            return Err(GRANT);
-        }
+    let relative = target
+        .strip_prefix(root)
+        .map_err(|_| ASSET)?
+        .to_str()
+        .ok_or(ASSET)?;
+    if relative.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return Err(ASSET);
+    }
+    let mut file = open_asset(root, relative)?;
+    let stamp = |m: &fs::Metadata| {
+        (
+            m.dev(),
+            m.ino(),
+            m.len(),
+            m.mode(),
+            m.nlink(),
+            m.ctime(),
+            m.ctime_nsec(),
+        )
+    };
+    let validate = |file: &File| {
+        let current = open_asset(root, relative)?.metadata().map_err(|_| ASSET)?;
         let opened = file.metadata().map_err(|_| ASSET)?;
-        if (opened.dev(), opened.ino(), opened.len()) != (info.dev(), info.ino(), info.len()) {
+        if info.nlink() != 1 || stamp(&current) != stamp(&info) || stamp(&opened) != stamp(&info) {
             return Err(ASSET);
         }
+        Ok(())
+    };
+    let mut body = vec![0; info.len() as usize];
+    for block in body.chunks_mut(64 * 1024) {
+        if asset.ends_with(".ts") && !current() {
+            return Err(GRANT);
+        }
+        validate(&file)?;
         file.read_exact(block).map_err(|_| ASSET)?;
+        validate(&file)?;
         on_block(block.len());
     }
+    validate(&file)?;
+    if !current() {
+        return Err(GRANT);
+    }
     Ok(body)
+}
+
+#[tokio::test]
+async fn recovered_rust_package_obeys_delivery_revocation() {
+    use ozma_media_parity::hls_jobs::{Grant, Queue};
+    let queue = Queue::synthetic(1, 1, 16 << 20).await.unwrap();
+    let grant = Grant::issue();
+    queue.submit(&grant).unwrap().wait().await.unwrap();
+    let queue = queue
+        .interrupt()
+        .await
+        .reopen(std::slice::from_ref(&grant))
+        .await
+        .unwrap();
+    let job = queue.published(&grant).unwrap();
+    let package = job.wait().await.unwrap();
+    let current = || queue.published(&grant).is_ok();
+    for asset in [
+        "master.m3u8",
+        "720p/index.m3u8",
+        "720p/segment_00000.ts",
+        "720p/segment_00001.ts",
+    ] {
+        let bytes = read_package(queue.directory(), package, asset, current, |_| {}).unwrap();
+        assert_eq!(bytes, fs::read(package.join(asset)).unwrap());
+    }
+    let mut read = 0;
+    let result = read_package(
+        queue.directory(),
+        package,
+        "720p/segment_00000.ts",
+        current,
+        |n| {
+            read += n;
+            grant.revoke();
+        },
+    );
+    assert_eq!(read, 65536);
+    assert_eq!(result.unwrap_err(), GRANT);
+    assert_eq!(
+        read_package(queue.directory(), package, "master.m3u8", current, |_| {}).unwrap_err(),
+        GRANT
+    );
 }
 
 fn compare(db: &Connection, phase: &Phase, case: &Value) {
@@ -221,6 +330,45 @@ fn synthetic_hls_matches_controller_delivery() {
         .unwrap();
         if name == "interrupt" {
             let asset = phase.cases[0]["asset"].as_str().unwrap();
+            let file = root.join("hls").join(SESSION).join(asset);
+            let dir = file.parent().unwrap();
+            let backup = root.join("held");
+            for mutation in ["replace", "symlink", "mode", "link"] {
+                let mut blocks = 0;
+                let result = deliver(&db, &root, &phase.now, asset, |_| {
+                    blocks += 1;
+                    assert_eq!(blocks, 1);
+                    match mutation {
+                        "replace" => {
+                            fs::rename(&file, &backup).unwrap();
+                            fs::copy(&backup, &file).unwrap();
+                        }
+                        "symlink" => {
+                            fs::rename(dir, &backup).unwrap();
+                            std::os::unix::fs::symlink(&backup, dir).unwrap();
+                        }
+                        "mode" => {
+                            use std::os::unix::fs::PermissionsExt;
+                            fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+                        }
+                        _ => fs::hard_link(&file, &backup).unwrap(),
+                    }
+                });
+                assert_eq!(blocks, 1);
+                assert_eq!(result.unwrap_err(), ASSET);
+                match mutation {
+                    "replace" => fs::rename(&backup, &file).unwrap(),
+                    "symlink" => {
+                        fs::remove_file(dir).unwrap();
+                        fs::rename(&backup, dir).unwrap();
+                    }
+                    "mode" => {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+                    }
+                    _ => fs::remove_file(&backup).unwrap(),
+                }
+            }
             let mut read = 0;
             let result = deliver(&db, &phase.root, &phase.now, asset, |len| {
                 assert_eq!(read, 0, "read beyond revocation");

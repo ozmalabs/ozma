@@ -9,13 +9,27 @@ The content port appears only in the file URL; the fake never fetches media.
 
 ## Trust and request scope
 
-Construct one `Receiver` per server-owned lease. Supply a fresh, authorized
-`Binding` to each `execute` call. Equality covers principal and user, device,
-canonical target, destination, encoder, offer and revision, grant, session and
-generation. A mismatch fails before any I/O. The caller must check the active
-grant and lease and change the revision when any offer field changes. The
-harness does not query the index, allocate or release leases, mint or validate
-tickets, record progress, power on a TV or prepare Kodi's GUI.
+`Receiver::acquire` takes a server-owned `Binding` and a `Registry` containing
+the SQLite connection, `playback_writer::Writer` and synthetic clock. The Linux
+integration tests run `scripts/playback_write_fixture.py` and use its temporary
+`rust.sqlite` backup (application ID `0x4f5a5057`). The Python process retains
+the temporary directory until the test closes stdin. The writer allocates the
+scoped `receiver:<device_id>` owner. The receiver keeps the lease token private
+and returns a `Handle` containing the binding, session ID and generation.
+
+Supply a freshly authorized handle to `execute`. Before the first RPC, the
+receiver compares the handle and checks the marked database for the active,
+unexpired, non-invalidated session, boot epoch, generation, principal scope,
+user, owner, encoder, destination, offer ID and serialized offer binding,
+grant ID, last sequence and token digest. It checks again after the initial
+player reads before sending a control and after confirmation before recording.
+No transaction spans network I/O. SQLite and Kodi cannot commit atomically;
+a lease change during an effect can leave the result unknown.
+
+The writer supports ASCII offer IDs and stores only the offer ID in its
+serialized binding. The caller still checks the live media index grant,
+canonical target and full offer revision. The registry has no grant catalog.
+This harness does not mint or validate tickets, power on a TV or prepare Kodi's GUI.
 
 Each RPC is an authenticated HTTP POST to `/jsonrpc`, JSON-RPC 2.0, integer
 ID 1. Basic authentication belongs to Kodi. `Player.Open` alone carries the
@@ -46,9 +60,20 @@ prevents dispatch; readback ignores Kodi options, query and fragment.
 Only reads are polled. A correlated RPC rejection or HTTP 401 returns
 `Rejected`. Lost replies, timeouts and invalid envelopes after dispatch use
 the same readback as an acknowledgment. If the observation deadline expires,
-`OutcomeUnknown` preserves uncertainty. No effect is automatically retried;
-the same executor also refuses a second open after an uncertain open. A
-confirmed stop retires the executor. The per-RPC timeout covers connect,
+`OutcomeUnknown` preserves uncertainty. Once dispatch begins, a pending flag
+blocks replay even after cancellation, a failed post-effect check or a failed
+event write. An unresolved command blocks all further commands on this receiver.
+The lease remains subject to normal expiry. There is no lease reattachment or
+cross-generation command journal.
+
+Only confirmed observations advance the writer sequence. Open records
+`playing` or `paused` from speed; pause and resume record their observed state.
+`seeked` updates the observed millisecond position and preserves the previous
+state. `ended` retains the last recorded position and deactivates the lease.
+The tests inspect committed rows from a second connection, including after
+lease replacement, lost replies and an injected SQLite write failure.
+
+The per-RPC timeout covers connect,
 write and response. The fixture client accepts bounded (64 KiB), connection-
 close HTTP responses with `Content-Length`; it does not implement chunking or
 TLS. This harness uses one observation loop and requires a single video for

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Test-only dispatch of the progress POST corpus.
 mod unix;
-use super::{capture_fixture, post, progress_rows, seeded, Fixture, Scratch, ShadowAuthDescriptor};
+use super::{capture_fixture, progress_rows, seeded, Fixture, Scratch, ShadowAuthDescriptor};
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
@@ -58,11 +58,16 @@ impl Capability for Progress {
             .unwrap()
             .take()
             .expect("unexpected dispatch");
-        Ok(write(&self.db, request, &now).await)
+        Ok(write(&self.db, request, &now, || true).await)
     }
 }
 
-async fn write(scratch: &Scratch, request: HttpRequest, now: &str) -> HttpResponse {
+async fn write(
+    scratch: &Scratch,
+    request: HttpRequest,
+    now: &str,
+    current: impl FnOnce() -> bool,
+) -> HttpResponse {
     assert_eq!(request.route, ROUTE);
     assert_eq!(request.path, PATH);
     assert_eq!(request.method, Method::Post);
@@ -81,11 +86,12 @@ async fn write(scratch: &Scratch, request: HttpRequest, now: &str) -> HttpRespon
     let bytes = request.body.bytes().await.unwrap();
     let mut db = scratch.open();
     db.pragma_update(None, "foreign_keys", true).unwrap();
-    let result = post(
+    let result = super::guarded_post(
         &mut db,
         Some(&auth),
         std::str::from_utf8(&bytes).unwrap(),
         now,
+        current,
     );
     HttpResponse::json(result.status, &result.body)
 }

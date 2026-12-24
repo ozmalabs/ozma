@@ -6,12 +6,15 @@ use std::fs::{self, DirBuilder, Permissions};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::process::Command;
 use tokio::sync::{watch, Semaphore};
 use tokio::time::{interval, sleep};
+
+mod reservations;
+pub use reservations::Restart;
 
 const MAX_BYTES: u64 = 16 << 20;
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -21,6 +24,7 @@ pub enum Failure {
     InvalidLimits,
     Full,
     Cancelled,
+    Interrupted,
     Denied,
     Timeout,
     TooLarge,
@@ -39,15 +43,41 @@ type Result<T> = std::result::Result<T, Failure>;
 
 /// Each issuance is a distinct viewer/offer binding. Clones share revocation.
 #[derive(Clone)]
-pub struct Grant(Arc<Mutex<bool>>);
+pub struct Grant {
+    id: u64,
+    revision: u64,
+    current: Arc<Mutex<Option<u64>>>,
+}
 
 impl Grant {
     pub fn issue() -> Self {
-        Self(Arc::new(Mutex::new(true)))
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            revision: 1,
+            current: Arc::new(Mutex::new(Some(1))),
+        }
+    }
+
+    fn active(&self) -> bool {
+        *self.current.lock().unwrap() == Some(self.revision)
+    }
+
+    /// Simulate a new offer revision. The previous binding becomes stale.
+    pub fn advance_revision(&self) -> Result<Self> {
+        let mut current = self.current.lock().unwrap();
+        if *current != Some(self.revision) {
+            return Err(Failure::Denied);
+        }
+        let revision = self.revision + 1;
+        *current = Some(revision);
+        Ok(Self {
+            revision,
+            ..self.clone()
+        })
     }
 
     pub fn revoke(&self) {
-        *self.0.lock().unwrap() = false;
+        *self.current.lock().unwrap() = None;
     }
 }
 
@@ -57,6 +87,7 @@ pub enum State {
     Encoding,
     Verifying,
     Cancelling,
+    Interrupting,
     Failed(Failure),
     Ready,
 }
@@ -116,7 +147,9 @@ fn ffmpeg(dir: &Path) -> Command {
 pub struct Queue {
     source: Arc<Source>,
     workers: Arc<Semaphore>,
-    jobs: Mutex<HashMap<usize, Weak<Inner>>>,
+    jobs: Mutex<HashMap<(u64, u64), Arc<Inner>>>,
+    online: Arc<AtomicBool>,
+    parallelism: usize,
     capacity: usize,
     max_bytes: u64,
 }
@@ -166,8 +199,11 @@ impl Queue {
         let digest = tokio::task::spawn_blocking(move || digest(&source))
             .await
             .map_err(|_| Failure::Io)??;
+        reservations::initialize(&root.0)?;
         Ok(Self {
             source: Arc::new(Source { root, digest }),
+            online: Arc::new(AtomicBool::new(true)),
+            parallelism: workers,
             workers: Arc::new(Semaphore::new(workers)),
             jobs: Mutex::default(),
             capacity,
@@ -179,45 +215,48 @@ impl Queue {
         &self.source.root.0
     }
 
-    /// Call from a Tokio runtime. Retaining a handle keeps a ready package reusable.
+    /// Call from a Tokio runtime. The queue retains published packages for recovery.
     pub fn submit(&self, grant: &Grant) -> Result<Job> {
         let mut jobs = self.jobs.lock().unwrap();
-        if !*grant.0.lock().unwrap() {
+        if !grant.active() {
             return Err(Failure::Denied);
         }
-        // The job holds the allocation alive, so a new grant cannot alias a live key.
-        let key = Arc::as_ptr(&grant.0) as usize;
-        jobs.retain(|_, weak| {
-            weak.upgrade()
-                .is_some_and(|job| !matches!(*job.state.borrow(), State::Failed(_)))
-        });
-        if let Some(inner) = jobs.get(&key).and_then(Weak::upgrade) {
-            return Ok(Job(inner));
+        let key = (grant.id, grant.revision);
+        jobs.retain(|_, job| !matches!(*job.state.borrow(), State::Failed(_)));
+        if let Some(inner) = jobs.get(&key) {
+            return Ok(Job(inner.clone()));
         }
         let active = jobs
             .values()
-            .filter_map(Weak::upgrade)
             .filter(|job| *job.state.borrow() != State::Ready)
             .count();
         if active >= self.capacity || jobs.len() >= 128 {
             return Err(Failure::Full);
         }
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let inner = Arc::new(Inner {
-            package: Tree(self.directory().join(format!("{id:032x}"))),
-            source: self.source.clone(),
-            grant: grant.clone(),
-            state: watch::channel(State::Pending).0,
-            max_bytes: self.max_bytes,
-        });
-        jobs.insert(key, Arc::downgrade(&inner));
+        let id = self.reserve(grant)?;
+        let inner = self.inner(grant, id, State::Pending);
+        jobs.insert(key, inner.clone());
         tokio::spawn(inner.clone().run(self.workers.clone()));
         Ok(Job(inner))
+    }
+
+    fn inner(&self, grant: &Grant, id: i64, state: State) -> Arc<Inner> {
+        Arc::new(Inner {
+            id,
+            online: self.online.clone(),
+            package: self.directory().join(format!("{id:032x}")),
+            source: self.source.clone(),
+            grant: grant.clone(),
+            state: watch::channel(state).0,
+            max_bytes: self.max_bytes,
+        })
     }
 }
 
 struct Inner {
-    package: Tree,
+    id: i64,
+    online: Arc<AtomicBool>,
+    package: PathBuf,
     source: Arc<Source>,
     grant: Grant,
     state: watch::Sender<State>,
@@ -255,7 +294,8 @@ impl Job {
             .unwrap();
         match state {
             State::Failed(error) => Err(error),
-            State::Ready if *self.0.grant.0.lock().unwrap() => Ok(&self.0.package.0),
+            State::Ready if !self.0.online.load(Ordering::Acquire) => Err(Failure::Interrupted),
+            State::Ready if self.0.grant.active() => Ok(&self.0.package),
             _ => Err(Failure::Denied),
         }
     }
@@ -277,7 +317,7 @@ impl Inner {
         let mut rx = self.state.subscribe();
         let permit = tokio::select! {
             biased;
-            _ = rx.wait_for(|s| *s == State::Cancelling) => None,
+            _ = rx.wait_for(stopping) => None,
             permit = workers.acquire() => Some(permit.unwrap()),
         };
         let result = match permit {
@@ -286,7 +326,11 @@ impl Inner {
         };
         if let Err(error) = result {
             self.state.send_modify(|s| {
-                *s = State::Failed(if *s == State::Cancelling {
+                *s = State::Failed(if *s == State::Interrupting {
+                    Failure::Interrupted
+                } else if self.discard().is_err() {
+                    Failure::Io
+                } else if *s == State::Cancelling {
                     Failure::Cancelled
                 } else {
                     error
@@ -296,15 +340,14 @@ impl Inner {
     }
 
     async fn prepare(&self) -> Result<()> {
-        if !*self.grant.0.lock().unwrap() {
+        if !self.grant.active() {
             return Err(Failure::Denied);
         }
         self.check_source().await?;
-        let stage = self.package.0.with_extension("building");
+        let stage = self.package.with_extension("building");
         private_dir(&stage)?;
-        let stage = Tree(stage);
         let source = self.source.root.0.join("synthetic.mp4");
-        let mut encode = ffmpeg(&stage.0);
+        let mut encode = ffmpeg(&stage);
         encode.args(["-protocol_whitelist", "file", "-f", "mov", "-i"]).arg(&source).args([
             "-filter_complex", "[0:v:0]split=1[vsrc0];[vsrc0]scale=-2:720:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[vout0]",
             "-map", "[vout0]", "-map", "0:1", "-c:v", "libx264", "-preset", "veryfast",
@@ -315,9 +358,9 @@ impl Inner {
             "-master_pl_name", "master.m3u8", "-var_stream_map", "v:0,a:0,name:720p",
             "-hls_segment_filename", "%v/segment_%05d.ts", "%v/index.m3u8",
         ]);
-        self.process(encode, State::Encoding, &stage.0).await?;
-        verify(&stage.0, self.max_bytes)?;
-        let mut decode = ffmpeg(&stage.0);
+        self.process(encode, State::Encoding, &stage).await?;
+        verify(&stage, self.max_bytes)?;
+        let mut decode = ffmpeg(&stage);
         decode.args([
             "-protocol_whitelist",
             "file",
@@ -331,19 +374,24 @@ impl Inner {
             "null",
             "-",
         ]);
-        self.process(decode, State::Verifying, &stage.0).await?;
+        self.process(decode, State::Verifying, &stage).await?;
         self.check_source().await?;
+        let dir = stage.clone();
+        let max = self.max_bytes;
+        let seal = tokio::task::spawn_blocking(move || reservations::seal(&dir, max, true))
+            .await
+            .map_err(|_| Failure::Io)??;
         // Serialize revocation and cancellation with the rename, with no await between.
-        let active = self.grant.0.lock().unwrap();
-        if !*active {
+        let active = self.grant.current.lock().unwrap();
+        if *active != Some(self.grant.revision) {
             return Err(Failure::Denied);
         }
         let mut result = Err(Failure::Cancelled);
         self.state.send_if_modified(|s| {
-            if *s == State::Cancelling {
+            if stopping(s) {
                 return false;
             }
-            result = fs::rename(&stage.0, &self.package.0).map_err(Failure::from);
+            result = self.publish(&stage, &seal);
             if result.is_ok() {
                 *s = State::Ready;
             }
@@ -353,12 +401,12 @@ impl Inner {
     }
 
     async fn process(&self, mut cmd: Command, state: State, stage: &Path) -> Result<()> {
-        if *self.state.borrow() == State::Cancelling {
+        if stopping(&self.state.borrow()) {
             return Err(Failure::Cancelled);
         }
         let mut child = cmd.spawn()?;
         self.state.send_if_modified(|s| {
-            if *s == State::Cancelling {
+            if stopping(s) {
                 return false;
             }
             *s = state;
@@ -370,7 +418,7 @@ impl Inner {
         tokio::pin!(deadline);
         let error = loop {
             tokio::select! {
-                _ = rx.wait_for(|s| *s == State::Cancelling) => break Failure::Cancelled,
+                _ = rx.wait_for(stopping) => break Failure::Cancelled,
                 _ = &mut deadline => break Failure::Timeout,
                 _ = tick.tick() => if let Err(e) = check_size(stage, self.max_bytes) { break e; },
                 status = child.wait() => return if status?.success() { Ok(()) } else { Err(Failure::Encoder) },
@@ -379,6 +427,10 @@ impl Inner {
         child.kill().await?;
         Err(error)
     }
+}
+
+fn stopping(state: &State) -> bool {
+    matches!(state, State::Cancelling | State::Interrupting)
 }
 
 fn check_size(stage: &Path, max: u64) -> Result<()> {

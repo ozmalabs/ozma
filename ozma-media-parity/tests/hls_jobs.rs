@@ -20,11 +20,122 @@ async fn reach(job: &Job, state: State) {
 }
 
 fn only_source(root: &Path) {
+    assert_eq!(reservations(root), (0, 0));
     let files: Vec<_> = fs::read_dir(root)
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name != "reservations.sqlite")
         .collect();
     assert_eq!(files, ["synthetic.mp4"]);
+}
+
+fn reservations(root: &Path) -> (usize, usize) {
+    let db = rusqlite::Connection::open_with_flags(
+        root.join("reservations.sqlite"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    db.query_row(
+        "SELECT count(*)-count(seal),count(seal) FROM reservations",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn restart_recovers_only_committed_packages_and_releases_capacity() {
+    let queue = Queue::synthetic(1, 3, LIMIT).await.unwrap();
+    let root = queue.directory().to_owned();
+    let grant = Grant::issue();
+    let ready = queue.submit(&grant).unwrap();
+    let package = ready.wait().await.unwrap().to_owned();
+    let segment = package.join("720p/segment_00000.ts");
+    let inode = fs::metadata(&segment).unwrap().ino();
+    let abandoned = Grant::issue();
+    let running = queue.submit(&abandoned).unwrap();
+    reach(&running, State::Verifying).await;
+    let pending = queue.submit(&Grant::issue()).unwrap();
+    let restart = queue.interrupt().await;
+    assert_eq!(running.wait().await, Err(Failure::Interrupted));
+    assert_eq!(pending.wait().await, Err(Failure::Interrupted));
+    assert_eq!(ready.wait().await, Err(Failure::Interrupted));
+    drop((running, pending, ready));
+    assert_eq!(reservations(&root), (2, 1));
+    let stage = fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "building"))
+        .unwrap();
+    assert!(stage.join("master.m3u8").is_file());
+    let orphan = root.join(format!("{:032x}.building", 900));
+    fs::create_dir(&orphan).unwrap();
+    let unrelated = root.join("unrelated.building");
+    fs::create_dir(&unrelated).unwrap();
+    let queue = restart
+        .reopen(&[grant.clone(), abandoned.clone()])
+        .await
+        .unwrap();
+    assert_eq!(reservations(&root), (0, 1));
+    assert!(!stage.exists());
+    assert!(!orphan.exists());
+    fs::remove_dir(unrelated).unwrap();
+    assert!(matches!(queue.published(&abandoned), Err(Failure::Denied)));
+    let recovered = queue.published(&grant).unwrap();
+    assert_eq!(recovered.wait().await.unwrap(), package);
+    assert!(recovered.same_job(&queue.submit(&grant).unwrap()));
+    assert_eq!(fs::metadata(&segment).unwrap().ino(), inode);
+    drop(recovered);
+
+    // Simulate the rename-before-commit crash window using a second real job.
+    let retry = queue.submit(&abandoned).unwrap();
+    reach(&retry, State::Verifying).await;
+    let restart = queue.interrupt().await;
+    drop(retry);
+    let stage = fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "building"))
+        .unwrap();
+    let uncommitted = stage.with_extension("");
+    fs::rename(stage, &uncommitted).unwrap();
+    // Preserve file length and TS sync bytes while invalidating the stored digest.
+    let mut bytes = fs::read(&segment).unwrap();
+    bytes[500] ^= 1;
+    fs::write(segment, bytes).unwrap();
+    let queue = restart.reopen(&[grant.clone(), abandoned]).await.unwrap();
+    assert!(!uncommitted.exists());
+    assert!(matches!(queue.published(&grant), Err(Failure::Denied)));
+    only_source(&root);
+    drop(queue);
+    assert!(!root.exists());
+}
+
+#[tokio::test]
+async fn restart_rejects_revoked_and_superseded_bindings() {
+    let queue = Queue::synthetic(1, 2, LIMIT).await.unwrap();
+    let revoked = Grant::issue();
+    let stale = Grant::issue();
+    for grant in [&revoked, &stale] {
+        queue.submit(grant).unwrap().wait().await.unwrap();
+    }
+    assert_eq!(reservations(queue.directory()), (0, 2));
+    let restart = queue.interrupt().await;
+    revoked.revoke();
+    let newer = stale.advance_revision().unwrap();
+    let queue = restart
+        .reopen(&[revoked.clone(), stale.clone(), newer.clone()])
+        .await
+        .unwrap();
+    for grant in [&revoked, &stale, &newer] {
+        assert!(matches!(queue.published(grant), Err(Failure::Denied)));
+    }
+    assert!(matches!(queue.submit(&revoked), Err(Failure::Denied)));
+    assert!(matches!(queue.submit(&stale), Err(Failure::Denied)));
+    only_source(queue.directory());
+    let retry = queue.submit(&newer).unwrap();
+    assert!(retry.cancel());
+    assert_eq!(retry.wait().await, Err(Failure::Cancelled));
 }
 
 #[tokio::test]

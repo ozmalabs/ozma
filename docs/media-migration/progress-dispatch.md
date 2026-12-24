@@ -43,6 +43,10 @@ connects to the Host's private Unix socket through `CapabilityRuntime`. The
 write, the child checks the ABI and the complete wire grant against the fixed
 directory policy and live generation evidence. A read-only JWT returns 403.
 Changing the epoch file after activation causes a 503 before `post` runs.
+The worker checks again immediately before commit. Injecting epoch drift after
+the upsert returns 503 and rolls back both the row and its audit trigger.
+The dispatch log records one aborted attempt. The file check and SQLite
+commit are separate operations; the single-owner requirement still applies.
 
 Generation 1 acknowledges a direct insert. For the next HLS update, the child
 exits with code 73 after `post` commits and before returning the reply to the

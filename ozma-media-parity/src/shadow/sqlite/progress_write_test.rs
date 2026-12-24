@@ -71,6 +71,16 @@ fn post(
     raw: &str,
     now: &str,
 ) -> Response {
+    guarded_post(db, auth, raw, now, || true)
+}
+
+fn guarded_post(
+    db: &mut Connection,
+    auth: Option<&ShadowAuthDescriptor>,
+    raw: &str,
+    now: &str,
+    current: impl FnOnce() -> bool,
+) -> Response {
     let viewer = ShadowViewerBinding {
         principal_user_id: "fixture-user-1".into(),
         principal_scope: "viewer:fixture-user-1".into(),
@@ -185,6 +195,9 @@ fn post(
     )
     .unwrap();
     recovery::before_commit(&tx);
+    if !current() {
+        return Response::detail(503, "storage unavailable");
+    }
     if let Err(error) = tx.commit() {
         assert_eq!(
             error.sqlite_error().map(|e| e.extended_code),
