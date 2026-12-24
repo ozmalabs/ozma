@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Real Unix transport, private storage grants and a lost POST response.
+mod playback;
 use super::*;
 use ozma_capability::{
     client::CapabilityRuntime,
@@ -17,23 +18,80 @@ use tokio::{process::Command, time::timeout};
 const LOST: i32 = 73;
 const LIMIT: Duration = Duration::from_secs(15);
 
-fn grant(root: &Path) -> LeaseGrant {
-    let mut wire = LeaseGrant::new("media-index", LeaseKind::Storage);
-    wire.path = Some(root.join("index").to_str().unwrap().into());
+// Send each Unix-worker request through the real TCP edge on an ephemeral
+// loopback port. A fresh connection makes implicit client retries impossible.
+struct Loopback {
+    addr: std::net::SocketAddr,
+    server: tokio::task::JoinHandle<()>,
+}
+
+impl Loopback {
+    async fn start(router: Router) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<ConnInfo>(),
+            )
+            .await
+            .unwrap();
+        });
+        Self { addr, server }
+    }
+}
+
+impl Drop for Loopback {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+async fn send(router: &Loopback, token: Option<&str>, raw: &str) -> (u16, Value) {
+    send_to(router, PATH, token, raw).await
+}
+
+async fn send_to(router: &Loopback, path: &str, token: Option<&str>, raw: &str) -> (u16, Value) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    timeout(LIMIT, async {
+        let mut socket = tokio::net::TcpStream::connect(router.addr).await.unwrap();
+        let auth = token.map(|s| format!("Authorization: Bearer {s}\r\n")).unwrap_or_default();
+        let request = format!("POST {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Ozma-Legacy-Credential-Authorization: Bearer forged-carrier\r\n{auth}Content-Length: {}\r\n\r\n{raw}",router.addr,raw.len());
+        socket.write_all(request.as_bytes()).await.unwrap();
+        let mut bytes = Vec::new();
+        socket.take(65537).read_to_end(&mut bytes).await.unwrap();
+        assert!(bytes.len() <= 65536);
+        let (headers, body) = std::str::from_utf8(&bytes).unwrap().split_once("\r\n\r\n").unwrap();
+        let status = headers.split_whitespace().nth(1).unwrap().parse::<u16>().unwrap();
+        if path != PATH && status == 200 {
+            assert!(headers.lines().any(|h| h.eq_ignore_ascii_case("cache-control: no-store")));
+        }
+        (status, serde_json::from_str(body).unwrap())
+    }).await.unwrap()
+}
+
+const STORES: [(&str, &str, &str); 2] = [
+    ("media-index", "media/index", "index"),
+    ("playback-registry", "media/playback", "registry"),
+];
+
+fn grant(root: &Path, id: &str) -> LeaseGrant {
+    let (_, _, dir) = STORES.iter().find(|s| s.0 == id).unwrap();
+    let mut wire = LeaseGrant::new(id, LeaseKind::Storage);
+    wire.path = Some(root.join(dir).to_str().unwrap().into());
     wire
 }
 
 fn evidence(root: &Path) -> StorageEvidence {
-    let wire = grant(root);
+    let policy = root.to_owned();
     StorageEvidence::new(
         root.join("private"),
         "probe".into(),
         Arc::new(move |_, lease| {
-            assert_eq!(lease.id, "media-index");
-            assert_eq!(lease.name, "media/index");
+            assert!(STORES.iter().any(|s| s.0 == lease.id && s.1 == lease.name));
             Ok((
                 ResourceKey::new(LeaseKind::Storage, &lease.name),
-                wire.clone(),
+                grant(&policy, &lease.id),
             ))
         }),
     )
@@ -48,7 +106,7 @@ struct Writer {
 
 impl Writer {
     // Resolve from the test's fixed policy, never from a path in a request.
-    fn verified(&self, cx: &Cx) -> Result<PathBuf, FaultError> {
+    fn verified(&self, cx: &Cx) -> Result<(), FaultError> {
         let holder = LeaseHolder {
             capability: "probe",
             manifest: &self.manifest,
@@ -56,18 +114,18 @@ impl Writer {
             minor: cx.core.minor(),
         };
         let records = evidence(&self.root).restore_source(self.generation)(&holder)?;
-        let [(_, record)] = records.as_slice() else {
-            return Err(FaultError::new(
-                Fault::Conflict,
-                "expected one storage grant",
-            ));
-        };
-        let mut expected = grant(&self.root);
-        expected.epoch = Some(record.epoch);
-        if holder.minor != 6 || cx.core.leases() != [expected] {
+        let expected: Vec<_> = records
+            .iter()
+            .map(|(id, record)| {
+                let mut wire = grant(&self.root, id);
+                wire.epoch = Some(record.epoch);
+                wire
+            })
+            .collect();
+        if holder.minor != 6 || records.len() != STORES.len() || cx.core.leases() != expected {
             return Err(FaultError::new(Fault::Conflict, "unexpected storage grant"));
         }
-        Ok(self.root.join("index"))
+        Ok(())
     }
 }
 
@@ -81,14 +139,17 @@ impl Capability for Writer {
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
-        let Ok(path) = self.verified(&cx) else {
+        if self.verified(&cx).is_err() {
             return Ok(HttpResponse::json(
                 503,
                 &json!({"detail":"storage unavailable"}),
             ));
-        };
+        }
+        if request.route != ROUTE {
+            return Ok(playback::dispatch(self, request, &cx).await);
+        }
         // The parent alone owns cleanup of the leased directory.
-        let db = ManuallyDrop::new(Scratch(path));
+        let db = ManuallyDrop::new(Scratch(self.root.join("index")));
         let now = fs::read_to_string(self.root.join("clock")).unwrap();
         fs::OpenOptions::new()
             .append(true)
@@ -160,13 +221,14 @@ async fn unix_progress_handoff() {
     let reset = case("admin reset");
     let (scratch, _) = seeded(&fixture);
     let root = scratch.0.canonicalize().unwrap();
-    for dir in ["private", "index"] {
+    for dir in ["private", "index", "registry"] {
         fs::DirBuilder::new()
             .mode(0o700)
             .create(root.join(dir))
             .unwrap();
     }
     let db = Scratch(root.join("index"));
+    let mut playback = playback::Trace::seed(&root);
     fs::rename(root.join("native.sqlite"), db.0.join("native.sqlite")).unwrap();
     let log = root.join("dispatches");
     fs::write(&log, []).unwrap();
@@ -233,16 +295,20 @@ async fn unix_progress_handoff() {
             .unwrap();
         host.activate(&ticket).await.unwrap();
         assert_eq!(host.negotiated_minor("probe", generation), Some(6));
-        let key = ResourceKey::new(LeaseKind::Storage, "media/index");
-        assert_eq!(table.epoch(&key), generation);
+        let keys = STORES.map(|(_, name, _)| ResourceKey::new(LeaseKind::Storage, name));
+        for key in &keys {
+            assert_eq!(table.epoch(key), generation);
+        }
         let (router, auth) = controller(
             host.clone(),
             ticket.manifest.clone(),
             &root,
             Implementation::RustProcess,
         );
+        let router = Loopback::start(router).await;
         let token = auth.issue("fixture-user-1", &[Scope::Write]);
         if generation == 1 {
+            playback.acquire(&router, &auth).await;
             fs::write(&clock, &insert.now).unwrap();
             let before = progress_rows(&db.open());
             let read = auth.issue("fixture-user-1", &[Scope::Read]);
@@ -287,6 +353,7 @@ async fn unix_progress_handoff() {
             check(&[&insert.now, &update.now]);
         } else {
             reject_stale(&root, &doc.manifest);
+            playback.resume(&router, &auth).await;
             assert_eq!(progress_rows(&db.open()), update.rows);
             check(&[&insert.now, &update.now]);
             fs::write(&clock, &replacement.now).unwrap();
@@ -310,7 +377,9 @@ async fn unix_progress_handoff() {
                 .success());
             assert_eq!(progress_rows(&db.open()), reset.rows);
         }
-        assert!(table.holders(&key).is_empty());
+        for key in &keys {
+            assert!(table.holders(key).is_empty());
+        }
         reject_stale(&root, &doc.manifest);
         listener.abort();
     }

@@ -23,6 +23,14 @@ pub struct Acquisition {
 pub struct Writer {
     ttl: f64,
     capacity: i64,
+    binding: Option<Binding>,
+}
+
+struct Binding {
+    scope: String,
+    offer: String,
+    grant: String,
+    encoded: String,
 }
 
 #[derive(Deserialize)]
@@ -64,10 +72,36 @@ fn begin(db: &mut Connection, now: f64) -> rusqlite::Result<Transaction<'_>> {
 
 impl Writer {
     pub fn new(ttl: f64, capacity: i64) -> Option<Self> {
-        (ttl > 0.0 && ttl <= 60.0 && capacity > 0).then_some(Self { ttl, capacity })
+        (ttl > 0.0 && ttl <= 60.0 && capacity > 0).then_some(Self {
+            ttl,
+            capacity,
+            binding: None,
+        })
     }
 
-    /// Acquire one synthetic owner with an ASCII offer-id-only binding.
+    /// Pin the eight controller fields from a freshly authorized index snapshot.
+    pub fn bind(mut self, offer: &crate::shadow::ShadowDeliveryOffer, grant: &str) -> Self {
+        let pairs = [
+            ("offer_id", &offer.offer_id),
+            ("work_id", &offer.work_id),
+            ("edition_id", &offer.edition_id),
+            ("rendition_id", &offer.rendition_id),
+            ("provider", &offer.provider),
+            ("provider_item_id", &offer.provider_item_id),
+            ("principal_scope", &offer.principal_scope),
+            ("source_revision", &offer.source_revision),
+        ]
+        .map(|(key, value)| json!(["tuple", [["str", key], ["str", value]]]));
+        self.binding = Some(Binding {
+            scope: offer.principal_scope.clone(),
+            offer: offer.offer_id.clone(),
+            grant: grant.into(),
+            encoded: json!({"binding":["tuple",pairs],"version":1}).to_string(),
+        });
+        self
+    }
+
+    /// Acquire one synthetic owner. Unbound registry traces use only the offer ID.
     /// The success object contains the one-time lease token; never log it.
     pub fn acquire(
         &self,
@@ -146,7 +180,11 @@ impl Writer {
         let session_id = URL_SAFE_NO_PAD.encode(&bytes[..24]);
         let lease_token = URL_SAFE_NO_PAD.encode(&bytes[24..]);
         let digest = Sha256::digest(lease_token.as_bytes());
-        let binding = json!({"binding":["tuple",[["tuple",[["str","offer_id"],["str",a.offer_id]]]]],"version":1}).to_string();
+        let binding = match &self.binding {
+            Some(b) if b.scope == a.principal_scope && b.offer == a.offer_id && a.grant_id.as_ref() == Some(&b.grant) => b.encoded.clone(),
+            Some(_) => return Ok(rejection(409, "Playback offer binding changed")),
+            None => json!({"binding":["tuple",[["tuple",[["str","offer_id"],["str",a.offer_id]]]]],"version":1}).to_string(),
+        };
         tx.execute("INSERT INTO playback_owner_sessions
             (session_id,generation,token_digest,principal_scope,principal_user_id,owner_id,encoder_id,
              destination_id,offer_id,grant_id,offer_binding,state,last_sequence,position_ms,active,
@@ -234,6 +272,14 @@ impl Writer {
         }
         if !active {
             return Ok(rejection(409, "Playback session is no longer active"));
+        }
+        if let Some(b) = &self.binding {
+            let matches: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM playback_owner_sessions WHERE session_id=? AND principal_scope=? AND offer_id=? AND grant_id=? AND offer_binding=?)",
+                params![e.session_id, b.scope, b.offer, b.grant, b.encoded], |row| row.get(0))?;
+            if !matches {
+                return Ok(rejection(409, "Playback offer binding changed"));
+            }
         }
         if previous.is_some_and(|seq| e.sequence <= seq) {
             return Ok(rejection(409, "Playback event sequence is stale"));

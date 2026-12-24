@@ -234,9 +234,12 @@ The corpus covers write/admin scope and viewer binding, malformed identities and
 
 Related isolated tests run with the normal crate suite:
 
-- [Authenticated dispatch](../docs/media-migration/progress-dispatch.md) repeats the corpus through Axum, real JWT verification and an in-process Host.
+- [Authenticated dispatch](../docs/media-migration/progress-dispatch.md) repeats the corpus through Axum, JWT verification and an in-process Host. Selected progress and playback operations also cross loopback HTTP and a Unix socket with two durable storage leases.
 - [Transaction recovery](../docs/media-migration/progress-recovery.md) exercises grant races, deferred commit failure and process death with rollback journals and WAL.
-- [Playback events](../docs/media-migration/playback-writes.md) mutate existing leases and compare the reopened database after each event.
+- [Playback writes](../docs/media-migration/playback-writes.md) race acquisitions, mutate existing leases and compare the reopened database after each event.
+- [HLS jobs](../docs/media-migration/hls-jobs.md) exercise bounded preparation and recovery after publisher death. The tests admit two simultaneous FFmpeg fixtures to bound CPU demand independently of each queue's own limits.
+- [Receiver controls](../docs/media-migration/receiver-execution.md) use the synthetic registry and a loopback Kodi peer.
+- [Jellyfin delivery](../docs/media-migration/jellyfin-reads.md) checks SQLite credentials, current catalog grants and byte ranges.
 - [HLS delivery](../docs/media-migration/hls-delivery.md) reads a synthetic FFmpeg package and stops on revocation between blocks.
 
 ### `tests/shadow_unix_process.rs`

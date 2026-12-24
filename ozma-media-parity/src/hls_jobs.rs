@@ -15,6 +15,16 @@ use tokio::time::{interval, sleep};
 
 mod reservations;
 pub use reservations::Restart;
+#[cfg(target_os = "linux")]
+mod crash;
+#[cfg(target_os = "linux")]
+pub use crash::publication_child;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Boundary {
+    BeforeCommit,
+    AfterCommit,
+}
 
 const MAX_BYTES: u64 = 16 << 20;
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -92,11 +102,13 @@ pub enum State {
     Ready,
 }
 
-struct Tree(PathBuf);
+struct Tree(PathBuf, bool);
 
 impl Drop for Tree {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if self.1 {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 }
 
@@ -110,7 +122,7 @@ fn workspace() -> Result<Tree> {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = base.join(format!("ozma-hls-{}-{id}", std::process::id()));
         match private_dir(&path) {
-            Ok(()) => return Ok(Tree(path)),
+            Ok(()) => return Ok(Tree(path, true)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.into()),
         }
@@ -321,7 +333,7 @@ impl Inner {
             permit = workers.acquire() => Some(permit.unwrap()),
         };
         let result = match permit {
-            Some(_permit) => self.prepare().await,
+            Some(_permit) => self.prepare(|_| Ok(())).await,
             None => Err(Failure::Cancelled),
         };
         if let Err(error) = result {
@@ -339,7 +351,7 @@ impl Inner {
         }
     }
 
-    async fn prepare(&self) -> Result<()> {
+    async fn prepare(&self, checkpoint: fn(Boundary) -> Result<()>) -> Result<()> {
         if !self.grant.active() {
             return Err(Failure::Denied);
         }
@@ -391,7 +403,7 @@ impl Inner {
             if stopping(s) {
                 return false;
             }
-            result = self.publish(&stage, &seal);
+            result = self.publish(&stage, &seal, checkpoint);
             if result.is_ok() {
                 *s = State::Ready;
             }

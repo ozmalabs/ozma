@@ -8,7 +8,88 @@ use std::path::Path;
 use std::process::Stdio;
 use tokio::process::Command;
 
+// Limit independent FFmpeg fixtures across test runtimes. Queue concurrency
+// and production-style job deadlines remain under test inside each fixture.
+static FIXTURES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 const LIMIT: u64 = 16 << 20;
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+#[ignore = "child entry point invoked by the SIGKILL tests over a private socket"]
+async fn publication_crash_worker() {
+    ozma_media_parity::hls_jobs::publication_child()
+        .await
+        .unwrap();
+    panic!("publisher returned without being killed");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sigkill_before_and_after_commit_recovers_only_durable_publication() {
+    let _slot = FIXTURES.acquire().await.unwrap();
+    let queue = Queue::synthetic(1, 1, LIMIT).await.unwrap();
+    let root = queue.directory().to_owned();
+    let source = root.join("synthetic.mp4");
+    let original = fs::metadata(&source).unwrap().ino();
+    let grant = Grant::issue();
+    let grants = std::slice::from_ref(&grant);
+    let restart = queue.kill_publisher(&grant, false).await.unwrap();
+    let first = root.join(format!("{:032x}", 1));
+    assert!(first.join("master.m3u8").is_file());
+    assert!(root.join("reservations.sqlite-journal").is_file());
+    // Reopen is the first SQLite access after SIGKILL.
+    let queue = restart.reopen(grants).await.unwrap();
+    assert!(matches!(queue.published(&grant), Err(Failure::Denied)));
+    only_source(&root);
+    let restart = queue.kill_publisher(&grant, true).await.unwrap();
+    let second = root.join(format!("{:032x}", 2));
+    let segment = second.join("720p/segment_00000.ts");
+    let inode = fs::metadata(&segment).unwrap().ino();
+    let bytes = fs::read(&segment).unwrap();
+    let queue = restart.reopen(grants).await.unwrap();
+    assert_eq!(reservations(&root), (0, 1));
+    let job = queue.published(&grant).unwrap();
+    assert_eq!(job.wait().await.unwrap(), second);
+    assert!(job.same_job(&queue.submit(&grant).unwrap()));
+    assert_eq!(fs::metadata(&source).unwrap().ino(), original);
+    assert_eq!(fs::metadata(&segment).unwrap().ino(), inode);
+    assert_eq!(fs::read(&segment).unwrap(), bytes);
+    assert!(matches!(
+        queue.published(&Grant::issue()),
+        Err(Failure::Denied)
+    ));
+    grant.revoke();
+    assert_eq!(job.wait().await, Err(Failure::Denied));
+    drop(job);
+    let queue = queue.interrupt().await.reopen(grants).await.unwrap();
+    only_source(&root);
+    drop(queue);
+    assert!(!root.exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn sigkill_committed_package_requires_current_parent_grant() {
+    let _slot = FIXTURES.acquire().await.unwrap();
+    let queue = Queue::synthetic(1, 1, LIMIT).await.unwrap();
+    let grant = Grant::issue();
+    let restart = queue.kill_publisher(&grant, true).await.unwrap();
+    let newer = grant.advance_revision().unwrap();
+    let queue = restart
+        .reopen(&[grant.clone(), newer.clone()])
+        .await
+        .unwrap();
+    for binding in [&grant, &newer] {
+        assert!(matches!(queue.published(binding), Err(Failure::Denied)));
+    }
+    only_source(queue.directory());
+    let restart = queue.kill_publisher(&newer, true).await.unwrap();
+    newer.revoke();
+    let queue = restart.reopen(std::slice::from_ref(&newer)).await.unwrap();
+    assert!(matches!(queue.published(&newer), Err(Failure::Denied)));
+    only_source(queue.directory());
+}
 
 async fn reach(job: &Job, state: State) {
     let mut events = job.subscribe();
@@ -45,6 +126,7 @@ fn reservations(root: &Path) -> (usize, usize) {
 
 #[tokio::test]
 async fn restart_recovers_only_committed_packages_and_releases_capacity() {
+    let _slot = FIXTURES.acquire().await.unwrap();
     let queue = Queue::synthetic(1, 3, LIMIT).await.unwrap();
     let root = queue.directory().to_owned();
     let grant = Grant::issue();
@@ -113,6 +195,7 @@ async fn restart_recovers_only_committed_packages_and_releases_capacity() {
 
 #[tokio::test]
 async fn restart_rejects_revoked_and_superseded_bindings() {
+    let _slot = FIXTURES.acquire().await.unwrap();
     let queue = Queue::synthetic(1, 2, LIMIT).await.unwrap();
     let revoked = Grant::issue();
     let stale = Grant::issue();
@@ -140,6 +223,7 @@ async fn restart_rejects_revoked_and_superseded_bindings() {
 
 #[tokio::test]
 async fn admission_and_cancellation() {
+    let _slot = FIXTURES.acquire().await.unwrap();
     assert!(matches!(
         Queue::synthetic(2, 1, LIMIT).await,
         Err(Failure::InvalidLimits)
@@ -168,6 +252,7 @@ async fn admission_and_cancellation() {
 
 #[tokio::test]
 async fn grant_checked_after_encoding_before_rename() {
+    let _slot = FIXTURES.acquire().await.unwrap();
     let queue = Queue::synthetic(1, 1, LIMIT).await.unwrap();
     let grant = Grant::issue();
     let job = queue.submit(&grant).unwrap();
@@ -188,6 +273,7 @@ async fn grant_checked_after_encoding_before_rename() {
 
 #[tokio::test]
 async fn oversized_output_is_removed() {
+    let _slot = FIXTURES.acquire().await.unwrap();
     let queue = Queue::synthetic(1, 1, 1024).await.unwrap();
     let job = queue.submit(&Grant::issue()).unwrap();
     assert_eq!(job.wait().await, Err(Failure::TooLarge));
@@ -306,6 +392,7 @@ async fn compare_playback(package: &Path, python: &Path, asset: &str) {
 
 #[tokio::test]
 async fn published_package_matches_python_and_decodes() {
+    let _slot = FIXTURES.acquire().await.unwrap();
     let queue = Queue::synthetic(1, 1, LIMIT).await.unwrap();
     let root = queue.directory().to_owned();
     let grant = Grant::issue();

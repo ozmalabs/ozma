@@ -42,6 +42,8 @@ use tower::ServiceExt;
 
 const PATH: &str = "/api/v1/media/progress";
 const ROUTE: &str = "media.progress.write";
+const OPEN: &str = "/api/v1/media/playback/open";
+const EVENT: &str = "/api/v1/media/playback/event";
 
 struct Progress {
     db: Arc<Scratch>,
@@ -62,6 +64,22 @@ impl Capability for Progress {
     }
 }
 
+fn authenticated(request: &HttpRequest) -> ShadowAuthDescriptor {
+    assert_eq!(request.method, Method::Post);
+    assert!(request.header("authorization").is_none());
+    assert!(request
+        .header("x-ozma-legacy-credential-authorization")
+        .is_none());
+    let ctx = &request.context;
+    assert!(ctx.credential.is_none() && ctx.credentials.is_none());
+    let principal = ctx.principal.as_ref().expect("authenticated route");
+    serde_json::from_value(json!({
+        "principal_kind": principal.kind, "principal_id": principal.id,
+        "auth_method": ctx.auth_method, "scopes": ctx.scopes,
+    }))
+    .unwrap()
+}
+
 async fn write(
     scratch: &Scratch,
     request: HttpRequest,
@@ -70,19 +88,7 @@ async fn write(
 ) -> HttpResponse {
     assert_eq!(request.route, ROUTE);
     assert_eq!(request.path, PATH);
-    assert_eq!(request.method, Method::Post);
-    assert!(request.header("authorization").is_none());
-    assert!(request
-        .header("x-ozma-legacy-credential-authorization")
-        .is_none());
-    let ctx = request.context;
-    assert!(ctx.credential.is_none() && ctx.credentials.is_none());
-    let principal = ctx.principal.expect("authenticated route");
-    let auth: ShadowAuthDescriptor = serde_json::from_value(json!({
-        "principal_kind": principal.kind, "principal_id": principal.id,
-        "auth_method": ctx.auth_method, "scopes": ctx.scopes,
-    }))
-    .unwrap();
+    let auth = authenticated(&request);
     let bytes = request.body.bytes().await.unwrap();
     let mut db = scratch.open();
     db.pragma_update(None, "foreign_keys", true).unwrap();
@@ -107,7 +113,8 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
     let (implementation, resources) = if process {
         (
             "rust-process",
-            json!([{"id":"media-index", "kind":"storage", "name":"media/index", "use":"exclusive", "access":"read-write"}]),
+            json!([{"id":"media-index", "kind":"storage", "name":"media/index", "use":"exclusive", "access":"read-write"},
+                   {"id":"playback-registry", "kind":"storage", "name":"media/playback", "use":"exclusive", "access":"read-write"}]),
         )
     } else {
         ("rust-inproc", json!([]))
@@ -124,13 +131,24 @@ fn signed(process: bool) -> (ManifestDocument, ManifestVerifier) {
         .find(|r| r["id"] == ROUTE)
         .unwrap();
     assert_eq!(route["scope"], "write");
+    let mut routes = vec![route.clone()];
+    if process {
+        for (id, path) in [
+            ("media.playback.open", OPEN),
+            ("media.playback.event", EVENT),
+        ] {
+            routes.push(
+                json!({"id":id,"path":path,"methods":["POST"],"scope":"write","kind":"http"}),
+            );
+        }
+    }
     let mut doc = ManifestDocument::from_value(json!({
         "schema": "org.ozma.controller-capability/1",
         "manifest": {
             "id": "probe", "version": "1.0.0", "contract": {"major": 1, "minor": 6},
             "implementation": implementation, "origin": {"kind": "in-tree"}, "entrypoint": "probe",
             "provides": [{"contract": "org.ozma.controller.probe", "major": 1, "minor": 0}],
-            "requires": [], "resources": resources, "routes": [route], "events": {"publish": [], "subscribe": []},
+            "requires": [], "resources": resources, "routes": routes, "events": {"publish": [], "subscribe": []},
             "dispatch": {"template": {"id": "controller.probe", "revision": "1"}, "instance_key": "singleton"},
             "lifecycle": {"health_timeout_ms": 2000, "drain_timeout_ms": 500}
         },
@@ -178,7 +196,9 @@ fn controller(
         &users,
         json!({"users": [
             {"id":"fixture-user-1", "username":"first", "role":"owner"},
-            {"id":"fixture-user-2", "username":"second", "role":"member"}
+            {"id":"fixture-user-2", "username":"second", "role":"member"},
+            {"id":"alice", "username":"alice", "role":"member"},
+            {"id":"bob", "username":"bob", "role":"member"}
         ]})
         .to_string(),
     )
@@ -223,7 +243,11 @@ fn controller(
 }
 
 async fn send(router: &Router, token: Option<&str>, raw: &str) -> (u16, Value) {
-    let mut request = Request::post(PATH)
+    send_to(router, PATH, token, raw).await
+}
+
+async fn send_to(router: &Router, path: &str, token: Option<&str>, raw: &str) -> (u16, Value) {
+    let mut request = Request::post(path)
         .extension(ConnectInfo(ConnInfo {
             peer: "127.0.0.1:44000".parse().unwrap(),
             local: None,
@@ -242,6 +266,9 @@ async fn send(router: &Router, token: Option<&str>, raw: &str) -> (u16, Value) {
         .await
         .unwrap();
     let status = response.status().as_u16();
+    if path != PATH && status == 200 {
+        assert_eq!(response.headers()["cache-control"], "no-store");
+    }
     let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
     (status, serde_json::from_slice(&bytes).unwrap())
 }

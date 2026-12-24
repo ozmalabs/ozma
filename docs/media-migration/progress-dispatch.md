@@ -1,13 +1,14 @@
-# Authenticated progress POST dispatch
+# Authenticated progress and playback POST dispatch
 
 Run from `ozma-media-parity` on Unix with the controller Python environment on `PATH`:
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib progress_write_test::dispatch
+CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
 ```
 
 The library tests copy `media.progress.write` from `capabilities/media/manifest.json`
-into single-route, test-signed ML-DSA-65 manifests. The capability Host admits
+into test-signed ML-DSA-65 manifests. The capability Host admits
 and activates each probe and the tests check negotiated ABI 1.6. Axum requests
 to `POST /api/v1/media/progress` use the controller split router, legacy error
 profile and enabled CoreAuth with private user and JWT key stores. The handler
@@ -35,15 +36,20 @@ once, so an automatic replay would fail the test.
 
 ## Unix process handoff
 
+Each worker generation gets an Axum listener on an ephemeral loopback port.
+The test sends each POST once on a fresh HTTP/1.1 connection, including a
+forged legacy authorization carrier. The worker requires that the edge strip
+that carrier and the bearer header before forwarding the authenticated context.
+
 `unix_progress_handoff` launches the library test executable twice using
 `current_exe` and an exact filter for the ignored `worker` helper. Each child
 connects to the Host's private Unix socket through `CapabilityRuntime`. The
-`rust-process` manifest requests one exclusive read-write `media-index` lease.
-`DurableStorageLeases` publishes the grant. At register, serve and before each
-write, the child checks the ABI and the complete wire grant against the fixed
+`rust-process` manifest requests separate exclusive read-write `media-index` and
+`playback-registry` leases. `DurableStorageLeases` publishes both grants. At
+register, serve and before each write, the child checks the ABI and both grants against the fixed
 directory policy and live generation evidence. A read-only JWT returns 403.
 Changing the epoch file after activation causes a 503 before `post` runs.
-The worker checks again immediately before commit. Injecting epoch drift after
+The progress writer checks again immediately before commit. Injecting epoch drift after
 the upsert returns 503 and rolls back both the row and its audit trigger.
 The dispatch log records one aborted attempt. The file check and SQLite
 commit are separate operations; the single-owner requirement still applies.
@@ -60,6 +66,42 @@ a fresh Host owns epoch 2. It verifies that no replay occurred before issuing
 two new POSTs (replacement grant and admin reset), compares their responses
 and rows with Python, then checks the final rows after graceful unload.
 
+## Playback owner sessions across the same handoff
+
+The Unix test adds two write-scoped POST routes to the probe only:
+`/api/v1/media/playback/open` and `/api/v1/media/playback/event`. The parent
+reads the first acquisition trace from `scripts/playback_write_fixture.py`,
+copies its marked synthetic backup into the private registry directory, and
+lets Python remove the originals. The child uses `playback_writer::Writer`
+with the fixture's 10-second TTL, capacity four and synthetic `local` scope.
+The fixture supplies one local viewer, offer, revision and grant. An immediate
+index transaction verifies that binding and excludes concurrent grant changes
+through the registry operation. Revoking the grant after acquisition denies
+both another open and a token-valid event without changing the lease. The
+fixture then restores the grant to continue the Python trace. Acquisition pins
+the eight Python offer fields and selected grant ID. Each event checks them
+inside the registry transaction. Altering the stored grant ID or serialized
+binding returns 409 without advancing the sequence. The two databases
+do not share an atomic commit. The registry checks its application
+marker in the transaction; storage evidence is checked before calling the writer.
+
+The strict playback parsers accept only wire fields. The verified JWT supplies
+the user ID. Anonymous, read-only and forged-principal opens fail. The test also
+checks rejection of a corrupt registry epoch and a missing application marker
+before acquisition. Alice acquires the second owner,
+reports `playing` and gets a conflict on a duplicate open. Success responses
+require `Cache-Control: no-store`. The test uses the Rust-issued token and checks
+its stored digest, comparing the other session fields against Python by generation.
+
+The storage generation changes when the progress worker exits. The playback
+session remains valid within the same synthetic boot and TTL. Bob cannot use
+Alice's session. A wrong token, stale session generation and duplicate sequence
+leave the row unchanged. Alice closes the session, reacquires the owner with a
+new token and generation, and the retired session's command fails. The old
+token also fails against the new session; the new token starts playback. This selected
+trace skips unrelated Python capacity operations, so the closed row remains
+present and returns 409 rather than the full trace's post-eviction 404.
+
 The disposable directory and sequential process ownership are test controls.
-This exercises a lost worker response, not concurrent failover or an exactly-once
-guarantee. No production route or shadow worker is started or modified.
+Concurrent failover and exactly-once delivery remain untested. No production
+route or shadow worker is started or modified.

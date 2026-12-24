@@ -63,19 +63,44 @@ file modes, layout, budget and the digest of the previously decoded package.
 `queue.published(&grant)` retrieves a surviving result without starting an
 encoder. Recovery never accepts a caller-selected directory.
 
-Tests interrupt a queued job and real FFmpeg verification, check preservation
-of a committed segment by inode, simulate rename before commit, and invalidate
-a segment without changing its length. They also revoke and supersede grants
-while offline. This exercises a queue restart within the disposable fixture;
-the fixture owner and synthetic grant authority stay in process. There is no
-production controller registration, process-crash discovery, GPU path, track
-selection or multi-variant ladder. Revocation cannot recall an exported path.
+In-process tests interrupt a queued job and real FFmpeg verification, remove
+abandoned staging trees, and invalidate a segment without changing its length.
+
+## Publisher process crashes on Linux
+
+The two `sigkill_` tests keep the disposable fixture and grant authority in the
+parent. The parent reserves a job, then launches the same test executable with
+the fixed `publication_crash_worker` test selected. Cargo lists this helper as
+ignored in the outer run; the parent explicitly runs it in each child. The
+child requires an inherited Unix socket, checks the peer executable through
+`/proc` and checks the private working directory name against the peer PID.
+The socket request contains only the reservation number and source digest.
+The child reads the pinned binding from SQLite and runs the same preparation,
+FFmpeg verification, file sync and publication code as an ordinary job.
+
+The child blocks at each checkpoint. The parent either kills it after rename
+and directory sync with the SQLite transaction open, or authorizes commit and
+kills it immediately after commit returns, before the job can report `Ready`.
+The parent waits for the child and requires `SIGKILL` as the termination signal.
+No elapsed-time estimate selects the crash point.
+
+The first case checks that the renamed master and rollback journal exist before
+recovery and that reopening releases the reservation and removes the package.
+The same source and grant can be retried. The second case checks the recovered
+segment inode and bytes, source inode, and reuse without encoding. Separate
+post-commit kills exercise grant revocation and revision changes before reopen.
+The recovered delivery test also checks revocation during a segment read.
+
+This covers publisher death with a surviving parent. It does not exercise power
+loss or discovery after the fixture owner exits. There is no production controller
+registration, GPU path, track selection or multi-variant ladder. Revocation cannot
+recall an exported path.
 
 From `ozma-media-parity`, with the controller environment, FFmpeg, ffprobe and
 cached Cargo dependencies:
 
 ```sh
 export PATH=/applications/data/projects/ozmadev/ozma/.venv/bin:$PATH CARGO_BUILD_JOBS=2
-cargo test --locked --offline --test hls_jobs --test hls_delivery
+cargo test --locked --offline --test hls_jobs --test hls_delivery -- --test-threads=2
 cargo clippy --locked --offline --test hls_jobs --test hls_delivery -- -D warnings
 ```

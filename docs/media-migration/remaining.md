@@ -85,7 +85,9 @@ flowchart LR
    and observable state per operation. Shadow only reads. Use separate disposable
    fixtures for effects and never retry an ambiguous mutation automatically.
    The [authenticated progress harness](progress-dispatch.md) matched 35
-   Python cases in process and exercised durable leases across a Unix socket.
+   Python cases in process. Loopback HTTP and a Unix worker now exercise
+   separate index and registry leases, including playback across retirement
+   and rejection after grant revocation.
    Epoch drift before commit rolled back the row and audit trigger. Losing a
    response after commit returned 504 with no automatic replay.
    [Recovery](progress-recovery.md) covers grant races and four SIGKILL cases.
@@ -95,9 +97,10 @@ flowchart LR
    filesystem changes during reads. [Receiver commands](receiver-execution.md)
    now require a live playback lease on loopback. [Jellyfin delivery](jellyfin-reads.md)
    matches 60 credential, grant and file response cases. SQLite reservations
-   survive HLS queue recreation and the recovered package passes delivery and
-   revocation checks. These components still need a common authenticated
-   worker with process-crash discovery, full offer
+   survive HLS queue recreation and publisher SIGKILL on either side of commit.
+   The recovered package passes delivery and revocation checks. These components
+   still need a common authenticated worker with recovery after loss of the
+   parent process, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

@@ -13,7 +13,7 @@ impl From<rusqlite::Error> for Failure {
 
 const DB: &str = "reservations.sqlite";
 
-fn open(root: &Path) -> Result<Connection> {
+pub(super) fn open(root: &Path) -> Result<Connection> {
     let db = Connection::open_with_flags(
         root.join(DB),
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -124,7 +124,12 @@ impl Queue {
 }
 
 impl Inner {
-    pub(super) fn publish(&self, stage: &Path, seal: &[u8; 32]) -> Result<()> {
+    pub(super) fn publish(
+        &self,
+        stage: &Path,
+        seal: &[u8; 32],
+        checkpoint: fn(Boundary) -> Result<()>,
+    ) -> Result<()> {
         let root = &self.source.root.0;
         let mut db = open(root)?;
         let tx = db.transaction()?;
@@ -145,8 +150,9 @@ impl Inner {
         }
         fs::rename(stage, &self.package)?;
         File::open(root)?.sync_all()?;
+        checkpoint(Boundary::BeforeCommit)?;
         tx.commit()?;
-        Ok(())
+        checkpoint(Boundary::AfterCommit)
     }
 
     pub(super) fn discard(&self) -> Result<()> {
