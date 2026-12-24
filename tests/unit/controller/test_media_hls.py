@@ -119,6 +119,7 @@ def test_hls_vod_burns_selected_sdr_text_subtitle_into_each_rendition(tmp_path):
         "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24",
         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
         "-i", str(subtitle_file), "-map", "0:v:0", "-map", "1:a:0", "-map", "2:s:0",
+        "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
         "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-color_range", "tv", "-c:a", "aac", "-c:s", "srt", "-metadata:s:s:0",

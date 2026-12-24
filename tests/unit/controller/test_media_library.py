@@ -125,6 +125,7 @@ def test_local_library_registration_and_provider_free_range_delivery(tmp_path, m
         "testsrc2=size=320x180:rate=12", "-f", "lavfi", "-i",
         "sine=frequency=440:sample_rate=48000", "-i", str(subtitle_file),
         "-t", "2", "-map", "0:v:0", "-map", "1:a:0", "-map", "2:s:0",
+        "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
         "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac",
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-color_range", "tv", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",

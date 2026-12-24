@@ -1656,6 +1656,7 @@ def test_native_media_offer_serves_authenticated_single_byte_ranges(tmp_path, mo
         "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000",
         "-i", str(subtitle_file),
         "-t", "8", "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0", "-map", "3:s:0",
+        "-vf", "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
         "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
         "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-colorspace", "bt709", "-color_range", "tv", "-c:a", "aac", "-b:a", "96k", "-c:s", "mov_text",
