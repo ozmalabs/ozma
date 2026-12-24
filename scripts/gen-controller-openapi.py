@@ -29,6 +29,21 @@ CONTROLLER_DIR = REPO_ROOT / "controller"
 OUTPUT = REPO_ROOT / "docs" / "openapi-controller.json"
 
 
+def _openapi_routes(app):
+    """Yield the APIRoutes or effective included routes used by OpenAPI."""
+    from fastapi import routing
+
+    contexts = getattr(routing, 'iter_route_contexts', None)
+    if contexts is None:  # FastAPI 0.135.3 flattens includes into app.routes.
+        yield from (route for route in app.routes if isinstance(route, routing.APIRoute))
+        return
+    # Lazy includes can mount the same router under several prefixes. Update
+    # each cached effective route, never the shared original behind an include.
+    for context in contexts(app.routes):
+        if isinstance(context.original_route, routing.APIRoute):
+            yield context._effective_route
+
+
 def _stabilise_operation_ids(app) -> None:
     """Make operation IDs independent of Python's randomized set order.
 
@@ -37,10 +52,8 @@ def _stabilise_operation_ids(app) -> None:
     different ID on every interpreter start.  Recompute those IDs from the
     sorted method list, keeping FastAPI's name+path format for the rest.
     """
-    from fastapi.routing import APIRoute
-
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or route.operation_id:
+    for route in _openapi_routes(app):
+        if route.operation_id:
             continue
         base = re.sub(r"\W", "_", f"{route.name}{route.path_format}")
         method = sorted(m.lower() for m in (route.methods or ()))[0]

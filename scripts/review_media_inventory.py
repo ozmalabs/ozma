@@ -17,7 +17,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = Path('capabilities/media')
-INVENTORY = '456310251ba8b4f8dd8dc2987a2b60e7682207c7b75b57b1cfd51948e0b515dd'
+INVENTORY = 'abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f'
 SIGNOFF = 'e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980'
 ABI = {'major': 1, 'minor': 6}
 # SIGNOFF sections 1–2, bound to the document digest above.
@@ -99,7 +99,8 @@ def verify_variant(out, report, label):
     for rel in ('capabilities/media/manifest.json', 'capabilities/media/contract.md',
                 'capabilities/media/inventory.json', 'capabilities/core/core.json',
                 'capabilities/media/fixtures/PROVENANCE.json', 'capabilities/index.json',
-                'docs/controller-migration/capability-map.json'):
+                'docs/controller-migration/capability-map.json',
+                'docs/controller-migration/openapi-working-tree.json'):
         require(digest(root / rel) == hashes[rel], f'{label}: digest mismatch: {rel}')
     manifest = load(root / MEDIA / 'manifest.json')['manifest']
     core = load(root / 'capabilities/core/core.json')
@@ -120,6 +121,9 @@ def verify_variant(out, report, label):
             f'{label}: wrong capability or ABI')
     inv = load(root / MEDIA / 'inventory.json')
     capmap = load(root / 'docs/controller-migration/capability-map.json')
+    require(hashes['docs/controller-migration/openapi-working-tree.json']
+            == inv['a3_openapi_working_tree_sha256'] == capmap['inventory']['openapi_working_tree_sha256'],
+            f'{label}: divergent OpenAPI provenance')
     fixtures = root / MEDIA / 'fixtures'
     prov = load(fixtures / 'PROVENANCE.json')
     capture = base / 'recaptured-m0' / label
@@ -219,11 +223,17 @@ def review(out):
             and report['media_abi16_candidate'] is True and report['live_calls'] is False,
             'wrong candidate report, mode or date')
     snapshot = report['snapshot']
+    for key in ('commands', 'commands_opt_in'):
+        for step in ('openapi_generate', 'openapi_check_after'):
+            rc = report[key][step]['returncode']
+            require(type(rc) is int and rc == 0, f'{key}: {step} failed')
     require(report['receiver_opt_in']['status'] == 'captured' and
             all(report[key]['manifest_generate']['returncode'] == 0
                 for key in ('commands', 'commands_opt_in')), 'failed manifest generation')
     require(snapshot['observed_controller_inventory_sha256'] == INVENTORY
             == prep.controller_inventory_from_snapshot(ROOT)[0], 'stale controller inventory')
+    for source in ('scripts/gen-controller-openapi.py', 'tools/controller_migration/openapi_working_tree.py'):
+        require(snapshot['input_hashes'][source] == digest(ROOT / source), f'stale input: {source}')
     for name in ('manifest.json', 'contract.md', 'inventory.json', 'overrides.json', 'SIGNOFF.md'):
         require(snapshot['input_hashes'][str(MEDIA / name)] == digest(ROOT / MEDIA / name),
                 f'stale input: {name}')
@@ -249,6 +259,8 @@ def review(out):
     for label in ('default', 'opt-in'):
         root, manifest, inv = verify_variant(out, report, label)
         item = surface(root, manifest, inv, overrides)
+        commands = report['commands' if label == 'default' else 'commands_opt_in']
+        item['openapi_check_after_rc'] = commands['openapi_check_after']['returncode']
         item['fixture_count'] = len(report['candidate_m0_recapture'][label]['fixture_hashes'])
         item['core_abi'] = load(root / 'capabilities/core/core.json')['contract']
         item['media_issues'] = load(root / 'capabilities/index.json')['capabilities']['media']['issues']

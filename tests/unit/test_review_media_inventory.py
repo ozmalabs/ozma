@@ -2,10 +2,98 @@
 
 from copy import deepcopy
 import json
+import os
+import subprocess
+import sys
 
 import pytest
 
 from scripts import review_media_inventory as review
+
+
+@pytest.mark.parametrize('variant', ['commands', 'commands_opt_in'])
+@pytest.mark.parametrize('rc', [1, None, False])
+def test_reject_failed_openapi_postcheck(tmp_path, variant, rc):
+    commands = {'openapi_generate': {'returncode': 0}, 'openapi_check_after': {'returncode': 0}}
+    report = {
+        'schema': review.prep.REPORT_SCHEMA, 'as_of_date': '2026-12-24',
+        'media_abi16_candidate': True, 'live_calls': False, 'snapshot': {},
+        'commands': commands, 'commands_opt_in': deepcopy(commands),
+    }
+    report[variant]['openapi_check_after']['returncode'] = rc
+    (tmp_path / 'report.json').write_text(json.dumps(report))
+    with pytest.raises(ValueError, match=f'{variant}: openapi_check_after failed'):
+        review.review(tmp_path)
+
+
+@pytest.mark.parametrize('source', ['scripts/gen-controller-openapi.py',
+                                    'tools/controller_migration/openapi_working_tree.py'])
+def test_reject_superseded_openapi_generator(tmp_path, monkeypatch, source):
+    commands = {key: {'returncode': 0} for key in (
+        'openapi_generate', 'openapi_check_after', 'manifest_generate')}
+    inputs = {path: review.digest(review.ROOT / path) for path in (
+        'scripts/gen-controller-openapi.py', 'tools/controller_migration/openapi_working_tree.py')}
+    inputs[source] = '0' * 64
+    report = {
+        'schema': review.prep.REPORT_SCHEMA, 'as_of_date': '2026-12-24',
+        'media_abi16_candidate': True, 'live_calls': False,
+        'snapshot': {'observed_controller_inventory_sha256': review.INVENTORY, 'input_hashes': inputs},
+        'commands': commands, 'commands_opt_in': commands, 'receiver_opt_in': {'status': 'captured'},
+    }
+    monkeypatch.setattr(review.prep, 'controller_inventory_from_snapshot', lambda root: (review.INVENTORY,))
+    (tmp_path / 'report.json').write_text(json.dumps(report))
+    with pytest.raises(ValueError, match=f'stale input: {source}'):
+        review.review(tmp_path)
+
+
+@pytest.mark.parametrize('entry_point', ['shared', 'working-tree'])
+def test_included_multimethod_openapi_stable_across_processes(entry_point):
+    # Exercise the generator's pre-OpenAPI hook with an actual nested router.
+    # Hash randomization is set at interpreter startup, before FastAPI imports.
+    code = '''
+import json
+import importlib.util
+import sys
+import warnings
+from fastapi import APIRouter, FastAPI
+from tools.controller_migration.openapi_working_tree import _load_generator
+
+app = FastAPI()
+@app.api_route('/flat', methods=['GET', 'DELETE'])
+def flat():
+    return None
+parent, child = APIRouter(), APIRouter()
+@child.api_route('/ext/{item}', methods=['GET', 'PUT', 'POST', 'DELETE'])
+def dispatch(item: str) -> dict[str, str]:
+    return {'item': item}
+@child.get('/fixed', operation_id='keep_this_id')
+def fixed():
+    return None
+parent.include_router(child, prefix='/components')
+app.include_router(parent, prefix='/api')
+if sys.argv[1] == 'shared':
+    loader = importlib.util.spec_from_file_location('shared', 'scripts/gen-controller-openapi.py')
+    gen = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(gen)
+else:
+    gen = _load_generator()
+gen._stabilise_operation_ids(app)
+warnings.filterwarnings('ignore', message='Duplicate Operation ID.*')
+spec = app.openapi()
+gen._dedupe_operation_ids(spec)
+print(json.dumps(spec, sort_keys=True))
+'''
+    outputs = [subprocess.check_output(
+        [sys.executable, '-B', '-c', code, entry_point], cwd=review.ROOT,
+        env=dict(os.environ, PYTHONHASHSEED=seed),
+    ) for seed in ('1', '2')]
+    assert outputs[0] == outputs[1]
+    paths = json.loads(outputs[0])['paths']
+    assert paths['/flat']['get']['operationId'] == 'flat_flat_delete_get'
+    assert paths['/api/components/fixed']['get']['operationId'] == 'keep_this_id'
+    for method in ('delete', 'get', 'post', 'put'):
+        assert paths['/api/components/ext/{item}'][method]['operationId'] == (
+            f'dispatch_api_components_ext__item__delete_{method}')
 
 
 def tracked():

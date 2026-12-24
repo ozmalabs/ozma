@@ -18,11 +18,16 @@ The reviewer reads `report.json`, `candidate/`, `candidate/opt-in/` and both
 `candidate/recaptured-m0/` trees. It compares artifact digests, controller and
 fixture inventories, capture inputs, core/media ABI and actual route rows. It
 checks policy membership separately because the report omits local-policy digests.
+It requires both OpenAPI generation and post-checks to exit 0 in both variants,
+compares the OpenAPI files with the report, A3 and inventory digests, and rejects
+snapshots from a different shared generator or working-tree wrapper.
 Exit 2 indicates unusable evidence; 1 flags unexpected differences in the JSON;
 0 means the comparison completed with the expected differences. These are
 consistency checks against a local capture, without independent attestation.
 
-Controller SHA-256: `456310251ba8b4f8dd8dc2987a2b60e7682207c7b75b57b1cfd51948e0b515dd`.
+Controller SHA-256: `abdccf844d6791ef6a99a0f4e9b6fc3691d51cc414583ab028e396c62932042f`.
+This capture includes the SQLite transaction serialization fix at
+`e3dc226916e30f81e8c2687bb3c9a8d6ad327624` (379 controller files).
 The [checklist](../../capabilities/media/SIGNOFF.md) at SHA-256
 `e0d7fbef626b6a753386679bd30a2069d03cc3a9f79715bd96c9710f61718980`
 describes ABI 1.4 and inventory `434842ec…`. The tracked media manifest says
@@ -39,6 +44,15 @@ Each core/media pair declares ABI 1.6. Both isolated M0 captures and checks
 returned zero, with 14 files each (SIGNOFF §8 says 13; `provider-rpc.json`
 is additional). The inventory's `captured_utc_date` remains the override's
 2026-12-15; the recapture provenance records 2026-12-24.
+
+Both media manifest digests are unchanged from the preceding capture. The
+new M0 provenance SHA-256 values are
+`2c9f827068318f4ac9996476cb21253d54980cfa4cbb6218030259e3121b35d3` (default)
+and `052b3c1ccc63ac67bae9a8b59fb6c4522eb2b0602804bf5f0aa5ef402103ab1a` (receiver).
+The final shared-generator run at `2026-12-24T07:21:57.866405+00:00` passed
+both OpenAPI post-checks and the inventory CLI (exit 0). The pinned workflow
+schema was byte-identical across seeds; see [reproduction evidence](candidate.md#openapi-reproducibility). Both
+cutover checks still report nine blockers; see [candidate.md](candidate.md).
 
 ## Routes against SIGNOFF §§1–2
 
