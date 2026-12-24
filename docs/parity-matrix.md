@@ -1,5 +1,11 @@
 # Parity matrix
 
+[Native Home and live tabs](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#native-home-and-live-tabs)
+showed 32.7–34.3% lower PSS with five inactive Home tabs and ~12 ms to the
+Home title. First navigation took ~254 ms longer after Return. Separate
+16-tab ledger sessions preserved 45 edits per browser; Firefox used less
+PSS than Ozma at 8, 12 and 16 tabs. Graphical admission remains open.
+
 [Browser wave 3](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#wave-3-host-results)
 passed the three-tab Linux host exercise at 512–4096 MiB with swap disabled.
 Forced Home churn preserved forms and one POST. Signed staging and private
