@@ -5,7 +5,9 @@ passed the three-tab Linux host exercise at 512–4096 MiB with swap disabled.
 Forced Home churn preserved forms and one POST. Signed staging and private
 cgroup cleanup passed; production display admission and device tests remain open.
 The matched loopback DOM/Promise exercise completed in Ozma, Firefox and
-Google Chrome for Testing. One run per engine; no device or performance ranking.
+Google Chrome for Testing. A separate [rotated comparison](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/comparison/repeat)
+passed nine sessions. Ozma had the lowest total PSS; Firefox had the smallest
+increase from one to three tabs. These results cover the local fixture only.
 
 [Browser wave 2](https://github.com/ozmalabs/ozmaos/tree/research/ozma-browser-b1/apps/ozma-browser/plan#wave-2-results)
 qualified the owned memory formatter and optional pristine Home suspension
