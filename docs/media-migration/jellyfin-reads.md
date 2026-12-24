@@ -65,8 +65,8 @@ same viewer, Python and Rust revocation and expired credentials. It also races
 progress against stop on two connections, checks the 32-session viewer limit
 and verifies rollback of idle retirement and 30-day stopped-row cleanup on an
 injected creation failure. No second session store or provider progress write
-is involved. This covers the compatibility runtime; HTTP event dispatch,
-catalog grant authorization and HLS teardown are outside this test.
+is involved. The [Unix worker tests](progress-dispatch.md) separately cover
+HTTP event dispatch and catalog grant authorization. HLS teardown remains open.
 
 ### SIGKILL at the commit boundary
 

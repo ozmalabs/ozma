@@ -53,8 +53,24 @@ const INFO: [&str; 2] = [
     "emby.items.item_id.playbackinfo.public",
 ];
 const LOGOUT: [&str; 2] = ["sessions.logout.public", "emby.sessions.logout.public"];
+const PLAYING: [[&str; 2]; 3] = [
+    ["sessions.playing.public", "emby.sessions.playing.public"],
+    [
+        "sessions.playing.progress.public",
+        "emby.sessions.playing.progress.public",
+    ],
+    [
+        "sessions.playing.stopped.public",
+        "emby.sessions.playing.stopped.public",
+    ],
+];
+fn jellyfin_writes() -> impl Iterator<Item = &'static str> {
+    INFO.into_iter()
+        .chain(LOGOUT)
+        .chain(PLAYING.into_iter().flatten())
+}
 fn jellyfin_routes() -> Vec<&'static str> {
-    DIRECT.into_iter().chain(INFO).chain(LOGOUT).collect()
+    DIRECT.into_iter().chain(jellyfin_writes()).collect()
 }
 const DIRECT: [&str; 2] = [
     "videos.item_id.stream.public",

@@ -116,8 +116,10 @@ flowchart LR
    cover Python/Rust issuance, revocation, concurrent ticket limits and twenty
    WAL/DELETE crash cases. Both Jellyfin aliases serve authenticated ranges,
    PlaybackInfo and logout across Unix worker replacement under the A4 profile.
-   PlaybackInfo commits the ticket and session together. The worker still
-   needs compatibility session events, long-running direct streams, full offer
+   PlaybackInfo commits the ticket and session together. Playing, Progress and
+   Stopped work through both aliases across worker replacement. A replaced
+   grant blocks progress while the owning login can still stop the session.
+   The worker still needs HLS session cleanup, long-running direct streams, full offer
    bindings and coverage of the remaining manifest operations.
 
 ## Wave 3 — release rehearsal and decision

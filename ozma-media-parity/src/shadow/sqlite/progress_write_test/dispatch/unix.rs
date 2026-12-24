@@ -189,7 +189,7 @@ impl Capability for Writer {
     }
 
     async fn http(&self, request: HttpRequest, cx: Cx) -> Result<HttpResponse, HandlerError> {
-        if INFO.contains(&request.route.as_str()) || LOGOUT.contains(&request.route.as_str()) {
+        if jellyfin_writes().any(|id| id == request.route) {
             return Ok(direct::mutations::dispatch(self, request, &cx).await);
         }
         if DIRECT.contains(&request.route.as_str()) {
@@ -443,7 +443,7 @@ impl Generation {
         config.connect_timeout = LIMIT;
         config.stream_window = 2;
         config.route_policy = ozma_capability::set::RoutePolicy::from_value(&json!({
-            "unauthenticated":{"probe":{"write_routes":INFO.into_iter().chain(LOGOUT).collect::<Vec<_>>() }},
+            "unauthenticated":{"probe":{"write_routes":jellyfin_writes().collect::<Vec<_>>() }},
             "credential_routes":{"probe":jellyfin_routes()}
         }))
         .unwrap();

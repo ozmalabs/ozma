@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Test-only direct-play subset of PlaybackInfo and Logout.
+//! Test-only direct-play subset of PlaybackInfo, session events and Logout.
+mod playing;
 use super::*;
 use crate::jellyfin::mutations::NewSession;
 use rusqlite::OptionalExtension;
@@ -30,7 +31,13 @@ pub(in super::super) async fn dispatch(
 ) -> HttpResponse {
     let alias = usize::from(request.path.starts_with("/emby/"));
     let logout = request.route == LOGOUT[alias];
-    assert!(logout || request.route == INFO[alias]);
+    let event = PLAYING.iter().position(|ids| ids[alias] == request.route);
+    let operation = match event {
+        Some(index) => b"ARS"[index],
+        None if logout => b'L',
+        None if request.route == INFO[alias] => b'P',
+        _ => unreachable!(),
+    };
     assert_eq!(request.method, Method::Post);
     let mask = credentials(&request, "jellyfin_token");
     fs::OpenOptions::new()
@@ -38,7 +45,7 @@ pub(in super::super) async fn dispatch(
         .append(true)
         .open(worker.root.join(ATTEMPTS))
         .unwrap()
-        .write_all(&[if logout { b'L' } else { b'P' }, alias as u8, mask])
+        .write_all(&[operation, alias as u8, mask])
         .unwrap();
     let unavailable = || error(503, "storage unavailable");
     let unauthorized = || error(401, "Authentication required");
@@ -68,6 +75,7 @@ pub(in super::super) async fn dispatch(
     }
     match user(&worker.root, token) {
         Ok(Some(id)) if id == "alice" => (),
+        Ok(Some(_)) if event.is_some() => return error(404, "Playback session is unavailable"),
         Ok(Some(_)) => return error(403, "Media catalog is not bound to this user"),
         Ok(None) => return unauthorized(),
         Err(_) => return unavailable(),
@@ -79,6 +87,9 @@ pub(in super::super) async fn dispatch(
     let Ok(mut writer) = FixtureWriter::open(&worker.root.join("compat"), &run, "alice") else {
         return unavailable();
     };
+    if let Some(index) = event {
+        return playing::record(worker, cx, &mut writer, token, index, &body);
+    }
     if logout {
         if !bound(worker, cx) {
             return unavailable();

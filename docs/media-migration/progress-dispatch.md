@@ -107,8 +107,8 @@ does not establish atomic transactions across stores.
 Run `cargo test --locked --offline --lib direct_stream_aliases` to exercise
 `GET /Videos/{item_id}/stream` and `GET /emby/Videos/{item_id}/stream`.
 The signed Unix probe copies both credential routes from the media manifest.
-The Host permits credential forwarding for those two GET routes and the four
-PlaybackInfo and Logout POST routes below. The Jellyfin tests
+The Host permits credential forwarding for those two GET routes and the ten
+PlaybackInfo, Logout and Playing POST routes below. The Jellyfin tests
 use the controller split router's A4 error profile: the legacy profile applies
 a controller JWT check before dispatch. Jellyfin authentication belongs to the
 worker. The other tests continue to use the legacy profile.
@@ -137,7 +137,7 @@ or production registration is involved.
 
 ## Worker-issued Jellyfin tickets and logout
 
-Run `cargo test --locked --offline --lib direct::mutations` for the two TCP
+Run `cargo test --locked --offline --lib direct::mutations` for the TCP
 tests. Only the probe's local Host policy allows the canonical and `/emby`
 aliases of `POST /Items/{item_id}/PlaybackInfo` and `POST /Sessions/Logout`
 to use worker authentication on writes. The parent issues disposable login
@@ -166,6 +166,31 @@ media probing or transcoding. Storage checks precede each writer call. Ticket
 and session creation share one immediate SQLite transaction. The lost-response
 test injects failure after that commit. The [crash matrix](jellyfin-reads.md)
 also kills the writer before commit and verifies neither row survives.
+
+## Jellyfin Playing events across worker replacement
+
+`playing_events_follow_the_playback_info_owner_across_handoff` exercises
+`POST /Sessions/Playing`, `/Sessions/Playing/Progress` and
+`/Sessions/Playing/Stopped` with and without the `/emby` prefix. The test
+uses the actual `PlaySessionId` from each atomic PlaybackInfo response. It
+starts two sessions, retires the worker and reports progress through the
+opposite aliases on the replacement. Reopened compatibility rows verify
+the position, pause flag, state and stop timestamp. Successful calls return
+204 with `X-Ozma-Progress-Mode: provider-read-only`. The media progress rows
+remain unchanged, and the dispatch log checks one attempt per request.
+
+The worker checks the active login, session ID, token hash, viewer, item and
+storage grants. Another viewer or another valid login for the same viewer
+gets 404. Expired and logged-out credentials get 401. A stale compatibility
+epoch returns 503. Playing and Progress also require the mapped provider item
+and the session's original offer and grant under an immediate index transaction.
+Replacing the grant for the same offer returns 403 on both routes. The owning
+login can still stop the session after replacement. A repeated stop or an
+attempt to resume the stopped row after grant restoration returns 409.
+
+The worker passes events to `FixtureWriter::playback_event` using the existing
+`SessionEvent` variants. This direct-play fixture has no attached HLS package
+to reclaim and performs no provider writeback.
 
 ## Authenticated HLS delivery
 
