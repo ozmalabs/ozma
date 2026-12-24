@@ -11,7 +11,10 @@ running controller or a production deployment.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime, timezone
+import errno
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -24,7 +27,7 @@ import stat
 import subprocess
 import sys
 import time
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 import httpx
 
@@ -404,6 +407,229 @@ def _service_paths(root: Path) -> dict[str, Path]:
         "pid": root / "run" / "controller.pid",
         "log": root / "logs" / "controller.log",
     }
+
+
+def _service_owner_busy_error(root_path: Path) -> ServiceError:
+    return ServiceError(
+        f"Service root {root_path} is already running and owned by another local media "
+        "service owner (single-owner lock is held)."
+    )
+
+
+def _verify_private_lock_directory_fd(
+    fd: int, path: Path, *, label: str, lock_name: str,
+) -> None:
+    try:
+        info = os.fstat(fd)
+    except OSError:
+        raise ServiceError(
+            f"{label} {path} could not be verified for the {lock_name}."
+        ) from None
+    if not stat.S_ISDIR(info.st_mode):
+        raise ServiceError(f"{label} {path} is not a directory.")
+    if info.st_uid != os.geteuid():
+        raise ServiceError(
+            f"{label} {path} is not owned by the current service account."
+        )
+    mode = stat.S_IMODE(info.st_mode)
+    if mode & 0o077:
+        raise ServiceError(
+            f"{label} {path} is not private (mode {mode:04o}; require 0700)."
+        )
+    if mode & 0o700 != 0o700:
+        raise ServiceError(
+            f"{label} {path} is not owner-readable/writable/searchable ({mode:04o})."
+        )
+    try:
+        path_info = path.lstat()
+    except OSError:
+        raise ServiceError(f"{label} {path} is unavailable.") from None
+    if stat.S_ISLNK(path_info.st_mode) or not stat.S_ISDIR(path_info.st_mode):
+        raise ServiceError(f"{label} {path} must be a real directory.")
+    if (path_info.st_dev, path_info.st_ino) != (info.st_dev, info.st_ino):
+        raise ServiceError(
+            f"{label} {path} changed while acquiring the {lock_name}."
+        )
+
+
+def _verify_private_service_root_fd(fd: int, root_path: Path) -> None:
+    _verify_private_lock_directory_fd(
+        fd, root_path, label="Service root", lock_name="single-owner lock",
+    )
+
+
+def _open_private_lock_directory_fd(
+    path: Path,
+    *,
+    label: str,
+    lock_name: str,
+    reject_live_label: str | None = None,
+) -> int:
+    if path == Path("/"):
+        raise ServiceError(f"{label} must not be /.")
+    if reject_live_label is not None:
+        _reject_live_path(path, reject_live_label)
+    for name in ("O_DIRECTORY", "O_NOFOLLOW", "O_CLOEXEC"):
+        if not hasattr(os, name):
+            raise ServiceError(
+                "Local media service locking requires Linux directory flags "
+                f"({name} is unavailable)."
+            )
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        path_info = path.lstat()
+    except OSError:
+        path_info = None
+    if path_info is not None and stat.S_ISLNK(path_info.st_mode):
+        raise ServiceError(
+            f"{label} {path} must be a real directory (symlinks are not allowed)."
+        )
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ServiceError(
+                f"{label} {path} must be a real directory (symlinks are not allowed)."
+            ) from None
+        reason = exc.strerror or type(exc).__name__
+        raise ServiceError(
+            f"{label} {path} is unavailable for the {lock_name}: {reason}."
+        ) from None
+    try:
+        _verify_private_lock_directory_fd(
+            fd, path, label=label, lock_name=lock_name,
+        )
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _open_private_service_root_fd(root_path: Path) -> int:
+    return _open_private_lock_directory_fd(
+        root_path,
+        label="Service root",
+        lock_name="single-owner lock",
+        reject_live_label="service root",
+    )
+
+
+def _acquire_private_directory_lock(
+    path: Path,
+    *,
+    label: str,
+    lock_name: str,
+    timeout: float | None = None,
+    reject_live_label: str | None = None,
+    busy_error: Callable[[], ServiceError] | None = None,
+) -> int:
+    fd = _open_private_lock_directory_fd(
+        path,
+        label=label,
+        lock_name=lock_name,
+        reject_live_label=reject_live_label,
+    )
+    try:
+        deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)
+        while True:
+            locked_out = False
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except InterruptedError:
+                continue
+            except BlockingIOError:
+                locked_out = True
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    locked_out = True
+                else:
+                    reason = exc.strerror or type(exc).__name__
+                    raise ServiceError(
+                        f"Could not acquire the {lock_name} for {path}: {reason}."
+                    ) from None
+            if locked_out:
+                if deadline is None:
+                    if busy_error is not None:
+                        raise busy_error() from None
+                    raise ServiceError(
+                        f"{label} {path} is already locked for the {lock_name}."
+                    ) from None
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ServiceError(
+                        f"Timed out after {max(0.0, timeout):g}s waiting for the {lock_name} "
+                        f"on {path}; another local media service operation is still running."
+                    ) from None
+                time.sleep(min(0.05, remaining))
+        _verify_private_lock_directory_fd(
+            fd, path, label=label, lock_name=lock_name,
+        )
+    except BaseException:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(fd)
+        raise
+    return fd
+
+
+def _acquire_service_owner_lock(root_path: Path) -> int:
+    return _acquire_private_directory_lock(
+        root_path,
+        label="Service root",
+        lock_name="single-owner lock",
+        reject_live_label="service root",
+        busy_error=lambda: _service_owner_busy_error(root_path),
+    )
+
+
+def _acquire_service_operation_lock(root_path: Path, *, timeout: float) -> int:
+    return _acquire_private_directory_lock(
+        root_path / "state",
+        label="Service state directory",
+        lock_name="operation lock",
+        timeout=timeout,
+    )
+
+
+def _release_service_owner_lock(fd: int) -> None:
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def _service_owner_lock(root_path: Path) -> Any:
+    fd = _acquire_service_owner_lock(root_path)
+    try:
+        yield fd
+    finally:
+        _release_service_owner_lock(fd)
+
+
+@contextmanager
+def _service_operation_lock(root_path: Path, *, timeout: float) -> Any:
+    fd = _acquire_service_operation_lock(root_path, timeout=timeout)
+    try:
+        yield fd
+    finally:
+        _release_service_owner_lock(fd)
+
+
+@contextmanager
+def _service_start_lock(root_path: Path, *, timeout: float = 45.0) -> Any:
+    with _service_operation_lock(root_path, timeout=timeout) as fd:
+        yield fd
+
+
+def _check_service_owner_lock_available(root_path: Path) -> None:
+    fd = _acquire_service_owner_lock(root_path)
+    _release_service_owner_lock(fd)
 
 
 def _load_service(
@@ -908,11 +1134,25 @@ def _pid_alive(info: dict[str, Any] | None) -> bool:
     return True
 
 
-def _remove_pid_file(root: Path) -> None:
+def _remove_pid_file(
+    root: Path,
+    *,
+    expected_pid: int | None,
+    expected_marker: str | None,
+) -> bool:
+    pid_path = _service_paths(root)["pid"]
+    info = _pid_info(root)
+    if (
+        info is None
+        or info.get("pid") != expected_pid
+        or info.get("marker") != expected_marker
+    ):
+        return False
     try:
-        _service_paths(root)["pid"].unlink()
+        pid_path.unlink()
+        return True
     except FileNotFoundError:
-        pass
+        return False
 
 
 def _free_port(host: str, port: int) -> tuple[bool, str]:
@@ -1245,9 +1485,49 @@ def _setup_service(
         root_info = root_path.lstat()
         if stat.S_ISLNK(root_info.st_mode) or not stat.S_ISDIR(root_info.st_mode):
             raise ServiceError(f"Service root {root_path} must be a real directory.")
+        ok, _detail = _private_dir_check(root_path)
+        if not ok:
+            _ensure_dir(root_path, tighten=True)
     else:
         os.makedirs(root_path, mode=0o700, exist_ok=True)
-    _ensure_dir(root_path, tighten=True)
+        _ensure_dir(root_path, tighten=True)
+    prepare_options = {
+        "host": host,
+        "port": port,
+        "scope": scope,
+        "username": username,
+        "password": password,
+        "jellyfin_values": jellyfin_values,
+        "jellyfin_page_size": jellyfin_page_size,
+        "compat_db_path": compat_db_path,
+        "jellyfin_compat_server_name": jellyfin_compat_server_name,
+        "shared_playback": shared_playback,
+        "hls_encoder": hls_encoder,
+        "gpu_index": gpu_index,
+        "force": force,
+    }
+    with _service_owner_lock(root_path):
+        return _setup_service_prepare(root_path, env_path, **prepare_options)
+
+
+def _setup_service_prepare(
+    root_path: Path,
+    env_path: Path,
+    *,
+    host: str,
+    port: int,
+    scope: str,
+    username: str,
+    password: str | None,
+    jellyfin_values: Mapping[str, str],
+    jellyfin_page_size: int | None,
+    compat_db_path: Path | None,
+    jellyfin_compat_server_name: str,
+    shared_playback: bool,
+    hls_encoder: str,
+    gpu_index: int | None,
+    force: bool,
+) -> dict[str, Any]:
     for relative in SERVICE_DIRECTORIES:
         _ensure_dir(root_path / relative, tighten=True)
     env_parent = env_path.parent
@@ -1713,7 +1993,33 @@ def _start_service(
     validation = _validate_service(root, env_file)
     if not validation["ok"]:
         return {"ok": False, "checks": validation["checks"], "config": validation.get("config", {})}
-    root_path, env_path, env = _load_service(root, env_file, require_private=True)
+    root_path, env_path, _env = _load_service(root, env_file, require_private=True)
+    try:
+        lock_fd = _acquire_service_operation_lock(root_path, timeout=timeout)
+    except ServiceError as exc:
+        return {"ok": False, "error": str(exc), "env_file": str(env_path)}
+    try:
+        locked_root, locked_env_path, locked_env = _load_service(
+            root, env_file, require_private=True,
+        )
+        if locked_root != root_path or locked_env_path != env_path:
+            raise ServiceError(
+                "Service root changed while acquiring the operation lock; refusing to launch."
+            )
+        return _start_service_locked(
+            locked_root, locked_env_path, locked_env, timeout=timeout,
+        )
+    finally:
+        _release_service_owner_lock(lock_fd)
+
+
+def _start_service_locked(
+    root_path: Path,
+    env_path: Path,
+    env: Mapping[str, str],
+    *,
+    timeout: float,
+) -> dict[str, Any]:
     host = env["OZMA_API_HOST"].strip()
     port = int(env["OZMA_API_PORT"].strip())
     origin = _origin(host, port)
@@ -1730,8 +2036,25 @@ def _start_service(
             "health": health,
             "log": str(_service_paths(root_path)["log"]),
         }
+    try:
+        _check_service_owner_lock_available(root_path)
+    except ServiceError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "origin": origin,
+            "env_file": str(env_path),
+        }
     if existing_pid is not None:
-        _remove_pid_file(root_path)
+        _remove_pid_file(
+            root_path,
+            expected_pid=existing_pid.get("pid") if isinstance(existing_pid.get("pid"), int) else None,
+            expected_marker=(
+                existing_pid.get("marker")
+                if isinstance(existing_pid.get("marker"), str)
+                else None
+            ),
+        )
     available, detail = _free_port(host, port)
     if not available:
         return {"ok": False, "error": detail, "origin": origin, "env_file": str(env_path)}
@@ -1780,7 +2103,9 @@ def _start_service(
     while time.monotonic() < deadline:
         if process.poll() is not None:
             _SPAWNED_PROCESSES.pop(process.pid, None)
-            _remove_pid_file(root_path)
+            _remove_pid_file(
+                root_path, expected_pid=process.pid, expected_marker=marker,
+            )
             return {
                 "ok": False,
                 "error": f"controller exited during startup with status {process.returncode}",
@@ -1815,7 +2140,9 @@ def _start_service(
         except (OSError, subprocess.TimeoutExpired):
             pass
     _SPAWNED_PROCESSES.pop(process.pid, None)
-    _remove_pid_file(root_path)
+    _remove_pid_file(
+        root_path, expected_pid=process.pid, expected_marker=marker,
+    )
     return {
         "ok": False,
         "error": "controller did not pass authenticated health checks before timeout",
@@ -1842,17 +2169,45 @@ def _stop_service(
     timeout: float = 10.0,
 ) -> dict[str, Any]:
     root_path, env_path, _env = _load_service(root, env_file, require_private=True)
+    try:
+        lock_fd = _acquire_service_operation_lock(root_path, timeout=timeout)
+    except ServiceError as exc:
+        return {"ok": False, "error": str(exc), "env_file": str(env_path)}
+    try:
+        locked_root, locked_env_path, _locked_env = _load_service(
+            root, env_file, require_private=True,
+        )
+        if locked_root != root_path or locked_env_path != env_path:
+            raise ServiceError(
+                "Service root changed while acquiring the operation lock; refusing to stop."
+            )
+        return _stop_service_locked(
+            locked_root, locked_env_path, timeout=timeout,
+        )
+    finally:
+        _release_service_owner_lock(lock_fd)
+
+
+def _stop_service_locked(
+    root_path: Path,
+    env_path: Path,
+    *,
+    timeout: float,
+) -> dict[str, Any]:
     pid_info = _pid_info(root_path)
     if pid_info is None:
-        _remove_pid_file(root_path)
         return {"ok": True, "stopped": False, "detail": "no managed controller process is recorded", "env_file": str(env_path)}
     pid = pid_info.get("pid")
+    pid_marker = pid_info.get("marker") if isinstance(pid_info.get("marker"), str) else None
+    expected_pid = pid if isinstance(pid, int) else None
     spawned = _SPAWNED_PROCESSES.get(pid) if isinstance(pid, int) else None
     if spawned is not None and spawned.poll() is not None:
         _SPAWNED_PROCESSES.pop(pid, None)  # type: ignore[arg-type]
         spawned = None
     if not _pid_alive(pid_info) and spawned is None:
-        _remove_pid_file(root_path)
+        _remove_pid_file(
+            root_path, expected_pid=expected_pid, expected_marker=pid_marker,
+        )
         return {
             "ok": True, "stopped": False,
             "detail": "stale PID file removed without signalling any process",
@@ -1874,7 +2229,9 @@ def _stop_service(
     try:
         os.kill(pid, signal.SIGTERM)
     except OSError as exc:
-        _remove_pid_file(root_path)
+        _remove_pid_file(
+            root_path, expected_pid=expected_pid, expected_marker=pid_marker,
+        )
         _SPAWNED_PROCESSES.pop(pid, None)
         return {"ok": True, "stopped": False, "detail": f"process already exited: {exc.strerror or type(exc).__name__}", "env_file": str(env_path)}
     deadline = time.monotonic() + timeout
@@ -1894,7 +2251,9 @@ def _stop_service(
         except (OSError, subprocess.TimeoutExpired):
             pass
         _SPAWNED_PROCESSES.pop(pid, None)
-    _remove_pid_file(root_path)
+    _remove_pid_file(
+        root_path, expected_pid=expected_pid, expected_marker=pid_marker,
+    )
     return {"ok": True, "stopped": True, "pid": pid, "env_file": str(env_path)}
 
 
@@ -2009,14 +2368,47 @@ def _restart_service(
     *,
     timeout: float = 45.0,
 ) -> dict[str, Any]:
-    stopped = _stop_service(root, env_file, timeout=10.0)
-    if not stopped.get("ok"):
-        return stopped
-    started = _start_service(root, env_file, timeout=timeout)
-    if started.get("ok"):
-        started["restarted"] = True
-        started["previous_stop"] = stopped
-    return started
+    root_path, env_path, _env = _load_service(root, env_file, require_private=True)
+    try:
+        lock_fd = _acquire_service_operation_lock(root_path, timeout=timeout)
+    except ServiceError as exc:
+        return {"ok": False, "error": str(exc), "env_file": str(env_path)}
+    try:
+        locked_root, locked_env_path, _locked_env = _load_service(
+            root, env_file, require_private=True,
+        )
+        if locked_root != root_path or locked_env_path != env_path:
+            raise ServiceError(
+                "Service root changed while acquiring the operation lock; refusing to restart."
+            )
+        stopped = _stop_service_locked(
+            locked_root, locked_env_path, timeout=10.0,
+        )
+        if not stopped.get("ok"):
+            return stopped
+        validation = _validate_service(root, env_file)
+        if not validation["ok"]:
+            return {
+                "ok": False,
+                "checks": validation["checks"],
+                "config": validation.get("config", {}),
+            }
+        reloaded_root, reloaded_env_path, reloaded_env = _load_service(
+            root, env_file, require_private=True,
+        )
+        if reloaded_root != locked_root or reloaded_env_path != locked_env_path:
+            raise ServiceError(
+                "Service root changed while acquiring the operation lock; refusing to restart."
+            )
+        started = _start_service_locked(
+            reloaded_root, reloaded_env_path, reloaded_env, timeout=timeout,
+        )
+        if started.get("ok"):
+            started["restarted"] = True
+            started["previous_stop"] = stopped
+        return started
+    finally:
+        _release_service_owner_lock(lock_fd)
 
 
 def restart_service(
@@ -2032,13 +2424,22 @@ def _run_foreground(
     root: str | Path | None = None,
     env_file: str | Path | None = None,
 ) -> int:
-    validation = _validate_service(root, env_file)
-    if not validation["ok"]:
-        print(json.dumps(validation, sort_keys=True), file=sys.stderr)
-        return 1
-    root_path, _env_path, env = _load_service(root, env_file, require_private=True)
-    _serve_media_controller(root_path, env)
-    return 0
+    root_path, env_path, _env = _load_service(root, env_file, require_private=True)
+    with _service_owner_lock(root_path) as lock_fd:
+        validation = _validate_service(root, env_file)
+        if not validation["ok"]:
+            print(json.dumps(validation, sort_keys=True), file=sys.stderr)
+            return 1
+        locked_root, locked_env_path, env = _load_service(
+            root, env_file, require_private=True,
+        )
+        if locked_root != root_path or locked_env_path != env_path:
+            raise ServiceError(
+                "Service root changed while acquiring the single-owner lock; refusing to launch."
+            )
+        _verify_private_service_root_fd(lock_fd, locked_root)
+        _serve_media_controller(locked_root, env)
+        return 0
 
 
 def _reject_secret_cli_options(argv: list[str]) -> None:

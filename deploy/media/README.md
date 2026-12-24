@@ -117,17 +117,57 @@ exists, the built UI is served at `http://127.0.0.1:17480/ui/`.
 
 | Command | Purpose |
 |---|---|
-| `setup --root PATH [--env-file PATH] [--port N] [--scope SCOPE]` | Create the private layout, named owner user, controller master key, and environment file. Defaults to explicit `libx264` CPU HLS and loopback port `17480`. Optional `--jellyfin-compat [--jellyfin-compat-db PATH] [--jellyfin-compat-server-name NAME]` enables the compatibility facade. Optional `--shared-playback` writes an opt-in private `OZMA_MEDIA_PLAYBACK_DB` under `<root>/state/`. `--force` rewrites config using the existing root. Refuses port `7380`. |
+| `setup --root PATH [--env-file PATH] [--port N] [--scope SCOPE]` | Create the private layout, named owner user, controller master key, and environment file. Defaults to explicit `libx264` CPU HLS and loopback port `17480`. Optional `--jellyfin-compat [--jellyfin-compat-db PATH] [--jellyfin-compat-server-name NAME]` enables the compatibility facade. Optional `--shared-playback` writes an opt-in private `OZMA_MEDIA_PLAYBACK_DB` under `<root>/state/`. Setup checks existence and rewrites config under the same-root owner lock, so both normal setup and `--force` refuse while a foreground owner is active. Refuses port `7380`. |
 | `validate [--root PATH] [--env-file PATH]` | Offline config/permission/FFmpeg validation using the controller's existing media validators. |
 | `preflight` | `validate` plus listener availability and (when configured) a Jellyfin `/Users/Me` viewer-identity check. Add `--skip-upstream` for offline upstream. |
-| `scan` | Runs the existing `scripts/register_local_media_library.py` against `OZMA_MEDIA_INDEX_PATH`, `OZMA_MEDIA_SOURCE_ROOTS`, and the principal scope. |
-| `start` / `run` | Start the allowlisted authenticated media entrypoint in the background (`start`, with PID/log files and health wait) or foreground (`run`, used by systemd; single worker). |
+| `scan` | Runs the existing `scripts/register_local_media_library.py` against `OZMA_MEDIA_INDEX_PATH`, `OZMA_MEDIA_SOURCE_ROOTS`, and the principal scope. Does not take the foreground single-owner lock, so scans remain usable against a running owner. |
+| `start` / `run` | Start the allowlisted authenticated media entrypoint in the background (`start`, with PID/log files and health wait) or foreground (`run`, used by systemd; single worker). `run` holds the root's single-owner lock before validation and app construction until uvicorn shuts down. `start` serializes callers through the full launch/PID/health sequence with a separate advisory lock on the private `<root>/state` directory, and PID cleanup only removes the PID file matching the caller's own PID and marker. |
 | `health` | Checks `/health`, named-user login, media router health, and the bound catalog scope/count. |
-| `stop` / `restart` | Signal only the controller recorded in this root's PID file after verifying its process marker; `restart` stops then starts. |
+| `stop` / `restart` | Signal only the controller recorded in this root's PID file after verifying its process marker; `stop` holds the root operation lock through PID verification and cleanup, and `restart` holds it once across stop then start. |
 | `backup [--include-config]` | Create a private consistent media-index snapshot and print stop/restore/restart guidance. |
 
 All commands print JSON. Validation/preflight failures exit non-zero with
 sanitized checks; secrets are never printed.
+
+## Single-owner safety guard
+
+Only one foreground `run` owner may serve a given isolated service root at a
+time, even if another process tries a different port or environment file for
+the same root. This also covers `start` (whose child is `run`) and the systemd
+unit, which executes `run`. The guard is acquired before validation and app
+construction and held until `uvicorn` finishes shutting down.
+
+The lock is a Linux advisory nonblocking exclusive `flock` on the existing
+private service root directory itself. The directory is opened with
+`O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC`, and the opened file descriptor is
+checked (owner, `0700` privacy, directory identity matching the path) before and
+after locking. No lock file is created, persisted, or removed, so process death
+releases the lock through the kernel without stale-file or unlink races, and
+child processes do not inherit the descriptor. A busy or unsafe root fails
+closed with a clean JSON `ServiceError` before any app or listener starts.
+`setup` (normal and `--force`) also takes this root lock while checking existing
+configuration and rewriting state, so setup and a foreground owner cannot race.
+
+Concurrent `start` and `stop` operations take a separate exclusive advisory
+`flock` on the existing private `<root>/state` directory. `start` holds it for
+the whole PID check, child launch, PID publication, and authenticated health
+wait; `stop` holds it through PID verification, signalling, and PID-file
+cleanup, so PID comparison and unlinking cannot race with a concurrent start
+publishing a new owner. `restart` acquires this operation lock once and uses
+internal unlocked stop/start steps, avoiding self-deadlock. Acquisition is
+bounded by the command's `--timeout` and fails with a clean timeout error
+instead of blocking indefinitely behind a stuck launcher. Failure/timeout
+cleanup only unlinks a PID file whose PID and marker match the caller's own
+child, and simultaneous starts serialize so only one parent launches the
+owner while the other observes the published PID as already running.
+
+This guard is intentionally scoped to cooperating packaged owners using the
+same local root. It is not a distributed lock or a storage lease: different
+isolated roots have independent locks, and processes that do not cooperate with
+the lock are not excluded. Online `scan`, `backup`, read-only validation/health,
+`stop`, and explicit coordinated shared-playback configurations are not blocked
+by the foreground owner lock; shared playback coordination remains the opt-in
+`OZMA_MEDIA_PLAYBACK_DB` lease store across separate processes.
 
 ## Optional upstream Jellyfin
 
@@ -289,5 +329,7 @@ do not touch the live controller, existing deployment paths, or repository
 controller state:
 
 ```bash
-../ozma/.venv/bin/python -m pytest -q tests/unit/test_ozma_media_service.py
+../ozma/.venv/bin/python -m pytest -q \
+  tests/unit/test_ozma_media_service.py \
+  tests/unit/test_packaged_media_owner.py
 ```

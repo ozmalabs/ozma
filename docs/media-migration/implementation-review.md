@@ -52,11 +52,26 @@ passed. The judge still rejects 13 steps where clients receive a controller
 proxy URL. Each matched the expected per-node path, but the baseline and
 approved differences have not changed. G-core remains open.
 
+### Ownership boundaries for rollback
+
+| Boundary | Evidence | What remains to verify |
+|---|---|---|
+| A named player for one viewer | [SQLite process handoff](process-handoff.md) rejects stale playback events after expiry and reacquisition. | Other stores can still have independent writers. |
+| A packaged service root | The [service launcher](../../deploy/media/README.md) holds a local directory lock while serving. | Different roots can refer to the same external storage. A process that ignores the advisory lock can still open files. |
+| A capability generation | [Host lease tests](storage-handoff.md) check grants, epoch changes and ordered replacement over a private Unix socket. | The fixture provides the storage markers. Production must enforce ownership for each writable resource, including after a crash. |
+
+Before switching writers, drain the old owner, stop its encoder processes,
+and confirm it can no longer write the catalog, compatibility store or HLS
+root. Only then issue the replacement grants and reopen storage. If release
+cannot be confirmed, keep writes disabled. Recovery must preserve viewer
+isolation and must not replay an uncertain provider or receiver command.
+
 ### What the current shadow tests establish
 
-The [parity crate](../../ozma-media-parity/README.md) compares two GET
-projections with a temporary Python controller: Continue Watching and playback
-observations. The separate-process tests use a private Unix socket, synthetic
+The [parity crate](../../ozma-media-parity/README.md) compares Continue
+Watching, playback and progress reads with a temporary Python controller.
+It covers 52 observations across eight scenarios, including cross-viewer
+denial and stale provider data. The separate-process tests use a private Unix socket, synthetic
 snapshot and a test manifest. They exercise ABI 1.6 admission, mutation
 refusal, disconnect and fencing of an in-flight read. On worker loss the test
 issues a fresh GET to a disposable Python controller. Marking one edition
