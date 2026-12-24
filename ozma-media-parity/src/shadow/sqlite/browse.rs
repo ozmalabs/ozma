@@ -124,7 +124,7 @@ fn item(row: &Row<'_>, scope: &str) -> Result<Value> {
     }
     let (namespace, value) = if c.provider == "jellyfin" {
         raw = jellyfin_reference(&raw, &c.provider_item_id)?;
-        ("tmdb", ids["tmdb"].as_str().ok_or(InvalidQuery)?)
+        ("tmdb", authorization::tmdb_id(&ids)?)
     } else {
         ("ozma-asset", c.provider_item_id.as_str())
     };

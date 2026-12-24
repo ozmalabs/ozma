@@ -4,6 +4,7 @@ mod direct;
 mod hls;
 mod playback;
 mod progress;
+mod provider_sync;
 mod schedule;
 mod stores;
 use super::*;
@@ -193,6 +194,7 @@ impl Capability for Writer {
                 .map_err(|_| denied())?;
             self.direct.set(stream).map_err(|_| denied())?;
             schedule::start(self, cx).await?;
+            provider_sync::start(self, cx).await?;
         }
         Ok(None)
     }

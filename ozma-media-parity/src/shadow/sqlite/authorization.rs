@@ -36,6 +36,39 @@ fn text(value: &Value, key: &str) -> Result<String> {
         .ok_or(InvalidQuery)
 }
 
+// Python case-folds provider namespaces. Keep the fixture's single-ID rule
+// so that differently cased duplicates cannot select conflicting works.
+pub(super) fn tmdb_id(ids: &Value) -> Result<&str> {
+    let fields = ids
+        .as_object()
+        .filter(|v| v.len() == 1)
+        .ok_or(InvalidQuery)?;
+    let (key, value) = fields.iter().next().ok_or(InvalidQuery)?;
+    if !key.eq_ignore_ascii_case("tmdb") {
+        return Err(InvalidQuery);
+    }
+    value
+        .as_str()
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or(InvalidQuery)
+}
+
+#[test]
+fn tmdb_identity_case_and_conflicts() {
+    use serde_json::json;
+    for key in ["Tmdb", "tmdb", "TMDB"] {
+        assert_eq!(tmdb_id(&json!({(key):"101"})).unwrap(), "101");
+    }
+    for ids in [
+        json!({"tmdb":"101","Tmdb":"102"}),
+        json!({"Tmdb":101}),
+        json!({"Tmdb":""}),
+        json!({"Imdb":"101"}),
+    ] {
+        assert!(tmdb_id(&ids).is_err());
+    }
+}
+
 pub(super) const CATALOG_COLUMNS: &str = "provider,provider_item_id,title,media_type,provider_ids,source_revision,freshness,
         raw_reference,identity_review_namespace IS NULL AND identity_review_value IS NULL AND
         identity_review_source_revision IS NULL AND identity_reviewed_by IS NULL AND identity_reviewed_at IS NULL,
@@ -53,12 +86,10 @@ pub(super) fn catalog(row: &Row<'_>, scope: &str) -> Result<ShadowCatalogItem> {
     let edition_id = format!("{provider}:{id}");
     let work_id = match provider.as_str() {
         "jellyfin" => {
-            let tmdb = text(&ids, "tmdb")?;
-            if ids.as_object().map(|v| v.len()) != Some(1)
-                || !tmdb.bytes().all(|b| b.is_ascii_digit())
-                || !id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b))
+            let tmdb = tmdb_id(&ids)?;
+            if !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b))
             {
                 return Err(InvalidQuery);
             }

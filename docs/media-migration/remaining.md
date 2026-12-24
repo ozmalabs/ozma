@@ -146,7 +146,11 @@ flowchart LR
    loopback peers. Preserve the controller's `provider-read-only` behavior:
    native progress stays local. The disposable SQLite writer publishes the
    catalog and cursor atomically. Python verifies both viewers after each
-   call. Remaining work includes worker-driven periodic synchronization,
+   call. Launcher ticks drive full and incremental scans through the Unix
+   worker. It rechecks all four leases before publication, cancels stalled
+   scans on drain and resumes from the persisted cursor. The SQLite reader
+   accepts `Tmdb` and `tmdb` while rejecting conflicting IDs. Remaining work
+   includes unattended polling and deployed provider policy,
    other manifest operations and qualification outside the
    two synthetic catalogs.
 

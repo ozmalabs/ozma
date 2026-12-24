@@ -31,6 +31,7 @@ enum Case {
 use Case::*;
 use Viewer::*;
 
+#[derive(Clone, Copy)]
 pub struct Step {
     pub viewer: Viewer,
     pub full: bool,
@@ -73,6 +74,7 @@ struct Request {
 }
 #[derive(Default)]
 struct Script {
+    signal: Option<(usize, tokio::sync::oneshot::Sender<()>)>,
     queue: VecDeque<Request>,
     unexpected: bool,
 }
@@ -84,9 +86,15 @@ pub struct Peer {
 }
 
 impl Peer {
-    pub async fn start() -> Self {
+    pub fn witness(&self, remaining: usize) -> tokio::sync::oneshot::Receiver<()> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.script.lock().unwrap().signal = Some((remaining, tx));
+        rx
+    }
+    pub async fn scripted(steps: &'static [Step]) -> Self {
         let mut script = Script::default();
-        for step in STEPS {
+        for step in steps {
+            assert!(!step.full || step.since.is_none());
             script.queue.push_back(Request { step, page: None });
             let pages = match step.case {
                 WrongViewer | Revoked => 0,
@@ -200,7 +208,15 @@ async fn handle(
             script.unexpected = true;
             return StatusCode::BAD_REQUEST.into_response();
         }
-        script.queue.pop_front().unwrap()
+        let request = script.queue.pop_front().unwrap();
+        if script
+            .signal
+            .as_ref()
+            .is_some_and(|(left, _)| *left == script.queue.len())
+        {
+            let _ = script.signal.take().unwrap().1.send(());
+        }
+        request
     };
     let case = request.step.case;
     let secret = "private-sentinel";
@@ -244,7 +260,7 @@ async fn handle(
         Changed | Timeout => 9_999_999,
         _ => 3_219_999,
     };
-    let mut item = json!({"Id":key,"Name":key,"Type":"Movie","ProviderIds":{"Tmdb":if page==0 {"101"} else {"102"}},
+    let mut item = json!({"Id":key,"Name":key,"Type":"Movie","ProviderIds":{(TMDB):if page==0 {"101"} else {"102"}},
         "UserData":{"Played":matches!(case,Other),"PlaybackPositionTicks":ticks},"RunTimeTicks":10_000_000,
         "Path":secret,"MediaSources":[{"Path":secret}],"ExternalUrls":[secret],"AccessToken":secret});
     if page == 1 || matches!(case, Removed) {

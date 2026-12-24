@@ -9,55 +9,12 @@ mod reader;
 #[path = "provider_sync/store.rs"]
 mod store;
 
-use serde_json::{json, Value};
-use std::{process::Stdio, time::Duration};
-use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
-
-const NOW: &str = "2026-01-01T12:00:00+00:00";
-const SAVED: &str = "2026-01-01T12:01:00+00:00";
-const FIELDS: &str = concat!(
-    "ProductionYear,DateCreated,DateLastSaved,Overview,Genres,Tags,Studios,People,ImageTags,",
-    "BackdropImageTags,OriginalTitle,SortName,OfficialRating,CommunityRating,PremiereDate,",
-    "RunTimeTicks,ProviderIds,UserData,IndexNumber,ParentIndexNumber,SeriesId,SeasonId,",
-    "SeriesName,SeasonName,ParentId"
-);
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Viewer {
-    Alice,
-    Bob,
-}
-
-impl Viewer {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Alice => "alice",
-            Self::Bob => "bob",
-        }
-    }
-
-    fn token(self) -> &'static str {
-        match self {
-            Self::Alice => "synthetic-A.alpha_1~",
-            Self::Bob => "synthetic-B.beta_2~",
-        }
-    }
-
-    fn scope(self) -> String {
-        format!("viewer:{}", self.name())
-    }
-}
-
-fn contained(bytes: &[u8]) -> bool {
-    [
-        Viewer::Alice.token(),
-        Viewer::Bob.token(),
-        "private-sentinel",
-        "MediaBrowser ",
-    ]
-    .iter()
-    .all(|s| !bytes.windows(s.len()).any(|w| w == s.as_bytes()))
-}
+include!("provider_sync/common.rs");
+const ALICE_SCOPE: &str = "viewer:alice";
+const TMDB: &str = "Tmdb";
+use ozma_media_parity::shadow;
+use std::process::Stdio;
+use tokio::process::Command;
 
 fn fixture() -> Command {
     let mut command = Command::new("python3");
@@ -102,7 +59,7 @@ async fn python(port: u16) -> Vec<Value> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn provider_progress_sync_matches_python_without_writeback() {
     timeout(Duration::from_secs(30), async {
-        let reference = peer::Peer::start().await;
+        let reference = peer::Peer::scripted(peer::STEPS).await;
         let expected = python(reference.addr.port()).await;
         reference.finish().await;
         assert_eq!(expected.len(), peer::STEPS.len());
@@ -114,7 +71,8 @@ async fn provider_progress_sync_matches_python_without_writeback() {
         assert_eq!(delta[4]["position_ms"], 876);
         assert_eq!(expected[1]["bob"]["items"][0][4]["watched"], true);
         assert_eq!(expected[1]["alice"]["native"]["position_ms"], 899);
-        let peer = peer::Peer::start().await;
+        let peer = peer::Peer::scripted(peer::STEPS).await;
+        let complete = peer.witness(0);
         let mut sync = store::Store::new().await;
         for (i, step) in peer::STEPS.iter().enumerate() {
             let result = sync.run(peer.addr, step.viewer, step.full).await;
@@ -123,6 +81,7 @@ async fn provider_progress_sync_matches_python_without_writeback() {
             assert!(contained(actual.to_string().as_bytes()));
             assert_eq!(actual, expected[i], "sync step {i}");
         }
+        complete.await.unwrap();
         peer.finish().await;
         sync.close().await;
     })

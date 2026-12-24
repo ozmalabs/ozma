@@ -15,6 +15,7 @@ From `ozma-media-parity` with the controller Python environment on `PATH`:
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --test provider_sync
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib provider_ticks_across_unix_replacement
 CARGO_BUILD_JOBS=2 cargo clippy --locked --offline --lib --tests -- -D warnings
 ```
 
@@ -55,6 +56,39 @@ An independent connection sees the previous rows, freshness and cursor both
 before publication and after rollback. The test explicitly discards the
 unpublished generation and compares Python readback with the original state.
 It also checks that a mismatched run marker prevents reopening.
+
+## Four-store Unix worker (Linux, `235df3024`)
+
+The dispatch fixture opts in by binding `private/provider.sock` before
+activation. Only the private launcher supplies the ephemeral loopback port
+and explicit full or incremental ticks. The test uses the same fixed clock,
+bounded reader, ordered peer, staging and publication code as the standalone
+suite. Each tick verifies `GET /Users/Me` for synthetic Alice before requesting
+items. The launcher binds that account to `viewer:fixture-user-1`. The worker
+peer and standalone Python comparison both supply `Tmdb`. The shared SQLite
+reader accepts the single numeric identifier under any ASCII casing of that
+namespace. It rejects conflicting keys and preserves the original key for browse.
+
+The parent marks the disposable Python-seeded `index/native.sqlite` with the
+scope and peer port and keeps WAL open. The worker checks the pinned index
+and sidecars, all four storage grants and their epochs before opening the
+index, checks the marker before network access, and repeats the checks after
+identity verification and inside each write transaction before work and
+commit. The test changes each store's epoch before a tick and changes the
+index epoch again between staging and publication. The latter leaves the live
+position, cursor and revision intact.
+
+Drain uses the worker's existing cancellation and join mechanism. The test
+waits for the peer to receive a second page request, unloads the worker while
+the reply is withheld, and checks the stop notification, unchanged sync state
+and one unpublished row. The replacement serves the prior 321 ms position
+before receiving a tick. Its first explicit tick discards abandoned staging
+for this fixture and uses the persisted watermark with five minutes of overlap.
+The authenticated progress GET then returns 876 ms alongside the original
+899 ms native position. A different principal gets 403. Identity mismatch
+and a separate real timeout hide provider progress; only an explicit tick
+starts recovery. The script rejects extra requests and outbound mutations.
+There is no background polling interval or public sync route.
 
 ## Loopback transport
 
