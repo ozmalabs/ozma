@@ -44,7 +44,7 @@ async fn native_progress_index() {
         &scenario.snapshot,
         signed_manifest_bytes(6).1,
         None,
-        Some(&root),
+        Some((&root, "progress.sqlite", "INDEX")),
     )
     .await;
     let host = process.host();

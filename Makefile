@@ -38,6 +38,7 @@ help:
 	@echo "  make media-test         test the media clients and controller"
 	@echo "  make media-desktop-test test the Tk presentation under Xvfb"
 	@echo "  make media-owner-test   test ownership, handoff and local recovery"
+	@echo "  make media-cross-owner-test  rehearse Python/Rust transfer on temporary storage"
 	@echo "  make media-parity-test  compare Rust with the Python media reference"
 
 build:
@@ -78,6 +79,12 @@ ui:
 	cd controller/ui && npm run build
 
 .PHONY: media-client media-test media-desktop-test media-owner-test media-parity-test
+.PHONY: media-cross-owner-test
+media-cross-owner-test:
+	$(CARGO) build --locked --manifest-path ozma-media-parity/Cargo.toml --bin cross_owner_fixture
+	$(PYTHON) -m pytest -q tests/unit/test_media_cross_owner.py
+	$(PYTHON) scripts/qualify_media_cross_owner.py --helper "$${CARGO_TARGET_DIR:-ozma-media-parity/target}/debug/cross_owner_fixture"
+
 media-client: ui
 	$(CARGO) build --locked --release --manifest-path ozma-media-native/Cargo.toml
 
@@ -96,7 +103,7 @@ media-desktop-test:
 	$(CARGO) build --locked --manifest-path ozma-media-native/Cargo.toml
 	cd ozma-media-desktop && xvfb-run -a $(PYTHON) -m unittest discover -s tests -t . -v
 
-media-owner-test: media-client
+media-owner-test: media-client media-cross-owner-test
 	$(PYTHON) -m pytest -q tests/unit/controller/test_playback_owner_api.py \
 		tests/unit/controller/test_playback_fencing.py tests/unit/controller/test_shared_playback_api.py \
 		tests/unit/controller/test_media_receiver_owner.py tests/unit/controller/test_media_receiver_api.py \
@@ -109,6 +116,7 @@ media-owner-test: media-client
 	$(PYTHON) scripts/qualify_media_rollback.py
 
 media-parity-test:
+	$(CARGO) test --locked -p ozma-controller --test media_credential_edge
 	$(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml
 	PYTHON="$$($(PYTHON) -c 'import sys; print(sys.executable)')" $(CARGO) test --locked --manifest-path ozma-media-probe/Cargo.toml -- --ignored
 	$(CARGO) test --locked -p ozma-capability --test client_negotiation --test forward_r8 \

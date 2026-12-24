@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! Disposable Linux rehearsal only. No path, SQL, or service configuration input.
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    std::process::exit(1);
+}
+
+#[cfg(target_os = "linux")]
+fn main() {
+    if fixture::run().is_err() {
+        eprintln!("fixture refused");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod fixture {
+    use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+    use serde::Deserialize;
+    use std::fs::{self, File, Metadata, TryLockError};
+    use std::io::{self, Write};
+    use std::os::unix::fs::MetadataExt;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Marker {
+        disposable_cross_owner_v1: String,
+        device: u64,
+        inode: u64,
+        digest: String,
+        item: String,
+        updated_at: String,
+        hold_before_commit: bool,
+    }
+
+    fn require(ok: bool) -> Result<()> {
+        if !ok {
+            return Err("invalid fixture".into());
+        }
+        Ok(())
+    }
+
+    fn private(path: &Path, directory: bool) -> Result<Metadata> {
+        let m = path.symlink_metadata()?;
+        require(path.canonicalize()? == path && m.uid() == fs::metadata("/proc/self")?.uid())?;
+        require(if directory {
+            m.is_dir() && m.mode() & 0o7777 == 0o700
+        } else {
+            m.is_file() && m.nlink() == 1 && m.mode() & 0o7777 == 0o600
+        })?;
+        Ok(m)
+    }
+
+    fn hex(value: &str, size: usize) -> bool {
+        value.len() == size
+            && value
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    }
+
+    pub fn run() -> Result<()> {
+        let mut args = std::env::args_os().skip(1);
+        let id = args
+            .next()
+            .ok_or("missing id")?
+            .into_string()
+            .map_err(|_| "id")?;
+        require(hex(&id, 32) && args.next().is_none())?;
+        let root = PathBuf::from(format!("/tmp/ozma-cross-owner-{id}"));
+        let before = private(&root, true)?;
+        let marker = root.join(".disposable-cross-owner");
+        require(private(&marker, false)?.len() <= 1024)?;
+        let m: Marker = serde_json::from_slice(&fs::read(marker)?)?;
+        require(m.disposable_cross_owner_v1 == id && hex(&m.digest, 64) && hex(&m.item, 64))?;
+        let owner = File::open(&root)?;
+        match owner.try_lock() {
+            Err(TryLockError::WouldBlock) => std::process::exit(75),
+            Err(e) => return Err(e.into()),
+            Ok(()) => (),
+        }
+        let verify = || -> Result<()> {
+            for meta in [owner.metadata()?, private(&root, true)?] {
+                require((meta.dev(), meta.ino()) == (before.dev(), before.ino()))?;
+            }
+            private(&root.join("state"), true)?;
+            let db = private(&root.join("state/media-index.sqlite"), false)?;
+            require((db.dev(), db.ino()) == (m.device, m.inode) && db.len() <= 16 << 20)
+        };
+        verify()?;
+        private(&root.join("media"), true)?;
+        let title = format!("Synthetic {id}");
+        private(&root.join(format!("media/{title}.mp4")), false)?;
+        let path = root.join("state/media-index.sqlite");
+        for suffix in ["-wal", "-shm", "-journal"] {
+            require(
+                matches!(path.with_file_name(format!("media-index.sqlite{suffix}")).symlink_metadata(),
+                             Err(e) if e.kind() == io::ErrorKind::NotFound),
+            )?;
+        }
+        let mut db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        db.busy_timeout(Duration::ZERO)?;
+        db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON;")?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let reference = format!(r#"{{"relative_path": "{title}.mp4", "root_index": 0}}"#);
+        let edition = format!("ozma-local:{}", m.item);
+        let work = format!("asset:{edition}");
+        require(tx.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='trigger')
+             AND (SELECT count(*) FROM provider_media_items)=1
+             AND EXISTS(SELECT 1 FROM provider_media_items WHERE provider='ozma-local'
+                AND principal_scope='local/media' AND title=? AND raw_reference=?
+                AND source_revision=? AND provider_item_id=?)
+             AND (SELECT count(*) FROM media_playback_progress)=1",
+            params![title, reference, m.digest, m.item],
+            |r| r.get(0),
+        )?)?;
+        verify()?;
+        require(tx.execute(
+            "UPDATE media_playback_progress SET position_ms=1750, updated_at='2030-01-02T03:04:05+00:00'
+             WHERE principal_scope='local/media' AND work_id=? AND edition_id=? AND updated_at=?
+             AND position_ms=500 AND duration_ms=3000 AND watched=0",
+            params![work, edition, m.updated_at])? == 1)?;
+        verify()?;
+        if m.hold_before_commit {
+            require(!tx.is_autocommit())?;
+            println!("updated-uncommitted");
+            io::stdout().flush()?;
+            std::thread::sleep(Duration::from_secs(15));
+            // A missed SIGKILL is a failure. Never fall through to commit.
+            tx.rollback()?;
+            return Err("kill deadline expired".into());
+        }
+        tx.commit()?;
+        db.close().map_err(|(_, err)| err)?;
+        println!("committed");
+        io::stdout().flush()?;
+        std::thread::sleep(Duration::from_secs(15));
+        drop(owner);
+        Ok(())
+    }
+}

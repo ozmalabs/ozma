@@ -147,6 +147,99 @@ fn check_dispatches(process: &UnixShadowProcess, count: usize) {
 }
 
 #[tokio::test]
+async fn sqlite_playback_registry() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let mut python = Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
+        .arg(harness_path("scripts/shadow_controller_capture.py"))
+        .arg("--playback-registry")
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = python.stdin.take().unwrap();
+    let mut lines = BufReader::new(python.stdout.take().unwrap()).lines();
+    let (root, snapshot): (PathBuf, ShadowSnapshot) =
+        serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+    assert!(snapshot.playback_sessions.is_empty());
+    let process = UnixShadowProcess::spawn_with_index(
+        &snapshot,
+        signed_manifest_bytes(6).1,
+        None,
+        Some((&root, "playback.sqlite", "PLAYBACK")),
+    )
+    .await;
+    let (router, auth) = router(&process);
+    let db = root.join("playback.sqlite");
+    let contents = || {
+        [
+            fs::read(&db).unwrap(),
+            fs::read(root.join("playback.sqlite-wal")).unwrap(),
+        ]
+    };
+    let mut opening = None;
+    let cases = [
+        ("expiry", 409),
+        ("heartbeat", 200),
+        ("wrong-user", 403),
+        ("other-scope", 404),
+        ("other-user", 404),
+        ("grant", 409),
+        ("revision", 409),
+        ("closed", 200),
+        ("replaced", 409),
+        ("opening", 200),
+        ("pending", 200),
+        ("committed", 200),
+        ("bad-state", 503),
+        ("bad-binding", 503),
+    ];
+    for (expected, status) in cases {
+        let (label, id, user): (String, String, String) =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(label, expected);
+        let jwt = auth.issue(&user, &[Scope::Read]);
+        let uri = format!("/api/v1/media/playback?session_id={id}&principal_user_id=fixture-user-1&principal_scope=viewer%3Afixture-user-1&db_path=other.sqlite");
+        let before = contents();
+        let actual = send(&router, "GET", &uri, Some(&jwt)).await;
+        assert!(before == contents(), "worker changed registry or WAL");
+        if label == "heartbeat" {
+            let moved = root.join("offline");
+            fs::rename(&db, &moved).unwrap();
+            let failed = send(&router, "GET", &uri, Some(&jwt)).await;
+            assert_eq!(failed.status, 503);
+            assert_eq!(
+                failed.body,
+                json!({"detail":"Playback owner session is unavailable"})
+            );
+            assert!(!db.exists());
+            fs::rename(moved, &db).unwrap();
+        }
+        input.write_all(b"read\n").await.unwrap();
+        // Python GET needs BEGIN IMMEDIATE; compare the pending read to the
+        // preceding GET at the same committed version while the writer holds it.
+        let observed: ShadowObservedResponse = if label == "pending" {
+            opening.take().unwrap()
+        } else {
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap()
+        };
+        assert_eq!(observed.status, status, "{label}");
+        assert_projected_matches_observed(&actual, &observed, &label);
+        if label == "opening" {
+            opening = Some(observed);
+        }
+    }
+    check_dispatches(&process, cases.len() + 1);
+    drop((router, auth));
+    process.assert_files_unchanged();
+    process.graceful_shutdown().await;
+    input.write_all(b"done\n").await.unwrap();
+    drop(input);
+    assert!(python.wait().await.unwrap().success());
+    assert!(!root.exists());
+}
+
+#[tokio::test]
 async fn controller_edge_jwt_reads_mutations_and_disconnect() {
     let fixture = load_fixture();
     let (_, key) = signed_manifest_bytes(6);

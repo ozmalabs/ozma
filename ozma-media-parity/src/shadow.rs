@@ -19,7 +19,7 @@
 //! native playback progress and fresh Jellyfin provider progress. It does not
 //! model writes, mutations, placement jobs, HLS, provider I/O, byte delivery,
 //! real clock progression. The Unix worker can substitute a synthetic SQLite
-//! reader for the native progress lookup only.
+//! reader for native progress or playback owner sessions.
 
 #[cfg(unix)]
 pub mod sqlite;
@@ -846,6 +846,27 @@ pub fn project_playback(
     auth: &ShadowCallAuth,
     query: &str,
 ) -> ShadowProjectedResponse {
+    project_playback_with(snapshot, auth, query, |scope, user, id| {
+        Ok(snapshot
+            .playback_sessions
+            .iter()
+            .find(|s| {
+                s.session_id == id && s.principal_scope == scope && s.principal_user_id == user
+            })
+            .cloned())
+    })
+}
+
+fn project_playback_with(
+    snapshot: &ShadowSnapshot,
+    auth: &ShadowCallAuth,
+    query: &str,
+    lookup: impl FnOnce(
+        &str,
+        &str,
+        &str,
+    ) -> Result<Option<ShadowPlaybackSession>, ShadowProjectedResponse>,
+) -> ShadowProjectedResponse {
     if let Err(error) = validate_snapshot(snapshot) {
         let _ = error;
         return ShadowProjectedResponse::detail(503, "Playback owner session is unavailable");
@@ -863,12 +884,10 @@ pub fn project_playback(
     }
     let scope = snapshot.viewer.principal_scope.as_str();
     let user_id = snapshot.viewer.principal_user_id.as_str();
-    let Some(session) = snapshot.playback_sessions.iter().find(|session| {
-        session.session_id == session_id
-            && session.principal_scope == scope
-            && session.principal_user_id == user_id
-    }) else {
-        return ShadowProjectedResponse::detail(404, "Playback session is unavailable");
+    let session = match lookup(scope, user_id, session_id) {
+        Ok(Some(session)) => session,
+        Ok(None) => return ShadowProjectedResponse::detail(404, "Playback session is unavailable"),
+        Err(response) => return response,
     };
 
     let now_ms = snapshot.now_ms;

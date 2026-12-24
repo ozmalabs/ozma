@@ -27,6 +27,8 @@ use ozma_media_parity::shadow::{
 
 struct ShadowUnixWorker {
     #[cfg(unix)]
+    playback: Option<ozma_media_parity::shadow::sqlite::SyntheticIndex>,
+    #[cfg(unix)]
     index: Option<ozma_media_parity::shadow::sqlite::SyntheticIndex>,
     snapshot: ShadowSnapshot,
     delay: Duration,
@@ -101,7 +103,17 @@ impl Capability for ShadowUnixWorker {
         let auth = auth_from_context(&request.context);
         let projected = match request.route.as_str() {
             "media.shadow.continue-watching" => project_continue_watching(&self.snapshot, &auth),
-            "media.shadow.playback" => project_playback(&self.snapshot, &auth, &request.query),
+            "media.shadow.playback" => {
+                #[cfg(unix)]
+                if let Some(db) = &self.playback {
+                    return Ok(projected_response(db.project_playback(
+                        &self.snapshot,
+                        &auth,
+                        &request.query,
+                    )));
+                }
+                project_playback(&self.snapshot, &auth, &request.query)
+            }
             "media.shadow.progress" => {
                 #[cfg(unix)]
                 if let Some(index) = &self.index {
@@ -168,20 +180,27 @@ async fn run() -> Result<(), String> {
         .and_then(|value| value.parse::<u64>().ok())
         .unwrap_or(0);
 
-    let capability: Arc<dyn Capability> = Arc::new(ShadowUnixWorker {
-        #[cfg(unix)]
-        index: if std::env::var_os("OZMA_SHADOW_INDEX_INODE").is_some() {
-            Some(ozma_media_parity::shadow::sqlite::SyntheticIndex::new(
-                required_env("OZMA_SHADOW_INDEX_DEVICE")?
+    #[cfg(unix)]
+    let database = |kind: &str| -> Result<_, String> {
+        let device = format!("OZMA_SHADOW_{kind}_DEVICE");
+        let inode = format!("OZMA_SHADOW_{kind}_INODE");
+        if std::env::var_os(&device).is_none() && std::env::var_os(&inode).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(
+            ozma_media_parity::shadow::sqlite::SyntheticIndex::new(
+                required_env(&device)?
                     .parse()
                     .map_err(|_| "invalid device")?,
-                required_env("OZMA_SHADOW_INDEX_INODE")?
-                    .parse()
-                    .map_err(|_| "invalid inode")?,
-            ))
-        } else {
-            None
-        },
+                required_env(&inode)?.parse().map_err(|_| "invalid inode")?,
+            ),
+        ))
+    };
+    let capability: Arc<dyn Capability> = Arc::new(ShadowUnixWorker {
+        #[cfg(unix)]
+        index: database("INDEX")?,
+        #[cfg(unix)]
+        playback: database("PLAYBACK")?,
         snapshot,
         delay: Duration::from_millis(delay_ms),
     });

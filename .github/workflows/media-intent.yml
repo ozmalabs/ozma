@@ -6,6 +6,11 @@ name: Media intent
 on:
   pull_request:
     paths:
+      - 'scripts/check_media_cutover.py'
+      - 'tests/unit/test_media_cutover.py'
+      - 'scripts/qualify_media_cross_owner.py'
+      - 'tests/unit/test_media_cross_owner.py'
+      - 'ozma-controller/tests/media_credential_edge.rs'
       - 'scripts/qualify_media_loaded_rollback.py'
       - 'tests/unit/test_media_loaded_rollback.py'
       - 'scripts/review_media_inventory.py'
@@ -52,6 +57,11 @@ on:
   push:
     branches: [main, 'release/**']
     paths:
+      - 'scripts/check_media_cutover.py'
+      - 'tests/unit/test_media_cutover.py'
+      - 'scripts/qualify_media_cross_owner.py'
+      - 'tests/unit/test_media_cross_owner.py'
+      - 'ozma-controller/tests/media_credential_edge.rs'
       - 'scripts/qualify_media_loaded_rollback.py'
       - 'tests/unit/test_media_loaded_rollback.py'
       - 'scripts/review_media_inventory.py'
@@ -211,10 +221,14 @@ jobs:
       - name: Test graphical media client
         run: make media-desktop-test
 
+      - name: Rehearse Python and Rust ownership transfer on disposable storage
+        run: make media-cross-owner-test
+
       - name: Verify Rust controller ticket audience isolation
         run: |
           cargo test --locked -p ozma-controller-auth --lib
           cargo test --locked -p ozma-controller --lib
+          cargo test --locked -p ozma-controller --test media_credential_edge
 
       - name: Check replay exporter and proxy comparison rules
         run: python -m unittest discover -s ozma-controller/gate/int1 -p 'test_*.py'
@@ -222,6 +236,7 @@ jobs:
       - name: Playback authorization, recovery and lease regression tests
         run: |
           python -m pytest tests/unit/controller/test_playback_owner_api.py \
+            tests/unit/test_media_cutover.py \
             tests/unit/test_review_media_inventory.py \
             tests/unit/test_media_loaded_rollback.py \
             tests/unit/test_packaged_media_owner.py \

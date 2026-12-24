@@ -1570,6 +1570,100 @@ def build_reference_read(spec: object) -> dict:
     }
 
 
+def qualify_playback_registry() -> None:
+    """Keep a private controller registry alive while the worker reads its WAL."""
+    from contextlib import closing
+    from unittest.mock import patch
+    from controller import media_playback_sqlite as backend
+
+    with tempfile.TemporaryDirectory(prefix="ozma-shadow-owner-") as temp:
+        root = Path(temp)
+        now = datetime.now(timezone.utc)
+        harness = ControllerHarness(root, root / "catalog.sqlite", IdentityKeyPair.from_seed(SEED), "owner")
+        offer, grant = _seed_single(harness.index, now)
+        path = root / "playback.sqlite"
+        clock = [1040.0]
+        with patch.object(backend, "_current_boot_epoch", return_value="11111111-1111-4111-8111-111111111111"):
+            registry = backend.SqlitePlaybackOwnerRegistry(path, clock=lambda: clock[0])
+        harness.app.state.media_playback = registry
+
+        def start(owner, scope=SCOPE, user=USER_ID, bound=offer, grant_id=grant.grant_id):
+            return registry.open_session(
+                principal_scope=scope, principal_user_id=user, offer_id=bound.offer_id,
+                offer=bound, grant_id=grant_id, owner_id=owner, encoder_id=ENCODER_ID,
+                destination_id=DESTINATION_ID,
+            )
+
+        def event(session, sequence, name, position):
+            registry.record_event(
+                principal_scope=SCOPE, principal_user_id=USER_ID, session_id=session.session_id,
+                generation=session.generation, lease_token=session.lease_token,
+                sequence=sequence, event=name, position_ms=position,
+            )
+
+        with closing(sqlite3.connect(path)) as writer:
+            assert writer.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+            expired = start("expiry")
+            first = start(OWNER_ID)
+            event(first, 1, "playing", 1234)
+            clock[0] = 1090.0
+            event(first, 2, "heartbeat", 9999)
+            other_scope = start("other-scope", scope=OTHER_SCOPE)
+            other_user = start("other-user", user=OTHER_USER_ID)
+            stale = start("old-grant", grant_id="grant:fixture:old")
+            revised = start("old-revision", bound=_offer("fx-one", "2001", revision="r0", observed_at=now))
+            clock[0] = 1100.0
+            snapshot = collect_snapshot(harness, now, include_sessions=False)
+            print(json.dumps([temp, snapshot]), flush=True)
+
+            def compare(label, session, user=USER_ID):
+                # Rust goes first: Python GET can expire or invalidate rows.
+                print(json.dumps([label, session.session_id, user]), flush=True)
+                if sys.stdin.readline().strip() != "read":
+                    raise ValueError("expected fixture read")
+                obs = harness.observe(label, "GET", "/api/v1/media/playback", auth=harness.auth(user_id=user),
+                                      params=[("session_id", session.session_id)])
+                assert session.lease_token not in json.dumps(obs)
+                print(json.dumps(obs["response"]), flush=True)
+
+            compare("expiry", expired)
+            compare("heartbeat", first)
+            compare("wrong-user", first, OTHER_USER_ID)
+            compare("other-scope", other_scope)
+            compare("other-user", other_user)
+            compare("grant", stale)
+            compare("revision", revised)
+            event(first, 3, "closed", 2000)
+            compare("closed", first)
+            replacement = start(OWNER_ID)
+            compare("replaced", first)
+            compare("opening", replacement)
+        # The registry closes raw identity descriptors during GETs. POSIX
+        # closes release process-wide locks; acquire a fresh SQLite handle
+        # before holding a writer lock across the independent Rust read.
+        with closing(sqlite3.connect(path)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            assert writer.execute(
+                "UPDATE playback_owner_sessions SET last_sequence=1,state='paused',position_ms=6000 WHERE session_id=?",
+                (replacement.session_id,),
+            ).rowcount == 1
+            print(json.dumps(["pending", replacement.session_id, USER_ID]), flush=True)
+            assert sys.stdin.readline().strip() == "read"
+            writer.commit()
+            compare("committed", replacement)
+            for label, column, bad, good in [
+                ("bad-state", "state", "private-corruption", "paused"),
+                ("bad-binding", "offer_binding", "private-corruption", None),
+            ]:
+                writer.execute(f"UPDATE playback_owner_sessions SET {column}=? WHERE session_id=?",
+                               (bad, replacement.session_id))
+                writer.commit()
+                compare(label, replacement)
+                if good:
+                    writer.execute(f"UPDATE playback_owner_sessions SET {column}=? WHERE session_id=?",
+                                   (good, replacement.session_id))
+            assert sys.stdin.readline().strip() == "done"
+
 def qualify_progress_index() -> None:
     """Keep one synthetic WAL index alive across the Unix worker's reads."""
     from contextlib import closing
@@ -1615,6 +1709,7 @@ def qualify_progress_index() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--progress-index", action="store_true")
+    parser.add_argument("--playback-registry", action="store_true")
     parser.add_argument("--output", type=Path, help="write fixture JSON to this path")
     parser.add_argument(
         "--reference-read",
@@ -1622,6 +1717,11 @@ def main() -> int:
         help="read one disposable reference-read JSON spec from stdin",
     )
     args = parser.parse_args()
+    if args.playback_registry:
+        if args.output or args.reference_read or args.progress_index:
+            parser.error("--playback-registry must be used alone")
+        qualify_playback_registry()
+        return 0
     if args.progress_index:
         if args.output or args.reference_read:
             parser.error("--progress-index must be used alone")

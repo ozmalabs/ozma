@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Native progress only, in the test launcher's private working directory.
+//! Synthetic databases in the test launcher's private working directory.
+mod playback;
 
 use super::{
     project_progress_with, NativeProgress, ShadowCallAuth, ShadowProjectedResponse, ShadowSnapshot,
@@ -35,32 +36,51 @@ impl SyntheticIndex {
         work: &str,
         edition: &str,
     ) -> rusqlite::Result<Option<NativeProgress>> {
-        const DB: &str = "progress.sqlite";
-        let invalid = rusqlite::Error::InvalidQuery;
-        let dir = fs::metadata(".").map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let mut db = self.open("progress.sqlite")?;
+        let tx = db.transaction()?;
+        let result = Self::progress(&tx, scope, work, edition)?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    fn open(&self, db_name: &'static str) -> rusqlite::Result<Connection> {
+        let invalid = || rusqlite::Error::InvalidPath(db_name.into());
+        let dir = fs::metadata(".").map_err(|_| invalid())?;
         if dir.mode() & 0o777 != 0o700 {
-            return Err(invalid);
+            return Err(invalid());
         }
         // The Python writer holds WAL open. Refuse to bootstrap sidecars or
         // follow links, including after the fixture is removed/replaced.
-        for name in [DB, "progress.sqlite-wal", "progress.sqlite-shm"] {
-            let file = fs::symlink_metadata(name).map_err(|_| rusqlite::Error::InvalidQuery)?;
+        for name in [
+            db_name,
+            &format!("{db_name}-wal"),
+            &format!("{db_name}-shm"),
+        ] {
+            let file = fs::symlink_metadata(name).map_err(|_| invalid())?;
             if !file.is_file()
                 || file.nlink() != 1
                 || file.uid() != dir.uid()
-                || (name == DB && (file.dev(), file.ino()) != (self.device, self.inode))
+                || (name == db_name && (file.dev(), file.ino()) != (self.device, self.inode))
             {
-                return Err(invalid);
+                return Err(invalid());
             }
         }
-        let mut db = Connection::open_with_flags(
-            DB,
+        let db = Connection::open_with_flags(
+            db_name,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
         db.busy_timeout(Duration::from_millis(100))?;
         db.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
         db.pragma_update(None, "query_only", true)?;
-        let tx = db.transaction()?;
+        Ok(db)
+    }
+
+    fn progress(
+        tx: &rusqlite::Transaction<'_>,
+        scope: &str,
+        work: &str,
+        edition: &str,
+    ) -> rusqlite::Result<Option<NativeProgress>> {
         // Check the controller's key and column layout in the same snapshot
         // as the read. A view or missing key must not look like a row miss.
         let layout: String = tx.query_row(
@@ -75,7 +95,7 @@ impl SyntheticIndex {
                 "position_ms:INTEGER:0,duration_ms:INTEGER:0,watched:INTEGER:0,updated_at:TEXT:0"
             )
         {
-            return Err(invalid);
+            return Err(rusqlite::Error::InvalidQuery);
         }
         let result = tx.query_row(
             "SELECT position_ms,duration_ms,watched,updated_at FROM main.media_playback_progress
@@ -90,7 +110,6 @@ impl SyntheticIndex {
                 }
                 Ok(NativeProgress { position_ms, duration_ms, watched: watched == 1, updated_at })
             }).optional()?;
-        tx.commit()?;
         Ok(result)
     }
 }

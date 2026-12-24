@@ -173,7 +173,7 @@ impl UnixShadowProcess {
         snapshot: &ShadowSnapshot,
         public_key: Vec<u8>,
         delay_ms: Option<u64>,
-        index: Option<&std::path::Path>,
+        index: Option<(&std::path::Path, &str, &str)>,
     ) -> Self {
         let workspace = TempWorkspace::new();
         let manifest_path = workspace.path.join("manifest.json");
@@ -220,14 +220,14 @@ impl UnixShadowProcess {
         if let Some(delay_ms) = delay_ms {
             command.env("OZMA_SHADOW_HTTP_DELAY_MS", delay_ms.to_string());
         }
-        if let Some(root) = index {
+        if let Some((root, filename, kind)) = index {
             use std::os::unix::fs::MetadataExt;
-            let db = fs::symlink_metadata(root.join("progress.sqlite")).unwrap();
+            let db = fs::symlink_metadata(root.join(filename)).unwrap();
             assert!(db.is_file());
             command
                 .current_dir(root)
-                .env("OZMA_SHADOW_INDEX_DEVICE", db.dev().to_string())
-                .env("OZMA_SHADOW_INDEX_INODE", db.ino().to_string());
+                .env(format!("OZMA_SHADOW_{kind}_DEVICE"), db.dev().to_string())
+                .env(format!("OZMA_SHADOW_{kind}_INODE"), db.ino().to_string());
         }
         let child = command.spawn().expect("spawn test-only shadow worker");
         host.activate(&ticket).await.unwrap_or_else(|error| {

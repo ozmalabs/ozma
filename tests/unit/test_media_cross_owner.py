@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+from contextlib import closing
+import sqlite3
+import subprocess
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import qualify_media_cross_owner as drill
+
+
+def test_disposable_root_is_private_and_removed_on_failure():
+    with pytest.raises(RuntimeError, match='injected'):
+        with drill.disposable() as (root, nonce):
+            assert str(root) == f'/tmp/ozma-cross-owner-{nonce}'
+            assert len(bytes.fromhex(nonce)) == 16
+            assert root.stat().st_mode & 0o777 == 0o700
+            raise RuntimeError('injected')
+    assert not root.exists()
+
+
+@pytest.mark.parametrize('rust,code,output,accepted', [
+    (True, 75, b'', True), (True, 1, b'fixture refused', False),
+    (False, 1, b'single-owner lock is held', True),
+    (False, 0, b'single-owner lock is held', False),
+    (False, -9, b'single-owner lock is held', False), (False, 1, b'credentials', False),
+])
+def test_only_specific_contention_counts(monkeypatch, rust, code, output, accepted):
+    run = Mock(return_value=subprocess.CompletedProcess([], code, b'', output))
+    monkeypatch.setattr(drill.subprocess, 'run', run)
+    if accepted:
+        drill.refusal([], {}, rust=rust)
+    else:
+        with pytest.raises(drill.RehearsalError) as error:
+            drill.refusal([], {}, rust=rust)
+        assert 'credentials' not in str(error.value)
+    assert run.call_args.kwargs['timeout'] == 6
+
+
+@pytest.mark.parametrize('committed,signal', [(True, b''), (True, b'updated-uncommitted\n'),
+                                               (False, b'committed\n'), (False, b'')])
+def test_wrong_phase_reaps_rust_without_starting_python(monkeypatch, committed, signal):
+    child = Mock()
+    child.stdout.read1.return_value = signal
+    child.poll.return_value = None
+    monkeypatch.setattr(drill.subprocess, 'Popen', Mock(return_value=child))
+    monkeypatch.setattr(drill.select, 'select', Mock(return_value=([child.stdout], [], [])))
+    refusal = Mock()
+    monkeypatch.setattr(drill, 'refusal', refusal)
+    with pytest.raises(drill.RehearsalError, match='transaction phase'):
+        drill.rust_turn([], [], {}, committed=committed)
+    refusal.assert_not_called()
+    child.kill.assert_called_once()
+    child.wait.assert_called_once_with(timeout=5)
+
+
+def test_default_runs_both_once(monkeypatch):
+    cases = Mock(side_effect=[{'rust_commits': 1}, {'rust_commits': 0}])
+    monkeypatch.setattr(drill, 'run_case', cases)
+    result = drill.run_rehearsal()
+    assert [call.kwargs['committed'] for call in cases.call_args_list] == [True, False]
+    assert result['after_commit']['rust_commits'] == 1
+    assert result['before_commit']['rust_commits'] == 0
+
+
+def test_rollback_requires_original_timestamp_and_unchanged_other_tables(tmp_path):
+    index = tmp_path / 'index.sqlite'
+    seed = drill.progress('item', timestamp='original')
+    with closing(sqlite3.connect(index)) as db:
+        db.execute('''CREATE TABLE media_playback_progress(principal_scope,work_id,edition_id,
+                      position_ms,duration_ms,watched,updated_at)''')
+        db.execute('CREATE TABLE other(value)')
+        db.execute('INSERT INTO media_playback_progress VALUES (?,?,?,?,?,?,?)', tuple(seed.values()))
+        db.commit()
+        before = drill.inspect(index, seed)
+        db.execute('UPDATE media_playback_progress SET position_ms=1750')
+        db.rollback()
+        assert drill.inspect(index, seed) == before
+        db.execute('INSERT INTO other VALUES (1)')
+        db.commit()
+        assert drill.inspect(index, seed) != before
+        db.execute("UPDATE media_playback_progress SET updated_at='changed'")
+        db.commit()
+        with pytest.raises(drill.RehearsalError, match='stored progress'):
+            drill.inspect(index, seed)
+
+
+def test_seed_snapshot_does_not_create_or_ignore_wal(tmp_path):
+    index = tmp_path / 'index.sqlite'
+    seed = drill.progress('item', timestamp='original')
+    with closing(sqlite3.connect(index)) as db:
+        db.execute('PRAGMA journal_mode=WAL')
+        db.execute('''CREATE TABLE media_playback_progress(principal_scope,work_id,edition_id,
+                      position_ms,duration_ms,watched,updated_at)''')
+        db.execute('INSERT INTO media_playback_progress VALUES (?,?,?,?,?,?,?)', tuple(seed.values()))
+        db.commit()
+    drill.inspect(index, seed, clean_seed=True)
+    assert not list(tmp_path.glob('index.sqlite-*'))
+    with closing(sqlite3.connect(index)) as db:
+        db.execute('UPDATE media_playback_progress SET position_ms=1750')
+        db.commit()
+        with pytest.raises(drill.RehearsalError, match='sidecars'):
+            drill.inspect(index, seed, clean_seed=True)
+        with pytest.raises(drill.RehearsalError, match='stored progress'):
+            drill.inspect(index, seed)
+
+
+def test_loaded_gets_reject_even_one_wrong_response():
+    expected = drill.progress('item', committed=True)
+    assert drill.loaded_reads(lambda: expected, expected) == 20
+    for key, value in [('position_ms', 500), ('watched', 0), ('updated_at', 'old'),
+                       ('edition_id', 'other'), ('principal_scope', 'other')]:
+        replies = iter([expected] * 19 + [{**expected, key: value}])
+        with pytest.raises(drill.RehearsalError, match='mismatch'):
+            drill.loaded_reads(lambda: next(replies), expected)
+
+
+def test_index_requires_exactly_one_expected_row(tmp_path):
+    index = tmp_path / 'index.sqlite'
+    expected = drill.progress('item', committed=True)
+    with closing(sqlite3.connect(index)) as db:
+        db.execute('''CREATE TABLE media_playback_progress(principal_scope,work_id,edition_id,
+                      position_ms,duration_ms,watched,updated_at)''')
+        for count in range(3):
+            if count == 1:
+                drill.inspect(index, expected)
+            else:
+                with pytest.raises(drill.RehearsalError, match='stored progress'):
+                    drill.inspect(index, expected)
+            db.execute('INSERT INTO media_playback_progress VALUES (?,?,?,?,?,?,?)', tuple(expected.values()))
+            db.commit()

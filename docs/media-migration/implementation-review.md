@@ -59,6 +59,13 @@ and FFmpeg inventory. Consumer linkage and contract review remain open.
 
 ### Ownership boundaries for rollback
 
+The [cross-owner rehearsal](cross-owner.md) stops the packaged Python
+service, admits a Rust test writer on the same root, then restarts Python.
+Killing the fixture before commit preserved 500 ms; killing it after commit
+preserved 1750 ms. Each successor returned the expected position on all 20
+authenticated reads. The fixture updates one synthetic progress record.
+It does not exercise a production Rust media capability or a provider write.
+
 | Boundary | Evidence | What remains to verify |
 |---|---|---|
 | A named player for one viewer | [SQLite process handoff](process-handoff.md) rejects stale playback events after expiry and reacquisition. | Other stores can still have independent writers. |
@@ -72,6 +79,11 @@ cannot be confirmed, keep writes disabled. Recovery must preserve viewer
 isolation and must not replay an uncertain provider or receiver command.
 
 ### What the current shadow tests establish
+
+The [credential edge test](credential-edge.md) checks all 12 canonical and
+`/emby` fallback vectors through Axum and an ABI 1.6 recording worker. The
+stock controller still advertises ABI 1.5, so a deployment must explicitly
+resolve that admission gap before relying on ordered credentials.
 
 The [parity crate](../../ozma-media-parity/README.md) compares Continue
 Watching, playback and progress reads with a temporary Python controller.
