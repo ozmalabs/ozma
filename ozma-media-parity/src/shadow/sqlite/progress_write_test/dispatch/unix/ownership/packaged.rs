@@ -4,6 +4,7 @@ use super::*;
 use std::net::{Ipv4Addr, SocketAddr};
 mod http;
 mod proxy;
+mod supervisor;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Transport {
@@ -16,6 +17,7 @@ struct Session {
     addr: SocketAddr,
     proxy: Option<proxy::Front>,
     http: Option<http::Front>,
+    client_addr: SocketAddr,
     child: tokio::process::Child,
     replies: BufReader<tokio::process::ChildStdout>,
 }
@@ -47,6 +49,11 @@ impl Session {
         let replies = BufReader::new(child.stdout.take().unwrap());
         Self {
             addr,
+            client_addr: http
+                .as_ref()
+                .map(|p| p.addr)
+                .or_else(|| proxy.as_ref().map(|p| p.addr))
+                .unwrap_or(addr),
             proxy,
             http,
             child,
@@ -61,16 +68,10 @@ impl Session {
 
     async fn begin(&mut self, message: Value) {
         assert_eq!(
-            tokio::net::TcpListener::bind(
-                self.http
-                    .as_ref()
-                    .map(|p| p.addr)
-                    .or_else(|| self.proxy.as_ref().map(|p| p.addr))
-                    .unwrap_or(self.addr)
-            )
-            .await
-            .unwrap_err()
-            .kind(),
+            tokio::net::TcpListener::bind(self.client_addr)
+                .await
+                .unwrap_err()
+                .kind(),
             std::io::ErrorKind::AddrInUse
         );
         self.child

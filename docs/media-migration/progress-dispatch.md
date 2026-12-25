@@ -368,6 +368,60 @@ disabled. Backend sockets and listener descriptors are not transferred. The
 test does not cover pipelining, HTTP/2, TLS, arbitrary proxy traffic, large
 streams, overload, frontend death or interrupted reply delivery.
 
+### Automatic backend supervision behind the HTTP frontend (DAG W)
+
+From `ozma-media-parity` on Linux with the controller environment above and
+`pidfd_open` and `pidfd_send_signal` available:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_http_automatic_supervisor
+```
+
+The test runs two fresh roots. A Rust supervisor holds the private control
+directory lock and monitors its direct children with `wait`. The fault driver
+uses pidfds to kill only the designated packaged Python processes. It does
+not request restarts. On observed exit the supervisor first closes frontend
+admission and waits for active requests to finish. An observation barrier
+then lets the driver check a local 503 and, in the negative case, withhold
+the lease record. The supervisor alone decides whether another launch is
+allowed. It permits two replacements, with a 25-second launch deadline each.
+
+* The initial unmodified Python service exits between requests after login,
+  the 899 ms seed and playback sequence 1. After reap, the supervisor verifies
+  root lock release, checks backend closure and prepares the WAL sidecars
+  under the lock. It starts the signed Unix worker, verifies all four live
+  grants and checks competing owners are excluded before reopening admission.
+* The original HTTP/1.1 client reads the seed, pauses the same lease at 725 ms
+  and submits one 900 ms HLS update. The worker's existing lost-reply fault
+  exits with code 73 after commit. The client must receive 504. The supervisor
+  verifies exit, fences the generation, closes the old edge and requires empty
+  holder lists plus a retired snapshot matching all four directories, epochs
+  and markers. It checks stale restoration is refused before returning to
+  packaged Python.
+* With intact evidence, the second replacement accepts the original credentials,
+  Jellyfin login and HLS reads. It sees the pause, rejects conflicting commands,
+  resumes and closes the original lease, and reads the exact watched row at
+  1000 ms. Another Python death exhausts the budget. No fourth backend starts.
+* With the live snapshot withheld before fencing, retirement cannot be proven.
+  The supervisor refuses the second replacement despite the remaining budget.
+  An independent signed Host also fails admission. The original lease remains
+  paused at sequence 2. The fixture discards the root without repairing evidence.
+
+Both terminal states seal the frontend against reopening. The same client
+connection receives two more pairs of local 503s for reads and writes while
+the backend port refuses connections. The driver verifies unchanged store
+files across these probes. Frontend counts, the Rust edge, dispatch log and
+final SQLite audit require only the initial seed and one committed update.
+
+**Limits.** This is a trusted, in-memory test supervisor with a predetermined
+Python → Rust → Python sequence and explicit observation barriers. Admission
+closure follows exit observation over a control pipe; the test makes no
+atomic guarantee between physical process death and that acknowledgement.
+It covers backend exit, not supervisor or frontend death, hung processes,
+arbitrary network errors, crash-loop backoff, durable budgets or automatic
+repair. The backend address is rebound and Python relies on the external
+supervisor for Rust retirement verification.
+
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:

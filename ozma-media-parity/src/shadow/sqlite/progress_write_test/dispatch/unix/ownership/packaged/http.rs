@@ -46,14 +46,18 @@ impl Front {
     }
 
     pub(super) async fn finish(mut self, summary: Value) {
+        self.verify(summary, json!([899, 875, 900]), 8).await;
+    }
+
+    pub(super) async fn verify(&mut self, summary: Value, writes: Value, denied: usize) {
         let stats = self.control("stop").await;
         assert!(self.child.wait().await.unwrap().success());
         assert_eq!(stats["peer"][0], "127.0.0.1");
         assert_eq!(stats["peer"], summary["peer"]);
         assert_eq!(stats["requests"], summary["requests"]);
         assert_eq!(stats["forwarded"], summary["admitted"]);
-        assert_eq!(stats["writes"], json!([899, 875, 900]));
-        assert_eq!(stats["denied"], 8);
+        assert_eq!(stats["writes"], writes);
+        assert_eq!(stats["denied"], denied);
         assert_eq!(
             tokio::net::TcpStream::connect(self.addr)
                 .await

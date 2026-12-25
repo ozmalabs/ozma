@@ -298,7 +298,7 @@ async fn barrier(
     gate
 }
 
-async fn refuse_write(addr: SocketAddr, state: &Value, http: bool) {
+pub(super) async fn refuse_write(addr: SocketAddr, state: &Value, http: bool) {
     let mut socket = TcpStream::connect(addr).await.unwrap();
     let body =
         json!({"session_id":stores::SESSION,"position_ms":412,"duration_ms":1000}).to_string();

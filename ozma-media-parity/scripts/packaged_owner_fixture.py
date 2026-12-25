@@ -17,14 +17,15 @@ root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 phase = (root / 'private/owner').read_text()
-assert phase in ('packaged', 'before', 'after', 'python-before', 'python-after', 'drain')
+supervised = phase in ('supervised', 'unproven')
+assert supervised or phase in ('packaged', 'before', 'after', 'python-before', 'python-after', 'drain')
 python_crash = phase.startswith('python-')
 os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from qualify_media_handoff import _free_loopback_port, read_private_env, run_service_command
 
 mode, *options = sys.argv[1:]
-assert not options or (mode == 'session' and phase in ('packaged', 'drain') and len(options) == 1)
+assert not options or (mode == 'session' and (supervised or phase in ('packaged', 'drain')) and len(options) == 1)
 index = root / 'index/native.sqlite'
 registry = root / 'registry/native.sqlite'
 compat = root / 'compat/compat.sqlite'
@@ -90,10 +91,11 @@ def audit():
         assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == writes
     with database(registry) as db:
         lease = state['lease']
+        final = (1, 0, 2, 725) if phase == 'unproven' else (0, 0, 4, 900)
         assert db.execute('''SELECT session_id, generation, token_digest, active, expired,
             last_sequence, position_ms FROM playback_owner_sessions WHERE owner_id='handoff' ''').fetchall() == [
                 (lease['session_id'], lease['generation'], hashlib.sha256(lease['lease_token'].encode()).digest(),
-                 0, 0, 4, 900)]
+                 *final)]
 
 
 def exercise(client, turn):
@@ -221,10 +223,22 @@ def session_client():
             turns = ['first', 'gap', 'gap', 'worker', 'paused', 'progress', 'gap', 'gap']
         if phase == 'drain':
             turns = ['first', 'save', 'gap', 'worker', 'paused', 'progress', 'gap']
-        for turn in [*turns, 'last']:
+        turns.append('last')
+        if supervised:
+            turns = ['first', 'worker', 'paused', 'progress']
+            if phase == 'supervised':
+                turns.append('last')
+            turns.extend(['gap', 'gap', 'summary'])
+        for turn in turns:
             command = json.loads(sys.stdin.readline())
             assert command['turn'] == turn
             before = requests
+            if turn == 'summary':
+                progress = '/api/v1/media/progress'
+                assert posts.count(progress) == 4
+                assert posts.count('/api/v1/auth/token') == posts.count('/Users/AuthenticateByName') == 1
+                print(json.dumps(dict(requests=requests, admitted=admitted, peer=peer)), flush=True)
+                continue
             if turn == 'gap':
                 # Valid, distinct updates would leave an audit row if replayed.
                 for response in [client.get('/api/v1/media/playback', params={
@@ -265,7 +279,7 @@ def session_client():
                 if turn in ('first', 'worker', 'last'):
                     admitted.append(0)
                 admitted[-1] += requests - before
-            if turn == 'last':
+            if turn == 'last' and not supervised:
                 base = '/api/v1/media/playback'
                 progress = '/api/v1/media/progress'
                 gap = [progress] * 2 if options else []

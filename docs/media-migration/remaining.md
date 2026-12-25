@@ -311,8 +311,11 @@ flowchart LR
   the reply completes. Six rejected mutations leave no audit records. The
   backend still rebinds. A separate HTTP frontend keeps one sequential HTTP/1.1
   client connection open across both transfers and opens fresh connections to
-  each backend. It rejects six mutations without replay. Automatic restart and
-  frontend failure remain open. Drain encoders,
+  each backend. It rejects six mutations without replay. The test supervisor
+  closes admission on observed backend exit and verifies retirement before
+  restarting. Missing retirement evidence or exhausting the two-restart budget
+  keeps admission closed. The owner sequence is fixed and the budget lives in
+  memory. Durable restart accounting and frontend failure remain open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

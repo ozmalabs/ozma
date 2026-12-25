@@ -16,7 +16,7 @@ import uvicorn
 root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
-assert (root / 'private/owner').read_text() == 'drain'
+assert (root / 'private/owner').read_text() in ('drain', 'supervised', 'unproven')
 os.umask(0o077)
 backend = int(sys.argv[1])
 assert 0 < backend <= 65535
@@ -26,7 +26,10 @@ progress = '/api/v1/media/progress'
 class Front:
     def __init__(self):
         self.open = False
+        self.sealed = False
         self.active = 0
+        self.idle = asyncio.Event()
+        self.idle.set()
         self.peer = None
         self.requests = 0
         self.forwarded = []
@@ -40,6 +43,7 @@ class Front:
         admitted = self.open
         if admitted:
             self.active += 1
+            self.idle.clear()
         try:
             assert scope['http_version'] == '1.1' and request.method in ('GET', 'POST')
             if request.headers.get('x-fixture-probe') != '1':
@@ -62,6 +66,8 @@ class Front:
         finally:
             if admitted:
                 self.active -= 1
+                if not self.active:
+                    self.idle.set()
 
     async def forward(self, request):
         path = request.url.path
@@ -85,8 +91,12 @@ class Front:
 
     def control(self, command):
         assert not self.failed
+        if command == 'seal':
+            assert not self.open and not self.active
+            self.sealed = True
+            return True
         if command == 'open':
-            if self.open or self.active:
+            if self.sealed or self.open or self.active:
                 return False
             self.open = True
             self.forwarded.append(0)
@@ -126,6 +136,9 @@ async def main():
             command = line.decode().strip()
             if command == 'stop':
                 break
+            if command == 'idle':
+                await asyncio.wait_for(front.idle.wait(), timeout=10)
+                command = 'pending'
             reply(front.control(command))
         assert not front.open and not front.active
         server.should_exit = True
