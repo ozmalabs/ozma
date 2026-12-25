@@ -3,13 +3,14 @@ use super::*;
 use rusqlite::Connection;
 use std::collections::HashMap;
 
-fn oracle(root: &Path) -> Vec<Value> {
+pub(super) fn oracle(root: &Path, args: &[&str]) -> Vec<Value> {
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/shadow/sqlite/progress_write_test/dispatch/unix/direct/connection/oracle.py"
     );
     let out = std::process::Command::new("python3")
         .args(["-IB", script])
+        .args(args)
         .current_dir(root)
         .env_clear()
         .env("PATH", env::var_os("PATH").unwrap())
@@ -23,7 +24,7 @@ fn oracle(root: &Path) -> Vec<Value> {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-async fn exchange(
+pub(super) async fn exchange(
     w: &Generation,
     method: &str,
     path: &str,
@@ -100,7 +101,7 @@ async fn jellyfin_connections_match_python_over_tcp() {
     for media in [false, true] {
         let (scratch, _trace) = workspace(&capture_fixture());
         let root = scratch.0.canonicalize().unwrap();
-        let cases = oracle(&root);
+        let cases = oracle(&root, &[]);
         if media {
             tickets::provision(&root);
         }

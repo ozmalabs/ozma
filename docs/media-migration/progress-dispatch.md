@@ -620,6 +620,53 @@ on request or publish or delete packages. Playback operations verify the grants 
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## Jellyfin library reads (`5e01e129c`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib jellyfin_library_matches_python_over_tcp
+```
+
+The signed `media` and `probe` fixtures admit the [24 library GETs](route-coverage.md)
+with the existing A4 profile. Both use synthetic account logins and loopback
+TCP. The reference runs the Python controller, compatibility middleware and
+`MediaIndex` on private copies of the same initial stores. Each case compares
+status, JSON and the viewer's persisted compatibility ID mappings. The worker
+reads a pinned index transaction and checks storage epochs and login validity
+before committing mappings. The test checks the native index data version for
+unexpected writes. Neither runtime contacts Jellyfin.
+
+* Both prefixes cover movie and series views, listings, detail and folder
+  lookups, Latest, both filter documents, Resume and both UserData paths.
+  Listing tests cover counts, adjacent pages across replacement, empty pages,
+  invalid bounds, duplicate query keys, prefix search, item types and parent
+  selection. Latest returns the selected page; Resume filters that page for
+  positive unwatched positions. The filter documents contain empty arrays.
+* The fixture uses the compatibility login owner and a second authenticated
+  viewer without catalog access. It checks anonymous requests, foreign user
+  paths, a foreign mapping for the same item, a different catalog scope,
+  missing configuration, stale epochs and logout across replacement. A
+  deterministic item ID alone cannot retrieve a row before it is mapped.
+* Item documents include selected public metadata, current artwork tags and
+  grant-dependent `CanPlay` and `MediaSourceCount`. Both runtimes check movie
+  grants at the seeded `fx-a` observation. Revocation removes playability;
+  marking the catalog row stale removes the item and its UserData. The test
+  checks responses for credentials, raw paths, source references and grant IDs.
+* Provider progress uses fresh Jellyfin observations, including tick rounding,
+  duration clamping, watched and zero positions, and a changed observation.
+  Native playback progress is separate. UserData responses carry
+  `X-Ozma-Progress-Mode: provider-read-only` and `Cache-Control: private, no-store`.
+
+**Limits:** Python supplies UUIDv5 view and item IDs as private fixture inputs;
+the worker independently persists and resolves mappings. UUID generation is
+therefore outside this comparison. The movie fixture uses TMDB identities;
+a separate small series/episode scope exercises listing and metadata fallback
+without delivery offers. Coverage excludes mixed providers, full Unicode
+normalization, arbitrary metadata and overrides, catalogs above 1,000 rows,
+multi-cursor changes, concurrent revocation during commit and atomicity across
+the two SQLite stores. The test validates artwork tags without fetching images.
+
 ## Jellyfin discovery and connections (`c34dd29af`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
@@ -677,8 +724,8 @@ concurrent account changes, or atomicity between `last_seen` and token commit.
 Run `cargo test --locked --offline --lib direct_stream_aliases` to exercise
 `GET /Videos/{item_id}/stream` and `GET /emby/Videos/{item_id}/stream`.
 The signed Unix probe copies both credential routes from the media manifest.
-The Host permits credential forwarding for those two GET routes, the eight
-protected connection GETs and the ten PlaybackInfo, Logout and Playing POST
+The Host permits credential forwarding for those two GET routes, the 24
+library GETs, eight protected connection GETs and ten PlaybackInfo, Logout and Playing POST
 routes below. The Jellyfin tests
 use the controller split router's A4 error profile: the legacy profile applies
 a controller JWT check before dispatch. Jellyfin authentication belongs to the

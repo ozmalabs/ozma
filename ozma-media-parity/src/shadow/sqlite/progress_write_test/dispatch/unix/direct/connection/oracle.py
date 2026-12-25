@@ -47,6 +47,12 @@ def open_client():
     return TestClient(app)
 
 
+if sys.argv[1:] == ['library']:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from library_oracle import capture
+    print(json.dumps(capture(root, private, accounts, open_client, db)))
+    sys.exit(0)
+
 client = open_client()
 tokens = {'invalid': 'hidden-invalid'}
 cases = []

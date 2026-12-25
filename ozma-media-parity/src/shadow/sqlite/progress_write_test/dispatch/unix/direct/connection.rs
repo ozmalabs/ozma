@@ -2,6 +2,7 @@
 //! Server discovery and synthetic named-user sessions, scoped to the private fixture.
 use super::*;
 use ozma_controller_auth::users::{User, UserStore};
+mod library;
 mod tests;
 
 const USERS: &str = "private/connection/users.json";
@@ -147,7 +148,7 @@ pub(in super::super) async fn dispatch(
     cx: &Cx,
 ) -> HttpResponse {
     let route = request.route.as_str();
-    let protected = SERVER_PRIVATE.contains(&route);
+    let protected = SERVER_PRIVATE.contains(&route) || JF_LIBRARY.contains(&route);
     let post = LOGIN.contains(&route);
     assert_eq!(
         request.method,
@@ -194,6 +195,9 @@ pub(in super::super) async fn dispatch(
         let Some(u) = id.and_then(|id| viewer(worker, &id)) else {
             return unauthorized();
         };
+        if JF_LIBRARY.contains(&route) {
+            return library::serve(worker, cx, &request, &u.id, &server);
+        }
         Some(u)
     } else {
         None

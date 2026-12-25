@@ -235,11 +235,15 @@ flowchart LR
    legacy profile requires controller authentication before public discovery.
    Login persists across replacement; a lost response causes no automatic
    reissue. Deployment TLS and atomic activity and token updates remain open.
-   The [route inventory](route-coverage.md) records 76 of 130 manifest
+   Jellyfin views, item queries, filters, Resume and UserData pass with private
+   synthetic catalogs. Pagination survives replacement. Grant withdrawal removes
+   playability while preserving catalog visibility. Mixed providers and catalogs
+   above 1,000 rows remain unverified.
+   The [route inventory](route-coverage.md) records 100 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   `media` registers all 43 native operations and 33 of 87 compatibility
-   operations. The remaining 54 are Jellyfin operations, counting aliases
+   `media` registers all 43 native operations and 57 of 87 compatibility
+   operations. The remaining 30 are Jellyfin operations, counting aliases
    separately. `probe` intentionally excludes native content-ticket issuance.
 
 ## Wave 3 — release rehearsal and decision

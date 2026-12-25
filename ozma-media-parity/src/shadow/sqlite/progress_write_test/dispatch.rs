@@ -140,6 +140,32 @@ const SERVER_PRIVATE: [&str; 8] = [
     "users.user_id.public",
     "emby.users.user_id.public",
 ];
+const JF_LIBRARY: [&str; 24] = [
+    "userviews.public",
+    "emby.userviews.public",
+    "users.user_id.views.public",
+    "emby.users.user_id.views.public",
+    "items.public",
+    "emby.items.public",
+    "users.user_id.items.public",
+    "emby.users.user_id.items.public",
+    "items.latest.public",
+    "emby.items.latest.public",
+    "items.filters.public",
+    "emby.items.filters.public",
+    "items.filters2.public",
+    "emby.items.filters2.public",
+    "useritems.resume.public",
+    "emby.useritems.resume.public",
+    "items.item_id.public",
+    "emby.items.item_id.public",
+    "users.user_id.items.item_id.public",
+    "emby.users.user_id.items.item_id.public",
+    "useritems.item_id.userdata.public",
+    "emby.useritems.item_id.userdata.public",
+    "users.user_id.items.item_id.userdata.public",
+    "emby.users.user_id.items.item_id.userdata.public",
+];
 fn jellyfin_writes() -> impl Iterator<Item = &'static str> {
     INFO.into_iter()
         .chain(LOGOUT)
@@ -150,6 +176,7 @@ fn jellyfin_routes() -> Vec<&'static str> {
         .into_iter()
         .chain(jellyfin_writes())
         .chain(SERVER_PRIVATE)
+        .chain(JF_LIBRARY)
         .collect()
 }
 const DIRECT: [&str; 2] = [
@@ -330,7 +357,7 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
                 routes.push(route.clone());
                 continue;
             }
-            if SERVER_PRIVATE.contains(&id) {
+            if SERVER_PRIVATE.contains(&id) || JF_LIBRARY.contains(&id) {
                 assert_eq!(route["methods"], json!(["GET"]));
                 assert_eq!(route["credential"]["kind"], "jellyfin_token");
             }

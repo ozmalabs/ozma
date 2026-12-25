@@ -25,7 +25,9 @@ fn credentials(request: &HttpRequest, kind: &str) -> u8 {
     assert!(request.context.principal.is_none() && request.context.scopes.is_none());
     // Only stream routes declare a query credential. Other routes must
     // ignore ordinary query data, including a caller-supplied api_key.
-    if kind == "jellyfin_stream" || !SERVER_PRIVATE.contains(&request.route.as_str()) {
+    if !SERVER_PRIVATE.contains(&request.route.as_str())
+        && !JF_LIBRARY.contains(&request.route.as_str())
+    {
         assert!(!request.query.to_ascii_lowercase().contains("api_key"));
     }
     for name in [
