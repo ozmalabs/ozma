@@ -1,8 +1,10 @@
 # TypeScript SDK consumption and migration path
 
-Status: the MIT SDK tag `v0.1.0-dev.12` contains the `@ozma/sdk` TypeScript
-package and is mounted here as the `sdk/` submodule. Generated bindings are
-committed in the SDK, so the runtime can consume them without running `buf`.
+The `sdk/` gitlink selects `549db9beb5949d2d99e502ddca838de88d7c43fd`.
+Its MIT `@ozma/sdk` package reports `0.1.0-dev.12`; the tag of that name
+with a `v` prefix resolves to a different commit (`608f725`). Reproduce the
+build from the recorded gitlink. The SDK includes generated bindings so
+consumers can build without running `buf`.
 
 The canonical contract remains `sdk/spec/proto/ozma/v1/*.proto`. The TypeScript
 package is generated from that commit; it is not a second source of truth.

@@ -17,7 +17,7 @@ and the SDK draft [Control contract](../sdk/spec/prose/core/control.md).
 3. **Network topology is decoupled from trust.** The same node can be on the local LAN today and behind a 4G modem tomorrow; the security model does not change.
 4. **Operator approves enrollment; the system handles the rest.** A human grants a node permission to join once. After that, key rotation, reconnection, and OTA updates happen without operator involvement.
 
-> **Data privacy and government access commitments are in [Privacy Architecture](privacy.md).**
+> [Privacy Architecture](privacy.md) records design objectives and proposed policy language.
 > This document covers the cryptographic security model. Privacy.md covers what
 > Connect can see, what it cannot, and what happens when a government asks.
 

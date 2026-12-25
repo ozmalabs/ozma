@@ -1,5 +1,7 @@
 # Ozma Soft Node
 
+> **Legacy Python package · rollback only.** New desktop setups use `ozma-node --profile desktop`. The Rust `ozma-softnode` supervises VM nodes. The instructions below describe the old Python package.
+
 > **Easy things automatic. Hard things easy. Amazing things possible.**
 
 Make any PC appear as an ozma node. No hardware required.

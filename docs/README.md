@@ -1,6 +1,10 @@
 # Ozma Documentation
 
-Technical documentation for the Ozma software-defined KVM fabric.
+Start with [a local controller, desktop session or VM demo](getting-started.md).
+For playback use [Media](media-intent.md) and the [desktop guide](../ozma-media-desktop/README.md).
+The [project plan](project-plan.md) orders work; [execution notes](plan-execution-status.md)
+and [historical test reports](archive/test-migration/README.md) describe particular inputs.
+Use the [SDK pinned by this checkout](../sdk/spec/README.md) for runtime contracts.
 
 ## Contents
 
@@ -15,7 +19,7 @@ Technical documentation for the Ozma software-defined KVM fabric.
 - [Device Specification / Physical Device Database](routing/device-database.md) — draft catalog model for peripherals, compound hardware, and infrastructure
 - [Protocols](protocols.md) — wire protocol specifications, packet formats, port assignments
 - [Security](security.md) — device identity, WireGuard mesh, enrollment, OTA signing, threat model
-- [Getting Started](getting-started.md) — prerequisites, dev harness setup, first switch
+- [Getting Started](getting-started.md) — controller-only setup, VM demonstration and safe exit
 - [Aperture policy](aperture-policy.md) — capability and security negotiation model, grants, consent, and revocation
 - [GUI configuration alpha guide](gui-configuration-alpha.md) — current Windows tray and setup journey, build instructions, and supported limits
 - [Device IR and ESPHome execution status](device-ir-esphome-execution-status.md) — acceptance evidence, unresolved requirements, and hardware gates

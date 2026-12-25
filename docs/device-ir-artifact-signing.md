@@ -1,7 +1,7 @@
 # Device IR artifact signing
 
 Status: implemented 2026-12-03. Implements P1 item 15 of
-[`api-ir-assessment.md`](../../internal/specs/api-ir-assessment.md)
+the earlier internal `api-ir-assessment.md` (separate design record)
 ("sign Device IR artifacts ... digest-only artifacts become development-only").
 
 ## Format

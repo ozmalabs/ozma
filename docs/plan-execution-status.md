@@ -1,5 +1,7 @@
 # Plan execution status
 
+**Dated evidence.** Match each result to its recorded revision. For the active work list see [project plan](project-plan.md); for first use see [Getting Started](getting-started.md).
+
 ## December 12 cross-plan checks
 
 At Ozma `01ed825` with SDK gitlink `549db9b` and Python 3.14, a local

@@ -1,7 +1,14 @@
 # Media capability migration evidence
 
 **Status: K-media generated, awaiting media Codex sign-off.** Python remains
-the reference implementation. No Rust media code or cutover has started.
+the reference for controller behaviour. The [Rust probe](../../ozma-media-probe/README.md)
+and [playback intent core](../../ozma-media-intent/README.md) are separate from
+the controller capability port. Before handoff, reconcile the generated inventory,
+wire revision and M0 vectors against the [qualification record](../../docs/media-fulfilment-plan.md).
+The M0 row records a previous capture. The [generated inventory](inventory.json)
+identifies A3 `f1c5021806…`; [the sign-off worksheet](SIGNOFF.md) names
+`434842ecd7…`. Resolve that mismatch before accepting the checklist. Do not infer sign-off,
+worker readiness or cutover from a generated contract or a client test.
 
 | Gate | State |
 |---|---|

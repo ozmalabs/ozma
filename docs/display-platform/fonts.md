@@ -113,5 +113,5 @@ not a lossless-enough export; record it as an approximation in the report.
 
 See the [research document](../display-widget-library-research.md) for the font
 intent model and licensing analysis, and the
-[execution plan](../display-platform-execution-plan.md) §7 (M4) for the font
+[original task ledger](../archive/plans/display-platform-execution-plan.md) §7 (M4) for the font
 task backlog.

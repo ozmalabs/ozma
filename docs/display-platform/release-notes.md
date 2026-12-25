@@ -1,11 +1,11 @@
 # Display platform release notes
 
-**Status:** M0–M7 landed, including the default-on `local` rollout profile:
+**Status:** Fabric implements slices of M0–M7, including the default-on `local` rollout profile:
 IR, fonts, and the local repository are on, while importers and network sync
-remain off. This document is the release-facing summary for the display platform
-work tracked in
-[`../display-platform-execution-plan.md`](../display-platform-execution-plan.md)
-(§6.1, §7, and §13). The authoritative task ledger remains the execution plan.
+remain off. For milestone definitions see the
+[original task ledger](../archive/plans/display-platform-execution-plan.md) (§6.1, §7 and §13).
+For current checks see [cross-client comparisons](../display-platform-execution-plan.md).
+Read the limitations below before relying on a milestone label.
 
 ## Milestone status
 
@@ -19,7 +19,7 @@ work tracked in
 | M4 — Font subsystem | **Done** | Font metadata, shape/intent matching, TTF/OTF/WOFF2 subsetting, BDF/LVGL export, previews, `fsType`/OFL licence checks, and a Latin/CJK/Arabic/Indic/icon golden corpus. WOFF2 uses Python brotli or a system-lib fallback. |
 | M5 — Render adapters and themes | **Done** | Five original themes, SVG gauge/bar/dual/threshold, VU ballistics, sparkline/history and multi-series chart widgets, grid editor, sandboxed third-party widgets, real PNG/JPEG raster, LVGL C/JSON, Adaptive Cards export, and AIDA64 `/panel` generated from `WidgetIR` plus an opt-in Windows shared-memory/registry bridge. |
 | M6 — Importers | **Done** | AIDA64/SensorPanel, Rainmeter, Home Assistant, MagicMirror, Grafana, and Adaptive Cards import/export with lossless capture and private-by-default storage. |
-| M7 — Hardening and rollout | **Done** | Licence/checksum/sandbox gate, Ed25519 trust store and signing CLI, browser sandbox/CSP, bounded fuzz regression, migration tooling, performance benchmarks, targeted CI, local repository support and operator docs, and these release notes. The default-on `local` rollout profile is shipped: IR, fonts, and the local repository are on; importers and network sync remain opt-in. Hosted submission/review remains private Connect service work; community widgets use the free Git repository. |
+| M7 — Hardening and rollout | **Local profile implemented; qualification open** | Licence/checksum/sandbox gate, Ed25519 trust store and signing CLI, browser sandbox/CSP, bounded fuzz regression, migration tooling, performance benchmarks, targeted CI, local repository support and operator docs, and these release notes. The default-on `local` rollout profile is shipped: IR, fonts, and the local repository are on; importers and network sync remain opt-in. Hosted submission/review remains private Connect service work; community widgets use the free Git repository. |
 
 Treat “mostly done” as usable contracts and foundations, not a finished
 end-user workflow. See the execution plan §6.1 for the live gap list.
@@ -195,10 +195,11 @@ network services.
   and APIs are implemented, but there is no bundled production deployment,
   review UI, or key-distribution process. Use Ed25519 keys in production and
   distribute public keys out of band.
-- **Browser sandbox/CSP enforcement is incomplete.** Third-party executable
-  widget code must not run in the main origin. The iframe/WASM boundary and CSP
-  hardening remain open under M7; the repository and licence gate never execute
-  pack code.
+- **Browser isolation needs target checks.** Fabric `web/display/sandbox.js`
+  creates an `allow-scripts` iframe and validates channel messages. Its
+  `sandbox.test.mjs` uses simulated browser objects. Check the actual host
+  page, CSP, target browser and any WASM path separately. Keep third-party
+  code out of the main origin. Pack and licence checks never execute it.
 - **Golden visual parity and performance budgets are not CI gates yet.**
   Browser/AIDA64/LVGL/Adaptive Cards pixel and semantic parity snapshots, fuzz
   targets, and the §10 budgets remain follow-up work.
@@ -218,5 +219,5 @@ network services.
 - [Authoring](authoring.md): Widget IR, themes, accessibility, size budgets.
 - [Importing](importing.md): supported formats and private imports.
 - [Fonts](fonts.md): font intent, embedding licences, substitution reports.
-- [Execution plan](../display-platform-execution-plan.md): milestone ledger and
-  remaining tasks (`WGT-080`–`WGT-087`).
+- [original task ledger](../archive/plans/display-platform-execution-plan.md): milestone ledger and
+  hardening task definitions (`WGT-080`–`WGT-087`).

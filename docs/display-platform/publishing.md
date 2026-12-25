@@ -194,6 +194,6 @@ A non-zero exit means at least one manifest would fail the published policy.
 See [operations.md](operations.md) for install/sync behaviour and
 [fonts.md](fonts.md) for font embedding and substitution. The milestone and
 task ledger is in the
-[execution plan](../display-platform-execution-plan.md) (§7, WGT-080 and
+[original task ledger](../archive/plans/display-platform-execution-plan.md) (§7, WGT-080 and
 WGT-034); the licensing rationale is in the
 [research document](../display-widget-library-research.md).

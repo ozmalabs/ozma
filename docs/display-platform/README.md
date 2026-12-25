@@ -6,8 +6,8 @@ on a controller-rendered PNG, on LVGL panels, in AIDA64 HTML/SSE output, and as
 Adaptive Cards.
 
 This directory is the operator and author documentation for the platform.
-The authoritative milestone list and task ledger live in
-[`../display-platform-execution-plan.md`](../display-platform-execution-plan.md);
+See the [current comparison tasks](../display-platform-execution-plan.md)
+and [original task ledger](../archive/plans/display-platform-execution-plan.md);
 the design research and licensing rationale live in
 [`../display-widget-library-research.md`](../display-widget-library-research.md).
 
@@ -173,5 +173,6 @@ those flags; only unset flags follow the new `local` default.
   re-verifies hashes that are present in the checkout.
 - Executable pack assets require a sandbox declaration.
 - Archives are read member-by-member with path, depth, count, and size limits.
-- Third-party widget code is expected to run only inside an iframe/WASM
-  boundary; the browser sandbox work is tracked under M7 and is not complete.
+- Keep executable widgets outside the main origin. Fabric implements an
+  iframe host. See [M7 limitations](release-notes.md) before assessing a
+  target browser, its CSP or a separate WASM boundary.

@@ -1,9 +1,12 @@
 # Privacy Architecture
 
 Ozma handles some of the most sensitive data that exists on a desk: screen content,
-keystrokes, audio, and camera feeds. This document defines how that data is
-handled, what Ozma Connect can and cannot see, and what commitments the project
-makes — and enforces architecturally — about government access and data sharing.
+keystrokes, audio, and camera feeds. This is an architectural proposal. The visibility tables and proposed policy
+language below describe design goals. They do not establish deployed safeguards,
+legal terms or the status of any government request. Check the actual transport,
+account metadata, retention and service terms before relying on a property.
+Hosted access is optional. [Connect scope](../README.md#ozma-connect) distinguishes
+the initial service from planned privacy modes.
 
 ---
 
@@ -113,6 +116,8 @@ code is auditable.
 ---
 
 ## Government access
+
+> Historical proposed wording follows. This document is not an operational warrant canary or a legal notice.
 
 **We will not voluntarily share user data with any government or law enforcement
 agency.**

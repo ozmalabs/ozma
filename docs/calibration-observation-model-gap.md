@@ -17,9 +17,8 @@ are calibrated measurements.
 
 ## SignalRGB evidence boundary
 
-The importer coverage and limitation statement in
-[`display-platform/README.md`](display-platform/README.md#signalrgb-import-boundary)
-remains applicable: repository tests use inline representative payloads, not
+For the [display platform](display-platform/README.md), repository tests use
+inline representative payloads, not
 captured SignalRGB files. No verified public fixture source was identified for
 this change, so no fixture is added. Native configuration compatibility,
 arbitrary export support, and theme execution remain unverified/unsupported;

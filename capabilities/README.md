@@ -4,9 +4,19 @@ Each directory here declares one controller capability's contract (node K-x of
 `docs/controller-capability-migration-plan.md`). `core/` declares the core's
 own contract, which every capability calls. The capability manifest and wire
 are defined by the SDK candidate `org.ozma.controller-capability/1` and
-`org.ozma.capability-wire/1` (A4), here at
-A4.6 (branch `controller-migration/a46-contract`, commit `a7e1155`,
-revision 6, ABI 1.3; worktree `ozma-wt/sdk-a46`): path-template routes, `auth: none` routes, the scope
+`org.ozma.capability-wire/1` (A4).
+
+Start with the [generated core descriptor](core/core.json) and the
+[generator](../tools/controller_migration/manifest_gen.py). The normal generator
+constants select A4.8 (`7b01b98`, revision 8, ABI 1.5). The A4.9 constants
+(`1a6d8b1`, ABI 1.6) describe a separate candidate. Check each manifest's
+declared minor, the [index](index.json) and [open issues](BLOCKERS.md) before
+interpreting compatibility. The [development crates](../vendor/ozma-sdk-candidate/README.md)
+and runtime gitlink serve different roles from the contract verifier.
+
+### Earlier contract features
+
+A4.6 (`a7e1155`, revision 6, ABI 1.3) included path-template routes, `auth: none` routes, the scope
 hierarchy, one dotted naming grammar, wildcard subscriptions, per-method
 `requires`, `network` leases, signatures under the A6 crypto suite
 (`org.ozma.crypto-suite/1`), and the additive ABI 1.1 features: route
@@ -33,7 +43,7 @@ matching parameter route is declared in `dead_routes` with `shadowed_by`.
 ```
 capabilities/
   index.json                provenance: A3 inventory hash, input, generator and output digests and contract minor per directory
-  BLOCKERS.md               generated: unresolved items per capability and the A4.4, A4.5 and A4.6 contract changes, from a trial `--all` run
+  BLOCKERS.md               generated: unresolved items per capability and contract changes through A4.8, from a trial `--all` run
   local-policy.json         generated: core-local policy entries the manifests need (see Local policy)
   <cap>/
     overrides.json          handwritten refinements (optional; the only file you edit)
@@ -262,7 +272,7 @@ each imported core module is replaced), `unmapped` (recorded decisions),
 changes queued for A4.4, each referencing the open or resolved issues that
 needed it, with `status` `resolved` or `pending` and `revision_4`, what A4.4
 at `3a38e61` decided) `a4_5` (the same for A4.5 at `6e56c97`, with
-`revision_5`), `a4_6` (A4.6 at `a7e1155`, `revision_6`) and `a4_7` (changes queued for A4.7 with no SDK revision yet, `status` `pending` and `proposal`, GEN-7). A response field added after its method carries
+`revision_5`), `a4_6` (A4.6 at `a7e1155`, `revision_6`) plus `a4_7` (A4.7 at `2586ada`, `revision_7`) and `a4_8` (A4.8 at `7b01b98`, `revision_8`). A response field added after its method carries
 `x-ozma-minor` (for example `nodeView.last_seen_age_ms`, minor 3), so the
 method's own `minor` and every caller's `min_minor` stay unchanged. Core operations may carry `streamed` and
 `response_stream` like capability rpc (`nodes.http`, NODES-HTTP-STREAMED). Every
@@ -321,11 +331,14 @@ or release, which adds a crypto-agile signature set
 release crypto policy (default ML-DSA-65, decision D2). Release keys are never
 stored in this repository.
 
-To validate during development, sign a temporary copy with an A4 test-vector
-key:
+For an ordinary drift check use `--check` as above. The separate development
+verification gate signs temporary copies with test vectors. Its default external
+SDK directory is `../ozma-wt/sdk-a48`. Use `--sdk` to select the reviewed
+matching checkout explicitly. The example below assumes that directory exists
+and is pinned to the matching revision.
 
 ```
-python3 tools/controller_migration/manifest_gen.py --verify [--cap grid] [--sdk ../ozma-wt/sdk-a46] [--keep]
+python3 tools/controller_migration/manifest_gen.py --verify --cap grid --sdk ../ozma-wt/sdk-a48
 ```
 
 Without `--cap` (or with `--all`) the set is every manifest in `index.json`,

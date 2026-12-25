@@ -20,15 +20,20 @@ The [Python controller](controller/) remains the running controller and hosts th
 | --- | --- |
 | **Setup and sessions** | Choose an outcome and target, check feasibility, and request access for the target to approve. The [Setup preview](docs/routing/intent-entry-preview.md) can suggest supported intents using a local model with a rule fallback. It does not start a route as you type. The feasibility check and the admitted session are still separate; a Ready state alone does not prove live picture or input. |
 | **Input, video, and audio** | Native sessions have capture and input providers for specific hardware, desktop, and VM profiles. Linux audio uses PipeWire; [Windows audio](docs/routing/windows-audio-implementation-plan.md) is an active workstream with separate device and driver acceptance. See the [routing implementation](docs/routing/implementation.md) for the graph and provider boundaries. |
-| **Applications and displays** | Use the [Application Graph](docs/apps-architecture.md), [Display IR](docs/display-platform/README.md), and [remote scenes](docs/remote-scene-integration.md) to describe apps, windows, widgets, and how they are presented. The [public widget repository](https://github.com/ozmalabs/ozma-widgets) has free packs that can be used locally on supported paths. |
+| **Applications and displays** | Use the [Application Graph](docs/apps-architecture.md), [Display IR](docs/display-platform/README.md), and [remote scenes](docs/remote-scene-integration.md) to describe apps, windows, widgets, and how they are presented. The [public widget repository](https://github.com/ozmalabs/ozma-widgets) documents free pack authoring and offline use. Check each release for actual payloads; the `retro-gauges` metadata seed alone cannot be installed. |
 | **Devices and firmware** | [Device IR](docs/device-ir-build-plan.md) describes hardware and bounded operations on supported host bindings. The SDK also defines [firmware composition and HAL contracts](https://github.com/ozmalabs/ozma-sdk/blob/75659d3bd5bc363fc0cfb20c95d3c3545dad9972/spec/prose/device-firmware-core.md) and [firmware provenance](https://github.com/ozmalabs/ozma-sdk/blob/75659d3bd5bc363fc0cfb20c95d3c3545dad9972/spec/prose/device-firmware-provenance.md). A schema or host test does not qualify a firmware target; see [device platform coverage](docs/device-platform-service-coverage.md). |
 | **Mesh and transport** | Ozma develops encrypted native sessions and mesh paths, including WireGuard and userspace QUIC, with transport-specific acceptance tests. [QUIC and TURN evidence](docs/transport-quic-turn-acceptance.md) is separate from Connect service access. [Network IR](docs/network-ir.md) is a draft for modelling and managing network capabilities and policy. |
 
 ## Get started
 
+[Choose a local workflow](docs/getting-started.md) before installing anything.
+The development controller below runs alone. The website desk preview builds
+a pinned checkout and also starts a desktop node. The repository's `install.sh`
+is a separate installer; inspect its options before making system changes.
+
 ### Run the controller locally
 
-On Linux, use Python 3.11+ and Node.js 22. Clone the repository and initialise the pinned SDK:
+On Linux, use Python 3.11+, Node.js 22, npm, Make and Rust with Cargo and rustup. The [UI build](controller/ui/README.md) needs the `wasm32-unknown-unknown` target for Media. Check with `rustup target list --installed`; if missing, install with `rustup target add wasm32-unknown-unknown`. Clone the repository and initialise the pinned SDK:
 
 ```bash
 git clone https://github.com/ozmalabs/ozma.git
@@ -46,7 +51,7 @@ make ui
 python controller/main.py --host 127.0.0.1 --virtual-only
 ```
 
-Open [the controller UI](http://127.0.0.1:7380/ui/). This starts the controller on loopback in test-harness input mode. To try a session, follow the [Windows setup walkthrough](docs/gui-configuration-alpha.md) for a tray and node setup, or use the [QEMU development harness](dev/README.md) to explore VM targets with `make demo`. The harness needs additional dependencies and VM images. For native builds and platform dependencies, see the [Rust CI build](.github/workflows/rust.yml); `make build`, `make check`, and `make test` are the developer entry points.
+Open [the controller UI](http://127.0.0.1:7380/ui/). This starts the controller on loopback in test-harness input mode. To try a session, follow the [Windows setup walkthrough](docs/gui-configuration-alpha.md) for a tray and node setup, or use the [VM demonstration](docs/getting-started.md#vm-demonstration) to explore VM targets with `make demo` from the repository root. The harness needs additional dependencies and VM images. For native builds and platform dependencies, see the [Rust CI build](.github/workflows/rust.yml); `make build`, `make check`, and `make test` are the developer entry points.
 
 ## Ozma Connect
 

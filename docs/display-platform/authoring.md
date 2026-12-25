@@ -1,8 +1,7 @@
 # Authoring widgets and themes
 
 This guide is for authors of Ozma display widgets, theme packs, and design
-metadata. It describes the intended authoring model; check the milestone table
-in the [execution plan](../display-platform-execution-plan.md) before relying on
+metadata. It describes the intended authoring model; check [renderer status and limitations](release-notes.md) before relying on
 a renderer feature in production. Renderer adapters are still being completed,
 so a contract can exist before every target consumes it.
 

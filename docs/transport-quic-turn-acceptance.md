@@ -1,7 +1,7 @@
 # QUIC/TURN transport acceptance matrix
 
 Status: Phase Q4/Q5 hardening, 2026-12-03.
-Spec: [`transport.quic-turn.md`](./transport.quic-turn.md) §4.3, §4.5, §5 Q4/Q5, §6.
+Spec: [`transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md) §4.3, §4.5, §5 Q4/Q5, §6.
 
 This document records what the QUIC session path, the QUIC mesh tunnel and the
 candidate model prove in automated tests, and what still requires hardware or a
