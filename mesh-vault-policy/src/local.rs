@@ -8,8 +8,8 @@ use std::{
 };
 
 const FILE: &str = "metadata-v1.json";
-const PENDING: &str = "pending";
-const UNCERTAIN: &str = "uncertain";
+pub(crate) const PENDING: &str = "pending";
+pub(crate) const UNCERTAIN: &str = "uncertain";
 
 #[derive(Serialize, Deserialize)]
 struct Journal {
@@ -83,19 +83,19 @@ pub struct Nodes {
     replica: PathBuf,
 }
 
-fn recovery<T>(_: T) -> Error {
+pub(crate) fn recovery<T>(_: T) -> Error {
     Error::RecoveryRequired
 }
 
-fn encode(value: &impl Serialize) -> Result<Vec<u8>> {
+pub(crate) fn encode(value: &impl Serialize) -> Result<Vec<u8>> {
     serde_json::to_vec(value).map_err(recovery)
 }
 
-fn sync_dir(dir: &Path) -> Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> Result<()> {
     File::open(dir).and_then(|d| d.sync_all()).map_err(recovery)
 }
 
-fn create_dir(dir: &Path) -> Result<PathBuf> {
+pub(crate) fn create_dir(dir: &Path) -> Result<PathBuf> {
     fs::create_dir(dir).map_err(recovery)?;
     let absolute = dir.canonicalize().map_err(recovery)?;
     sync_dir(absolute.parent().ok_or(Error::RecoveryRequired)?)?;
@@ -106,9 +106,12 @@ fn verify(dir: &Path, expected: &impl Serialize) -> Result<Vec<u8>> {
     if dir.join(PENDING).try_exists().map_err(recovery)? {
         return Err(Error::RecoveryRequired);
     }
-    let expected = encode(expected)?;
+    verify_bytes(&dir.join(FILE), &encode(expected)?)
+}
+
+pub(crate) fn verify_bytes(path: &Path, expected: &[u8]) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    File::open(dir.join(FILE))
+    File::open(path)
         .map_err(recovery)?
         .take(expected.len() as u64 + 1)
         .read_to_end(&mut bytes)
@@ -125,11 +128,15 @@ fn load<T: Serialize + DeserializeOwned>(dir: &Path, expected: &T) -> Result<T> 
 }
 
 fn publish(dir: &Path, value: &impl Serialize) -> Result<()> {
+    publish_bytes(dir, FILE, &encode(value)?)
+}
+
+pub(crate) fn publish_bytes(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     let pending = dir.join(PENDING);
     let mut file = File::create_new(&pending).map_err(recovery)?;
-    file.write_all(&encode(value)?).map_err(recovery)?;
+    file.write_all(bytes).map_err(recovery)?;
     file.sync_all().map_err(recovery)?;
-    fs::rename(pending, dir.join(FILE)).map_err(recovery)?;
+    fs::rename(pending, dir.join(name)).map_err(recovery)?;
     sync_dir(dir)
 }
 

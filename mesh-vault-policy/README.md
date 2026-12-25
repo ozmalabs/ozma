@@ -27,6 +27,51 @@ let restored = Replica::restore(&s.policy, s.context, replica.snapshot(), Some(&
 assert_eq!(restored.sequence(), 1);
 ```
 
+## Durable controller policy
+
+`controller::PolicyStore` uses a dedicated directory outside both nodes and
+their metadata witness. Its `policy-v1.json` contains the complete registration
+(including epoch), enrolled devices, approved replicas, permanent removals and
+canonical directory binding. The **expected checkpoint** is an independent
+full byte copy, including changes that leave the epoch unchanged. Protect the
+latest copy and its deployment association outside all four directories.
+The caller supplies it on every restart and update. Never obtain it by reading
+the policy file or the node witness.
+
+```rust
+use mesh_vault_policy::{controller::{Action, PolicyStore}, fixture::Scenario, Error};
+let root = tempfile::tempdir().unwrap();
+let store = PolicyStore::new(root.path().join("controller"));
+let s = Scenario::personal();
+// One-time administrative provisioning. This variable models independent storage.
+let mut expected = store.provision(s.policy).unwrap();
+expected = store.update(&expected, Action::ApproveReplica(2)).unwrap();
+expected = store.update(&expected, Action::Revoke(2)).unwrap();
+let reopened = PolicyStore::new(root.path().join("controller"));
+let policy = reopened.restart(&expected).unwrap();
+assert_eq!(policy.epoch(), s.grant.epoch + 1);
+assert_eq!(policy.capability(s.context, s.request, Some(s.grant)), Err(Error::Denied));
+assert_eq!(reopened.update(&expected, Action::Enroll(2)), Err(Error::Denied));
+```
+
+Use a new directory with an existing trusted parent for `provision`. Serialize
+all operations. After each successful provision or update, durably replace the
+independent checkpoint **before** acknowledging the operation or serving any
+decisions. External checkpoint persistence is the harness's responsibility.
+`restart` returns an ordinary in-memory `Policy` for immediate use with existing
+APIs. Discard it after use; direct mutations are volatile. Use `update` for
+administration. Obtain fresh verifier observations separately on each decision.
+
+Publication syncs an `uncertain` marker, writes and syncs `pending`, renames it,
+syncs the directory, removes the marker and syncs again. Missing or mismatched
+evidence, markers, invalid records and uncertain writes require stopping for
+external review. A crash between policy publication and checkpoint replacement
+can leave mismatched copies. Never bootstrap on restart failure or reuse a
+cached policy. Suspend service if revocation fails, including epoch exhaustion.
+The same trusted filesystem assumptions as below apply. Matching rollback of
+both policy and checkpoint remains undetectable. There is no authentication,
+atomic cross-store update or automatic recovery.
+
 ## Local storage and ordered delivery
 
 `local::Nodes` takes two independent, private directory paths with existing
@@ -44,7 +89,7 @@ strand queued entries: stop for external reconciliation; never skip or relabel
 them. A partition or removal blocks restart and delivery. See `tests/local.rs`
 for both custody scenarios and restarts between individual deliveries.
 
-### Durable witness for controller restarts
+### Durable node metadata witness for controller restarts
 
 The administrator must independently provision and protect a third storage
 location and configure its path outside both nodes. Use three distinct, new
@@ -170,6 +215,6 @@ provides no evidence of remote erasure, backup expiry or upstream rotation.
   Restore requires exact agreement, including destination and tombstones;
   an older policy epoch in that trusted state can resume under current approval.
   Missing evidence requires recovery approval outside this prototype. Initial
-  provisioning must never substitute for restore. Neither simulation provides
-  witness authentication or controller policy rollback protection. This does not meet
+  provisioning must never substitute for restore. Policy rollback detection
+  requires the separate current policy checkpoint described above. This does not meet
   the production V5/V7 deployment gates.
