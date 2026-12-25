@@ -6,6 +6,14 @@ import unittest
 from scripts import media_route_coverage as coverage
 
 JOBS = 'workflows/jobs'
+CONNECTIONS = [('GET', '/users/public')] + [
+    (method, prefix + '/' + path) for prefix in ('', '/emby')
+    for method, paths in [('GET', ('System/Info/Public', 'System/Info', 'System/Endpoint',
+                                   'Branding/Configuration', 'QuickConnect/Enabled',
+                                   'Users/Public', 'Users/Me', 'Users/{user_id}')),
+                          ('POST', ('Users/AuthenticateByName', 'Users/authenticatebyname'))]
+    for path in paths
+]
 NATIVE_POSTS = [
     ('POST', 'control', 'media.control.write'),
     ('POST', 'play', 'media.play.write'),
@@ -67,9 +75,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(self.counts["manifest_operations"], 130)
         self.assertEqual(self.counts["python_operations"], 137)
         self.assertEqual(self.counts["media"], dict(
-            registered_routes=61, registered_operations=63, manifest_registered=55,
-            manifest_missing=75, python_registered_outside_manifest=7,
-            python_missing=75, fixture_only=1,
+            registered_routes=82, registered_operations=84, manifest_registered=76,
+            manifest_missing=54, python_registered_outside_manifest=7,
+            python_missing=54, fixture_only=1,
         ))
         for row in self.rows.values():
             if row["manifest"]:
@@ -81,13 +89,22 @@ class RouteCoverageTest(unittest.TestCase):
         offer = coverage.PREFIX + "offers/{offer_id}/content"
         self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
                          [("POST", offer + "-ticket")])
-        self.assertEqual(self.counts["probe"], dict(registered_routes=60, registered_operations=62,
-                         manifest_registered=54, manifest_missing=76, python_missing=76,
+        self.assertEqual(self.counts["probe"], dict(registered_routes=81, registered_operations=83,
+                         manifest_registered=75, manifest_missing=55, python_missing=55,
                          python_registered_outside_manifest=7, fixture_only=1))
         for verb in ("GET", "HEAD"):
             self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
         for prefix in ("", "/emby"):
             self.assertTrue(self.rows["GET", prefix + "/Videos/{item_id}/stream"]["media"])
+
+    def test_jellyfin_connections(self):
+        self.assertEqual(len({self.rows[k]['manifest'] for k in CONNECTIONS}), 21)
+        self.assertNotIn(('GET', '/emby/users/public'), self.rows)
+        for key in CONNECTIONS:
+            row = self.rows[key]
+            self.assertTrue(row['manifest'] and row['python'])
+            for variant in ('media', 'probe'):
+                self.assertEqual(row[variant], row['manifest'], key)
 
     def test_native_posts_and_complete_media_registration(self):
         for method, path, route in NATIVE_POSTS:
@@ -169,6 +186,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(report["counts"]["media"]["manifest_registered"], 21)
         self.assertEqual(report["counts"]["probe"]["manifest_registered"], 20)
         baseline = {(r["method"], r["path"]): r for r in report["operations"]}
+        for key in CONNECTIONS:
+            self.assertIsNone(baseline[key]['media'])
+            self.assertIsNone(baseline[key]['probe'])
         for method, path, _ in WATCHES + WORKFLOWS + PLACEMENT + NATIVE_READS + NATIVE_POSTS:
             row = baseline[method, coverage.PREFIX + path]
             self.assertIsNone(row['media'])

@@ -8,7 +8,7 @@ use rusqlite::OptionalExtension;
 const ATTEMPTS: &str = "compat-posts";
 const LOSE: &str = "lose-compat-response";
 
-fn after_commit(worker: &Writer) {
+pub(super) fn after_commit(worker: &Writer) {
     if worker.root.join(LOSE).exists() {
         std::process::exit(LOST);
     }
@@ -18,7 +18,7 @@ fn error(status: u16, detail: &str) -> HttpResponse {
     HttpResponse::json(status, &json!({"detail":detail})).header("cache-control", "no-store")
 }
 
-fn user(root: &Path, token: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn user(root: &Path, token: &str) -> rusqlite::Result<Option<String>> {
     stores::read(&root.join("compat/compat.sqlite"))?.query_row(
         "SELECT user_id FROM compat_tokens WHERE token_hash=? AND revoked_at IS NULL AND expires_at>unixepoch()",
         [format!("{:x}",Sha256::digest(token))], |r| r.get(0)).optional()
@@ -84,14 +84,14 @@ pub(in super::super) async fn dispatch(
         }
         return playing::record(worker, cx, &viewer, token, index, &body);
     }
-    if viewer != "alice" {
+    if viewer != "alice" && !(logout && connection::viewer(worker, &viewer).is_some()) {
         return error(403, "Media catalog is not bound to this user");
     }
     let run = format!(
         "{:x}",
         Sha256::digest(worker.root.as_os_str().as_encoded_bytes())
     );
-    let Ok(mut writer) = FixtureWriter::open(&worker.root.join("compat"), &run, "alice") else {
+    let Ok(mut writer) = FixtureWriter::open(&worker.root.join("compat"), &run, &viewer) else {
         return unavailable();
     };
     if logout {

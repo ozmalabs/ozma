@@ -231,11 +231,15 @@ flowchart LR
    Playback, offer playback and control POSTs match Python responses and ordered
    fake receiver calls, including lost replies without automatic replay. Live
    receivers, concurrent device commands and series selection remain unverified.
-   The [route inventory](route-coverage.md) records 55 of 130 manifest
+   Jellyfin discovery, login and user lookup use the A4 error profile. The
+   legacy profile requires controller authentication before public discovery.
+   Login persists across replacement; a lost response causes no automatic
+   reissue. Deployment TLS and atomic activity and token updates remain open.
+   The [route inventory](route-coverage.md) records 76 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   `media` registers all 43 native operations and 12 of 87 compatibility
-   operations. The remaining 75 are Jellyfin operations, counting aliases
+   `media` registers all 43 native operations and 33 of 87 compatibility
+   operations. The remaining 54 are Jellyfin operations, counting aliases
    separately. `probe` intentionally excludes native content-ticket issuance.
 
 ## Wave 3 — release rehearsal and decision

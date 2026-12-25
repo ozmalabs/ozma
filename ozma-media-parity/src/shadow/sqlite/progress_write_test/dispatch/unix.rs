@@ -297,6 +297,12 @@ impl Capability for Writer {
         if request.route == CONTENT_ROUTE {
             return Ok(provider_sync::discovery::content::serve(self, request, &cx).await);
         }
+        if SERVER_PUBLIC.contains(&request.route.as_str())
+            || SERVER_PRIVATE.contains(&request.route.as_str())
+            || LOGIN.contains(&request.route.as_str())
+        {
+            return Ok(direct::connection::dispatch(self, request, &cx).await);
+        }
         if jellyfin_writes().any(|id| id == request.route) {
             return Ok(direct::mutations::dispatch(self, request, &cx).await);
         }

@@ -620,13 +620,66 @@ on request or publish or delete packages. Playback operations verify the grants 
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## Jellyfin discovery and connections (`c34dd29af`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib jellyfin_connections_match_python_over_tcp
+```
+
+Both signed workers exercise all [21 connection operations](route-coverage.md)
+over loopback TCP using the A4 profile. The Python reference runs `build_app`
+with enabled auth, `UserManager`, `JellyfinCompatibilityRuntime` and a copy
+of the freshly seeded SQLite database. The two runtimes share the initial
+server ID and PyNaCl-generated synthetic Argon2id account records. They use
+separate writable files. The worker authenticates with `ozma_controller_auth`
+`UserStore` off the async runtime and issues logins through `FixtureWriter`
+on the marked compatibility store. No live credentials or Jellyfin service
+are involved.
+
+* Public discovery checks the server document, branding, disabled Quick
+  Connect and empty public user lists, including the lowercase alias. The
+  static `/Users/Me` and `/Users/Public` routes coexist with the ID template.
+  Only the four explicit login spellings receive additional permission for
+  unauthenticated writes. The eight protected GETs declare `jellyfin_token`
+  with `X-Emby-Token` before MediaBrowser `Authorization`. An invalid first
+  token does not fall back to a second token. Dashboard bearer credentials
+  and query `api_key` do not authorize these reads.
+* The test compares JSON and status for both login body spellings, device
+  metadata truncation, bad credentials, owner and member policies, same-user
+  and foreign UUID lookups, server info, endpoint, logout and token expiry.
+  Each successful login has its own random token. Before removing that field
+  for comparison, the test checks the token's shape, uniqueness, SHA-256
+  lookup, user and 12-hour expiry. The worker adds `Cache-Control: no-store`.
+  The 64-token limit produces 429 and `Retry-After: 60`.
+* The parent compares token owners, revocation flags and which users have
+  recorded `last_seen`. It reopens both runtimes, checks that logout affects
+  only the selected login, and exercises both logout aliases. A stale epoch
+  in any store blocks login. In a separate case the worker exits after token
+  commit but before replying: the host returns 504, and the attempt count and
+  durable rows show a single issuance across replacement. The unrecovered
+  token occupies a slot until cleanup. Explicit client retries are separate
+  requests and can create additional tokens.
+
+**Limits:** Python validation errors can include rejected input. For malformed
+login objects the test compares 422 and persistence effects, and requires a
+generic worker error without input. Response checks exclude private profile
+fields, hashes, passwords and unrelated tokens. Undeclared query parameters
+and custom headers can reach the worker as ordinary input; ignoring them
+does not establish transport-level redaction. Only the exercised header
+formats, UUIDs and synthetic roles are qualified. The default server name,
+serial requests, private files and local HTTP do not cover deployment TLS,
+concurrent account changes, or atomicity between `last_seen` and token commit.
+
 ## Jellyfin direct streams
 
 Run `cargo test --locked --offline --lib direct_stream_aliases` to exercise
 `GET /Videos/{item_id}/stream` and `GET /emby/Videos/{item_id}/stream`.
 The signed Unix probe copies both credential routes from the media manifest.
-The Host permits credential forwarding for those two GET routes and the ten
-PlaybackInfo, Logout and Playing POST routes below. The Jellyfin tests
+The Host permits credential forwarding for those two GET routes, the eight
+protected connection GETs and the ten PlaybackInfo, Logout and Playing POST
+routes below. The Jellyfin tests
 use the controller split router's A4 error profile: the legacy profile applies
 a controller JWT check before dispatch. Jellyfin authentication belongs to the
 worker. The other tests continue to use the legacy profile.

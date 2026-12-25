@@ -113,13 +113,44 @@ const PLAYING: [[&str; 2]; 3] = [
         "emby.sessions.playing.stopped.public",
     ],
 ];
+const SERVER_PUBLIC: [&str; 9] = [
+    "system.info.public.public",
+    "emby.system.info.public.public",
+    "branding.configuration.public",
+    "emby.branding.configuration.public",
+    "quickconnect.enabled.public",
+    "emby.quickconnect.enabled.public",
+    "users.public.public.e5ef06",
+    "users.public.public.c18365",
+    "emby.users.public.public",
+];
+const LOGIN: [&str; 4] = [
+    "users.authenticatebyname.public.b5213d",
+    "users.authenticatebyname.public.b3d2ad",
+    "emby.users.authenticatebyname.public.ffde80",
+    "emby.users.authenticatebyname.public.f2d44d",
+];
+const SERVER_PRIVATE: [&str; 8] = [
+    "system.info.public",
+    "emby.system.info.public",
+    "system.endpoint.public",
+    "emby.system.endpoint.public",
+    "users.me.public",
+    "emby.users.me.public",
+    "users.user_id.public",
+    "emby.users.user_id.public",
+];
 fn jellyfin_writes() -> impl Iterator<Item = &'static str> {
     INFO.into_iter()
         .chain(LOGOUT)
         .chain(PLAYING.into_iter().flatten())
 }
 fn jellyfin_routes() -> Vec<&'static str> {
-    DIRECT.into_iter().chain(jellyfin_writes()).collect()
+    DIRECT
+        .into_iter()
+        .chain(jellyfin_writes())
+        .chain(SERVER_PRIVATE)
+        .collect()
 }
 const DIRECT: [&str; 2] = [
     "videos.item_id.stream.public",
@@ -278,7 +309,11 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
             routes.push(route.clone());
         }
         routes.push(json!({"id":CONTINUE_READ,"path":CONTINUE,"methods":["GET"],"scope":"read","kind":"http"}));
-        for id in jellyfin_routes() {
+        for id in SERVER_PUBLIC
+            .into_iter()
+            .chain(LOGIN)
+            .chain(jellyfin_routes())
+        {
             let route = media["manifest"]["routes"]
                 .as_array()
                 .unwrap()
@@ -286,6 +321,19 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
                 .find(|r| r["id"] == id)
                 .unwrap();
             assert_eq!(route["auth"], "none");
+            if SERVER_PUBLIC.contains(&id) || LOGIN.contains(&id) {
+                assert!(route.get("credential").is_none());
+                assert_eq!(
+                    route["methods"],
+                    json!([if LOGIN.contains(&id) { "POST" } else { "GET" }])
+                );
+                routes.push(route.clone());
+                continue;
+            }
+            if SERVER_PRIVATE.contains(&id) {
+                assert_eq!(route["methods"], json!(["GET"]));
+                assert_eq!(route["credential"]["kind"], "jellyfin_token");
+            }
             let mut sources = vec![
                 json!({"in":"header","name":"x-emby-token"}),
                 json!({"in":"header","name":"authorization"}),
@@ -544,7 +592,7 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
 fn process_config(name: &str, plain_http: bool) -> HostConfig {
     let mut config = HostConfig::new(legacy::media_abi16_descriptor());
     config.route_policy = ozma_capability::set::RoutePolicy::from_value(&json!({
-        "unauthenticated":{(name):{"write_routes":jellyfin_writes().collect::<Vec<_>>() }},
+        "unauthenticated":{(name):{"write_routes":jellyfin_writes().chain(LOGIN).collect::<Vec<_>>() }},
         "credential_routes":{(name):jellyfin_routes()}
     }))
     .unwrap();
