@@ -165,6 +165,7 @@ fn evidence(root: &Path) -> StorageEvidence {
 
 #[derive(Clone)]
 struct Writer {
+    deferred_owner: Option<Arc<std::sync::OnceLock<fs::File>>>,
     probing: Arc<tokio::sync::Mutex<()>>,
     jobs: hls::prepare::jobs::Queue,
     preparing: Arc<tokio::sync::Mutex<()>>,
@@ -215,6 +216,16 @@ impl Writer {
 #[async_trait]
 impl Capability for Writer {
     async fn lifecycle(&self, phase: Phase, cx: &Cx) -> Result<Option<String>, HandlerError> {
+        // A competing Host must negotiate before its durable grant is checked.
+        // Even an unexpected registration cannot touch a store without the lock.
+        if let Some(lock) = &self.deferred_owner {
+            if matches!(phase, Phase::Register) {
+                lock.set(ownership::acquire(&self.root).unwrap()).unwrap();
+            }
+            if matches!(phase, Phase::Health | Phase::Serve) {
+                assert!(lock.get().is_some());
+            }
+        }
         if matches!(phase, Phase::Drain | Phase::Unregister) {
             self.streams.stop().await;
             self.jobs.clear();
@@ -413,9 +424,11 @@ fn worker() {
 
 async fn serve(generation: u64) {
     let root = env::current_dir().unwrap();
-    let _owner = ownership::acquire(&root);
+    let deferred = env::var_os("TEST_COMPETING_HOST").is_some();
+    let _owner = (!deferred).then(|| ownership::acquire(&root));
     let manifest = Arc::new(signed_as(true, capability(&root)).0.manifest);
     let writer = Arc::new(Writer {
+        deferred_owner: deferred.then(Arc::default),
         probing: Arc::default(),
         jobs: Default::default(),
         preparing: Arc::default(),
@@ -644,25 +657,7 @@ impl Generation {
             .unwrap();
         let ticket = host.admit(&doc).unwrap();
         assert_eq!(ticket.generation, generation);
-        // Keep the parent and worker on the same binary across concurrent rebuilds.
-        let mut launch = Command::new("/proc/self/exe");
-        launch
-            .args([
-                "--ignored",
-                "--exact",
-                "shadow::sqlite::progress_write_test::dispatch::unix::worker",
-                "--nocapture",
-            ])
-            .current_dir(root)
-            .stdout(std::process::Stdio::null())
-            .env_clear()
-            .envs(host.launch_environment(&ticket))
-            .env("PROGRESS_GENERATION", generation.to_string())
-            .kill_on_drop(true);
-        if ownership::confined::enabled(root) {
-            ownership::confined::configure(&mut launch, root, true);
-        }
-        let mut child = launch.spawn().unwrap();
+        let mut child = Self::launch(root, &host, &ticket).spawn().unwrap();
         if host.activate(&ticket).await.is_err() {
             assert_eq!(host.active_generation(name), None);
             assert!(timeout(LIMIT, child.wait())
@@ -706,6 +701,28 @@ impl Generation {
             root: root.into(),
             generation,
         })
+    }
+
+    fn launch(root: &Path, host: &Host, ticket: &ozma_capability::host::Ticket) -> Command {
+        // Keep the parent and worker on the same binary across concurrent rebuilds.
+        let mut launch = Command::new("/proc/self/exe");
+        launch
+            .args([
+                "--ignored",
+                "--exact",
+                "shadow::sqlite::progress_write_test::dispatch::unix::worker",
+                "--nocapture",
+            ])
+            .current_dir(root)
+            .stdout(std::process::Stdio::null())
+            .env_clear()
+            .envs(host.launch_environment(ticket))
+            .env("PROGRESS_GENERATION", ticket.generation.to_string())
+            .kill_on_drop(true);
+        if ownership::confined::enabled(root) {
+            ownership::confined::configure(&mut launch, root, true);
+        }
+        launch
     }
 
     async fn retire(&mut self, lost: bool) {

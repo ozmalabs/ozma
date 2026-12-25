@@ -63,7 +63,8 @@ pub(super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpRe
     response
 }
 
-const A: &str = "/api/v1/media/progress?work_id=movie%3Atmdb%3A1001&edition_id=jellyfin%3Afx-a";
+pub(super) const A: &str =
+    "/api/v1/media/progress?work_id=movie%3Atmdb%3A1001&edition_id=jellyfin%3Afx-a";
 const B: &str = "/api/v1/media/progress?work_id=movie%3Atmdb%3A1002&edition_id=jellyfin%3Afx-b";
 
 async fn get(worker: &Generation, path: &str, token: Option<&str>, expected: u16) -> Value {

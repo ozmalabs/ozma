@@ -80,8 +80,9 @@ watched row at 1000 ms and exactly one audit row. The dispatch log must contain
 one attempt in each case. Neither the Host nor the client retries the write.
 
 **Boundaries.** The directory lock is advisory and fixture-specific. Python
-does not participate in Host lease epochs. The contenders exercise the startup
-lock; there is no second live Host or hostile writer exclusion. The regular
+does not participate in Host lease epochs. The regular and confined contenders
+exercise the startup lock. The separate test below adds independent Hosts.
+None of these tests establishes hostile writer exclusion. The regular
 test requires no Landlock support and omits the descriptor audit and key
 isolation described below. The registry uses a
 fixed same-boot clock within its TTL. Progress references the HLS session;
@@ -91,6 +92,57 @@ and HLS coverage here is continuity of reads. Python uses separate native and
 compatibility test apps, synthetic accounts and a private signing key. This
 does not exercise packaged service deployment, listener transfer, browser
 cookie continuity, reboot, power loss, supervisor restart or live cutover.
+
+### Independently admitted Hosts (`c8737cdbc`, DAG W)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib independent_signed_hosts_handoff
+```
+
+This enabled Linux test repeats both progress crash cases above. Each
+challenge creates a fresh Host with its own verifier, Unix listener, launch
+handle, lease provider and empty lease table. It admits the test-signed
+`probe` manifest and launches a separate worker process against the same
+four private stores and snapshot. The challenger defers the directory lock
+until Register, before any storage health check. This lets the worker connect
+and the Host attempt `StorageStart::Retired` even while the owner holds the
+lock. The test requires the durable provider's specific ownership conflict.
+A startup lock refusal, handshake failure or timeout fails the test.
+
+| When the challenger connects | Required result |
+| --- | --- |
+| Generation 1 serving, then paused inside the transaction or after commit | Generation 1 retains all four exclusive leases at epoch 1. |
+| After verified SIGKILL and wait, before fencing | The directory lock is demonstrably free. The unretired snapshot still blocks a new writer. |
+| After fencing with the retired snapshot temporarily withheld | Activation fails without recreating the missing record. |
+| Generation 2 serving | A later Host cannot displace generation 2. Repeating the old fence and unloading the old Host preserve the new ownership. |
+| Generation 2 retired, one epoch file restored to 1 | Each of the four stores independently blocks generation 3. The driver restores the original epoch after each case. |
+
+Each refused Host loses its launch handle, has no serving generation and
+holds no leases. Its child exits cleanly. The driver compares file identities,
+change times and SHA-256 digests of the evidence, databases, existing WAL and
+SHM files, HLS assets and dispatch log across each attempt.
+
+After reaping, fencing and restoring intact retirement evidence, a fresh
+Host activates generation 2 at epoch 2 on every store. Fencing can leave an
+old manifest visible until unload; the old TCP edge must return 503. The
+successor uses the original JWT and lease to observe the pause at 725 ms,
+reject a duplicate close with 409 and resume at sequence 3. It verifies the
+original Jellyfin login, ticket and HLS response digests and reads the exact
+expected progress over TCP. Python reopens the same stores after generation 2
+retires, observes playback at 800 ms and completes the stale-command and
+replacement checks. There is still exactly one progress dispatch and zero or
+one committed audit rows according to the crash point.
+
+**Limits.** The independent Hosts run in one trusted test supervisor. Challenges
+are staged against a known owner or known evidence state. The supervisor
+orders reaping before fencing. This does not establish that a retirement
+record proves process death, that two simultaneous successors can safely race
+for a vacant store, or that a coordinated rollback of all evidence is detected.
+Failed attempts use fresh Hosts and launch handles; generation numbers here
+describe the synthetic predecessor and successor. Landlock remains a separate
+qualification below.
 
 ### Opt-in Landlock handoff (`ea28a782c`, DAG W)
 

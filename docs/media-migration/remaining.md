@@ -282,7 +282,11 @@ flowchart LR
   applications. The confined variant applies Landlock before worker startup,
   rejects an inherited writable descriptor and checks denied access to keys
   and foreign databases. It allows SQLite writes to the prepared index and
-  registry files only. The Host and Python remain trusted. Drain encoders,
+  registry files only. The Host and Python remain trusted. Independently admitted
+  Hosts under one supervisor refuse a second writer during service and after
+  worker death until retirement is proven. A successor at epoch 2 retains the
+  client credentials. Restoring any one stale epoch blocks further admission.
+  Simultaneous successors and independent supervisors remain open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

@@ -19,7 +19,6 @@ const TRUNCATE: u64 = 1 << 14;
 const HANDLED: u64 = (1 << 15) - 1;
 const FOREIGN: &str = "foreign/unrelated.sqlite";
 const KEY: &str = "keys/controller-jwt.key";
-const CONTROL: &str = "private/evidence/storage-leases.json";
 const FLAG: &str = "OZMA_TEST_CONFINED";
 static AUDITED: AtomicBool = AtomicBool::new(false);
 static VERIFIED: AtomicBool = AtomicBool::new(false);
@@ -189,8 +188,8 @@ pub(in super::super) fn audit() {
     AUDITED.store(true, Ordering::Release);
 }
 
-fn evidence_paths(root: &Path) -> Vec<PathBuf> {
-    let mut paths = vec![root.join(CONTROL)];
+pub(super) fn evidence_paths(root: &Path) -> Vec<PathBuf> {
+    let mut paths = vec![control(root).join("storage-leases.json")];
     for (_, _, dir) in STORES {
         for file in [MARKER_FILE, EPOCH_FILE] {
             paths.push(root.join(dir).join(file));
@@ -236,7 +235,7 @@ impl Stamp {
 }
 pub(super) struct Files(Vec<(PathBuf, Stamp)>);
 impl Files {
-    fn new(paths: Vec<PathBuf>) -> Self {
+    pub(super) fn new(paths: Vec<PathBuf>) -> Self {
         Self(
             paths
                 .into_iter()

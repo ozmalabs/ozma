@@ -3,6 +3,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, os::unix::process::ExitStatusExt, process::Stdio};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+mod competing;
 pub(super) mod confined;
 
 pub(super) fn control(root: &Path) -> PathBuf {
@@ -115,6 +116,10 @@ async fn continuity(w: &Generation, state: &Value) {
         send_to(&w.router, EVENT, jwt, &event.to_string()).await.0,
         409
     );
+    compatibility(w, state).await;
+}
+
+async fn compatibility(w: &Generation, state: &Value) {
     let headers = format!("X-Emby-Token: {}\r\n", state["login"].as_str().unwrap());
     let (code, _, me) =
         direct::connection::tests::exchange(w, "GET", "/Users/Me", &headers, "").await;
@@ -135,7 +140,14 @@ async fn continuity(w: &Generation, state: &Value) {
     }
 }
 
-async fn run(fixture: &Fixture, phase: &str, sandbox: bool) {
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Regular,
+    Confined,
+    Competing,
+}
+async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
+    let sandbox = mode == Mode::Confined;
     let (scratch, _trace) = workspace(fixture);
     let root = scratch.0.canonicalize().unwrap();
     let update = fixture
@@ -177,6 +189,9 @@ async fn run(fixture: &Fixture, phase: &str, sandbox: bool) {
         .unwrap();
     excluded(&root).await;
     let evidence = protected.as_ref().map(|_| confined::evidence_files(&root));
+    if mode == Mode::Competing {
+        competing::challenge(&root, &w.table, "live").await;
+    }
     continuity(&w, &state).await;
     let listener = tokio::net::UnixListener::bind(root.join("private/kill.sock")).unwrap();
     let kill = async {
@@ -198,6 +213,9 @@ async fn run(fixture: &Fixture, phase: &str, sandbox: bool) {
             files.check();
         }
         excluded(&root).await;
+        if mode == Mode::Competing {
+            competing::challenge(&root, &w.table, "paused").await;
+        }
         w.child.start_kill().unwrap();
         assert_eq!(w.child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
     };
@@ -210,6 +228,9 @@ async fn run(fixture: &Fixture, phase: &str, sandbox: bool) {
     .await
     .unwrap();
     assert_eq!(status, 504);
+    if mode == Mode::Competing {
+        competing::challenge(&root, &w.table, "dead").await;
+    }
     w.host.fence_generation(&w.manifest.id, 1);
     for (_, name, _) in STORES {
         assert!(w
@@ -219,7 +240,6 @@ async fn run(fixture: &Fixture, phase: &str, sandbox: bool) {
     }
     reject_stale(&root, &w.manifest);
     w.listener.abort();
-    drop(w);
     if let Some(files) = protected {
         files.check();
     }
@@ -229,6 +249,10 @@ async fn run(fixture: &Fixture, phase: &str, sandbox: bool) {
     } else {
         state["seed"].clone()
     };
+    if mode == Mode::Competing {
+        competing::successor(&w, &mut state).await;
+    }
+    drop(w);
     let mut last = python(&root, "last").spawn().unwrap();
     let mut input = last.stdin.take().unwrap();
     input
@@ -251,7 +275,7 @@ async fn run(fixture: &Fixture, phase: &str, sandbox: bool) {
 async fn signed_cross_owner_handoff() {
     let fixture = capture_fixture();
     for phase in ["before", "after"] {
-        timeout(Duration::from_secs(90), run(&fixture, phase, false))
+        timeout(Duration::from_secs(90), run(&fixture, phase, Mode::Regular))
             .await
             .unwrap();
     }
@@ -262,8 +286,11 @@ async fn signed_cross_owner_handoff() {
 async fn confined_signed_cross_owner_handoff() {
     let fixture = capture_fixture();
     for phase in ["before", "after"] {
-        timeout(Duration::from_secs(90), run(&fixture, phase, true))
-            .await
-            .unwrap();
+        timeout(
+            Duration::from_secs(90),
+            run(&fixture, phase, Mode::Confined),
+        )
+        .await
+        .unwrap();
     }
 }

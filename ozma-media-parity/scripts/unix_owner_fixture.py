@@ -135,7 +135,9 @@ else:
     assert stable() == state['stable']
     lease = state['lease']
     observed = observe(lease)
-    assert observed == dict(state['observed'], sequence=2, state='paused', position_ms=725)
+    expected = (dict(sequence=3, state='playing', position_ms=800) if state.get('successor') else
+                dict(sequence=2, state='paused', position_ms=725))
+    assert observed == dict(state['observed'], **expected)
     assert observed['active'] and not observed['expired']
 
 def check_progress():
@@ -165,8 +167,9 @@ else:
     with closing(sqlite3.connect(index)) as db:
         assert list(db.execute('SELECT position FROM owner_audit')) == ([(1000,)] if state['committed'] else [])
     post(base+'/open', opening, 409)
-    event(lease, 2, 'closed', 900, 409)
-    event(lease, 3, 'playing', 800)
+    event(lease, observed['sequence'], 'closed', 900, 409)
+    if not state.get('successor'):
+        event(lease, 3, 'playing', 800)
     event(lease, 4, 'closed', 900)
     fresh = post(base+'/open', opening)
     assert fresh['generation'] == lease['generation'] + 1 and fresh['lease_token'] != lease['lease_token']
