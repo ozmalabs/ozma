@@ -620,6 +620,62 @@ on request or publish or delete packages. Playback operations verify the grants 
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## Jellyfin PlaybackInfo to FFmpeg and HLS (`312759121`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib jellyfin_playback_info_transcodes_over_tcp
+```
+
+Both signed A4 workers start with a mapped `fx-zero` item, a verified
+two-second MP4 and no playback session, ticket or package for that offer.
+The private test configuration selects this path separately from the older
+direct-play fixture. The test logs in over TCP, posts PlaybackInfo at the
+root and under `/emby`, disables direct play and advertises HLS/H.264/AAC.
+The worker verifies the source, probes it with FFprobe, runs the existing
+bounded FFmpeg encoder and publishes a new inspected package. The compatibility
+writer issues a four-hour stream ticket and playback session, then the worker
+binds the play ID to the new native HLS ID. A second preparation while the
+slot is occupied returns 503 without another ticket.
+
+The client checks the absolute `Path` and `StreamUrl` against the configured
+loopback origin and relative `DirectStreamUrl`. It follows the returned master,
+variant link and segment link with the scoped ticket. Playlist links are
+canonical `/Videos/` paths. The test exercises both prefixes by adding `/emby`
+to those paths on one pass. It compares the received segment to the published
+file and decodes video and audio from the TCP bytes with FFmpeg. Replacement
+uses a new ephemeral port; the client reuses the original paths and credentials
+on that listener. Reopened rows, package sizes and block digests are checked.
+
+The test withdraws and restores the synthetic ticket, rejects stop by another
+login for the same viewer, and withdraws the original grant. The master and
+segment then return 404. The issuing login can still stop playback. Stop
+returns 204 with provider-read-only progress, marks the session stopped,
+detaches the HLS ID and removes the ready row, pins, reservation and package.
+As in Python, the ticket row can remain until expiry; the stopped session
+prevents its use even after grant restoration. Separate worker exits after
+issuance and after stop give 504 before the caller receives a reply. The test
+uses private state to identify the unacknowledged session for explicit stop.
+Attempt counts, row counts and reopened state check for automatic replay.
+
+**Python comparison and limits.** The actual controller packages the same
+source independently using a local path adapter and a separate private index.
+The Python copy omits the unrelated worker health-check session to make its
+one viewer slot available. The test compares response fields after checking
+generated IDs and URLs separately, mismatched user/source errors, incompatible
+profiles, variant text with links normalized, grant denial and stop cleanup.
+Both outputs decode. The worker master advertises 464000 bits/s; Python's
+FFmpeg master also supplies version, resolution and codec tags and advertises
+510400 bits/s in this environment. Encoded bytes are compared to each runtime's
+own file. The worker's native expiry is capped at two hours and the grant's
+end; Python requests four hours. Only the fixed 240p single-segment profile,
+default audio and empty device fields are qualified. General negotiation,
+long-running expiry, client retries and crashes between the separate native,
+compatibility and binding commits remain unverified. The ABI 1.6 duplicate
+query and header-only credential differences below still apply. No policy or
+ABI change is part of this test.
+
 ## Jellyfin images and HLS (`525374d2c`)
 
 Run from `ozma-media-parity` with the controller Python environment on `PATH`:
@@ -675,9 +731,10 @@ login header credential for HLS. The fixture does not use undeclared headers
 as authentication. These cases have separate assertions; matching them needs
 an edge or credential contract decision. No production policy was changed.
 
-**Limits:** This covers existing synthetic sessions and one allowlisted VOD
-package. It does not establish end-to-end transcoding from PlaybackInfo,
-arbitrary playlists, extra renditions, live devices, TLS or image decoding.
+**Limits:** This asset test covers existing synthetic sessions and one
+allowlisted VOD package. The separate PlaybackInfo test above covers fresh
+transcoding. Arbitrary playlists, extra renditions, live devices, TLS and
+image decoding remain outside the asset comparison.
 Fixture playlists fit one 16 KiB block and assets are capped at 1 MiB for
 HLS. Image validation is complete before delivery; there is no per-block
 image revocation check. Malformed paths outside Python's middleware patterns,
@@ -896,7 +953,7 @@ Jellyfin server or production registration is involved.
 ## Worker-issued Jellyfin tickets and logout
 
 Run `cargo test --locked --offline --lib direct::mutations` for the TCP
-tests. Only the probe's local Host policy allows the canonical and `/emby`
+tests. The signed fixtures' local Host policies allow the canonical and `/emby`
 aliases of `POST /Items/{item_id}/PlaybackInfo` and `POST /Sessions/Logout`
 to use worker authentication on writes. The parent issues disposable login
 tokens. The Unix child authenticates the first ordered ABI credential against

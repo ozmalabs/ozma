@@ -8,7 +8,7 @@ const UNAVAILABLE: &str = "Verified media tracks are unavailable";
 const MISSING: &str = "Ready media offer is unavailable";
 const STORAGE: &str = "Media track discovery is unavailable";
 
-fn read(worker: &Writer, cx: &Cx) -> Result<(Source, Vec<u8>), (u16, &'static str)> {
+pub(super) fn read(worker: &Writer, cx: &Cx) -> Result<(Source, Vec<u8>), (u16, &'static str)> {
     worker
         .progress
         .get()
@@ -26,9 +26,9 @@ fn read(worker: &Writer, cx: &Cx) -> Result<(Source, Vec<u8>), (u16, &'static st
     })
 }
 
-async fn probe(bytes: &[u8]) -> Option<Value> {
+pub(super) async fn probe(bytes: &[u8]) -> Option<Value> {
     let fields = concat!(
-        "format=format_name:stream=index,codec_name,codec_type,profile,channels,channel_layout,",
+        "format=format_name,duration:stream=index,codec_name,codec_type,profile,channels,channel_layout,",
         "width,height,color_transfer,color_primaries,color_space:stream_tags=language:",
         "stream_disposition=default,forced,hearing_impaired"
     );
@@ -77,7 +77,7 @@ async fn probe(bytes: &[u8]) -> Option<Value> {
     result
 }
 
-fn project(src: &Source, doc: &Value) -> Option<Value> {
+pub(super) fn project(src: &Source, doc: &Value) -> Option<Value> {
     let [video, first, second, sub] = doc["streams"].as_array()?.as_slice() else {
         return None;
     };

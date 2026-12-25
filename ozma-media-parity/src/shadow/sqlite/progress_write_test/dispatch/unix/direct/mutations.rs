@@ -14,7 +14,7 @@ pub(super) fn after_commit(worker: &Writer) {
     }
 }
 
-fn error(status: u16, detail: &str) -> HttpResponse {
+pub(in super::super) fn error(status: u16, detail: &str) -> HttpResponse {
     HttpResponse::json(status, &json!({"detail":detail})).header("cache-control", "no-store")
 }
 
@@ -78,6 +78,20 @@ pub(in super::super) async fn dispatch(
         Ok(None) => return unauthorized(),
         Err(_) => return unavailable(),
     };
+    if !logout && worker.root.join("private/connection/transcode").is_file() {
+        let item = request
+            .path
+            .strip_prefix("/emby")
+            .unwrap_or(&request.path)
+            .strip_prefix("/Items/")
+            .and_then(|s| s.strip_suffix("/PlaybackInfo"));
+        let reply =
+            hls::prepare::transcode::dispatch(worker, cx, &viewer, token, item, event, &body).await;
+        if matches!(reply.status, 200 | 204) {
+            after_commit(worker);
+        }
+        return reply;
+    }
     if let Some(index) = event {
         if !matches!(viewer.as_str(), "edge" | "alice") {
             return error(404, "Playback session is unavailable");

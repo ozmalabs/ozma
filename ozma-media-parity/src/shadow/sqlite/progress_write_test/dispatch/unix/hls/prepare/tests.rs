@@ -4,7 +4,7 @@ use tokio::net::UnixListener;
 mod asynchronous;
 mod crash;
 
-fn python(root: &Path, id: Option<&str>) -> Vec<u8> {
+pub(super) fn python(root: &Path, id: Option<&str>) -> Vec<u8> {
     let output = std::process::Command::new("python3")
         .arg("-IB")
         .arg(concat!(

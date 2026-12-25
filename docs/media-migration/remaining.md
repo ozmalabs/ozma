@@ -248,8 +248,12 @@ flowchart LR
    native content-ticket issuance. The final six GETs cover images through 8 MiB
    and HLS delivery for an existing session. [HLS credential differences](progress-dispatch.md#jellyfin-images-and-hls-525374d2c)
    block full parity: the Host selects the first nonempty `api_key`, Python the
-   last, and login-only requests return different 401 details. End-to-end
-   PlaybackInfo transcoding and per-block image revocation remain unverified.
+   last, and login-only requests return different 401 details. PlaybackInfo
+   now creates a 240p package from a synthetic MP4. Both aliases deliver
+   decodable audio and video, and stop cleans up after replacement. Master
+   metadata, advertised bitrate and expiry differ from Python. Crashes between
+   publication, issuance and binding commits and per-block image revocation
+   remain unverified.
 
 ## Wave 3 — release rehearsal and decision
 

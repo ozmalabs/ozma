@@ -19,6 +19,7 @@ use ladder::dirs;
 pub(super) const HIGH: [&str; 2] = ["360p/index.m3u8", "360p/segment_00000.ts"];
 mod tests;
 mod tracks;
+pub(in super::super) mod transcode;
 use tracks::Selection;
 pub(in super::super) fn recover(worker: &Writer, cx: &Cx) -> Result<(), u16> {
     if worker.root.join("private/hls-preparation").is_file() {
@@ -27,7 +28,7 @@ pub(in super::super) fn recover(worker: &Writer, cx: &Cx) -> Result<(), u16> {
     }
     Ok(())
 }
-const OFFER: &str = "offer:fixture:fx-zero";
+pub(super) const OFFER: &str = "offer:fixture:fx-zero";
 const POST: &str = "/api/v1/media/offers/offer%3Afixture%3Afx-zero/hls";
 const SOURCE: &str = "compat/source/prepare.mp4";
 const MAX: usize = 1024 * 1024;

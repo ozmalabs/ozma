@@ -24,7 +24,7 @@ pub(in super::super::super) fn oracle(root: &Path, args: &[&str]) -> Vec<Value> 
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-pub(super) async fn exchange(
+pub(in super::super::super) async fn exchange(
     w: &Generation,
     method: &str,
     path: &str,

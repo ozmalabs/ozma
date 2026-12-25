@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+use super::*;
+use crate::jellyfin::mutations::{FixtureWriter, NewSession};
+use direct::mutations::error as reject;
+use jellyfin::USER;
+mod tests;
+
+const ORIGIN: &str = "private/connection/origin";
+const FAILED: &str = "HLS transcoding could not be prepared";
+
+fn supported(body: &Value) -> bool {
+    if body.get("EnableTranscoding").is_some_and(|v| v != true) {
+        return false;
+    }
+    body["DeviceProfile"]["TranscodingProfiles"]
+        .as_array()
+        .is_some_and(|profiles| {
+            profiles.iter().take(64).any(|p| {
+                let has = |key: &str, codec: &str| {
+                    p[key]
+                        .as_str()
+                        .is_some_and(|s| s.split(',').any(|v| v.trim().eq_ignore_ascii_case(codec)))
+                };
+                p["Type"]
+                    .as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("video"))
+                    && has("Protocol", "hls")
+                    && has("VideoCodec", "h264")
+                    && has("AudioCodec", "aac")
+            })
+        })
+}
+
+fn tracks(src: &Source, raw: &Value) -> Option<Value> {
+    let info = discovery::project(src, raw)?;
+    if src.dual || raw["format"]["duration"].as_str()?.parse::<f64>().ok()? != 2.0 {
+        return None;
+    }
+    let mut streams = vec![
+        json!({"Type":"Video","Index":0,"Codec":info["video_codec"],"Width":320,"Height":240,"IsDefault":true}),
+    ];
+    for a in info["audio_tracks"].as_array()? {
+        streams.push(json!({"Type":"Audio","Index":a["stream_index"],"Codec":a["codec"],"Language":a["language"],
+            "DisplayTitle":format!("{} - aac",a["language"].as_str()?),"Channels":a["channels"],"IsDefault":a["default"]}));
+    }
+    let sub = &info["subtitle_tracks"][0];
+    streams.push(json!({"Type":"Subtitle","Index":sub["stream_index"],"Codec":sub["codec"],"Language":sub["language"],
+        "DisplayTitle":"spa - mov_text","IsExternal":false,"IsDefault":raw["streams"][3]["disposition"]["default"]==1,
+        "IsForced":sub["forced"],"IsHearingImpaired":sub["hearing_impaired"]}));
+    Some(json!(streams))
+}
+
+fn compat(root: &Path) -> rusqlite::Result<Connection> {
+    Connection::open_with_flags(
+        root.join("compat/compat.sqlite"),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+}
+
+fn stop(worker: &Writer, cx: &Cx, token: &str, body: &Value) -> Result<HttpResponse, u16> {
+    let play = body["PlaySessionId"].as_str().ok_or(422u16)?;
+    let item = body["ItemId"].as_str().ok_or(422u16)?;
+    let mut db = compat(&worker.root).map_err(|_| 503u16)?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| 503u16)?;
+    let sql="SELECT h.hls_session_id FROM compat_sessions s JOIN compat_session_hls h ON h.play_session_id=s.session_id
+        JOIN compat_tokens t ON t.token_hash=s.token_hash AND t.user_id=s.user_id
+        WHERE s.session_id=? AND s.user_id=? AND s.token_hash=? AND s.item_id=? AND s.offer_id=? AND s.state!='stopped'
+        AND t.revoked_at IS NULL AND t.expires_at>unixepoch()";
+    let id: Option<String> = tx
+        .query_row(
+            sql,
+            params![
+                play,
+                USER,
+                format!("{:x}", Sha256::digest(token)),
+                item,
+                OFFER
+            ],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|_| 503u16)?;
+    let Some(id) = id else {
+        return Ok(reject(404, "Playback session is unavailable"));
+    };
+    if pins(&worker.root, &id).is_none() {
+        return Err(503);
+    }
+    tx.execute("UPDATE compat_sessions SET state='stopped',updated_at=unixepoch(),stopped_at=unixepoch() WHERE session_id=?",[play]).map_err(|_|503u16)?;
+    tx.execute(
+        "DELETE FROM compat_session_hls WHERE play_session_id=?",
+        [play],
+    )
+    .map_err(|_| 503u16)?;
+    fence(worker, cx)?;
+    tx.commit().map_err(|_| 503u16)?;
+    publication::close(worker, cx, &id)?;
+    Ok(HttpResponse::new(204, Vec::new()).header("x-ozma-progress-mode", "provider-read-only"))
+}
+
+pub(in super::super::super) async fn dispatch(
+    worker: &Writer,
+    cx: &Cx,
+    user: &str,
+    token: &str,
+    item: Option<&str>,
+    event: Option<usize>,
+    bytes: &[u8],
+) -> HttpResponse {
+    let Ok(body) = crate::wire::strict_parse(std::str::from_utf8(bytes).unwrap_or_default()) else {
+        return reject(422, "Invalid request");
+    };
+    if body.get("UserId").is_some_and(|u| u != user) {
+        return reject(404, "User not found");
+    }
+    if user != USER
+        || direct::connection::viewer(worker, user).is_none()
+        || fs::read_to_string(worker.root.join("private/connection/library-scope"))
+            .ok()
+            .as_deref()
+            != Some(SCOPE)
+    {
+        return reject(403, "Media catalog is not bound to this user");
+    }
+    let Ok(slot) = worker.preparing.clone().try_lock_owned() else {
+        return reject(503, FAILED);
+    };
+    if event == Some(2) {
+        return stop(worker, cx, token, &body)
+            .unwrap_or_else(|_| reject(503, "Playback cleanup failed"));
+    }
+    let Some(item) = item else {
+        return reject(404, "Playback session is unavailable");
+    };
+    if body.get("MediaSourceId").is_some_and(|v| v != item) {
+        return reject(404, "Media source is unavailable");
+    }
+    if !body["DeviceProfile"].is_object() || body["EnableDirectPlay"] != false {
+        return reject(422, "Unsupported fixture profile");
+    }
+    let origin = fs::read_to_string(worker.root.join(ORIGIN)).unwrap_or_default();
+    if !origin
+        .strip_prefix("http://127.0.0.1:")
+        .is_some_and(|s| s.parse::<u16>().is_ok())
+    {
+        return reject(503, FAILED);
+    }
+    let Ok(db) = compat(&worker.root) else {
+        return reject(503, FAILED);
+    };
+    let mapped = db.query_row(
+        "SELECT 1 FROM compat_item_ids WHERE compat_id=? AND user_id=?
+        AND principal_scope=? AND provider='jellyfin' AND provider_item_id='fx-zero'",
+        [item, user, SCOPE],
+        |_| Ok(()),
+    );
+    if mapped.is_err() {
+        return reject(404, "Item not found");
+    }
+    let Ok((src, file)) = discovery::read(worker, cx) else {
+        return reject(404, "No ready direct-play offer is available");
+    };
+    let Some(streams) = discovery::probe(&file)
+        .await
+        .and_then(|raw| tracks(&src, &raw))
+    else {
+        return reject(404, "Verified media format is unavailable");
+    };
+    if !supported(&body) {
+        let Ok(hex) = ozma_capability::session::secret_token(16) else {
+            return reject(503, FAILED);
+        };
+        let id = format!(
+            "{}-{}-4{}-8{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[13..16],
+            &hex[17..20],
+            &hex[20..]
+        );
+        return HttpResponse::json(
+            200,
+            &json!({"MediaSources":[],"PlaySessionId":id,"ErrorCode":"NoCompatibleStream"}),
+        );
+    }
+    let Ok(0) = stores::read(&worker.root.join("index/native.sqlite")).and_then(|db| {
+        db.query_row(
+            "SELECT count(*) FROM media_hls_sessions WHERE principal_scope=? AND offer_id=?",
+            [SCOPE, OFFER],
+            |r| r.get::<_, i64>(0),
+        )
+    }) else {
+        return reject(503, FAILED);
+    };
+    let (mut sender, receiver) = oneshot::channel();
+    let owner = worker.clone();
+    let context = cx.clone();
+    let login = token.to_owned();
+    let key = item.to_owned();
+    worker.streams.spawn(move |stop| async move {
+        let result = prepare(
+            &owner,
+            &context,
+            stop,
+            Consumer::Request(&mut sender),
+            Selection::default(),
+        )
+        .await;
+        let response = match result {
+            Ok(reply) if reply.status == 201 => {
+                publish(&owner, &context, &login, &key, src, streams, reply)
+            }
+            _ => reject(503, FAILED),
+        };
+        drop(slot);
+        let _ = sender.send(response);
+    });
+    receiver.await.unwrap_or_else(|_| reject(503, FAILED))
+}
+
+fn publish(
+    worker: &Writer,
+    cx: &Cx,
+    token: &str,
+    item: &str,
+    src: Source,
+    streams: Value,
+    reply: HttpResponse,
+) -> HttpResponse {
+    let ResponseBody::Full(data) = reply.body else {
+        return reject(503, FAILED);
+    };
+    let doc: Value = serde_json::from_slice(&data).expect("native preparation JSON");
+    let id = doc["session_id"].as_str().expect("prepared session");
+    let user = USER;
+    let origin = fs::read_to_string(worker.root.join(ORIGIN)).unwrap_or_default();
+    let issue = || -> Option<(String, String, String)> {
+        let db = compat(&worker.root).ok()?;
+        origin
+            .strip_prefix("http://127.0.0.1:")?
+            .parse::<u16>()
+            .ok()?;
+        direct::connection::viewer(worker, user)?;
+        fence(worker, cx).ok()?;
+        let bound = authorize(&worker.root, id).ok()?.ok()?;
+        let title:String=stores::read(&worker.root.join("index/native.sqlite")).ok()?.query_row(
+            "SELECT title FROM provider_media_items WHERE provider='jellyfin' AND provider_item_id='fx-zero'
+             AND principal_scope=? AND source_revision=? AND freshness='fresh'",[SCOPE,&src.revision],|r|r.get(0)).ok()?;
+        if bound.offer != OFFER
+            || bound.grant != src.grant
+            || bound.fingerprint != format!("{:x}", Sha256::digest(&src.payload))
+        {
+            return None;
+        }
+        let run = format!(
+            "{:x}",
+            Sha256::digest(worker.root.as_os_str().as_encoded_bytes())
+        );
+        let mut writer = FixtureWriter::open(&worker.root.join("compat"), &run, user).ok()?;
+        let spec = NewSession {
+            item,
+            offer: OFFER,
+            grant: &src.grant,
+            device_id: "",
+            device_name: "",
+            duration_ticks: Some(20000000),
+        };
+        let (ticket, play) = writer.playback_info(token, spec, 14400).ok()?;
+        if db
+            .execute(
+                "INSERT INTO compat_session_hls(play_session_id,hls_session_id) VALUES(?,?)",
+                [play.as_str(), id],
+            )
+            .is_err()
+        {
+            let _ = writer.revoke_ticket(&ticket);
+            let _ = writer.playback_event(
+                token,
+                &play,
+                item,
+                crate::jellyfin::mutations::SessionEvent::Stop,
+            );
+            return None;
+        }
+        Some((ticket, play, title))
+    };
+    let Some((ticket, play, title)) = issue() else {
+        let _ = publication::close(worker, cx, id);
+        return reject(503, FAILED);
+    };
+    let relative =
+        format!("/Videos/{item}/hls/{play}/{id}/master.m3u8?PlaySessionId={play}&api_key={ticket}");
+    let url = format!("{origin}{relative}");
+    HttpResponse::json(200,&json!({"PlaySessionId":play,"ErrorCode":null,"MediaSources":[{
+        "Id":item,"Name":title,"Container":"mp4","Protocol":"Http","RequiredHttpHeaders":[],
+        "Path":url,"StreamUrl":url,"DirectStreamUrl":relative,"Type":"Default","IsRemote":false,
+        "SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"RequiresOpening":false,
+        "MediaStreams":streams,"RunTimeTicks":20000000}]})).header("cache-control","private, no-store")
+}

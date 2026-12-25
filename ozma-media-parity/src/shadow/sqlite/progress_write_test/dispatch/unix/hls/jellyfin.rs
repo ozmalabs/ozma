@@ -4,12 +4,13 @@ use super::*;
 use ozma_capability::manifest::CredentialIn;
 mod tests;
 
-const USER: &str = "11111111-1111-4111-8111-111111111111";
+pub(super) const USER: &str = "11111111-1111-4111-8111-111111111111";
 const AUTH: &str = "Authentication required";
 const PLAYBACK: &str = "Playback session is unavailable";
 const FOREIGN: &str = "Media catalog is not bound to this user";
 
 pub(super) struct Playback {
+    session: String,
     item: String,
     play: String,
     hash: String,
@@ -25,9 +26,10 @@ impl Playback {
           JOIN compat_tokens a ON a.token_hash=t.token_hash AND a.user_id=t.user_id
           WHERE t.ticket_hash=? AND t.item_id=? AND t.expires_at>unixepoch() AND t.revoked_at IS NULL
           AND a.expires_at>unixepoch() AND a.revoked_at IS NULL";
-        let binding = db
+        let mut binding = db
             .query_row(sql, [hash, item], |r| {
                 Ok(Self {
+                    session: String::new(),
                     item: item.into(),
                     play: play.into(),
                     hash: hash.into(),
@@ -61,7 +63,12 @@ impl Playback {
             .optional()
             .map_err(|_| STORAGE)?
             .ok_or(PLAYBACK)?;
-        if hls.as_deref() != Some(SESSION) {
+        binding.session = hls.ok_or(MISSING)?;
+        if binding.session != SESSION
+            && !(prepare::valid_id(&binding.session)
+                && binding.offer == prepare::OFFER
+                && worker.root.join("private/connection/transcode").is_file())
+        {
             return Err(MISSING);
         }
         if binding.user != USER {
@@ -82,7 +89,9 @@ impl Playback {
         live: &ticket::Binding,
     ) -> Result<(), &'static str> {
         let current = Self::lookup(worker, &self.item, &self.play, &self.hash)?;
-        if self.login != current.login
+        if self.session != current.session
+            || self.session != live.session
+            || self.login != current.login
             || self.offer != current.offer
             || self.grant != current.grant
             || live.offer != self.offer
@@ -149,7 +158,7 @@ pub(in super::super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx)
         Ok(b) => b,
         Err(msg) => return error(msg),
     };
-    if *session != SESSION {
+    if *session != binding.session {
         return error(MISSING);
     }
     if !ASSETS.contains(asset) {
