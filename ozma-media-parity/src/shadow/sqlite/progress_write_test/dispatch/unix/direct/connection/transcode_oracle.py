@@ -12,7 +12,11 @@ def capture(root, private, accounts, open_client, db, expiry=False):
     src = root / 'compat/source/prepare.mp4'
     packages = private / 'vod'
     packages.mkdir()
-    os.environ.update(OZMA_MEDIA_HLS_ROOT=str(packages), OZMA_MEDIA_SOURCE_ROOTS=json.dumps([str(src.parent)]))
+    # Compare the same CPU profile on developer machines and GPU-less CI runners.
+    os.environ.pop('OZMA_MEDIA_HLS_GPU_INDEX', None)
+    os.environ.update(OZMA_MEDIA_HLS_VIDEO_ENCODER='libx264',
+                      OZMA_MEDIA_HLS_ROOT=str(packages),
+                      OZMA_MEDIA_SOURCE_ROOTS=json.dumps([str(src.parent)]))
     (private / 'library-scope').write_text(SCOPE)
     (private / 'logins').touch()
     (private / 'transcode').touch()
