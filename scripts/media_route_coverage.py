@@ -64,7 +64,7 @@ def worker_routes(source, routes, capability, *, baseline=False):
     builder = source[source.index("fn signed("):source.index("async fn router(")]
     digest = hashlib.sha256((constants + builder).encode()).hexdigest()
     expected = ("02ecbebebe1eaaa4d97d59a5f6ff586b735fbc849838fcfc85d9d1f7a8f915a6" if baseline else
-                "c13330bb91dfe3cde6392d76a874a6e62f06cc767fd22d773764fd966207e94d")
+                "24e9d173c217b11e2ec2152b8dca63d5732aad0ea966b265774595ce43127d55")
     if digest != expected:
         raise ValueError(f"review signed_as and route constants before updating inventory: {digest}")
     values = dict(re.findall(r'const (\w+): &str = "([^"]+)";', constants))

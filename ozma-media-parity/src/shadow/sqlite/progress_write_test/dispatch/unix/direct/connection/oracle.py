@@ -47,10 +47,10 @@ def open_client():
     return TestClient(app)
 
 
-if sys.argv[1:] == ['library']:
+if sys.argv[1:] in (['library'], ['extras']):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from library_oracle import capture
-    print(json.dumps(capture(root, private, accounts, open_client, db)))
+    print(json.dumps(capture(root, private, accounts, open_client, db, extras=sys.argv[1]=='extras')))
     sys.exit(0)
 
 client = open_client()

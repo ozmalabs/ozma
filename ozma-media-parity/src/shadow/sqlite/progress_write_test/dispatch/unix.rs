@@ -300,6 +300,7 @@ impl Capability for Writer {
         if SERVER_PUBLIC.contains(&request.route.as_str())
             || SERVER_PRIVATE.contains(&request.route.as_str())
             || JF_LIBRARY.contains(&request.route.as_str())
+            || CAPABILITIES.contains(&request.route.as_str())
             || LOGIN.contains(&request.route.as_str())
         {
             return Ok(direct::connection::dispatch(self, request, &cx).await);

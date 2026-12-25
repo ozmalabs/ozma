@@ -8,7 +8,7 @@ from controller.media_index import MediaIndex
 from shadow_controller_capture import SCOPE
 
 
-def capture(root, private, accounts, open_client, db):
+def capture(root, private, accounts, open_client, db, *, extras=False):
     alice, bob = accounts
     shows = 'viewer:shows'
     native = sqlite3.connect(root / 'index/native.sqlite')
@@ -53,6 +53,9 @@ def capture(root, private, accounts, open_client, db):
     with sqlite3.connect(root / 'compat/compat.sqlite') as worker:
         worker.execute('INSERT INTO compat_item_ids(compat_id,user_id,principal_scope,provider,provider_item_id) VALUES(?,?,?,?,?)',
                        (foreign, bob, SCOPE, 'jellyfin', 'fx-a'))
+    if extras:
+        from extras_oracle import compare
+        return compare(open_client, client, db, index, reference, accounts, tokens, ids, foreign, shows)
     cases = []
 
     def check(path, status=200, *, who=0, scope=SCOPE, restart=False, sql='', logout=False):

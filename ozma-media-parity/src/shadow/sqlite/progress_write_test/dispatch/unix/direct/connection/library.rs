@@ -8,6 +8,7 @@ use crate::shadow::{
 use rusqlite::{
     Connection, Error::InvalidQuery, OpenFlags, OptionalExtension, Result, Transaction,
 };
+pub(super) mod extras;
 mod tests;
 
 const OWNER: &str = "11111111-1111-4111-8111-111111111111";
@@ -63,6 +64,9 @@ pub(super) fn serve(
     let path = request.path.strip_prefix("/emby").unwrap_or(&request.path);
     let parts = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
     let query = Query::new(&request.query);
+    if let Some(reply) = extras::standalone(worker, cx, request, user, &parts, &query) {
+        return reply;
+    }
     let route = match parts.as_slice() {
         ["Users", id, rest @ ..] => {
             if *id != user {
@@ -74,7 +78,15 @@ pub(super) fn serve(
     };
     // A literal such as Latest is an item_id under /Users/{id}/Items/.
     let scoped = parts.first() == Some(&"Users");
-    let filters = !scoped && matches!(route, ["Items", "Filters" | "Filters2"]);
+    let filters = !scoped && matches!(route, ["Items", "Filters" | "Filters2"] | ["Studios"]);
+    if !scoped
+        && matches!(route, ["Items", _, _])
+        && query
+            .first("UserId")
+            .is_some_and(|s| !s.is_empty() && s != user)
+    {
+        return wrong_user();
+    }
     let resume = route == ["UserItems", "Resume"];
     if (filters && query.first("userId") != Some(user))
         || (!scoped
@@ -134,7 +146,11 @@ pub(super) fn serve(
                 server,
                 ids: &ids[&scope],
             };
-            library.read(route, &query, scoped, max)
+            if route == ["Sessions"] {
+                library.sessions(token(request).ok_or(InvalidQuery)?)
+            } else {
+                library.read(route, &query, scoped, max)
+            }
         })?;
         watches::fence(worker, cx)?;
         let credential = token(request).ok_or(InvalidQuery)?;
@@ -169,11 +185,14 @@ impl Library<'_> {
                 let views = [self.view("movie")?, self.view("series")?];
                 Ok(response(200, json!({"Items":views,"TotalRecordCount":2})))
             }
-            ["Items", "Filters" | "Filters2"] if !scoped => {
+            ["Items", "Filters" | "Filters2"] | ["Studios"] if !scoped => {
                 if let Some(parent) = query.first("ParentId").filter(|s| !s.is_empty()) {
                     if self.folder(parent).is_none() {
                         return Ok(no_view());
                     }
+                }
+                if route == ["Studios"] {
+                    return Ok(response(200, json!([])));
                 }
                 Ok(response(
                     200,
@@ -196,6 +215,7 @@ impl Library<'_> {
                 self.detail(id, false)
             }
             ["Items" | "UserItems", id, "UserData"] => self.detail(id, true),
+            ["Items", id, kind] => self.related(id, kind),
             _ => Err(InvalidQuery),
         }
     }

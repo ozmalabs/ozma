@@ -1,8 +1,8 @@
 # DAG I: signed four-store worker route inventory
 
-With 24 Jellyfin library GETs added after `5e01e129c`, the `media` process
-fixture registers **100 of 130 manifest HTTP operations** and all seven
-additional Python operations. The remaining 30 operations
+With 24 Jellyfin client and session operations added after `d58880a91`, the
+`media` process fixture registers **124 of 130 manifest HTTP operations** and
+all seven additional Python operations. The remaining six operations
 form the queue for [integration review](remaining.md). Other Rust implementations
 and tests can cover operations independently.
 
@@ -16,7 +16,7 @@ python3 -B -m unittest discover -s tests/unit -p test_media_route_coverage.py
 
 The first command reads all four inputs from `e4711a484` (requires local
 history). That baseline retains 21 manifest operations for `media` and 20
-for `probe`, with Jellyfin library, discovery and connection routes, control, play,
+for `probe`, with Jellyfin client, session listing, library, discovery and connection routes, control, play,
 granted offer play, acquisitions, catalog artwork, Seerr discovery, health,
 router search, placement and optimization policies, placement jobs,
 workflow jobs, watchlist, movie watches, both item PUTs, the four imported
@@ -37,8 +37,8 @@ including `/emby`, count separately. No implicit HEAD or OPTIONS are added.
 
 | Signed process variant | Registered IDs | Operations | From manifest | Manifest operations absent | Extra Python operations | Fixture only |
 |---|---:|---:|---:|---:|---:|---:|
-| `media` | 106 | 108 | 100 | 30 | 7 | 1 |
-| `probe` | 105 | 107 | 99 | 31 | 7 | 1 |
+| `media` | 130 | 132 | 124 | 6 | 7 | 1 |
+| `probe` | 129 | 131 | 123 | 7 | 7 | 1 |
 
 Both clone catalog browse, search, item, collections, collection members,
 library access and identity candidates GET, item identity and metadata PUTs,
@@ -52,10 +52,20 @@ including acquisitions, catalog artwork, Seerr discovery, admin health and
 router search. Both clone `control`, `play` and `offers/{offer_id}/play`
 POSTs under `/api/v1/media/`. Only `media` clones content-ticket POST.
 That gives `media` all 43 native operations and `probe` 42. Both
-clone 57 of 87 compatibility operations: stream GET and PlaybackInfo, Logout,
-Playing, Progress and Stopped POSTs on both aliases, plus 21 connection and
-24 library operations. All 30 remaining operations for `media` are
-compatibility operations.
+clone 81 of 87 compatibility operations: stream GET and PlaybackInfo, Logout,
+Playing, Progress and Stopped POSTs on both aliases, plus 21 connection,
+24 library and 24 client and session operations. The six remaining GETs for
+`media` are the two `Items` image templates and the `Videos` HLS asset
+template, each at the root and under `/emby`.
+
+The client and session operations use both prefixes:
+
+* GET `/DisplayPreferences/{preference_id}`, `/Playback/BitrateTest`, `/Sessions`,
+  `/Shows/NextUp`, `/Studios` and `/SyncPlay/List`
+* GET `/Items/{item_id}/Ancestors`, `/Items/{item_id}/Collections`,
+  `/Items/{item_id}/Similar`, `/Items/{item_id}/ThemeMedia` and
+  `/Users/{user_id}/Items/{item_id}/Intros`
+* POST `/Sessions/Capabilities/Full`
 
 Each library path below has both a root and an `/emby` GET registration:
 
@@ -98,6 +108,10 @@ against the working-tree inventory. Run it from the repository root:
 ```sh
 cargo test --locked --manifest-path ozma-media-parity/Cargo.toml --lib inventory_matches_admitted_worker_routes
 ```
+
+The [Jellyfin client and session test](progress-dispatch.md#jellyfin-client-and-session-routes-d58880a91)
+compares Python responses and session maintenance, checks bounded bitrate
+delivery and exercises worker loss during a capabilities POST.
 
 The [Jellyfin library test](progress-dispatch.md#jellyfin-library-reads-5e01e129c)
 compares controller responses and durable item mappings, including provider

@@ -620,6 +620,57 @@ on request or publish or delete packages. Playback operations verify the grants 
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## Jellyfin client and session routes (`d58880a91`)
+
+Run from `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib jellyfin_extras_match_python_over_tcp
+```
+
+Both signed workers use the A4 split profile and the existing private library
+fixture. The [24 manifest operations](route-coverage.md) require a compatibility
+token. The test uses loopback TCP with `X-Emby-Token` at the root and
+MediaBrowser `Authorization` under `/emby`. Python runs the actual controller
+middleware and handlers on independent SQLite copies. Cases cover anonymous
+access, two logins for one viewer, another viewer, logout, stale storage epochs
+and worker replacement. The native index data version must not change during
+requests.
+
+* Display preferences require `usersettings`, the authenticated `userId` and
+  a client string of 1–64 characters. NextUp checks the viewer. SyncPlay/List
+  and NextUp return empty lists. Studios checks the catalog and optional
+  parent view. Ancestors returns a movie or series folder, or an empty list
+  for an episode. Collections, Similar, ThemeMedia and Intros check the
+  mapping and fresh item before returning the controller's empty results.
+* `GET /Sessions` stops sessions idle for more than 12 hours and removes
+  stopped sessions older than 30 days for the authenticated viewer. The
+  response selects that login's newest 32 playing rows before checking item
+  mappings, provider identity, offer and grant. The test compares session IDs,
+  order, device fields, item documents, position and pause state, plus stored
+  states and the presence of stop timestamps after each case. A deliberately
+  overfull synthetic table checks the limit before filtering. Revoking a grant
+  hides the session while the catalog item remains accessible.
+* BitrateTest compares Python's length and SHA-256 digest of zero bytes,
+  `application/octet-stream` and `no-store`. Tests include the 500,000-byte
+  default, the 1 and 5,000,000 byte bounds, repeated Size and invalid inputs.
+  The worker reserves space in a one-slot channel and rechecks the login and
+  storage leases before each block of at most 64 KiB. A private Unix socket
+  pauses delivery after block one. Logout or compatibility epoch drift then
+  truncates the response. These extra mid-stream checks are worker-specific.
+* Capabilities accepts opaque bodies through 65,536 bytes with 204 and rejects
+  65,537 bytes with 413. Neither implementation stores capabilities. The
+  worker records only an attempt byte. Exiting before a successful reply gives
+  the caller 504; the attempt count remains one for that POST across restart.
+
+**Limits:** Empty results qualify the existing controller behavior only.
+No live device, SyncPlay coordination, recommendation service, artwork or HLS
+transfer is involved. The test uses seeded session rows and the library
+fixture's UUID inputs and fixed grant clock. It compares cleanup outcomes,
+not exact wall-clock timestamps, races with writers or recovery between
+individual cleanup statements. A lost response check covers automatic replay
+by the host; a new explicit POST is a new request.
+
 ## Jellyfin library reads (`5e01e129c`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
@@ -724,9 +775,9 @@ concurrent account changes, or atomicity between `last_seen` and token commit.
 Run `cargo test --locked --offline --lib direct_stream_aliases` to exercise
 `GET /Videos/{item_id}/stream` and `GET /emby/Videos/{item_id}/stream`.
 The signed Unix probe copies both credential routes from the media manifest.
-The Host permits credential forwarding for those two GET routes, the 24
-library GETs, eight protected connection GETs and ten PlaybackInfo, Logout and Playing POST
-routes below. The Jellyfin tests
+The Host permits credential forwarding for those two GET routes, 46 library
+and client GETs, eight protected connection GETs, both capabilities POSTs
+and ten PlaybackInfo, Logout and Playing POST routes. The Jellyfin tests
 use the controller split router's A4 error profile: the legacy profile applies
 a controller JWT check before dispatch. Jellyfin authentication belongs to the
 worker. The other tests continue to use the legacy profile.

@@ -140,7 +140,33 @@ const SERVER_PRIVATE: [&str; 8] = [
     "users.user_id.public",
     "emby.users.user_id.public",
 ];
-const JF_LIBRARY: [&str; 24] = [
+const CAPABILITIES: [&str; 2] = [
+    "sessions.capabilities.full.public",
+    "emby.sessions.capabilities.full.public",
+];
+const JF_LIBRARY: [&str; 46] = [
+    "displaypreferences.preference_id.public",
+    "emby.displaypreferences.preference_id.public",
+    "items.item_id.ancestors.public",
+    "emby.items.item_id.ancestors.public",
+    "items.item_id.collections.public",
+    "emby.items.item_id.collections.public",
+    "items.item_id.similar.public",
+    "emby.items.item_id.similar.public",
+    "items.item_id.thememedia.public",
+    "emby.items.item_id.thememedia.public",
+    "playback.bitratetest.public",
+    "emby.playback.bitratetest.public",
+    "sessions.public",
+    "emby.sessions.public",
+    "shows.nextup.public",
+    "emby.shows.nextup.public",
+    "studios.public",
+    "emby.studios.public",
+    "syncplay.list.public",
+    "emby.syncplay.list.public",
+    "users.user_id.items.item_id.intros.public",
+    "emby.users.user_id.items.item_id.intros.public",
     "userviews.public",
     "emby.userviews.public",
     "users.user_id.views.public",
@@ -177,6 +203,7 @@ fn jellyfin_routes() -> Vec<&'static str> {
         .chain(jellyfin_writes())
         .chain(SERVER_PRIVATE)
         .chain(JF_LIBRARY)
+        .chain(CAPABILITIES)
         .collect()
 }
 const DIRECT: [&str; 2] = [
@@ -357,8 +384,18 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
                 routes.push(route.clone());
                 continue;
             }
-            if SERVER_PRIVATE.contains(&id) || JF_LIBRARY.contains(&id) {
-                assert_eq!(route["methods"], json!(["GET"]));
+            if SERVER_PRIVATE.contains(&id)
+                || JF_LIBRARY.contains(&id)
+                || CAPABILITIES.contains(&id)
+            {
+                assert_eq!(
+                    route["methods"],
+                    json!([if CAPABILITIES.contains(&id) {
+                        "POST"
+                    } else {
+                        "GET"
+                    }])
+                );
                 assert_eq!(route["credential"]["kind"], "jellyfin_token");
             }
             let mut sources = vec![
@@ -619,7 +656,7 @@ async fn router(progress: Arc<Progress>) -> (Router, CoreAuth) {
 fn process_config(name: &str, plain_http: bool) -> HostConfig {
     let mut config = HostConfig::new(legacy::media_abi16_descriptor());
     config.route_policy = ozma_capability::set::RoutePolicy::from_value(&json!({
-        "unauthenticated":{(name):{"write_routes":jellyfin_writes().chain(LOGIN).collect::<Vec<_>>() }},
+        "unauthenticated":{(name):{"write_routes":jellyfin_writes().chain(LOGIN).chain(CAPABILITIES).collect::<Vec<_>>() }},
         "credential_routes":{(name):jellyfin_routes()}
     }))
     .unwrap();

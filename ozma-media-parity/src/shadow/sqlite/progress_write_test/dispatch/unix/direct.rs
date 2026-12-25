@@ -27,6 +27,7 @@ fn credentials(request: &HttpRequest, kind: &str) -> u8 {
     // ignore ordinary query data, including a caller-supplied api_key.
     if !SERVER_PRIVATE.contains(&request.route.as_str())
         && !JF_LIBRARY.contains(&request.route.as_str())
+        && !CAPABILITIES.contains(&request.route.as_str())
     {
         assert!(!request.query.to_ascii_lowercase().contains("api_key"));
     }

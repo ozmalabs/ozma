@@ -239,11 +239,14 @@ flowchart LR
    synthetic catalogs. Pagination survives replacement. Grant withdrawal removes
    playability while preserving catalog visibility. Mixed providers and catalogs
    above 1,000 rows remain unverified.
-   The [route inventory](route-coverage.md) records 100 of 130 manifest
+   Session visibility, capabilities, related media and client preferences match
+   Python, including endpoints that return empty results. Bitrate tests cover
+   5,000,000 bytes and midstream logout. Live SyncPlay remains unverified.
+   The [route inventory](route-coverage.md) records 124 of 130 manifest
    operations in the signed `media` test worker, up from 21 at `e4711a484`.
    The Host admission test checks both variants against this inventory.
-   `media` registers all 43 native operations and 57 of 87 compatibility
-   operations. The remaining 30 are Jellyfin operations, counting aliases
+   `media` registers all 43 native operations and 81 of 87 compatibility
+   operations. The remaining six cover Jellyfin images and HLS, counting aliases
    separately. `probe` intentionally excludes native content-ticket issuance.
 
 ## Wave 3 — release rehearsal and decision

@@ -148,8 +148,9 @@ pub(in super::super) async fn dispatch(
     cx: &Cx,
 ) -> HttpResponse {
     let route = request.route.as_str();
-    let protected = SERVER_PRIVATE.contains(&route) || JF_LIBRARY.contains(&route);
-    let post = LOGIN.contains(&route);
+    let capabilities = CAPABILITIES.contains(&route);
+    let protected = SERVER_PRIVATE.contains(&route) || JF_LIBRARY.contains(&route) || capabilities;
+    let post = LOGIN.contains(&route) || capabilities;
     assert_eq!(
         request.method,
         if post { Method::Post } else { Method::Get }
@@ -182,7 +183,7 @@ pub(in super::super) async fn dispatch(
     }) else {
         return unavailable();
     };
-    if post {
+    if post && !capabilities {
         return login(worker, cx, request, server).await;
     }
     let user = if protected {
@@ -195,6 +196,9 @@ pub(in super::super) async fn dispatch(
         let Some(u) = id.and_then(|id| viewer(worker, &id)) else {
             return unauthorized();
         };
+        if capabilities {
+            return library::extras::capabilities(worker, cx, request, &u.id).await;
+        }
         if JF_LIBRARY.contains(&route) {
             return library::serve(worker, cx, &request, &u.id, &server);
         }
