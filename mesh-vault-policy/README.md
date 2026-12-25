@@ -69,8 +69,35 @@ external review. A crash between policy publication and checkpoint replacement
 can leave mismatched copies. Never bootstrap on restart failure or reuse a
 cached policy. Suspend service if revocation fails, including epoch exhaustion.
 The same trusted filesystem assumptions as below apply. Matching rollback of
-both policy and checkpoint remains undetectable. There is no authentication,
-atomic cross-store update or automatic recovery.
+both policy and checkpoint remains undetectable with unsigned `restart`.
+There is no atomic cross-store update or automatic recovery.
+
+### Signed controller restart
+
+`PolicyStore::restart_signed(pin, Some(evidence))` accepts a `controller::CheckpointPin`
+from independent trusted configuration and a `controller::SignedCheckpoint`
+containing the exact checkpoint bytes and a detached 64-byte Ed25519 signature.
+Pin the 32-byte public key, complete `Scope` and exact latest nonzero generation
+outside the rollback domain. Never infer them from the evidence. Missing pins
+must stop the caller before restart. Missing evidence, invalid signatures and
+scope mismatches return `RecoveryRequired`. Verification uses `ed25519-dalek`
+strict verification and then `restart`, including marker and directory checks.
+
+An external signer signs `controller::checkpoint_message(scope, generation, checkpoint)`:
+ASCII `mesh-vault-policy/checkpoint/v1` followed by one zero byte, then mesh,
+tenant, vault, authority and generation as big-endian u64s, then the raw SHA-256
+digest of the full checkpoint. Sign only approved provision/update results.
+Allocate a unique generation starting at one for each publication, including
+same-epoch changes. Never reuse or wrap it. Durably advance the independent
+monotonic pin and publish matching evidence before serving decisions. Stop for
+review on partial publication or exhaustion. Rolling back the pin together with
+the policy and evidence defeats freshness checks.
+
+This is an opt-in restart API. Existing `update` and `Recovery::open` still
+require independently trusted bytes; verify the current signed checkpoint first
+under the same serialization lock if using those APIs with detached evidence.
+Never fall back to unsigned operation after failure. The crate provides no
+signing service or monotonic store. Tests generate ephemeral signing keys in memory.
 
 ## Combined recovery
 
@@ -227,11 +254,21 @@ provides no evidence of remote erasure, backup expiry or upstream rotation.
 
 ## Assumptions and limits
 
+`Recovery::open_signed` calls `PolicyStore::restart_signed` before loading the
+replica witness. The recovered handle pins the authenticated bytes and checks
+them at each operation. A changed public key or external generation requires
+the host to close the old handle and reopen with fresh evidence. This entry
+point rejects missing signatures without falling back to the unsigned path.
+The test reopens a queued deletion, rejects an incorrect generation and checks
+that the receipt survives another signed restart. The signature authenticates
+policy only; storage and administration of the replica witness remain separate.
+
 - All identifiers and times are synthetic. The harness supplies authenticated
   identities, live authority reachability (`None` models a partition), current
   policy, trusted time, unlock state, accepted delegations and verified writer
   commits. Never deserialize those observations from an untrusted caller.
-  There is no networking, cryptography, key material or credential storage.
+  Cryptographic verification covers only signed policy checkpoints. There is
+  no networking, private key storage or credential storage.
 - Each policy instance represents one administratively provisioned vault.
   Enrollment, replica approval and removal are trusted administrative actions.
   Removal permanently blocks that device ID and advances the policy epoch.

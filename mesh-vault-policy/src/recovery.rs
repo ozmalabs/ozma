@@ -1,6 +1,6 @@
 //! Combined recovery for one persisted controller and one witnessed replica.
 use crate::{
-    controller::PolicyStore,
+    controller::{CheckpointPin, PolicyStore, SignedCheckpoint},
     local::{Nodes, Witness},
     Commit, Context, Error, Outcome, Policy, Replica, Result,
 };
@@ -17,6 +17,22 @@ pub struct Recovery {
 }
 
 impl Recovery {
+    /// Verify the independent signature once and pin the exact authenticated
+    /// bytes. Each operation compares the on-disk state with those same bytes.
+    /// Close the handle when the external signing pin or generation changes.
+    pub fn open_signed(
+        store: PolicyStore,
+        nodes: Nodes,
+        trusted: impl AsRef<Path>,
+        pin: CheckpointPin,
+        evidence: Option<SignedCheckpoint<'_>>,
+        context: Context,
+    ) -> Result<Self> {
+        let evidence = evidence.ok_or(Error::RecoveryRequired)?;
+        store.restart_signed(pin, Some(evidence))?;
+        Self::open(store, nodes, trusted, evidence.checkpoint, context)
+    }
+
     /// Reopen an existing deployment. Never bootstraps or repairs missing state.
     pub fn open(
         store: PolicyStore,

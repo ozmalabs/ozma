@@ -7,6 +7,57 @@ use mesh_vault_policy::{
 };
 use tempfile::TempDir;
 
+#[test]
+fn signed_recovery_checks_generation_before_delivery() {
+    use ed25519_dalek::{Signer, SigningKey};
+    use mesh_vault_policy::controller::{checkpoint_message, CheckpointPin, SignedCheckpoint};
+    let d = Deployment::new(Scenario::personal());
+    let key = SigningKey::generate(&mut rand_core::OsRng);
+    let pin = CheckpointPin {
+        public_key: key.verifying_key().to_bytes(),
+        scope: d.delete.scope,
+        generation: 3,
+    };
+    let signature = key
+        .sign(&checkpoint_message(pin.scope, pin.generation, &d.expected))
+        .to_bytes();
+    let evidence = Some(SignedCheckpoint {
+        checkpoint: &d.expected,
+        signature: &signature,
+    });
+    let open = |pin, evidence| {
+        Recovery::open_signed(
+            d.store(),
+            d.nodes(),
+            d.root.path().join("trusted"),
+            pin,
+            evidence,
+            d.context,
+        )
+    };
+    assert!(open(pin, None).is_err());
+    let mut writer = open(pin, evidence).unwrap();
+    writer.append(d.context, d.delete).unwrap();
+    drop(writer);
+    assert!(open(
+        CheckpointPin {
+            generation: 4,
+            ..pin
+        },
+        evidence
+    )
+    .is_err());
+    let mut recovered = open(pin, evidence).unwrap();
+    assert_eq!(recovered.replicate_next(d.context), Ok(Some(1)));
+    recovered.acknowledge_deletion(d.context, d.delete).unwrap();
+    assert_eq!(
+        open(pin, evidence)
+            .unwrap()
+            .deletion_acknowledged(d.context, d.delete),
+        Ok(true)
+    );
+}
+
 struct Deployment {
     root: TempDir,
     expected: Vec<u8>,

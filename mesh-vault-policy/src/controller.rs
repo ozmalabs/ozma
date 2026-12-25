@@ -1,8 +1,10 @@
 //! Synthetic policy persistence. The caller separately protects the latest checkpoint.
 use super::*;
+use ed25519_dalek::{Signature, VerifyingKey};
 use local::{
     create_dir, encode, publish_bytes, recovery, sync_dir, verify_bytes, PENDING, UNCERTAIN,
 };
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::ErrorKind,
@@ -10,6 +12,38 @@ use std::{
 };
 
 const FILE: &str = "policy-v1.json";
+
+/// Trusted deployment inputs obtained independently of the signed checkpoint.
+#[derive(Clone, Copy)]
+pub struct CheckpointPin {
+    pub public_key: [u8; 32],
+    pub scope: Scope,
+    /// Exact latest generation from external monotonic storage, starting at one.
+    pub generation: u64,
+}
+
+/// Detached evidence. Scope and generation are reconstructed from trusted inputs.
+#[derive(Clone, Copy)]
+pub struct SignedCheckpoint<'a> {
+    pub checkpoint: &'a [u8],
+    pub signature: &'a [u8],
+}
+
+/// Versioned message for an independent signer. This does not validate the record.
+pub fn checkpoint_message(scope: Scope, generation: u64, checkpoint: &[u8]) -> Vec<u8> {
+    let mut message = b"mesh-vault-policy/checkpoint/v1\0".to_vec();
+    for field in [
+        scope.mesh,
+        scope.tenant,
+        scope.vault,
+        scope.authority,
+        generation,
+    ] {
+        message.extend_from_slice(&field.to_be_bytes());
+    }
+    message.extend_from_slice(&Sha256::digest(checkpoint));
+    message
+}
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Record {
@@ -43,6 +77,28 @@ impl PolicyStore {
             return Err(Error::Unsupported);
         }
         Self::write(create_dir(&self.0)?, policy)
+    }
+
+    /// Authenticate detached evidence before reopening the exact persisted record.
+    /// Never fall back to unsigned restart on failure.
+    pub fn restart_signed(
+        &self,
+        pin: CheckpointPin,
+        evidence: Option<SignedCheckpoint<'_>>,
+    ) -> Result<Policy> {
+        let evidence = evidence.ok_or(Error::RecoveryRequired)?;
+        if pin.generation == 0 || evidence.checkpoint.is_empty() {
+            return Err(Error::RecoveryRequired);
+        }
+        let key = VerifyingKey::from_bytes(&pin.public_key).map_err(recovery)?;
+        let signature = Signature::from_slice(evidence.signature).map_err(recovery)?;
+        let message = checkpoint_message(pin.scope, pin.generation, evidence.checkpoint);
+        key.verify_strict(&message, &signature).map_err(recovery)?;
+        let policy = self.restart(evidence.checkpoint)?;
+        if policy.registration.scope != pin.scope {
+            return Err(Error::RecoveryRequired);
+        }
+        Ok(policy)
     }
 
     /// Load a decision snapshot for immediate use. Local mutations do not persist.
