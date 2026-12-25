@@ -39,7 +39,7 @@ async fn client(root: &Path, turn: &str, state: &Value) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-async fn locked(root: &Path) {
+pub(super) async fn locked(root: &Path) {
     let before = competing::data_files(root);
     let files = confined::Files::new(before.clone());
     excluded(root).await;
@@ -66,6 +66,14 @@ async fn serve(root: &Path, turn: &str, state: &Value) -> Value {
     assert!(child.try_wait().unwrap().is_none());
     locked(root).await;
     let result = client(root, turn, state).await;
+    if turn == "recover" {
+        // The client has observed recovery over HTTP. Lose Python without a
+        // graceful shutdown while the original paused lease is still active.
+        child.start_kill().unwrap();
+        assert_eq!(child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
+        drop(acquire(root).unwrap());
+        return result;
+    }
     // SAFETY: this direct child has not been reaped, so its PID cannot be reused.
     assert_eq!(
         unsafe { libc::kill(child.id().unwrap() as i32, libc::SIGTERM) },
@@ -99,19 +107,33 @@ async fn media(w: &Generation, state: &Value) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn packaged_python_signed_unix_handoff() {
-    timeout(Duration::from_secs(100), handoff()).await.unwrap();
+    timeout(
+        Duration::from_secs(100),
+        handoff(&capture_fixture(), "packaged"),
+    )
+    .await
+    .unwrap();
 }
 
-async fn handoff() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn packaged_python_signed_unix_interrupted() {
     let fixture = capture_fixture();
+    for phase in ["before", "after"] {
+        timeout(Duration::from_secs(100), handoff(&fixture, phase))
+            .await
+            .unwrap();
+    }
+}
+
+async fn handoff(fixture: &Fixture, phase: &str) {
     let update = fixture
         .cases
         .iter()
         .find(|c| c.name == "session at threshold")
         .unwrap();
-    let (scratch, _trace) = workspace(&fixture);
+    let (scratch, _trace) = workspace(fixture);
     let root = &scratch.0.canonicalize().unwrap();
-    fs::write(root.join("private/owner"), "packaged").unwrap();
+    fs::write(root.join("private/owner"), phase).unwrap();
     fs::write(root.join("clock"), &update.now).unwrap();
     fs::write(root.join("dispatches"), []).unwrap();
     client(root, "setup", &Value::Null).await;
@@ -120,7 +142,7 @@ async fn handoff() {
     let mut w = Generation::with_profile(root, 1, ErrorProfile::A4)
         .await
         .unwrap();
-    competing::snapshot(root, 1, false);
+    simultaneous::intact(root, 1, 1, false);
     locked(root).await;
     let jwt = state["jwt"].as_str();
     let (status, _, body) = exchange(&w.router, progress::A, jwt, "").await;
@@ -131,15 +153,28 @@ async fn handoff() {
     );
     playback_continuity(&w, &state).await;
     media(&w, &state).await;
-    assert_eq!(
-        send_to(&w.router, PATH, jwt, &update.raw).await,
-        (200, update.body.clone())
-    );
-    w.retire(false).await;
-    competing::snapshot(root, 1, true);
+    if phase == "packaged" {
+        assert_eq!(
+            send_to(&w.router, PATH, jwt, &update.raw).await,
+            (200, update.body.clone())
+        );
+        w.retire(false).await;
+    } else {
+        interrupt(&mut w, phase, Mode::Packaged, None, &state, &update.raw).await;
+    }
+    simultaneous::intact(root, 1, 1, true);
     assert_eq!(exchange(&w.router, progress::A, jwt, "").await.0, 503);
     drop(w);
-    state["expected"] = update.body["progress"].clone();
+    state["expected"] = if phase == "before" {
+        state["seed"].clone()
+    } else {
+        update.body["progress"].clone()
+    };
+    if phase != "packaged" {
+        serve(root, "recover", &state).await;
+        simultaneous::intact(root, 1, 1, true);
+        assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
+    }
     serve(root, "last", &state).await;
     client(root, "audit", &state).await;
     assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");

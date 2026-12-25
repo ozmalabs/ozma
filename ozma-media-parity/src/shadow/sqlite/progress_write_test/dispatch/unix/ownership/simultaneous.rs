@@ -261,7 +261,7 @@ async fn race(root: &Path, diagnostic: bool) -> (Peer, Peer, u8, u8) {
     (a, b, x.unwrap(), y.unwrap())
 }
 
-fn intact(root: &Path, g: u64, epoch: u64, retired: bool) {
+pub(super) fn intact(root: &Path, g: u64, epoch: u64, retired: bool) {
     competing::snapshot(root, g, retired);
     let doc: Value =
         serde_json::from_slice(&fs::read(control(root).join("storage-leases.json")).unwrap())

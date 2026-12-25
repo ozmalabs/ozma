@@ -99,9 +99,10 @@ From `ozma-media-parity` on Linux:
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_signed_unix_handoff
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_signed_unix_interrupted
 ```
 
-This enabled test exercises an orderly transfer. `scripts/packaged_owner_fixture.py`
+The first test exercises an orderly transfer. `scripts/packaged_owner_fixture.py`
 uses the repository's `qualify_media_handoff.py` setup and private environment
 helpers. The driver starts `scripts/ozma_media_service.py run` twice as direct
 children. Each runs one Uvicorn application with lifespan enabled, shared SQLite
@@ -136,6 +137,32 @@ requests use HTTP. No TestClient or app overrides participate.
   its worker, releases all four leases and publishes retirement; the old edge
   must return 503 before Python restarts.
 
+**Interrupted transfers.** The second test repeats the authenticated handoff
+on a fresh root for each of the two existing Unix transaction barriers. The
+driver verifies the worker PID on the barrier socket and checks that a rival
+packaged service and both fixture contenders are excluded while the worker is
+paused. It sends SIGKILL, verifies the wait status and requires HTTP 504 for
+the single progress POST. The directory lock is available after reap, while
+the four grants still have live generation 1 evidence. The driver fences the
+generation, checks empty holder lists and rejects stale restoration. Before
+Python takes over, it verifies the retired snapshot against all four directory
+identities, markers and epochs and requires 503 from the old edge.
+
+| Worker interruption | Both subsequent Python HTTP reads | Final SQLite audit |
+| --- | --- | --- |
+| After the update and trigger, before commit | Original 899 ms row | Initial insert only |
+| After commit, before reply | Controller's watched 1000 ms row | Initial insert and one update |
+
+The first recovering Python process checks the original JWT, Jellyfin login,
+paused sequence 2 lease, full progress row and all three native HLS assets.
+After those HTTP reads, the driver kills and reaps that process, verifies lock
+release and checks retirement evidence again. A fresh packaged service uses
+the same credentials and lease, rejects stale commands, resumes and closes the
+session and repeats the progress and media checks. The dispatch log must show
+exactly one attempt after worker death, after Python death and at final audit.
+The Python interruption occurs between requests; it does not test an in-flight
+Python transaction or automatic supervisor restart.
+
 **Packaging and limits.** Use a controller environment on `PATH` where
 `python3 -IB` can import the controller dependencies including `httpx`,
 FastAPI and Uvicorn. The test uses the source-tree service CLI, its Uvicorn
@@ -145,8 +172,8 @@ background `start`/PID management and desktop packaging. The worker uses a
 same-boot monotonic sample from the first turn and the service defaults of
 60 seconds and 4096 sessions. The run must finish the handoff within the lease
 window. The service lock is advisory; Python does not verify Rust lease epochs.
-This covers orderly sequential ownership, without listener transfer, browser
-cookies, Jellyfin stream-ticket issuance or crash recovery in the packaged app.
+The trusted driver orders every takeover. Listener transfer, browser cookies,
+Jellyfin stream-ticket issuance, reboot and power loss remain outside these tests.
 
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 

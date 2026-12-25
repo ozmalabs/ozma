@@ -16,7 +16,8 @@ import httpx
 root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
-assert (root / 'private/owner').read_text() == 'packaged'
+phase = (root / 'private/owner').read_text()
+assert phase in ('packaged', 'before', 'after')
 os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from qualify_media_handoff import _free_loopback_port, read_private_env, run_service_command
@@ -80,8 +81,10 @@ def audit():
             assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
     with database(index) as db:
-        assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == [
-            ('INSERT', 899), ('UPDATE', 1000)]
+        writes = [('INSERT', 899)]
+        if phase != 'before':
+            writes.append(('UPDATE', 1000))
+        assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == writes
     with database(registry) as db:
         lease = state['lease']
         assert db.execute('''SELECT session_id, generation, token_digest, active, expired,
@@ -131,6 +134,8 @@ def exercise(client):
     else:
         paused = dict(state['observed'], sequence=2, state='paused', position_ms=725)
         assert observe() == paused
+        assert paused['active'] and not paused['expired']
+    if turn == 'last':
         post(base + '/open', state['opening'], 409)
         event(2, 'closed', 900, 409)
         assert observe() == paused
@@ -165,7 +170,7 @@ if turn in ('setup', 'audit'):
     else:
         audit()
 else:
-    assert turn in ('first', 'last')
+    assert turn in ('first', 'recover', 'last')
     env = read_private_env(config)
     assert env['OZMA_API_HOST'] == '127.0.0.1'
     if turn == 'first':

@@ -156,6 +156,7 @@ enum Mode {
     Competing,
     Simultaneous,
     Published,
+    Packaged,
 }
 async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     let sandbox = mode == Mode::Confined;
@@ -205,6 +206,28 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     }
     playback_continuity(&w, &state).await;
     compatibility(&w, &state).await;
+    interrupt(&mut w, phase, mode, evidence, &state, &update.raw).await;
+    if let Some(files) = protected {
+        files.check();
+    }
+    state["committed"] = json!(phase == "after");
+    state["expected"] = if phase == "after" {
+        update.body["progress"].clone()
+    } else {
+        state["seed"].clone()
+    };
+    finish(w, mode, state).await;
+}
+
+async fn interrupt(
+    w: &mut Generation,
+    phase: &str,
+    mode: Mode,
+    evidence: Option<confined::Files>,
+    state: &Value,
+    raw: &str,
+) {
+    let root = &w.root;
     let listener = tokio::net::UnixListener::bind(root.join("private/kill.sock")).unwrap();
     let kill = async {
         use tokio::io::AsyncReadExt;
@@ -213,7 +236,7 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
             gate.peer_cred().unwrap().pid().unwrap() as u32,
             w.child.id().unwrap()
         );
-        if sandbox {
+        if mode == Mode::Confined {
             let mut receipt = [0; confined::RECEIPT.len()];
             gate.read_exact(&mut receipt).await.unwrap();
             assert_eq!(receipt, confined::RECEIPT);
@@ -224,24 +247,31 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
         if let Some(files) = &evidence {
             files.check();
         }
-        excluded(&root).await;
+        if mode == Mode::Packaged {
+            simultaneous::intact(root, 1, 1, false);
+            packaged::locked(root).await;
+        } else {
+            excluded(root).await;
+        }
         if mode == Mode::Competing {
-            competing::challenge(&root, &w.table, "paused").await;
+            competing::challenge(root, &w.table, "paused").await;
         }
         w.child.start_kill().unwrap();
         assert_eq!(w.child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
     };
     let ((status, _, _), ()) = timeout(LIMIT, async {
-        tokio::join!(
-            exchange(&w.router, PATH, state["jwt"].as_str(), &update.raw),
-            kill
-        )
+        tokio::join!(exchange(&w.router, PATH, state["jwt"].as_str(), raw), kill)
     })
     .await
     .unwrap();
     assert_eq!(status, 504);
     if mode == Mode::Competing {
-        competing::challenge(&root, &w.table, "dead").await;
+        competing::challenge(root, &w.table, "dead").await;
+    }
+    if mode == Mode::Packaged {
+        drop(acquire(root).unwrap());
+        simultaneous::intact(root, 1, 1, false);
+        assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
     }
     w.host.fence_generation(&w.manifest.id, 1);
     for (_, name, _) in STORES {
@@ -250,17 +280,12 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
             .holders(&ResourceKey::new(LeaseKind::Storage, name))
             .is_empty());
     }
-    reject_stale(&root, &w.manifest);
+    reject_stale(root, &w.manifest);
     w.listener.abort();
-    if let Some(files) = protected {
-        files.check();
-    }
-    state["committed"] = json!(phase == "after");
-    state["expected"] = if phase == "after" {
-        update.body["progress"].clone()
-    } else {
-        state["seed"].clone()
-    };
+}
+
+async fn finish(w: Generation, mode: Mode, mut state: Value) {
+    let root = w.root.clone();
     if mode == Mode::Competing {
         competing::successor(&w, &mut state).await;
     }
