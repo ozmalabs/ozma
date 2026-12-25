@@ -33,6 +33,7 @@ class Front:
         self.active = 0
         self.idle = asyncio.Event()
         self.idle.set()
+        self.owner_lost = asyncio.Event()
         self.peer = None
         self.requests = 0
         self.forwarded = []
@@ -92,8 +93,25 @@ class Front:
         headers = {k: upstream.headers[k] for k in ('content-type', 'cache-control') if k in upstream.headers}
         return Response(upstream.content, status_code=upstream.status_code, headers=headers)
 
+    def watch_supervisor(self, pid):
+        assert self.open and not self.recovering and not self.owner_lost.is_set()
+        fd = os.pidfd_open(pid)
+        loop = asyncio.get_running_loop()
+
+        def lost():
+            loop.remove_reader(fd)
+            os.close(fd)
+            self.open = False
+            self.recovering = True
+            self.owner_lost.set()
+
+        loop.add_reader(fd, lost)
+
     def control(self, command):
         assert not self.failed
+        if command.startswith('watch '):
+            self.watch_supervisor(int(command.split()[1]))
+            return True
         if command == 'snapshot':
             return dict(peer=self.peer, requests=self.requests, forwarded=self.forwarded,
                         writes=self.writes, denied=self.denied, active=self.active)
@@ -147,6 +165,9 @@ async def main():
             command = line.decode().strip()
             if command == 'stop':
                 break
+            if command == 'lost':
+                await asyncio.wait_for(front.owner_lost.wait(), timeout=10)
+                command = 'idle'
             if command == 'idle':
                 await asyncio.wait_for(front.idle.wait(), timeout=10)
                 command = 'pending'

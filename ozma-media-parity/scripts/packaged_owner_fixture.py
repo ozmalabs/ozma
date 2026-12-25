@@ -22,6 +22,8 @@ front_fault = fault_path.read_text() if fault_path.exists() else None
 combined = front_fault in ('both-before', 'both-after', 'both-missing')
 assert front_fault is None or (phase == 'drain' and (combined or front_fault in ('rollback', 'commit', 'after')))
 supervised = phase in ('supervised', 'unproven')
+orphan = (root / 'private/orphan').is_file()
+assert not orphan or phase == 'supervised'
 assert supervised or phase in ('packaged', 'before', 'after', 'python-before', 'python-after', 'drain')
 python_crash = phase.startswith('python-')
 os.umask(0o077)
@@ -237,6 +239,8 @@ def session_client():
                      'summary' if front_fault == 'both-missing' else 'last']
         if supervised:
             turns = ['first', 'worker', 'paused', 'progress']
+            if orphan:
+                turns.insert(1, 'gap')
             if phase == 'supervised':
                 turns.append('last')
             turns.extend(['gap', 'gap', 'summary'])
@@ -246,7 +250,7 @@ def session_client():
             before = requests
             if turn == 'summary':
                 progress = '/api/v1/media/progress'
-                assert posts.count(progress) == (6 if combined else 4)
+                assert posts.count(progress) == (6 if combined else 4 + int(orphan))
                 assert posts.count('/api/v1/auth/token') == posts.count('/Users/AuthenticateByName') == 1
                 print(json.dumps(dict(requests=requests, admitted=admitted, peer=peer)), flush=True)
                 continue
@@ -323,13 +327,17 @@ def session_client():
 
 
 if mode == 'readback':
-    assert combined and front_fault != 'both-missing'
+    assert orphan or (combined and front_fault != 'both-missing')
     env = read_private_env(config)
     state = json.load(sys.stdin)
     with httpx.Client(base_url=f'http://127.0.0.1:{port()}', trust_env=False) as probe:
         saved = probe.get('/api/v1/media/progress', params=dict(work_id='movie:tmdb:1001', edition_id='jellyfin:fx-a'),
                           headers={'Authorization': 'Bearer ' + state['jwt']})
         assert saved.status_code == 200 and saved.json()['progress'] == state['expected']
+        if orphan:
+            response = probe.get('/api/v1/media/playback', params={'session_id': state['lease']['session_id']},
+                                 headers={'Authorization': 'Bearer ' + state['jwt']})
+            assert response.status_code == 200 and response.json() == state['observed']
     print('null')
 elif mode in ('setup', 'audit'):
     state = json.load(sys.stdin)

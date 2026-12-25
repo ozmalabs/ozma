@@ -322,8 +322,11 @@ flowchart LR
   rollback or 1,000 ms after commit). Clients reconnect without replay. The
   address is briefly unbound. With the driver and Host alive, ordered frontend
   and worker termination yields the same two recovery outcomes. Withholding
-  the retirement snapshot prevents Python takeover. Supervisor loss with a
-  live backend remains open. Drain encoders,
+  the retirement snapshot prevents Python takeover. On supervisor loss between
+  requests, the frontend closes admission while Python retains the writer lock
+  and remains reachable on private loopback. The charged reservation blocks
+  takeover until a surviving witness verifies shutdown and manually records
+  retirement. Recovery without that witness remains open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

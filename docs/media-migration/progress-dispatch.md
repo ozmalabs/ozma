@@ -573,6 +573,60 @@ orphan. It covers process loss on the same filesystem, not power failure,
 coordinated rollback of all records, hostile writers, distributed locking,
 budget replenishment or automatic repair of ambiguous reservations.
 
+### Supervisor loss with a live packaged Python backend (DAG W)
+
+From `ozma-media-parity` on Linux with the HTTP fixture environment, procfs,
+child subreaper support, `pidfd_open` (including Python `os.pidfd_open`) and
+`pidfd_send_signal`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_orphan_recovery
+```
+
+An isolated test driver becomes a child subreaper. A separate supervisor
+charges the initial launch in the durable budget above and starts the
+unmodified packaged Python service. The driver checks the supervisor socket's
+peer PID, pins the backend with a pidfd and checks its parent. The HTTP frontend
+watches a separate pidfd for the supervisor. After the original client logs
+in, saves 899 ms and plays at sequence 1, the driver kills and reaps only the
+supervisor. The frontend closes admission on its own exit notification. The
+driver waits for that acknowledgement and checks that an open command fails.
+
+The driver verifies adoption of the same Python process. The supervisor lock
+is free, but the root lock is still held. Both fixture contenders and a second
+packaged service must fail the root lock. A fresh supervisor must reject the
+outstanding reservation independently. The original client receives local
+503s for a GET and a valid progress POST, with unchanged stores. A separate
+authenticated read directly against Python confirms that the orphan still
+serves the saved row and original active session. The frontend has forwarded
+only the initial progress write.
+
+**Manual recovery.** The surviving driver sends SIGTERM through the pinned
+backend pidfd, waits for exit readiness and reaps that exact adopted child.
+It requires the expected wait status, Uvicorn shutdown acknowledgement,
+listener closure and release of the root lock. Even then a new supervisor
+must reject record 1. Only after checking the history and absence of any
+Rust grant or dispatch under both locks does the driver explicitly publish
+retirement record 2. The launch remains charged. Admission stays closed until
+the signed worker has reserved the next slot, activated and passed ownership
+checks, and the driver confirms recovery over the frontend control pipe.
+
+The original HTTP connection, JWT, Jellyfin login, lease and HLS bytes carry
+through the signed worker and returning Python service. The worker pauses at
+725 ms and exits after committing the watched update. The original client
+gets 504 and later reads the exact 1000 ms row, resumes and closes playback.
+The budget ends exhausted. The forwarding trace, worker counter and audit
+require one seed and one update with no replay of the refused writes.
+
+**Limits.** This procedure requires the original trusted witness, process
+handles, frontend and local storage to survive. The supervisor dies between
+requests. The test checks refusals after pidfd notification, not atomic
+closure at the instant of death. The orphan remains directly reachable on
+private loopback until shutdown; the admission gate protects frontend traffic
+only. No recovery is inferred from a PID file, an available lock or a timeout.
+Loss of the witness, a hung backend, in-flight orphan writes, machine restart
+and automatic retirement of an unknown process remain outside this test.
+
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:

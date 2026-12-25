@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Each process owns one reservation, backend lifetime and retirement.
 use super::*;
+mod orphan;
 use std::{
     io,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
@@ -165,6 +166,11 @@ async fn claim_process() {
     ch.write_u8(attempt as u8).await.unwrap();
     assert_eq!(byte(&mut ch).await, b'L');
     drop(owner_lock);
+    if action == b'O' {
+        assert_eq!(attempt, 0);
+        orphan::launch_python(&root, port, &mut ch).await;
+        unreachable!();
+    }
     let mut owner = launch(
         &root,
         SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
@@ -272,6 +278,7 @@ enum Case {
     Race,
     Partial,
     Reserved,
+    Orphan,
 }
 
 async fn run_case(fixture: &Fixture, case: Case) {
@@ -284,7 +291,7 @@ async fn run_case(fixture: &Fixture, case: Case) {
     let root = &scratch.0.canonicalize().unwrap();
     fs::write(
         root.join("private/owner"),
-        if case == Case::Race {
+        if matches!(case, Case::Race | Case::Orphan) {
             "supervised"
         } else {
             "unproven"
@@ -293,6 +300,9 @@ async fn run_case(fixture: &Fixture, case: Case) {
     .unwrap();
     fs::write(root.join("clock"), &update.now).unwrap();
     fs::write(root.join("dispatches"), []).unwrap();
+    if case == Case::Orphan {
+        create(&control(root).join("orphan"), "python").unwrap();
+    }
     let mut session = Session::start(root, Transport::Http).await;
     let addr = session.addr;
     let mut front = session.http.take().unwrap();
@@ -302,6 +312,10 @@ async fn run_case(fixture: &Fixture, case: Case) {
     let mut state = Value::Null;
     for attempt in 0..=BUDGET {
         session.closed().await;
+        if case == Case::Orphan && attempt == 0 {
+            state = orphan::recover(root, &listener, &mut session, &mut front).await;
+            continue;
+        }
         let mut claim = if attempt == 2 && case == Case::Race {
             race(root, addr, &listener).await
         } else {
@@ -319,7 +333,7 @@ async fn run_case(fixture: &Fixture, case: Case) {
             claim
         };
         assert!(matches!(Ledger::lock(root), Err(e) if e.kind() == io::ErrorKind::WouldBlock));
-        if attempt == 2 && case != Case::Race {
+        if attempt == 2 && matches!(case, Case::Partial | Case::Reserved) {
             claim.child.start_kill().unwrap();
             assert_eq!(
                 claim.child.wait().await.unwrap().signal(),
@@ -338,6 +352,10 @@ async fn run_case(fixture: &Fixture, case: Case) {
         claim.ch.write_all(b"L").await.unwrap();
         assert_eq!(byte(&mut claim.ch).await, b'A');
         denied(root, addr, &listener, b'B').await;
+        if case == Case::Orphan && attempt == 1 {
+            assert_eq!(front.control("open").await, false);
+            assert_eq!(front.control("confirmed").await, true);
+        }
         assert_eq!(front.control("open").await, true);
         match attempt {
             0 => state = session.request(json!({"turn":"first"})).await,
@@ -373,7 +391,11 @@ async fn run_case(fixture: &Fixture, case: Case) {
     session.closed().await;
     simultaneous::intact(root, 1, 1, true);
     let unchanged = confined::Files::new(competing::data_files(root));
-    let expected = if case == Case::Race { b'E' } else { b'X' };
+    let expected = if matches!(case, Case::Race | Case::Orphan) {
+        b'E'
+    } else {
+        b'X'
+    };
     for _ in 0..2 {
         denied(root, addr, &listener, expected).await;
         timeout(
@@ -404,7 +426,13 @@ async fn run_case(fixture: &Fixture, case: Case) {
     assert_eq!(front.control("open").await, false);
     let summary = session.request(json!({"turn":"summary"})).await;
     assert!(session.child.wait().await.unwrap().success());
-    front.verify(summary, json!([899, 900]), 4).await;
+    front
+        .verify(
+            summary,
+            json!([899, 900]),
+            if case == Case::Orphan { 6 } else { 4 },
+        )
+        .await;
     assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
     client(root, "audit", &state).await;
 }
