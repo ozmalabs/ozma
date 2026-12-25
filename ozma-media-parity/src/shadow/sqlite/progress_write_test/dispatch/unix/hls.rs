@@ -296,7 +296,7 @@ impl Transfer {
     }
 }
 
-async fn pump_blocks(
+pub(super) async fn pump_blocks(
     tx: &mpsc::Sender<Bytes>,
     mut next: impl FnMut() -> Result<Option<Bytes>, &'static str>,
 ) -> u8 {

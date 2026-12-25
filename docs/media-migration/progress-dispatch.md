@@ -245,7 +245,8 @@ runtimes check grant and evidence times at the seeded `fx-a` observation so
 the evidence window cannot expire during replacement. The
 fixture rejects linked artwork and unsupported catalog shapes. Arbitrary
 Unicode case folding, voice fallback, provider ranking, live credentials,
-network retries and large artwork transport remain unverified.
+and network retries remain unverified. The separate streaming test below
+covers large artwork through both workers.
 
 ## Placement and optimization policies and placement jobs (`db8c7a567`)
 
@@ -818,6 +819,51 @@ above covers the separate commits in the signed fixtures. The ABI 1.6 duplicate
 query and header-only credential differences below still apply. No policy or
 ABI change is part of this test.
 
+## Artwork streaming and revocation (`97bafa8cb`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib artwork_revocation_over_tcp
+```
+
+Both signed A4 workers serve native item and collection artwork and Jellyfin
+item images at the root and under `/emby`. Real TCP clients compare the
+complete SHA-256, EOF, exact length, PNG MIME type, quoted digest ETag and
+`private, max-age=3600` against the Python handlers. Jellyfin also sends
+`X-Content-Type-Options: nosniff`. Synthetic files include a partial final
+block and an 8 MiB padded PNG. The test covers transport, not PNG decoding.
+
+Python reads the complete image before returning a response. The worker
+first hashes the file in 16 KiB blocks, retaining at most 512 block digests.
+This preserves a 503 before headers for a corrupt file, at the cost of a
+second read for delivery. A single block fits in a full response. Longer
+responses use a one-slot channel; the producer reserves capacity before
+reading each subsequent block from the original descriptor. A slow TCP client
+checks that the producer cannot queue the entire 8 MiB image. Disconnect
+cancels the producer. Drain stops and joins paused native and Jellyfin
+transfers; replacement serves new requests and retains logout state.
+
+Before and after each delivery read the worker checks all four storage
+epochs, the current scoped artwork row, private root, descriptor and path
+identity. It also verifies the block hash. A private first-block barrier
+tests stale rows, a different stored path, changed bytes on the same inode,
+a byte-identical replacement inode and each stale epoch. After headers have
+gone out, failure truncates the advertised body. Already queued bytes cannot
+be recalled. Python does not reauthorize individual response blocks.
+
+**Credentials.** Native access requires the host's named read/admin JWT
+decision and the fixture's catalog user binding. Changing that binding stops
+the stream. ABI 1.6 gives the worker no bearer token or live JWT revocation
+lookup. Revoking the JWT at the host blocks the next request (401), while
+the admitted response completes. Jellyfin uses the declared login header
+(`X-Emby-Token` or MediaBrowser Authorization). The producer retains the
+login hash and rechecks expiry, revocation, viewer existence, library scope
+and exact item mapping. Logout interrupts only the affected login; another
+login for that viewer completes with its original digest. Playback grants
+do not control artwork. The checks use separate store snapshots and cannot
+make a cross-store update atomic with a network write.
+
 ## Jellyfin images and HLS (`525374d2c`)
 
 Run from `ozma-media-parity` with the controller Python environment on `PATH`:
@@ -841,8 +887,8 @@ in 8 KiB chunks. SQLite data versions check for unexpected writes.
   padded 8 MiB boundary case, MIME type, private cache policy, quoted digest
   ETag and `nosniff`. Missing or stale rows, missing files, escape paths,
   symlinks, short files and same-size corruption are covered. The worker
-  buffers at most the configured image bound plus a one-byte size probe and
-  verifies the digest before release. Image visibility survives playback
+  verifies the digest before release and checks each delivered block as
+  described above. Image visibility survives playback
   grant revocation; it still requires an active login.
 * HLS uses only the manifest's query `api_key`. The ticket must match the
   item, active login, user, non-stopped playback session, offer and grant.
@@ -878,8 +924,7 @@ allowlisted VOD package. The separate PlaybackInfo test above covers fresh
 transcoding. Arbitrary playlists, extra renditions, live devices, TLS and
 image decoding remain outside the asset comparison.
 Fixture playlists fit one 16 KiB block and assets are capped at 1 MiB for
-HLS. Image validation is complete before delivery; there is no per-block
-image revocation check. Malformed paths outside Python's middleware patterns,
+HLS. Malformed paths outside Python's middleware patterns,
 all validation error shapes and concurrent cross-store updates remain outside
 the comparison.
 

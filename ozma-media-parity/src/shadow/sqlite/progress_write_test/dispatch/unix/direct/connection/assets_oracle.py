@@ -6,7 +6,7 @@ import os
 import sqlite3
 import uuid
 from controller.media_index import MediaIndex
-from shadow_controller_capture import SCOPE
+from shadow_controller_capture import SCOPE, ControllerHarness, IdentityKeyPair, SEED
 
 
 def capture(root, private, accounts, open_client, db):
@@ -14,7 +14,7 @@ def capture(root, private, accounts, open_client, db):
     art = root / 'index/artwork'
     art.mkdir()
     os.environ.update(OZMA_MEDIA_HLS_ROOT=str(root / 'hls'), OZMA_MEDIA_ARTWORK_ROOT=str(art))
-    (root / 'private/art-configured').touch()
+    (root / 'private/art-configured').write_text('fixture-user-1')
     (private / 'library-scope').write_text(SCOPE)
     (private / 'library-ids.json').write_text('{}')
     png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
@@ -24,6 +24,7 @@ def capture(root, private, accounts, open_client, db):
     with native:
         native.execute("INSERT INTO media_migration_runs VALUES('asset','jellyfin',?,?,1,0)", ('a'*64, at))
         for kind, number, file, data in [('Primary', 0, 'pixel', png), ('Backdrop', 2, 'large', png+bytes(8*1024**2-len(png))),
+                                         ('Banner', 0, 'blocks', png+bytes(range(256))*257),
                                          ('Thumb', 0, 'bad', png), ('Logo', 0, 'link', png), ('Box', 0, 'short', png),
                                          ('Art', 0, '../outside', png), ('Disc', 0, 'missing', png)]:
             native.execute("""INSERT INTO media_migration_artwork VALUES('jellyfin',?,'item','fx-a',?,?,?,'image/png',?,?,'current','asset',?)""",
@@ -32,10 +33,21 @@ def capture(root, private, accounts, open_client, db):
                 (art / file).symlink_to('pixel')
             elif file != 'missing':
                 (art / file).write_bytes(bytes(len(data)) if file == 'bad' else data[:3] if file == 'short' else data)
+        native.execute("""INSERT INTO media_migration_artwork VALUES('jellyfin',?,'collection','box:1','Banner',0,'blocks','image/png',?,?,'current','asset',?)""",
+                       (SCOPE, (art / 'blocks').stat().st_size, hashlib.sha256((art / 'blocks').read_bytes()).hexdigest(), at))
     ref = sqlite3.connect(private / 'native.sqlite')
     native.backup(ref)
     native.close()
     index = MediaIndex(private / 'native.sqlite')
+    harness = ControllerHarness(private, private / 'native.sqlite', IdentityKeyPair.from_seed(SEED), 'artwork')
+    samples = []
+    for key in ['item/fx-a/Banner/0', 'item/fx-a/Backdrop/2', 'collection/box%3A1/Banner/0']:
+        path = '/api/v1/media/catalog/artwork/' + key
+        r = harness.client.get(path, headers=harness.auth(user_id='fixture-user-1', scopes=('read',))['headers'])
+        assert r.status_code == 200
+        samples.append(dict(path=path, length=len(r.content), digest=hashlib.sha256(r.content).hexdigest(),
+                            headers={k: r.headers[k] for k in ['content-type', 'content-length', 'cache-control', 'etag']}))
+    (private / 'native-art.json').write_text(json.dumps(samples))
     client = open_client()
     runtime = client.app.state.jellyfin_compat_runtime
     item = runtime.compat_item_id(alice, SCOPE, 'jellyfin', 'fx-a')
@@ -84,6 +96,7 @@ def capture(root, private, accounts, open_client, db):
     for prefix in ['', '/emby']:
         get(prefix+image+'Primary', user=0, restart=bool(prefix))
         get(prefix+image+'Primary/0', user=2)
+        get(prefix+image+'Banner/0', user=2)
         get(prefix+image+'Backdrop/2', user=0)
         get(prefix+image+'Backdrop?image_index=2', user=0)
         get(prefix+image+'Primary', 401)

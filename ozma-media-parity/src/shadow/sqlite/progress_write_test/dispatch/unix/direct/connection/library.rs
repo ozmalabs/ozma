@@ -177,8 +177,13 @@ pub(super) fn serve(
                 {
                     return Ok(detail(422, "Artwork identity is invalid"));
                 }
+                let access = native_reads::artwork::Access::Jellyfin {
+                    viewer: user.into(),
+                    item: (*id).into(),
+                    login: format!("{:x}", Sha256::digest(token(request).ok_or(InvalidQuery)?)),
+                };
                 let reply =
-                    native_reads::artwork::read(tx, &worker.root, "item", &key, kind, n, true)
+                    native_reads::artwork::read(tx, worker, cx, ("item", &key, kind, n), access)
                         .unwrap_or_else(|_| detail(503, "Media artwork is unavailable"));
                 return Ok(if reply.status == 200 {
                     reply.header("x-content-type-options", "nosniff")

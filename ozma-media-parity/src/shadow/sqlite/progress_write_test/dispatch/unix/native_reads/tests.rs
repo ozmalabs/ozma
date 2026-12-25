@@ -133,7 +133,7 @@ async fn native_gets_match_python_over_tcp() {
             if case["storage"] == "absent" {
                 fs::remove_file(configured).unwrap();
             } else {
-                fs::write(configured, []).unwrap();
+                fs::write(configured, USER).unwrap();
             }
             let mode = if case["storage"] == "public" {
                 0o755

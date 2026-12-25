@@ -50,7 +50,7 @@ pub(super) fn handle(worker: &Writer, request: HttpRequest, cx: &Cx) -> HttpResp
             ACQUISITIONS => {
                 index.read_progress(|tx| acquisitions(tx, &auth.principal_id, &request.query))?
             }
-            ARTWORK => index.read_progress(|tx| artwork::get(tx, &worker.root, &request.path))?,
+            ARTWORK => index.read_progress(|tx| artwork::get(tx, worker, cx, &request.path))?,
             _ => providers::get(worker, route, &request.query)?,
         };
         watches::fence(worker, cx)?;

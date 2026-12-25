@@ -260,7 +260,10 @@ flowchart LR
    detaches the expired binding that Python retains. A real timer reclaims
    expired playback without requests and prunes stopped history in bounded
    batches after 30 days. Python prunes history on session creation or listing.
-   Production scheduling and per-block image revocation remain unverified.
+   Production scheduling remains unverified. Artwork delivery checks file
+   integrity, viewer access and storage epochs per 16 KiB block. Jellyfin logout
+   interrupts the affected transfer. Native JWT revocation blocks new requests
+   but the worker cannot observe it during an admitted response.
 
 ## Wave 3 — release rehearsal and decision
 
