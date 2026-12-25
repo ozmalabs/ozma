@@ -314,8 +314,10 @@ flowchart LR
   each backend. It rejects six mutations without replay. The test supervisor
   closes admission on observed backend exit and verifies retirement before
   restarting. Missing retirement evidence or exhausting the two-restart budget
-  keeps admission closed. The owner sequence is fixed and the budget lives in
-  memory. Durable restart accounting and frontend failure remain open. Drain encoders,
+  keeps admission closed. A separate rehearsal persists the fixed launch sequence
+  across supervisor processes. Only one contender reserves the last slot. Missing
+  or inconsistent history and a reservation without retirement block admission.
+  Frontend failure and supervisor loss with a live backend remain open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

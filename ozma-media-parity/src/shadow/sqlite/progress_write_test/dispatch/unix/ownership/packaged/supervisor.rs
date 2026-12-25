@@ -4,6 +4,7 @@
 use super::*;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use tokio::sync::{mpsc, oneshot};
+mod budget;
 
 const BUDGET: usize = 2;
 

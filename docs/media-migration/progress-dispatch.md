@@ -422,6 +422,63 @@ arbitrary network errors, crash-loop backoff, durable budgets or automatic
 repair. The backend address is rebound and Python relies on the external
 supervisor for Rust retirement verification.
 
+### Durable restart accounting across supervisor replacement (DAG W)
+
+From `ozma-media-parity` on Linux with the same HTTP fixture environment:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_durable_restart_budget
+```
+
+The driver keeps the HTTP frontend and original client alive. Each backend
+turn runs under a **new supervisor process** with a fresh address space. The
+driver provisions the budget once on a new private root. Each supervisor
+opens the existing state under a nonblocking exclusive lock on `private/`.
+It derives the next turn from disk. The limit is one initial Python launch
+and two replacements (signed Rust worker, then packaged Python).
+
+`private/budget` records the format, directory device and inode, configured
+limit and record number. The complete set of numbered `budget.N` files must
+match that head. Odd records charge a launch; even records acknowledge
+retirement. The supervisor takes the owner lock, exclusively creates the next
+record, syncs the file and directory, writes and syncs a new temporary head,
+renames it, syncs the directory and rereads the history before launch. It
+releases the owner lock for backend startup and keeps the supervisor lock
+through service, reap, retirement verification and publication of the even
+record. A released lock alone never authorizes the next launch.
+
+Each case uses a new root and reaches the final reservation after the Rust
+worker exits after commit and the client receives 504. The frontend closes
+admission and drains before retirement. Rivals must report lock contention
+both during service and after child death before retirement.
+
+* **Concurrent final claims:** two PID-checked processes reach the claim
+  boundary. One reserves the last slot and holds it while the loser exits
+  busy. Python reads the watched row and resumes and closes the original
+  lease. Fresh supervisors must report exhaustion. Removing the head or
+  substituting an older valid head or withholding a numbered record must
+  instead report invalid state. Refusals preserve the remaining budget files.
+  Restoring the original evidence leaves the budget exhausted.
+* **Interrupted publication:** SIGKILL after syncing record 5 leaves head 4.
+  Reopening rejects the inconsistent history.
+* **Interrupted launch:** SIGKILL after publishing head 5 and before launch
+  leaves a charged reservation with no retirement. Reopening refuses to
+  refund, reuse or advance it. Both interrupted cases leave playback paused.
+
+The driver checks repeated refusals, local 503s on the original HTTP stream,
+unchanged database and media files during refusal, and the original JWT,
+Jellyfin login and HLS reads during service. The frontend must forward only
+the 899 ms seed and 900 ms update. One worker dispatch and the final SQLite
+audit require one insert and one watched update. No request is replayed.
+
+**Boundaries.** This is a local test protocol with trusted participants,
+advisory directory locks, a surviving driver and explicit barriers. The
+driver orders admission and replacement; the supervisors own accounting and
+backend lifecycle. The test kills supervisors before launch, without a live
+orphan. It covers process loss on the same filesystem, not power failure,
+coordinated rollback of all records, hostile writers, distributed locking,
+budget replenishment or automatic repair of ambiguous reservations.
+
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
