@@ -100,6 +100,7 @@ From `ozma-media-parity` on Linux:
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_signed_unix_handoff
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_signed_unix_interrupted
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_inflight_progress_recovery
 ```
 
 The first test exercises an orderly transfer. `scripts/packaged_owner_fixture.py`
@@ -121,20 +122,20 @@ requires a competing bind to fail with `AddrInUse` during service, and requires
 Axum listener task before checking for refusal. Every successor must bind the
 original address; there is no fallback port.
 
-An Axum counter before authentication must see one progress POST, including
-any attempts arriving after worker exit. The separate dispatch log counts
-worker attempts and the SQLite triggers count commits.
+An Axum counter before authentication must see one progress POST in the first
+two tests and zero in the third, including any attempts arriving after worker
+exit. The dispatch log counts worker attempts and SQLite triggers count commits.
 
 **WAL lifetime.** Closing the playback authorization connection previously
 removed the last SQLite WAL sidecars, causing a subsequent progress GET to
-return 503. After the first Python exit the driver prepares persistent WAL
+return 503. After a graceful first Python exit the driver prepares persistent WAL
 sidecars and closes its connection. At Serve, after verifying the grants, the
 packaged worker opens the pinned index through the existing read-only adapter,
 checks WAL mode and keeps that connection idle in autocommit mode. It releases
 the connection at Unregister or on process death before Python takes over.
 Each progress request still validates the files and uses its own transaction.
 The original client checks the full saved row before and after observing
-playback and again after the pause at sequence 2, in all three cases. The guard
+playback and again after the pause at sequence 2 in every case. The guard
 is specific to the packaged fixture. The separate missing-sidecar, substituted
 index and Landlock tests retain their original behavior.
 
@@ -189,8 +190,35 @@ release and checks retirement evidence again. A fresh packaged service uses
 the same credentials and lease, rejects stale commands, resumes and closes the
 session and repeats the progress and media checks. The dispatch log must show
 exactly one attempt after worker death, after Python death and at final audit.
-The Python interruption occurs between requests; it does not test an in-flight
-Python transaction or automatic supervisor restart.
+In this second test the Python interruption occurs between requests.
+
+**In-flight Python transaction (instrumented first owner).** The third test
+runs `scripts/packaged_progress_barrier.py` for the first turn only. It calls
+the packaged service's `main` with `run` and the disposable root. The real
+Uvicorn listener, authentication, handler, index SQL and SQLite commit run in
+that process. The wrapper supplies a test `sqlite3.Connection` subclass for
+the fixture index only. It counts progress upserts outside SQLite and intercepts
+the connection context manager's exit after the watched update. This depends
+on the controller's current SQL and transaction structure. The returning
+service and both earlier tests launch the unmodified packaged CLI directly.
+
+The same client submits the HLS update to Python after saving 899 ms and
+starting playback. The connection verifies the staged audit rows inside the
+transaction. It stops either before calling SQLite's context manager exit or
+after that call succeeds and the transaction ends. The private Unix socket
+reports the phase and attempted timestamp. The driver verifies the service
+PID and lock exclusions, kills the service and checks SIGKILL, client disconnect,
+lock release and listener closure. A timeout or an HTTP response fails the case.
+
+The signed worker takes over on the original port without a supervisor SQLite
+open between owners. Before commit, Rust and the returning Python service must
+read the original row; after commit they must read the watched row with the
+exact timestamp captured at the upsert. Rust pauses the original lease and
+retires before Python resumes it. Login and HLS checks run throughout. The
+client trace and Python attempt file require one seed and one update attempt;
+Rust receives no progress POST. The final audit must match the corresponding
+insert-only or insert-and-update result above. This exercises recovery under
+an external driver, without automatic supervisor restart.
 
 **Packaging and limits.** Use a controller environment on `PATH` where
 `python3 -IB` can import the controller dependencies including `httpx`,

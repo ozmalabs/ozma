@@ -17,7 +17,8 @@ root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 phase = (root / 'private/owner').read_text()
-assert phase in ('packaged', 'before', 'after')
+assert phase in ('packaged', 'before', 'after', 'python-before', 'python-after')
+python_crash = phase.startswith('python-')
 os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from qualify_media_handoff import _free_loopback_port, read_private_env, run_service_command
@@ -81,7 +82,7 @@ def audit():
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
     with database(index) as db:
         writes = [('INSERT', 899)]
-        if phase != 'before':
+        if phase not in ('before', 'python-before'):
             writes.append(('UPDATE', 1000))
         assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == writes
     with database(registry) as db:
@@ -116,14 +117,14 @@ def exercise(client, turn):
         opening = state['opening'] = dict(offer_id='offer:fixture:fx-a', owner_id='handoff',
                                           encoder_id='enc', destination_id='dest')
         state['seed'] = post(progress, dict(offer_id=opening['offer_id'], position_ms=899, duration_ms=1000))['progress']
+        state['expected'] = state['seed']
         state['lease'] = post(base + '/open', opening)
     lease = state['lease']
 
     def check_progress():
         saved = client.get(progress, params=dict(work_id='movie:tmdb:1001', edition_id='jellyfin:fx-a'))
-        expected = state['seed'] if turn in ('first', 'worker', 'paused') else state['expected']
         assert saved.status_code == 200, (turn, saved.status_code)
-        assert saved.json()['progress'] == expected, turn
+        assert saved.json()['progress'] == state['expected'], turn
 
     if turn == 'worker':
         check_progress()
@@ -187,13 +188,22 @@ def session_client():
                       transport=httpx.HTTPTransport(retries=0, trust_env=False),
                       headers={'Connection': 'close'}, event_hooks={'request': [record]},
                       timeout=15) as client:
-        turns = ['first', 'worker', 'paused', 'progress']
-        if phase != 'packaged':
+        turns = (['first', 'interrupt', 'worker', 'paused'] if python_crash else
+                 ['first', 'worker', 'paused', 'progress'])
+        if phase in ('before', 'after'):
             turns.append('recover')
         for turn in [*turns, 'last']:
             command = json.loads(sys.stdin.readline())
             assert command['turn'] == turn
-            if turn == 'progress':
+            if turn == 'interrupt':
+                try:
+                    client.post('/api/v1/media/progress', json=dict(session_id=session, position_ms=900,
+                                                                  duration_ms=1000))
+                except (httpx.RemoteProtocolError, httpx.ReadError):
+                    result = 'disconnected'
+                else:
+                    raise AssertionError('unexpected Python progress reply')
+            elif turn == 'progress':
                 response = client.post('/api/v1/media/progress', content=command['raw'].encode(), headers={
                     'Content-Type': 'application/json',
                     'X-Ozma-Legacy-Credential-Authorization': 'Bearer forged-carrier',
@@ -201,6 +211,8 @@ def session_client():
                 result = dict(status=response.status_code, body=response.json())
                 state['expected'] = state['seed'] if phase == 'before' else command['expected']
             else:
+                if turn == 'worker':
+                    state['expected'] = command['expected']
                 exercise(client, turn)
                 result = state if turn == 'first' else None
             if turn == 'last':

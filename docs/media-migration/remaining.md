@@ -301,8 +301,10 @@ flowchart LR
   progress reads before and after playback observation and pause. The packaged
   service also recovers 899 or 1,000 ms after Rust dies
   on either side of commit. Killing Python between requests and reopening the
-  stores preserves the original session. In-flight Python writes and continuous
-  listener availability remain open. Drain encoders,
+  stores preserves the original session. A test-only SQLite wrapper pauses the
+  first Python service before or after commit. Rust and the unmodified returning
+  CLI recover the original or committed row, respectively, without replay.
+  Continuous listener availability and automatic restart remain open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

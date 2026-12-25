@@ -107,9 +107,55 @@ pub(super) async fn locked(root: &Path) {
     files.check();
 }
 
+async fn python_interrupt(
+    root: &Path,
+    phase: &str,
+    child: &mut tokio::process::Child,
+    session: &mut Session,
+) -> String {
+    let listener = tokio::net::UnixListener::bind(root.join("private/python.sock")).unwrap();
+    let kill = async {
+        let (gate, _) = listener.accept().await.unwrap();
+        assert_eq!(
+            gate.peer_cred().unwrap().pid().unwrap() as u32,
+            child.id().unwrap()
+        );
+        let mut gate = BufReader::new(gate);
+        let mut receipt = String::new();
+        gate.read_line(&mut receipt).await.unwrap();
+        let (point, timestamp) = receipt.trim_end().split_once(' ').unwrap();
+        assert_eq!(point, phase);
+        chrono::DateTime::parse_from_rfc3339(timestamp).unwrap();
+        locked(root).await;
+        assert_eq!(
+            fs::read(root.join("private/python-attempts")).unwrap(),
+            b"899\n1000\n"
+        );
+        child.start_kill().unwrap();
+        assert_eq!(child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
+        timestamp.to_owned()
+    };
+    let (reply, timestamp) = timeout(LIMIT, async {
+        tokio::join!(session.request(json!({"turn":"interrupt"})), kill)
+    })
+    .await
+    .unwrap();
+    assert_eq!(reply, "disconnected");
+    drop(acquire(root).unwrap());
+    session.closed().await;
+    timestamp
+}
+
 async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
     session.closed().await;
-    let mut child = service(root).stderr(Stdio::piped()).spawn().unwrap();
+    let phase = fs::read_to_string(root.join("private/owner")).unwrap();
+    let instrument = turn == "first" && phase.starts_with("python-");
+    let mut launch = if instrument {
+        command(root, "scripts/packaged_progress_barrier.py")
+    } else {
+        service(root)
+    };
+    let mut child = launch.stderr(Stdio::piped()).spawn().unwrap();
     let mut logs = BufReader::new(child.stderr.take().unwrap()).lines();
     loop {
         let line = logs
@@ -123,7 +169,12 @@ async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
     }
     assert!(child.try_wait().unwrap().is_none());
     locked(root).await;
-    let result = session.request(json!({"turn":turn})).await;
+    let mut result = session.request(json!({"turn":turn})).await;
+    if instrument {
+        let timestamp = python_interrupt(root, &phase, &mut child, session).await;
+        result["attempted_at"] = json!(timestamp);
+        return result;
+    }
     if turn == "recover" {
         // The client has observed recovery over HTTP. Lose Python without a
         // graceful shutdown while the original paused lease is still active.
@@ -185,6 +236,16 @@ async fn packaged_python_signed_unix_interrupted() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn packaged_python_inflight_progress_recovery() {
+    let fixture = capture_fixture();
+    for phase in ["python-before", "python-after"] {
+        timeout(Duration::from_secs(100), handoff(&fixture, phase))
+            .await
+            .unwrap();
+    }
+}
+
 async fn handoff(fixture: &Fixture, phase: &str) {
     let update = fixture
         .cases
@@ -198,7 +259,15 @@ async fn handoff(fixture: &Fixture, phase: &str) {
     fs::write(root.join("dispatches"), []).unwrap();
     let mut session = Session::start(root).await;
     let state = serve(root, "first", &mut session).await;
-    confined::persistent_wal(&root.join("index/native.sqlite"));
+    let python_crash = phase.starts_with("python-");
+    let mut expected = state["seed"].clone();
+    if phase == "python-after" {
+        expected = update.body["progress"].clone();
+        expected["updated_at"] = state["attempted_at"].clone();
+    }
+    if !python_crash {
+        confined::persistent_wal(&root.join("index/native.sqlite"));
+    }
     let mut w = Generation::on_port(root, 1, 1, ErrorProfile::A4, session.addr.port())
         .await
         .unwrap();
@@ -210,14 +279,19 @@ async fn handoff(fixture: &Fixture, phase: &str) {
     assert_eq!(status, 200);
     assert_eq!(
         serde_json::from_slice::<Value>(&body).unwrap()["progress"],
-        state["seed"]
+        expected
     );
-    session.request(json!({"turn":"worker"})).await;
+    session
+        .request(json!({"turn":"worker", "expected": expected}))
+        .await;
     playback_continuity(&w, &state).await;
     media(&w, &state).await;
     session.request(json!({"turn":"paused"})).await;
     let post = json!({"turn":"progress", "raw":update.raw, "expected": update.body["progress"]});
-    if phase == "packaged" {
+    if python_crash {
+        // Read back the uncertain Python write; never submit it to Rust.
+        w.retire(false).await;
+    } else if phase == "packaged" {
         let response = session.request(post).await;
         assert_eq!(response["status"], 200);
         assert_eq!(response["body"], update.body);
@@ -235,11 +309,11 @@ async fn handoff(fixture: &Fixture, phase: &str) {
         w.router
             .progress_posts
             .load(std::sync::atomic::Ordering::SeqCst),
-        1
+        usize::from(!python_crash)
     );
     session.closed().await;
     drop(w);
-    if phase != "packaged" {
+    if matches!(phase, "before" | "after") {
         serve(root, "recover", &mut session).await;
         simultaneous::intact(root, 1, 1, true);
         assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
@@ -247,5 +321,13 @@ async fn handoff(fixture: &Fixture, phase: &str) {
     serve(root, "last", &mut session).await;
     assert!(session.child.wait().await.unwrap().success());
     client(root, "audit", &state).await;
-    assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
+    if python_crash {
+        assert!(fs::read(root.join("dispatches")).unwrap().is_empty());
+        assert_eq!(
+            fs::read(root.join("private/python-attempts")).unwrap(),
+            b"899\n1000\n"
+        );
+    } else {
+        assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
+    }
 }
