@@ -286,7 +286,11 @@ flowchart LR
   Hosts under one supervisor refuse a second writer during service and after
   worker death until retirement is proven. A successor at epoch 2 retains the
   client credentials. Restoring any one stale epoch blocks further admission.
-  Simultaneous successors and independent supervisors remain open. Drain encoders,
+  Two simultaneous Host processes yielded one successor holding all four leases
+  under a fixture supervisor lock acquired before grant publication. The loser
+  left the winner's evidence intact. Production must supply this external lock;
+  the provider mutex is process-local. Supervisor death during publication
+  remains unverified. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

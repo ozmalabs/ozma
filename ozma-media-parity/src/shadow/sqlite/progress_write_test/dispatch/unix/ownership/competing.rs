@@ -6,7 +6,7 @@ use ozma_capability::{
     leases::{Holder, EPOCH_FILE},
 };
 
-fn snapshot(root: &Path, generation: u64, retired: bool) {
+pub(super) fn snapshot(root: &Path, generation: u64, retired: bool) {
     let doc: Value =
         serde_json::from_slice(&fs::read(control(root).join("storage-leases.json")).unwrap())
             .unwrap();
@@ -120,6 +120,25 @@ pub(super) async fn successor(old: &Generation, state: &mut Value) {
     old.host.unload("probe").await.unwrap();
     assert!(old.host.serving_manifest("probe", 1).is_none());
     snapshot(root, 2, false);
+    resume(&next, state).await;
+    held(&next.table, 2);
+    next.retire(false).await;
+    snapshot(root, 2, true);
+    // Replay a previously valid epoch, one store at a time. Even a retired
+    // snapshot cannot authorize generation 3 with mixed on-disk evidence.
+    for (_, _, dir) in STORES {
+        let epoch = root.join(dir).join(EPOCH_FILE);
+        let original = fs::read(&epoch).unwrap();
+        assert_eq!(original, b"2");
+        fs::write(&epoch, b"1").unwrap();
+        refused(root, dir, 3).await;
+        fs::write(&epoch, original).unwrap();
+    }
+    state["successor"] = json!(true);
+}
+
+pub(super) async fn resume(next: &Generation, state: &Value) {
+    let jwt = state["jwt"].as_str();
     let lease = &state["lease"];
     let read = format!(
         "{READ}?session_id={}",
@@ -148,28 +167,14 @@ pub(super) async fn successor(old: &Generation, state: &mut Value) {
             .0,
         200
     );
-    compatibility(&next, state).await;
+    compatibility(next, state).await;
     let (status, _, body) = exchange(&next.router, progress::A, jwt, "").await;
     assert_eq!(status, 200);
     assert_eq!(
         serde_json::from_slice::<Value>(&body).unwrap()["progress"],
         state["expected"]
     );
-    assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
-    held(&next.table, 2);
-    next.retire(false).await;
-    snapshot(root, 2, true);
-    // Replay a previously valid epoch, one store at a time. Even a retired
-    // snapshot cannot authorize generation 3 with mixed on-disk evidence.
-    for (_, _, dir) in STORES {
-        let epoch = root.join(dir).join(EPOCH_FILE);
-        let original = fs::read(&epoch).unwrap();
-        assert_eq!(original, b"2");
-        fs::write(&epoch, b"1").unwrap();
-        refused(root, dir, 3).await;
-        fs::write(&epoch, original).unwrap();
-    }
-    state["successor"] = json!(true);
+    assert_eq!(fs::read(next.root.join("dispatches")).unwrap(), b"post\n");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

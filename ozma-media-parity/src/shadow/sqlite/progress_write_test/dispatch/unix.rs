@@ -634,6 +634,15 @@ impl Generation {
     }
 
     async fn with_profile(root: &Path, generation: u64, profile: ErrorProfile) -> Option<Self> {
+        Self::with_epoch(root, generation, generation, profile).await
+    }
+
+    async fn with_epoch(
+        root: &Path,
+        generation: u64,
+        epoch: u64,
+        profile: ErrorProfile,
+    ) -> Option<Self> {
         let name = capability(root);
         let (doc, verifier) = signed_as(true, name);
         let start = if generation == 1 {
@@ -677,7 +686,7 @@ impl Generation {
         assert_eq!(host.negotiated_minor(name, generation), Some(6));
         let keys = STORES.map(|(_, name, _)| ResourceKey::new(LeaseKind::Storage, name));
         for key in &keys {
-            assert_eq!(table.epoch(key), generation);
+            assert_eq!(table.epoch(key), epoch);
         }
         let (router, auth) = controller(
             host.clone(),

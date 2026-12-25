@@ -5,6 +5,7 @@ use std::{fs::File, io::Read, os::unix::process::ExitStatusExt, process::Stdio};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 mod competing;
 pub(super) mod confined;
+mod simultaneous;
 
 pub(super) fn control(root: &Path) -> PathBuf {
     if confined::enabled(root) {
@@ -145,6 +146,7 @@ enum Mode {
     Regular,
     Confined,
     Competing,
+    Simultaneous,
 }
 async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     let sandbox = mode == Mode::Confined;
@@ -251,6 +253,9 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     };
     if mode == Mode::Competing {
         competing::successor(&w, &mut state).await;
+    }
+    if mode == Mode::Simultaneous {
+        simultaneous::successors(&w, &mut state).await;
     }
     drop(w);
     let mut last = python(&root, "last").spawn().unwrap();

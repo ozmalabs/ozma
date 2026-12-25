@@ -144,6 +144,70 @@ Failed attempts use fresh Hosts and launch handles; generation numbers here
 describe the synthetic predecessor and successor. Landlock remains a separate
 qualification below.
 
+### Simultaneous successor Hosts (`3b027b70c`, DAG W)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib simultaneous_supervised_successors
+```
+
+**Serialization requirement.** `DurableStorageLeases` requires its caller to
+hold an external workload-state lock (`ozma-capability/src/leases/recovery.rs`).
+The provider mutex and `LeaseTable` protect one process. Two processes can
+both read the same retired predecessor before either publishes its grant.
+Each can then calculate epoch 2 and start writing the same four pairs of
+epoch and marker files. `write_atomic` in `ozma-capability/src/leases.rs`
+uses a shared `<name>.tmp` path per file. Individual renames provide no
+transaction across the four directories and `storage-leases.json`. The
+worker's Register-time directory lock comes too late to serialize these
+writes. A conflict during publication can leave evidence requiring manual
+reconciliation. This rehearsal implements the external lock in the fixture
+only. It makes no claim that a production manager supplies that lock.
+
+The enabled test repeats both SIGKILL cases, waits for generation 1 to die,
+fences it and checks its retired snapshot. Two new **Host processes** each
+admit the signed `probe` manifest, launch their own worker process and reach
+the lease provider after ABI 1.6 negotiation. The parent checks distinct
+peer PIDs and releases both at the grant boundary over private Unix sockets.
+Both see the same private index, registry, compatibility and HLS stores.
+
+Each supervisor tries a nonblocking exclusive lock on `private/` before
+calling the durable provider. The winner keeps it through service, unload
+and worker reap. The loser must report the specific lock conflict, have an
+empty lease table and no active generation, revoke its launch handle and
+reap its worker. Its cleanup cannot retire another Host's grant. The parent
+requests an additional stale fence from the loser while the winner serves,
+reaps the loser and checks that all evidence files retain their identities,
+change times and digests. The test rejects zero or two winners.
+
+Generation 2 or 3 must hold all four resources at epoch 2. The checks cover
+the snapshot, store device and inode identities, holder and resource names,
+marker and epoch contents, and absence of leftover publication temporary files.
+The winner resumes the original lease at sequence 3, rejects the stale close,
+serves the original Jellyfin credentials and HLS URLs, and reads the expected
+progress over TCP. After its orderly retirement and reap, the parent acquires
+the supervisor lock and starts generation 4 at epoch 3. It checks resumed
+playback and the same assets, retires generation 4 and verifies the final
+snapshot. Python reopens the original files, completes the lease replacement
+checks and confirms that the single progress dispatch produced exactly zero
+or one audit rows according to the original crash point.
+
+**Optional diagnostic, outside the provider's locking precondition:**
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib unsupervised_grant_diagnostic -- --ignored --nocapture
+```
+
+This races the unwrapped durable grants on up to twelve separate disposable
+roots after orderly retirement. It records both results and checks the
+evidence before discarding each root. Neither worker receives Register or
+opens the stores for service. An inconsistent outcome fails this diagnostic;
+successful trials cannot prove cross-process serialization. The regular
+qualification uses the supervisor lock and never continues from diagnostic
+state. Neither test covers a supervisor crash halfway through publication,
+distributed filesystems, hostile writers or rollback of all evidence together.
+
 ### Opt-in Landlock handoff (`ea28a782c`, DAG W)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
