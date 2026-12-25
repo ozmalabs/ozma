@@ -620,6 +620,55 @@ on request or publish or delete packages. Playback operations verify the grants 
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## Periodic PlaybackInfo cleanup and 30-day history (`015743099`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib playback_periodic_retention
+```
+
+Each signed transcode fixture starts one Tokio interval during `Serve`, after
+startup recovery. The first tick waits a full period. The worker skips missed
+ticks and skips a pass if preparation or a session mutation holds the shared
+slot. It joins the task on drain or unregister. The fixture interval is 60 s;
+the test uses 150 ms with a private Unix observer. The observer receives only
+the synthetic timestamp, outcome and row counts, plus a shutdown marker. It
+never sends a tick or acknowledgement. Synthetic time sets the expiry cutoffs;
+the interval runs on real elapsed time.
+
+Each pass checks the four storage epochs and reconciles the single sealed
+package before pruning compatibility rows. A transaction can remove eight
+expired stream tickets, stop eight idle sessions and delete eight stopped
+history rows for the fixture viewer. The three limits are independent. The
+worker rechecks leases before commit. A busy compatibility writer or stale
+epoch defers work to a later tick. The 50 ms SQLite busy timeout applies to
+the cleanup writer connections; the row caps do not guarantee a wall-clock
+deadline for filesystem operations.
+
+The `probe` and `media` tests lose a committed PlaybackInfo reply, replace
+the worker and send no further HTTP requests through package, ticket and idle
+expiry. They check each stale epoch, SQLite contention, recovery on later
+ticks, the 12-hour idle boundary, shutdown notification and EOF. The attempt
+trace stays at one POST until the client explicitly starts a new transcode.
+A tick while FFmpeg output is staged skips the busy slot. The new playing
+session, ticket and package survive history cleanup and another replacement;
+the client lists the session and decodes the original scoped stream. Ten old
+rows drain in batches of eight and two. Another viewer's history and a newer
+stopped row remain intact.
+
+**Python comparison.** Both keep stopped sessions at exactly 30 days since
+`stopped_at` and delete them one second later. The Python subprocess checks
+the boundary through authenticated `/Sessions` after a new login. Python
+performs this viewer-wide pruning on session creation and listing. It checks
+idle state lazily and prunes expired tickets during login or issuance. Its
+configured HLS cleanup runs at startup and during native preparation, leaving
+compatibility bindings behind. The worker also runs unattended, detaches the
+expired binding and limits each timer pass. Its idle stop timestamp is the
+first successful sweep or qualifying request after the idle limit, so the
+retention start can differ from Python's on a quiet server. This exercises
+the dispatch fixture only; the test advances dates without waiting 30 days.
+
 ## PlaybackInfo expiry and lost replies (`7f79887cf`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
@@ -665,9 +714,8 @@ retirement path below, preserving the compatibility session and independent
 ticket lifetime. The test exercises both cleanup paths. Each stale store epoch
 and a changed package deadline prevent replacement from reclaiming the slot.
 The worker checks the deadline against the owner record and reservation time.
-There is no periodic sweeper in the fixture. The test covers deterministic
-second boundaries, not elapsed wall-clock scheduling, login renewal, Python
-process death or 30-day history retention. The ABI 1.6 credential differences
+The separate periodic test above covers unattended expiry and 30-day history.
+Python process death remains outside qualification. The ABI 1.6 credential differences
 documented below remain unchanged.
 
 ## PlaybackInfo recovery after SIGKILL (`471f624d8`)
@@ -765,7 +813,7 @@ own file. The native preparation route retains its two-hour and grant-end
 caps. Compatibility preparation now uses four hours from reservation and
 checks the grant independently. Only the fixed 240p single-segment profile,
 default audio and empty device fields are qualified. General negotiation,
-wall-clock scheduling and automatic client retries remain unverified. The SIGKILL test
+production scheduling and automatic client retries remain unverified. The SIGKILL test
 above covers the separate commits in the signed fixtures. The ABI 1.6 duplicate
 query and header-only credential differences below still apply. No policy or
 ABI change is part of this test.

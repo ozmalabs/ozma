@@ -257,8 +257,10 @@ flowchart LR
    replacement or explicit preparation reclaims the expired slot without private
    client lookups. Independent four-hour package and ticket lifetimes and the
    12-hour idle boundary match Python under a controlled clock. The worker
-   detaches the expired binding that Python retains. Periodic expiry, 30-day
-   history retention and per-block image revocation remain unverified.
+   detaches the expired binding that Python retains. A real timer reclaims
+   expired playback without requests and prunes stopped history in bounded
+   batches after 30 days. Python prunes history on session creation or listing.
+   Production scheduling and per-block image revocation remain unverified.
 
 ## Wave 3 — release rehearsal and decision
 

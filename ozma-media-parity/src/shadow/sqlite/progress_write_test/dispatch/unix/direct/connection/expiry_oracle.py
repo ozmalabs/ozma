@@ -39,8 +39,11 @@ def exercise(private, client, index, ref, runtime, db, item, alice, native, targ
     (private / 'library-ids.json').write_text(json.dumps({SCOPE: {'items': {'fx-zero': item}}}))
     # Keep login auth independent of the 12-hour idle boundary.
     with target:
-        target.execute(f'''CREATE TRIGGER fixture_login AFTER INSERT ON compat_tokens BEGIN
-            UPDATE compat_tokens SET expires_at={BASE + 86400} WHERE token_hash=NEW.token_hash; END''')
+        target.execute('CREATE TABLE fixture_login_clock(at INTEGER NOT NULL)')
+        target.execute('INSERT INTO fixture_login_clock VALUES(?)', (BASE,))
+        target.execute('''CREATE TRIGGER fixture_login AFTER INSERT ON compat_tokens BEGIN
+            UPDATE compat_tokens SET expires_at=(SELECT at+86400 FROM fixture_login_clock)
+            WHERE token_hash=NEW.token_hash; END''')
     runtime.token_ttl_seconds = 86400
     body = dict(UserId=alice, MediaSourceId=item, EnableDirectPlay=False, EnableTranscoding=True,
                 DeviceProfile={'TranscodingProfiles': [dict(Type='Video', Protocol='hls', VideoCodec='h264', AudioCodec='aac')]})
@@ -112,4 +115,14 @@ def exercise(private, client, index, ref, runtime, db, item, alice, native, targ
             states.append([len(r.json()), *[row[0] for row in db.execute('SELECT state FROM compat_sessions ORDER BY started_at')]])
         assert states == [[1,'playing','created','stopped'], [1,'playing','stopped','stopped'],
                           [1,'playing','stopped','stopped'], [0,'stopped','stopped','stopped']]
-    return [dict(path=path, data=body, statuses=statuses, states=states)]
+        # Python runs the history sweep lazily, scoped to this viewer. A new
+        # login sees the same retention cutoff even after the old login expires.
+        retention = []
+        offset = 28807 + 30 * 86400 - 1
+        token = client.post('/Users/AuthenticateByName', json={'Username': 'one', 'Pw': 'synthetic-one'}).json()['AccessToken']
+        for offset in [offset, offset + 1, offset + 2]:
+            assert db.execute('SELECT count(*) FROM compat_sessions').fetchone()[0] == 3
+            assert client.get('/Sessions', headers={'X-Emby-Token': token}).status_code == 200
+            retention.append(db.execute('SELECT count(*) FROM compat_sessions').fetchone()[0])
+        assert retention == [3, 3, 2]
+    return [dict(path=path, data=body, statuses=statuses, states=states, retention=retention)]

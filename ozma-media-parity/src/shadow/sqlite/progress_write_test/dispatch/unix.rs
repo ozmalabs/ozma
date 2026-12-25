@@ -243,6 +243,7 @@ impl Capability for Writer {
             self.direct.set(stream).map_err(|_| denied())?;
             schedule::start(self, cx).await?;
             provider_sync::start(self, cx).await?;
+            hls::prepare::transcode::start(self, cx).await?;
         }
         Ok(None)
     }

@@ -3,7 +3,9 @@ use super::*;
 use crate::jellyfin::mutations::{FixtureWriter, NewSession};
 use direct::mutations::error as reject;
 use jellyfin::USER;
+mod periodic;
 pub(super) mod recovery;
+pub(in super::super::super) use periodic::start;
 mod tests;
 
 const ORIGIN: &str = "private/connection/origin";
@@ -18,7 +20,7 @@ pub(in super::super::super) fn clock(root: &Path) -> rusqlite::Result<Option<Dat
         Ok(s) => s
             .parse::<i64>()
             .ok()
-            .filter(|n| (2_051_222_400..=2_051_395_200).contains(n))
+            .filter(|n| (2_051_222_400..=2_051_222_400 + 32 * 86400).contains(n))
             .and_then(|n| DateTime::from_timestamp(n, 0))
             .map(Some)
             .ok_or(rusqlite::Error::InvalidQuery),

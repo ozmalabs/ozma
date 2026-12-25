@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
+mod timer;
 use tokio::net::UnixListener;
 const BASE: i64 = 2_051_222_400;
 fn advance(root: &Path, offset: i64) {
-    fs::write(
-        root.join("private/connection/clock"),
-        (BASE + offset).to_string(),
-    )
-    .unwrap();
+    let path = root.join("private/connection/clock");
+    let tmp = path.with_extension("next");
+    fs::write(&tmp, (BASE + offset).to_string()).unwrap();
+    fs::rename(tmp, path).unwrap();
 }
 fn refresh(db: &Connection, offset: i64) {
     let stamp = DateTime::from_timestamp(BASE + offset, 0)

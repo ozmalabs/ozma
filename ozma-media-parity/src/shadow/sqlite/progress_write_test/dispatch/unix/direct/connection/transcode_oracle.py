@@ -43,6 +43,8 @@ def capture(root, private, accounts, open_client, db, expiry=False):
     with sqlite3.connect(root / 'compat/compat.sqlite') as target:
         db.backup(target)
         target.executescript('''
+            CREATE INDEX fixture_history ON compat_sessions(user_id,state,stopped_at);
+            CREATE INDEX fixture_ticket_expiry ON compat_stream_tickets(user_id,expires_at);
             CREATE TABLE fixture_transcode_link(
                 slot INTEGER PRIMARY KEY CHECK(slot=1), hls TEXT UNIQUE NOT NULL,
                 viewer TEXT NOT NULL, item TEXT NOT NULL, offer TEXT NOT NULL, grant_id TEXT NOT NULL,
@@ -58,6 +60,8 @@ def capture(root, private, accounts, open_client, db, expiry=False):
                     WHERE ticket=NEW.ticket_hash AND issued_at IS NOT NULL);
             END;
             CREATE TRIGGER fixture_play AFTER INSERT ON compat_sessions BEGIN
+                DELETE FROM compat_sessions WHERE user_id=NEW.user_id AND state='stopped' AND stopped_at<
+                    (SELECT issued_at-2592000 FROM fixture_transcode_link WHERE phase='pending');
                 UPDATE compat_sessions SET state='stopped',updated_at=(SELECT issued_at FROM fixture_transcode_link),
                     stopped_at=(SELECT issued_at FROM fixture_transcode_link) WHERE user_id=NEW.user_id
                     AND state!='stopped' AND session_id!=NEW.session_id AND updated_at<

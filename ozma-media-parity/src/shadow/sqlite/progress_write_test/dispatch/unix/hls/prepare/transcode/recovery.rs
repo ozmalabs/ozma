@@ -10,6 +10,7 @@ pub(in super::super) fn recover(worker: &Writer, cx: &Cx) -> Result<(), u16> {
     fence(worker, cx)?;
     let db = database(&worker.root)?;
     let mut compat = storage(compat(&worker.root))?;
+    storage(compat.busy_timeout(Duration::from_millis(50)))?;
     let tx = storage(compat.transaction_with_behavior(TransactionBehavior::Immediate))?;
     let owner = storage(
         db.query_row(
