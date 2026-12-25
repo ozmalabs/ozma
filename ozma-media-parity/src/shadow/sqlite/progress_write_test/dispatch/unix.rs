@@ -150,7 +150,7 @@ fn capability(root: &Path) -> &'static str {
 fn evidence(root: &Path) -> StorageEvidence {
     let policy = root.to_owned();
     StorageEvidence::new(
-        root.join("private"),
+        ownership::control(root),
         capability(root).into(),
         Arc::new(move |_, lease| {
             assert!(STORES.iter().any(|s| s.0 == lease.id && s.1 == lease.name));
@@ -223,6 +223,7 @@ impl Capability for Writer {
             self.verified(cx)?;
         }
         if matches!(phase, Phase::Serve) {
+            ownership::confined::verify(&self.root);
             let index = crate::shadow::sqlite::SyntheticIndex::worker_progress()
                 .map_err(|_| FaultError::new(Fault::Conflict, "progress index unavailable"))?;
             self.progress
@@ -395,13 +396,22 @@ impl Capability for Writer {
     }
 }
 
-#[tokio::test]
+#[test]
 #[ignore = "started by Unix handoff tests"]
-async fn worker() {
+fn worker() {
     let Ok(generation) = env::var("PROGRESS_GENERATION") else {
         return;
     };
     let generation = generation.parse().unwrap();
+    ownership::confined::audit();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(serve(generation));
+}
+
+async fn serve(generation: u64) {
     let root = env::current_dir().unwrap();
     let _owner = ownership::acquire(&root);
     let manifest = Arc::new(signed_as(true, capability(&root)).0.manifest);
@@ -635,7 +645,8 @@ impl Generation {
         let ticket = host.admit(&doc).unwrap();
         assert_eq!(ticket.generation, generation);
         // Keep the parent and worker on the same binary across concurrent rebuilds.
-        let mut child = Command::new("/proc/self/exe")
+        let mut launch = Command::new("/proc/self/exe");
+        launch
             .args([
                 "--ignored",
                 "--exact",
@@ -647,9 +658,11 @@ impl Generation {
             .env_clear()
             .envs(host.launch_environment(&ticket))
             .env("PROGRESS_GENERATION", generation.to_string())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
+            .kill_on_drop(true);
+        if ownership::confined::enabled(root) {
+            ownership::confined::configure(&mut launch, root, true);
+        }
+        let mut child = launch.spawn().unwrap();
         if host.activate(&ticket).await.is_err() {
             assert_eq!(host.active_generation(name), None);
             assert!(timeout(LIMIT, child.wait())

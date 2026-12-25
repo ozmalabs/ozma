@@ -81,9 +81,9 @@ one attempt in each case. Neither the Host nor the client retries the write.
 
 **Boundaries.** The directory lock is advisory and fixture-specific. Python
 does not participate in Host lease epochs. The contenders exercise the startup
-lock; there is no second live Host, hostile writer exclusion, Landlock policy,
-inherited descriptor audit or isolation of keys from the worker. The confined
-helper in `cross-owner.md` has a different write policy. The registry uses a
+lock; there is no second live Host or hostile writer exclusion. The regular
+test requires no Landlock support and omits the descriptor audit and key
+isolation described below. The registry uses a
 fixed same-boot clock within its TTL. Progress references the HLS session;
 playback commands independently check the owner lease. There is no atomic
 transaction across stores. Rust mutates the registry and index; compatibility
@@ -91,6 +91,70 @@ and HLS coverage here is continuity of reads. Python uses separate native and
 compatibility test apps, synthetic accounts and a private signing key. This
 does not exercise packaged service deployment, listener transfer, browser
 cookie continuity, reboot, power loss, supervisor restart or live cutover.
+
+### Opt-in Landlock handoff (`ea28a782c`, DAG W)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib confined_signed_cross_owner_handoff -- --ignored
+```
+
+**CI requirements.** Run this separately on a Linux runner with Landlock
+enabled and reporting ABI 3 or newer (upstream Linux 6.2+), procfs including
+`/proc/self/{exe,fd}` and the boot ID, and the standard system library paths
+under `/lib`, `/lib64`, `/usr/lib` or `/usr/lib64`. The runner must permit
+`close_range(CLOSE_RANGE_CLOEXEC)`, `PR_SET_NO_NEW_PRIVS`, all three Landlock
+syscalls, self-exec, Unix sockets, loopback TCP and SIGKILL of child processes.
+Check the container seccomp profile as well as the host kernel. Use a local
+filesystem supporting directory locks, SQLite WAL and shared memory. The
+usual offline Cargo cache, controller Python dependencies, FFmpeg and FFprobe
+are required. Expect **one passed test** covering both crash points. A missing
+ABI, blocked syscall or missing denial fails the opt-in run. The default run
+ignores this test. No CI job or deployment configuration is changed here.
+
+The Host launches the same signed `probe` worker. In the fork child, before
+exec and before any worker threads start, the launcher marks descriptors 3
+and above close-on-exec, checks the deliberately inheritable foreign database
+descriptor, sets `no_new_privs` and applies Landlock. This preserves the exec
+error pipe until exec. The worker checks `/proc/self/fd` before constructing
+Tokio or opening stores: only three `/dev/null` streams and the transient
+directory descriptor are accepted. A separate negative launch omits the
+sweep and must exit 76 on the extra writable descriptor. Landlock alone
+cannot revoke a handle already open at the time of restriction.
+
+The policy handles all filesystem rights through ABI 3. After the first
+Python process exits, the trusted driver prepares persistent WAL and SHM
+files and closes its SQLite connections. The worker can write and truncate
+only the existing index and registry databases and their WAL and SHM files.
+It can write the separate dispatch counter. It cannot create or remove files
+in any store. The Host keeps its snapshot in `private/evidence` so the worker
+can read newly published evidence without granting read access to the whole
+control tree. All four store trees are readable. Other read exceptions cover
+the executable, system libraries and loader cache, boot ID, synthetic viewer
+records, clocks, crash selection and package digests.
+
+During Serve the worker requires `EACCES` for reading the controller JWT key
+and unrelated SQLite database, and for writable opens of both, the lease
+snapshot, all eight marker and epoch files, compatibility database and
+sidecars, HLS assets and selected fixture inputs. It checks denied creation
+in the root, key, foreign, evidence and four store directories, plus path
+truncation and unlink of the foreign database. The parent checks protected
+file identities, change times and digests across the worker turn and checks
+the live evidence again at the barrier before the Host retires it. The
+PID-checked socket must carry the worker's descriptor and denial acknowledgement
+before **each** SIGKILL. Both cases repeat the original credential, lease,
+stale-command, progress audit, no-replay and Python reopen checks above.
+
+**Limits.** The scope is this worker process and its descendants. Python and
+the Host remain trusted. The policy allows directory listing within the
+workspace and procfs, execution of the worker and system library paths, and
+access to all tables in each writable database. It does not mediate general
+metadata changes, networking, IPC or later descriptor transfers. The JWT key
+is a private file; the deterministic manifest test seed is compiled into the
+test binary. This fixture does not qualify production key management, the
+`media` signing worker, arbitrary SQLite sidecar recreation, writable HLS
+publication or a general sandbox for other workloads.
 
 ## Unix process handoff
 

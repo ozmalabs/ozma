@@ -3,6 +3,15 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, os::unix::process::ExitStatusExt, process::Stdio};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+pub(super) mod confined;
+
+pub(super) fn control(root: &Path) -> PathBuf {
+    if confined::enabled(root) {
+        root.join("private/evidence")
+    } else {
+        root.join("private")
+    }
+}
 
 pub(super) fn enabled(root: &Path) -> bool {
     root.join("private/owner").is_file()
@@ -29,6 +38,7 @@ pub(super) fn checkpoint(root: &Path, phase: &str) -> bool {
     let mut socket =
         std::os::unix::net::UnixStream::connect(root.join("private/kill.sock")).unwrap();
     socket.set_read_timeout(Some(LIMIT)).unwrap();
+    confined::acknowledge(&mut socket);
     socket.write_all(phase.as_bytes()).unwrap();
     let _ = socket.read(&mut [0]);
     false
@@ -125,7 +135,7 @@ async fn continuity(w: &Generation, state: &Value) {
     }
 }
 
-async fn run(fixture: &Fixture, phase: &str) {
+async fn run(fixture: &Fixture, phase: &str, sandbox: bool) {
     let (scratch, _trace) = workspace(fixture);
     let root = scratch.0.canonicalize().unwrap();
     let update = fixture
@@ -157,10 +167,16 @@ async fn run(fixture: &Fixture, phase: &str) {
         .await
         .unwrap();
     assert!(first.wait().await.unwrap().success());
+    let protected = if sandbox {
+        Some(confined::prepare(&root).await)
+    } else {
+        None
+    };
     let mut w = Generation::with_profile(&root, 1, ErrorProfile::A4)
         .await
         .unwrap();
     excluded(&root).await;
+    let evidence = protected.as_ref().map(|_| confined::evidence_files(&root));
     continuity(&w, &state).await;
     let listener = tokio::net::UnixListener::bind(root.join("private/kill.sock")).unwrap();
     let kill = async {
@@ -170,9 +186,17 @@ async fn run(fixture: &Fixture, phase: &str) {
             gate.peer_cred().unwrap().pid().unwrap() as u32,
             w.child.id().unwrap()
         );
+        if sandbox {
+            let mut receipt = [0; confined::RECEIPT.len()];
+            gate.read_exact(&mut receipt).await.unwrap();
+            assert_eq!(receipt, confined::RECEIPT);
+        }
         let mut signal = vec![0; phase.len()];
         gate.read_exact(&mut signal).await.unwrap();
         assert_eq!(signal, phase.as_bytes());
+        if let Some(files) = &evidence {
+            files.check();
+        }
         excluded(&root).await;
         w.child.start_kill().unwrap();
         assert_eq!(w.child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
@@ -196,6 +220,9 @@ async fn run(fixture: &Fixture, phase: &str) {
     reject_stale(&root, &w.manifest);
     w.listener.abort();
     drop(w);
+    if let Some(files) = protected {
+        files.check();
+    }
     state["committed"] = json!(phase == "after");
     state["expected"] = if phase == "after" {
         update.body["progress"].clone()
@@ -224,7 +251,18 @@ async fn run(fixture: &Fixture, phase: &str) {
 async fn signed_cross_owner_handoff() {
     let fixture = capture_fixture();
     for phase in ["before", "after"] {
-        timeout(Duration::from_secs(90), run(&fixture, phase))
+        timeout(Duration::from_secs(90), run(&fixture, phase, false))
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires Linux Landlock ABI 3+, procfs and close_range"]
+async fn confined_signed_cross_owner_handoff() {
+    let fixture = capture_fixture();
+    for phase in ["before", "after"] {
+        timeout(Duration::from_secs(90), run(&fixture, phase, true))
             .await
             .unwrap();
     }

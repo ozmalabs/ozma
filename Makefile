@@ -122,6 +122,9 @@ media-cross-owner-test:
 media-confined-owner-test: media-storage-isolation-test
 	$(CARGO) build --locked --manifest-path ozma-media-parity/Cargo.toml --bin cross_owner_fixture
 	$(PYTHON) scripts/qualify_media_cross_owner.py --confined --helper "$${CARGO_TARGET_DIR:-ozma-media-parity/target}/debug/cross_owner_fixture"
+	@set -eu; log=$$(mktemp); trap 'rm -f "$$log"' EXIT; \
+	$(CARGO) test --locked --manifest-path ozma-media-parity/Cargo.toml --lib confined_signed_cross_owner_handoff -- --ignored > "$$log" || { cat "$$log"; exit 1; }; \
+	cat "$$log"; grep -q 'test result: ok. 1 passed; 0 failed;' "$$log"
 
 media-client: ui
 	$(CARGO) build --locked --release --manifest-path ozma-media-native/Cargo.toml

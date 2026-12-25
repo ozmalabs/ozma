@@ -279,7 +279,10 @@ flowchart LR
   Python recovered 899 ms before commit or a watched 1,000 ms after commit,
   with zero or one audit row respectively. The original lease, login and HLS
   ticket survived. The test uses advisory exclusion and separate Python test
-  applications. Add filesystem confinement to this worker. Drain encoders,
+  applications. The confined variant applies Landlock before worker startup,
+  rejects an inherited writable descriptor and checks denied access to keys
+  and foreign databases. It allows SQLite writes to the prepared index and
+  registry files only. The Host and Python remain trusted. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.
