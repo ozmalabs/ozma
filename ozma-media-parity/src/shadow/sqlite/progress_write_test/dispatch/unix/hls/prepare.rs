@@ -275,6 +275,9 @@ fn reply(
 }
 
 fn inspect(dir: &Path) -> Option<(u64, Value)> {
+    inspect_profile(dir, false)
+}
+fn inspect_profile(dir: &Path, compatibility: bool) -> Option<(u64, Value)> {
     let mut total = 0;
     let mut pins = json!({});
     if !dir.symlink_metadata().ok()?.is_dir() {
@@ -284,6 +287,14 @@ fn inspect(dir: &Path) -> Option<(u64, Value)> {
         Ok(m) if m.is_dir() => true,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         _ => return None,
+    };
+    if compatibility && dual {
+        return None;
+    }
+    let master = if compatibility {
+        transcode::MASTER
+    } else {
+        ladder::master(dual)
     };
     for name in dirs(dual) {
         let path = if name.is_empty() {
@@ -323,7 +334,7 @@ fn inspect(dir: &Path) -> Option<(u64, Value)> {
             return None;
         }
         match asset {
-            "master.m3u8" if bytes != ladder::master(dual).as_bytes() => return None,
+            "master.m3u8" if bytes != master.as_bytes() => return None,
             "240p/index.m3u8" | "360p/index.m3u8" if bytes != ladder::playlist(dual).as_bytes() => {
                 return None
             }
@@ -472,7 +483,10 @@ async fn prepare(
     let dest = root.join("hls").join(&id);
     let variant = stage.join("240p");
     let dual = original.dual;
-    let intent = publication::begin(worker, cx, &mut db, &id, &stage, dual)?;
+    if compatibility && (dual || selection != Selection::default()) {
+        return Err(503);
+    }
+    let intent = publication::begin(worker, cx, &mut db, &id, &stage, dual, compatibility)?;
     let encode = async {
         let mut files = publication::initial::create(
             worker,
@@ -510,6 +524,8 @@ async fn prepare(
             ]);
         if dual {
             ladder::outputs(&mut command, selection);
+        } else if compatibility {
+            transcode::output(&mut command);
         } else {
             command.args([
                 "-t",
@@ -615,6 +631,9 @@ async fn prepare(
             if bytes.len() + upper.len() > MAX {
                 return Err(503);
             }
+            if compatibility {
+                transcode::validate_segment(&bytes).await.ok_or(503u16)?;
+            }
             let low = if dual {
                 ladder::split(&bytes, 1)?
             } else {
@@ -658,7 +677,7 @@ async fn prepare(
             let _ = child.wait().await;
             return Err(503);
         }
-        let (total, pins) = inspect(&stage).ok_or(503u16)?;
+        let (total, pins) = inspect_profile(&stage, compatibility).ok_or(503u16)?;
         fence(worker, cx)?;
         publication::reserve(worker, cx, &mut db, &id, &stage, &pins)?;
         Ok((total, pins))

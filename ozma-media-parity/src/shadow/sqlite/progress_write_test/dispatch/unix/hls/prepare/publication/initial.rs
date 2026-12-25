@@ -88,12 +88,17 @@ pub(in super::super) fn create(
     }
     let mut files = std::collections::BTreeMap::new();
     let playlist = ladder::playlist(dual);
+    let master = if record["compatibility"] == true {
+        transcode::MASTER
+    } else {
+        ladder::master(dual)
+    };
     for (name, bytes) in assets(dual)
         .map(|name| {
             (
                 name,
                 match name {
-                    "master.m3u8" => ladder::master(dual).as_bytes(),
+                    "master.m3u8" => master.as_bytes(),
                     _ if name.ends_with(".ts") => &[][..],
                     _ => playlist.as_bytes(),
                 },

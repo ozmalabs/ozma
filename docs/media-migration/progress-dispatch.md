@@ -762,6 +762,49 @@ external database writers or Python controller crashes. A committed binding
 whose reply was lost remains durable; recovery cannot return the lost secret
 to the client. The test uses private state to identify it for explicit stop.
 
+## Jellyfin PlaybackInfo CPU master (`fa89956ee`)
+
+Run `cargo test --locked --offline --lib hls::prepare::transcode::tests`
+from `ozma-media-parity` with the controller Python environment on `PATH`.
+For both signed workers, the compatibility master now matches the Python
+CPU package, including the final blank line:
+
+```m3u8
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-STREAM-INF:BANDWIDTH=510400,RESOLUTION=320x240,CODECS="avc1.64000d,mp4a.40.2"
+240p/index.m3u8
+
+```
+
+The advertised bandwidth is FFmpeg's 110% of the combined 400,000 bit/s
+video and 64,000 bit/s audio targets. It is independent of the measured size
+of the synthetic black video. The worker uses libx264 `veryfast`, YUV 4:2:0,
+a 432,000 bit/s video cap, an 800,000 bit buffer, four-second forced keyframes
+and stereo 48 kHz AAC-LC. Before publication a bounded FFprobe subprocess
+checks the actual MPEG-TS dimensions, High profile, level 1.3, all three AVC
+sequence parameter set bytes (including compatibility flags) and AAC profile
+and format. A mismatch rejects preparation. The master is fixed for this
+profile and is written into the private staged package before encoding.
+
+Python independently packages the source via authenticated PlaybackInfo and
+probes its own segment. The test checks both controller responses against
+the Python files, then compares the worker master and variant byte for byte
+with those files after restoring only the verified scoped URL to its relative
+child name. The client follows the exact variant and segment links, validates
+the delivered streams and decodes both tracks before and after replacement
+on the root and `/emby` aliases. Recovery refuses a changed bitrate, AVC tag,
+resolution or variant path. The SIGKILL test also checks the recovered bound
+package against the Python playlists and probes its segment. Existing digest
+pins, 1 MiB package limit, one-block playlists and one-slot segment delivery
+remain in force.
+
+This covers the two-second 320×240 source, one 240p rendition, default English
+audio, no subtitle burn-in and a single TS segment. It does not generalize to
+other dimensions, encoder versions producing different headers, NVENC,
+multi-rendition compatibility playback or byte-identical encodes. Native
+single-rendition and switching tests retain their own master expectations.
+
 ## Jellyfin PlaybackInfo to FFmpeg and HLS (`312759121`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
@@ -806,10 +849,9 @@ source independently using a local path adapter and a separate private index.
 The Python copy omits the unrelated worker health-check session to make its
 one viewer slot available. The test compares response fields after checking
 generated IDs and URLs separately, mismatched user/source errors, incompatible
-profiles, variant text with links normalized, grant denial and stop cleanup.
-Both outputs decode. The worker master advertises 464000 bits/s; Python's
-FFmpeg master also supplies version, resolution and codec tags and advertises
-510400 bits/s in this environment. Encoded bytes are compared to each runtime's
+profiles, both playlists with links normalized, grant denial and stop cleanup.
+Both outputs decode. The CPU master comparison above covers the advertised
+bitrate and codec tags. Encoded bytes are compared to each runtime's
 own file. The native preparation route retains its two-hour and grant-end
 caps. Compatibility preparation now uses four hours from reservation and
 checks the grant independently. Only the fixed 240p single-segment profile,

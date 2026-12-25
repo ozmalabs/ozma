@@ -251,7 +251,9 @@ flowchart LR
    last, and login-only requests return different 401 details. PlaybackInfo
    now creates a 240p package from a synthetic MP4. Both aliases deliver
    decodable audio and video, and stop cleans up after replacement. Master
-   metadata and advertised bitrate differ from Python. Across 22 SIGKILL
+   and variant playlists match Python after scoped links are normalized for
+   the single-segment 320×240 CPU profile. The worker checks H.264 and AAC
+   properties before advertising 510,400 bit/s. Across 22 SIGKILL
    interruptions, recovery removes incomplete issuance, preserves committed
    bindings and finishes interrupted stops before serving. After a lost reply,
    replacement or explicit preparation reclaims the expired slot without private

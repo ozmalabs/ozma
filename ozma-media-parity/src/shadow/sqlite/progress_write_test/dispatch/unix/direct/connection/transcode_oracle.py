@@ -1,10 +1,31 @@
 """Python PlaybackInfo, actual local HLS packaging, delivery and stop."""
 import json
 import os
+import re
 import sqlite3
 import subprocess
 from controller.media_index import MediaIndex
 from shadow_controller_capture import SCOPE
+
+
+def check_master(master, segment):
+    """Read the actual SPS and audio profile independently of the worker."""
+    probe = subprocess.check_output([
+        'ffprobe', '-v', 'error', '-protocol_whitelist', 'pipe', '-f', 'mpegts',
+        '-show_data', '-show_entries',
+        'stream=codec_name,profile,level,width,height,extradata,pix_fmt,channels,sample_rate',
+        '-of', 'json', 'pipe:0'], input=segment, timeout=10)
+    video, audio = json.loads(probe)['streams']
+    assert (video['codec_name'], video['profile'], video['level'], video['pix_fmt']) == ('h264', 'High', 13, 'yuv420p')
+    assert (video['width'], video['height']) == (320, 240)
+    assert (audio['codec_name'], audio['profile'], audio['channels'], audio['sample_rate']) == ('aac', 'LC', 2, '48000')
+    extra = bytes.fromhex(''.join(line[10:49] for line in video['extradata'].splitlines() if line))
+    sps = re.search(rb'\x00\x00\x01\x67(.{3})', extra, re.DOTALL)
+    assert sps and sps[1].hex() == '64000d'
+    bandwidth = (400000 + 64000) * 110 // 100
+    assert master == ('#EXTM3U\n#EXT-X-VERSION:6\n'
+                      f'#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={video["width"]}x{video["height"]},'
+                      f'CODECS="avc1.{sps[1].hex()},mp4a.40.2"\n240p/index.m3u8\n\n')
 
 
 def capture(root, private, accounts, open_client, db, expiry=False):
@@ -115,15 +136,19 @@ def capture(root, private, accounts, open_client, db, expiry=False):
             assert index.get_hls_session(hls, SCOPE).package_root == packages / hls
             target = master
             playlists = []
-            for name in ['240p/index.m3u8', '240p/segment_00000.ts']:
+            for parent, name in [('master.m3u8', '240p/index.m3u8'), ('240p/index.m3u8', '240p/segment_00000.ts')]:
                 r = client.get(prefix+target)
                 assert r.status_code == 200 and r.headers['cache-control'] == 'private, no-store'
                 target, = [line for line in r.text.splitlines() if line and not line.startswith('#')]
                 assert target == f'/Videos/{item}/hls/{play}/{hls}/{name}?api_key={ticket}&PlaySessionId={play}'
-                playlists.append(r.text.replace(target, name))
+                raw = (packages / hls / parent).read_bytes()
+                child = name.removeprefix('240p/') if parent.startswith('240p/') else name
+                assert raw.count(child.encode()) == 1 and r.content == raw.replace(child.encode(), target.encode())
+                playlists.append(raw.decode('ascii'))
             case['playlists'] = playlists
             r = client.get(prefix+target)
             assert r.status_code == 200 and r.content == (packages / hls / '240p/segment_00000.ts').read_bytes()
+            check_master(playlists[0], r.content)
             subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-protocol_whitelist', 'pipe', '-f', 'mpegts',
                             '-i', 'pipe:0', '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-'],
                            input=r.content, timeout=15, check=True)

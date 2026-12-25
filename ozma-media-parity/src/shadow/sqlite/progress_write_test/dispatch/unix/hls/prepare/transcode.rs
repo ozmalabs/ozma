@@ -11,6 +11,72 @@ mod tests;
 const ORIGIN: &str = "private/connection/origin";
 const FAILED: &str = "HLS transcoding could not be prepared";
 
+// The master is staged before FFmpeg runs. Publish only when the encoded
+// streams actually support this single, fixed CPU rendition.
+pub(super) const MASTER: &str = concat!(
+    "#EXTM3U\n#EXT-X-VERSION:6\n",
+    "#EXT-X-STREAM-INF:BANDWIDTH=510400,RESOLUTION=320x240,CODECS=\"avc1.64000d,mp4a.40.2\"\n",
+    "240p/index.m3u8\n\n"
+);
+
+fn inspect(dir: &Path) -> Option<(u64, Value)> {
+    inspect_profile(dir, true)
+}
+
+pub(super) fn output(command: &mut Command) {
+    let (height, video, audio) = ladder::LOW;
+    command
+        .args(["-t", "2", "-map", "0:v:0", "-map", "0:1", "-vf"])
+        .arg(format!(
+            "scale=-2:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
+        ));
+    ladder::cpu(command, video, audio);
+    command.args(["-f", "mpegts", "-flush_packets", "1", "pipe:1"]);
+}
+
+pub(super) async fn validate_segment(bytes: &[u8]) -> Option<()> {
+    if bytes.is_empty() || bytes.len() > MAX {
+        return None;
+    }
+    let doc=discovery::probe_format(bytes,"mpegts","stream=codec_type,codec_name,profile,level,width,height,pix_fmt,extradata,channels,sample_rate").await?;
+    validate_profile(&doc)
+}
+
+fn validate_profile(doc: &Value) -> Option<()> {
+    let [video, audio] = doc["streams"].as_array()?.as_slice() else {
+        return None;
+    };
+    // RFC 6381 uses all three SPS bytes, including compatibility flags which
+    // are absent from FFprobe's human-readable profile and level fields.
+    let line = video["extradata"]
+        .as_str()?
+        .lines()
+        .find_map(|line| line.strip_prefix("00000000: "))?;
+    let hex = line.split_once("  ")?.0.replace(' ', "");
+    let sps = hex
+        .strip_prefix("00000167")
+        .or_else(|| hex.strip_prefix("0000000167"))?;
+    let codec = sps.get(..6)?;
+    let (_, video_rate, audio_rate) = ladder::LOW;
+    let bandwidth = (video_rate + audio_rate) * 110 / 100;
+    let dimensions = format!("{}x{}", video["width"].as_u64()?, video["height"].as_u64()?);
+    let tag=format!("#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={dimensions},CODECS=\"avc1.{codec},mp4a.40.2\"");
+    (MASTER.lines().nth(2) == Some(tag.as_str())
+        && video["codec_type"] == "video"
+        && video["codec_name"] == "h264"
+        && video["profile"] == "High"
+        && video["level"] == 13
+        && video["width"] == 320
+        && video["height"] == 240
+        && video["pix_fmt"] == "yuv420p"
+        && audio["codec_type"] == "audio"
+        && audio["codec_name"] == "aac"
+        && audio["profile"] == "LC"
+        && audio["channels"] == 2
+        && audio["sample_rate"] == "48000")
+        .then_some(())
+}
+
 // No request field controls time. Only the disposable expiry workspace has
 // this file; malformed clock data must never authorize a destructive sweep.
 pub(in super::super::super) fn clock(root: &Path) -> rusqlite::Result<Option<DateTime<Utc>>> {

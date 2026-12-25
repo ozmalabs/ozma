@@ -113,8 +113,9 @@ pub(super) fn begin(
     id: &str,
     stage: &Path,
     dual: bool,
+    compatibility: bool,
 ) -> Result<Value, u16> {
-    let mut record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"initializing":true,"outputs":{},"dual":dual});
+    let mut record = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation,"initializing":true,"outputs":{},"dual":dual,"compatibility":compatibility});
     for name in assets(dual).filter(|a| a.ends_with(".ts")) {
         record["outputs"][name] = json!("");
     }
@@ -284,7 +285,7 @@ pub(super) fn close_owned(
     let Some((raw, total)) = row else {
         return if expected.is_some() { Err(503) } else { Ok(()) };
     };
-    let (size, pins) = inspect(&dir).ok_or(503u16)?;
+    let (size, pins) = inspect_profile(&dir, expected.is_some()).ok_or(503u16)?;
     if size != total || pins != serde_json::from_str::<Value>(&raw).map_err(|_| 503u16)? {
         return Err(503);
     }

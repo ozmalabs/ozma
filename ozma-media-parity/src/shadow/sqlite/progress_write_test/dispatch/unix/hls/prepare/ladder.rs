@@ -103,10 +103,11 @@ fn rejects_inconsistent_hls_ranges() {
     }
 }
 
+pub(super) const LOW: (u32, u32, u32) = (240, 400000, 64000);
 pub(super) fn profiles(dual: bool) -> impl Iterator<Item = (u32, u32, u32)> {
     dual.then_some((360, 800000, 96000))
         .into_iter()
-        .chain([(240, 400000, 64000)])
+        .chain([LOW])
 }
 pub(super) fn master(dual: bool) -> &'static str {
     if !dual {
@@ -132,47 +133,47 @@ pub(super) fn outputs(command: &mut Command, selection: Selection) {
             .arg("-map")
             .arg(format!("[v{height}]"))
             .arg("-map")
-            .arg(format!("0:{}", selection.audio()))
-            .args([
-                "-threads",
-                "1",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-sc_threshold",
-                "0",
-                "-pix_fmt",
-                "yuv420p",
-                "-force_key_frames",
-                "expr:gte(t,n_forced*4)",
-            ])
-            .arg("-b:v")
-            .arg(video.to_string())
-            .arg("-maxrate:v")
-            .arg((video * 108 / 100).to_string())
-            .arg("-bufsize:v")
-            .arg((video * 2).to_string())
-            .arg("-b:a")
-            .arg(audio.to_string())
-            .args([
-                "-c:a",
-                "aac",
-                "-ar",
-                "48000",
-                "-ac",
-                "2",
-                "-f",
-                "hls",
-                "-hls_time",
-                "4",
-                "-hls_playlist_type",
-                "vod",
-                "-hls_flags",
-                "independent_segments+single_file",
-                "-hls_segment_filename",
-                if height == 360 { "pipe:2" } else { "pipe:1" },
-                if height == 360 { "pipe:2" } else { "pipe:1" },
-            ]);
+            .arg(format!("0:{}", selection.audio()));
+        cpu(command, video, audio);
+        command.args([
+            "-f",
+            "hls",
+            "-hls_time",
+            "4",
+            "-hls_playlist_type",
+            "vod",
+            "-hls_flags",
+            "independent_segments+single_file",
+            "-hls_segment_filename",
+            if height == 360 { "pipe:2" } else { "pipe:1" },
+            if height == 360 { "pipe:2" } else { "pipe:1" },
+        ]);
     }
+}
+
+pub(super) fn cpu(command: &mut Command, video: u32, audio: u32) {
+    command
+        .args([
+            "-threads",
+            "1",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-sc_threshold",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+            "-force_key_frames",
+            "expr:gte(t,n_forced*4)",
+        ])
+        .arg("-b:v")
+        .arg(video.to_string())
+        .arg("-maxrate:v")
+        .arg((video * 108 / 100).to_string())
+        .arg("-bufsize:v")
+        .arg((video * 2).to_string())
+        .arg("-b:a")
+        .arg(audio.to_string())
+        .args(["-c:a", "aac", "-ar", "48000", "-ac", "2"]);
 }

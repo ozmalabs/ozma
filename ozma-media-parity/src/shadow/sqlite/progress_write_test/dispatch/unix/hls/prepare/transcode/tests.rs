@@ -5,6 +5,26 @@ mod expiry;
 use direct::connection::tests::{exchange, oracle};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+#[test]
+fn cpu_master_rejects_mismatched_streams() {
+    let reference = json!({"streams":[{"codec_type":"video","codec_name":"h264","width":320,"height":240,"pix_fmt":"yuv420p","profile":"High","level":13,"extradata":"\n00000000: 0000 0167 6400 0dac  ..."},
+        {"codec_type":"audio","codec_name":"aac","profile":"LC","channels":2,"sample_rate":"48000"}]});
+    assert!(validate_profile(&reference).is_some());
+    for (stream, field, value) in [
+        (0, "extradata", json!("00000000: 0000 0167 6401 0dac  ...")),
+        (0, "width", json!(426)),
+        (0, "height", json!(360)),
+        (0, "level", json!(21)),
+        (1, "profile", json!("HE-AAC")),
+        (1, "channels", json!(1)),
+        (1, "sample_rate", json!("44100")),
+    ] {
+        let mut bad = reference.clone();
+        bad["streams"][stream][field] = value;
+        assert!(validate_profile(&bad).is_none());
+    }
+}
+
 async fn start(root: &Path, generation: u64) -> Generation {
     let w = Generation::with_profile(root, generation, ErrorProfile::A4)
         .await
@@ -137,20 +157,26 @@ impl Package {
                         self.item, self.play, self.id, self.play
                     )
             );
-            let normalized = text.replace(&target, asset);
-            if i == 1 {
-                assert_eq!(normalized, case["playlists"][i]);
+            let child = if i == 0 {
+                *asset
             } else {
-                assert!(
-                    normalized.contains("#EXT-X-STREAM-INF:")
-                        && case["playlists"][i]
-                            .as_str()
-                            .unwrap()
-                            .contains("#EXT-X-STREAM-INF:")
-                );
+                asset.strip_prefix("240p/").unwrap()
+            };
+            let normalized = text.replace(&target, child);
+            let stored = fs::read(w.root.join("hls").join(&self.id).join(ASSETS[i])).unwrap();
+            assert!(stored == normalized.as_bytes());
+            assert!(
+                normalized == case["playlists"][i],
+                "playlist {i} differs from the Python response"
+            );
+            if i == 0 {
+                assert_eq!(normalized, MASTER);
             }
         }
         let segment = get(w, &format!("{prefix}{target}"), 200).await;
+        validate_segment(&segment)
+            .await
+            .expect("delivered CPU profile");
         assert!(segment == fs::read(w.root.join("hls").join(&self.id).join(ASSETS[2])).unwrap());
         Self::decode(&segment).await;
         target
@@ -314,6 +340,22 @@ async fn jellyfin_playback_info_transcodes_over_tcp() {
             assert_eq!(count("compat_stream_tickets"), issued);
             w.retire(false).await;
             generation += 1;
+            let master = root.join("hls").join(&pkg.id).join(ASSETS[0]);
+            for (old, new) in [
+                ("510400", "464000"),
+                ("64000d", "640015"),
+                ("320x240", "426x240"),
+                ("240p/", "360p/"),
+            ] {
+                fs::write(&master, MASTER.replace(old, new)).unwrap();
+                assert!(
+                    Generation::with_profile(&root, generation, ErrorProfile::A4)
+                        .await
+                        .is_none()
+                );
+                generation += 1;
+            }
+            fs::write(&master, MASTER).unwrap();
             w = start(&root, generation).await;
             timeout(
                 LIMIT,

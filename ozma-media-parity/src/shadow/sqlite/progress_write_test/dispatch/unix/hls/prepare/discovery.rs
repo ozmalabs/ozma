@@ -32,6 +32,10 @@ pub(super) async fn probe(bytes: &[u8]) -> Option<Value> {
         "width,height,color_transfer,color_primaries,color_space:stream_tags=language:",
         "stream_disposition=default,forced,hearing_impaired"
     );
+    probe_format(bytes, "mov", fields).await
+}
+
+pub(super) async fn probe_format(bytes: &[u8], format: &str, fields: &str) -> Option<Value> {
     let mut child = Command::new("/usr/bin/ffprobe")
         .env_clear()
         .kill_on_drop(true)
@@ -41,7 +45,8 @@ pub(super) async fn probe(bytes: &[u8]) -> Option<Value> {
             "-protocol_whitelist",
             "pipe",
             "-f",
-            "mov",
+            format,
+            "-show_data",
             "-show_entries",
             fields,
             "-of",

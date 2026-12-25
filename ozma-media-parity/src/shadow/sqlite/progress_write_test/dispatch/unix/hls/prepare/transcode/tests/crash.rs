@@ -265,6 +265,15 @@ async fn exercise(media: bool) {
         if bound == 1 {
             let pkg = Package::persisted(&root, login);
             assert_eq!(pkg.id, id);
+            for (i, name) in ASSETS[..2].iter().enumerate() {
+                assert_eq!(
+                    fs::read_to_string(dir.join(name)).unwrap(),
+                    case["playlists"][i]
+                );
+            }
+            validate_segment(&fs::read(dir.join(ASSETS[2])).unwrap())
+                .await
+                .expect("recovered CPU rendition");
             active = Some(pkg);
         } else {
             assert!(!dir.exists());
