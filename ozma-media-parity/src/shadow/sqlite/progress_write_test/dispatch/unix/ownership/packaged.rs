@@ -2,20 +2,28 @@
 //! Foreground packaged service owns the same directory lock as the Unix worker.
 use super::*;
 use std::net::{Ipv4Addr, SocketAddr};
+mod proxy;
 
 struct Session {
     addr: SocketAddr,
+    proxy: Option<proxy::Front>,
     child: tokio::process::Child,
     replies: BufReader<tokio::process::ChildStdout>,
 }
 
 impl Session {
-    async fn start(root: &Path) -> Self {
+    async fn start(root: &Path, persistent: bool) -> Self {
         let port: u16 = serde_json::from_value(client(root, "setup", &Value::Null).await).unwrap();
         assert_ne!(port, 0);
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let proxy = if persistent {
+            Some(proxy::Front::start(addr).await)
+        } else {
+            None
+        };
         let mut child = command(root, "scripts/packaged_owner_fixture.py")
             .arg("session")
+            .args(proxy.as_ref().map(|p| p.addr.port().to_string()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -23,6 +31,7 @@ impl Session {
         let replies = BufReader::new(child.stdout.take().unwrap());
         Self {
             addr,
+            proxy,
             child,
             replies,
         }
@@ -30,7 +39,7 @@ impl Session {
 
     async fn request(&mut self, message: Value) -> Value {
         assert_eq!(
-            tokio::net::TcpListener::bind(self.addr)
+            tokio::net::TcpListener::bind(self.proxy.as_ref().map_or(self.addr, |p| p.addr))
                 .await
                 .unwrap_err()
                 .kind(),
@@ -169,7 +178,13 @@ async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
     }
     assert!(child.try_wait().unwrap().is_none());
     locked(root).await;
+    session.admit().await;
     let mut result = session.request(json!({"turn":turn})).await;
+    if turn == "first" {
+        session.quiesce(&result).await;
+    } else if let Some(front) = &session.proxy {
+        front.drain_idle().await;
+    }
     if instrument {
         let timestamp = python_interrupt(root, &phase, &mut child, session).await;
         result["attempted_at"] = json!(timestamp);
@@ -220,7 +235,7 @@ async fn media(w: &Generation, state: &Value) {
 async fn packaged_python_signed_unix_handoff() {
     timeout(
         Duration::from_secs(100),
-        handoff(&capture_fixture(), "packaged"),
+        handoff(&capture_fixture(), "packaged", false),
     )
     .await
     .unwrap();
@@ -230,7 +245,7 @@ async fn packaged_python_signed_unix_handoff() {
 async fn packaged_python_signed_unix_interrupted() {
     let fixture = capture_fixture();
     for phase in ["before", "after"] {
-        timeout(Duration::from_secs(100), handoff(&fixture, phase))
+        timeout(Duration::from_secs(100), handoff(&fixture, phase, false))
             .await
             .unwrap();
     }
@@ -240,13 +255,13 @@ async fn packaged_python_signed_unix_interrupted() {
 async fn packaged_python_inflight_progress_recovery() {
     let fixture = capture_fixture();
     for phase in ["python-before", "python-after"] {
-        timeout(Duration::from_secs(100), handoff(&fixture, phase))
+        timeout(Duration::from_secs(100), handoff(&fixture, phase, false))
             .await
             .unwrap();
     }
 }
 
-async fn handoff(fixture: &Fixture, phase: &str) {
+async fn handoff(fixture: &Fixture, phase: &str, persistent: bool) {
     let update = fixture
         .cases
         .iter()
@@ -257,8 +272,9 @@ async fn handoff(fixture: &Fixture, phase: &str) {
     fs::write(root.join("private/owner"), phase).unwrap();
     fs::write(root.join("clock"), &update.now).unwrap();
     fs::write(root.join("dispatches"), []).unwrap();
-    let mut session = Session::start(root).await;
+    let mut session = Session::start(root, persistent).await;
     let state = serve(root, "first", &mut session).await;
+    session.gap().await;
     let python_crash = phase.starts_with("python-");
     let mut expected = state["seed"].clone();
     if phase == "python-after" {
@@ -274,18 +290,23 @@ async fn handoff(fixture: &Fixture, phase: &str) {
     assert_eq!(w.router.addr, session.addr);
     simultaneous::intact(root, 1, 1, false);
     locked(root).await;
+    session.admit().await;
     let jwt = state["jwt"].as_str();
-    let (status, _, body) = exchange(&w.router, progress::A, jwt, "").await;
-    assert_eq!(status, 200);
-    assert_eq!(
-        serde_json::from_slice::<Value>(&body).unwrap()["progress"],
-        expected
-    );
+    if !persistent {
+        let (status, _, body) = exchange(&w.router, progress::A, jwt, "").await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["progress"],
+            expected
+        );
+    }
     session
         .request(json!({"turn":"worker", "expected": expected}))
         .await;
-    playback_continuity(&w, &state).await;
-    media(&w, &state).await;
+    if !persistent {
+        playback_continuity(&w, &state).await;
+        media(&w, &state).await;
+    }
     session.request(json!({"turn":"paused"})).await;
     let post = json!({"turn":"progress", "raw":update.raw, "expected": update.body["progress"]});
     if python_crash {
@@ -295,6 +316,7 @@ async fn handoff(fixture: &Fixture, phase: &str) {
         let response = session.request(post).await;
         assert_eq!(response["status"], 200);
         assert_eq!(response["body"], update.body);
+        session.quiesce(&state).await;
         w.retire(false).await;
     } else {
         interrupt(&mut w, phase, Mode::Packaged, None, |_| async {
@@ -313,13 +335,17 @@ async fn handoff(fixture: &Fixture, phase: &str) {
     );
     session.closed().await;
     drop(w);
+    session.gap().await;
     if matches!(phase, "before" | "after") {
         serve(root, "recover", &mut session).await;
         simultaneous::intact(root, 1, 1, true);
         assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
     }
-    serve(root, "last", &mut session).await;
+    let summary = serve(root, "last", &mut session).await;
     assert!(session.child.wait().await.unwrap().success());
+    if let Some(front) = session.proxy.take() {
+        front.finish(summary).await;
+    }
     client(root, "audit", &state).await;
     if python_crash {
         assert!(fs::read(root.join("dispatches")).unwrap().is_empty());

@@ -23,7 +23,8 @@ os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from qualify_media_handoff import _free_loopback_port, read_private_env, run_service_command
 
-mode, = sys.argv[1:]
+mode, *options = sys.argv[1:]
+assert not options or (mode == 'session' and phase == 'packaged' and len(options) == 1)
 index = root / 'index/native.sqlite'
 registry = root / 'registry/native.sqlite'
 compat = root / 'compat/compat.sqlite'
@@ -144,6 +145,10 @@ def exercise(client, turn):
     elif turn == 'worker':
         assert observe() == state['observed']
     else:
+        if turn == 'paused' and options:
+            post(base + '/open', state['opening'], 409)
+            event(2, 'paused', 725)
+            event(2, 'closed', 900, 409)
         paused = dict(state['observed'], sequence=2, state='paused', position_ms=725)
         assert observe() == paused
         assert paused['active'] and not paused['expired']
@@ -175,10 +180,14 @@ def port():
 
 
 def session_client():
-    origin = f'http://127.0.0.1:{port()}'
+    origin = f'http://127.0.0.1:{int(options[0]) if options else port()}'
+    requests = 0
     posts = []
+    admitted = []
 
     def record(request):
+        nonlocal requests
+        requests += 1
         assert str(request.url).startswith(origin + '/')
         if request.method == 'POST':
             posts.append(request.url.path)
@@ -192,10 +201,23 @@ def session_client():
                  ['first', 'worker', 'paused', 'progress'])
         if phase in ('before', 'after'):
             turns.append('recover')
+        if options:
+            turns = ['first', 'gap', 'gap', 'worker', 'paused', 'progress', 'gap', 'gap']
         for turn in [*turns, 'last']:
             command = json.loads(sys.stdin.readline())
             assert command['turn'] == turn
-            if turn == 'interrupt':
+            before = requests
+            if turn == 'gap':
+                # Valid, distinct updates would leave an audit row if replayed.
+                for response in [client.get('/api/v1/media/playback', params={
+                        'session_id': state['lease']['session_id']}, timeout=2),
+                        client.post('/api/v1/media/progress', json=dict(session_id=session,
+                                    position_ms=411, duration_ms=1000), timeout=2)]:
+                    assert response.status_code == 503 and response.content == b'draining'
+                    assert response.headers['cache-control'] == 'no-store'
+                    assert 'retry-after' not in response.headers
+                result = None
+            elif turn == 'interrupt':
                 try:
                     client.post('/api/v1/media/progress', json=dict(session_id=session, position_ms=900,
                                                                   duration_ms=1000))
@@ -215,12 +237,19 @@ def session_client():
                     state['expected'] = command['expected']
                 exercise(client, turn)
                 result = state if turn == 'first' else None
+            if options and turn != 'gap':
+                if turn in ('first', 'worker', 'last'):
+                    admitted.append(0)
+                admitted[-1] += requests - before
             if turn == 'last':
                 base = '/api/v1/media/playback'
                 progress = '/api/v1/media/progress'
+                gap = [progress] * 2 if options else []
+                pause = [base + '/open', base + '/event', base + '/event'] if options else []
                 assert posts == ['/api/v1/auth/token', '/Users/AuthenticateByName', progress,
-                                 base + '/open', base + '/event', progress, base + '/open',
+                                 base + '/open', base + '/event', *gap, *pause, progress, *gap, base + '/open',
                                  base + '/event', base + '/event', base + '/event']
+                result = dict(requests=requests, admitted=admitted)
             print(json.dumps(result), flush=True)
 
 

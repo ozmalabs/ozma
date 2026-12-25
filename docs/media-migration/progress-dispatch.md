@@ -235,6 +235,54 @@ listener file descriptors, preserve open connections, drain concurrent requests
 or qualify zero-downtime cutover. Browser cookies, Jellyfin stream-ticket
 issuance, reboot and power loss remain outside these tests.
 
+### Persistent loopback proxy across orderly ownership transfers (DAG W)
+
+From `ozma-media-parity` with the same controller environment:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_persistent_listener
+```
+
+This separate test leaves the direct rebind cases above in place. The test
+supervisor binds one ephemeral IPv4 loopback listener before the first Python
+service starts and keeps it through the final Python shutdown. A fixed second
+loopback address hosts the unmodified packaged service, the signed worker's
+Axum edge and the returning packaged service in sequence. The listener's
+accept loop owns the admission flag. The driver opens it only after backend
+readiness and ownership checks. A competing bind to the front address must
+fail throughout the client turns, including the gaps. After final proxy
+shutdown that address must refuse connections.
+
+At each transfer the driver opens an authenticated `/Users/Me` request and
+holds its final header terminator until the proxy confirms a connection to
+the current owner and closes admission. The original client then sends a
+playback GET and a valid HLS progress POST at 411 ms. Both must receive a
+local HTTP 503 with the eight-byte body `draining`, `Cache-Control: no-store`,
+connection close and no retry instruction. Each request has a two-second
+client timeout and the pair has a three-second driver deadline. The proxy
+opens no backend socket on this path. It discards unread bytes after replying
+and retains no request for a successor.
+
+The driver verifies that the drain is still pending, completes the held GET
+and requires 200 for the original viewer. All admitted forwarding tasks must
+finish before shutdown or retirement begins. The client repeats the rejected
+pair after backend closure, before the next bind. Across both transfers this
+gives eight refusals, including four mutations. Each admitted connection gets
+one upstream connection attempt. Per-owner counts must match the client trace
+plus the two held GETs. The Rust edge and dispatch log must each see one
+progress POST. The final SQLite audit permits only the 899 ms seed and the
+watched update at 1000 ms. The original client uses one front URL, JWT,
+Jellyfin login and lease to play, pause, resume and close. It checks the
+progress row and native HLS bytes through all owners.
+
+**Limits.** This is a test-only TCP proxy for trusted, single-request HTTP/1.1
+connections with `Connection: close`. Admission is decided at accept time.
+The test holds a partially sent GET, not a running mutation, across each
+drain. It does not transfer a listener descriptor, migrate existing sockets,
+handle pipelining or qualify overload, kernel backlog races, proxy failure,
+TLS or a production cutover. The backend port still has a rebind window.
+The direct crash tests above remain separate.
+
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
