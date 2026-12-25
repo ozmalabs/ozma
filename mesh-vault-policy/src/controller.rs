@@ -13,6 +13,9 @@ use std::{
 
 const FILE: &str = "policy-v1.json";
 
+mod generation;
+pub use generation::{GenerationStore, VerifiedCheckpoint};
+
 /// Trusted deployment inputs obtained independently of the signed checkpoint.
 #[derive(Clone, Copy)]
 pub struct CheckpointPin {
@@ -144,12 +147,16 @@ impl PolicyStore {
     /// the returned bytes before acknowledging success or resuming service.
     pub fn update(&self, expected: &[u8], action: Action) -> Result<Vec<u8>> {
         let mut policy = self.restart(expected)?;
-        match action {
-            Action::Enroll(id) => policy.enroll(id)?,
-            Action::ApproveReplica(id) => policy.approve_replica(id)?,
-            Action::Revoke(id) => policy.revoke(id)?,
-        }
+        Self::apply(&mut policy, action)?;
         Self::write(self.0.canonicalize().map_err(recovery)?, policy)
+    }
+
+    fn apply(policy: &mut Policy, action: Action) -> Result<()> {
+        match action {
+            Action::Enroll(id) => policy.enroll(id),
+            Action::ApproveReplica(id) => policy.approve_replica(id),
+            Action::Revoke(id) => policy.revoke(id),
+        }
     }
 
     fn write(directory: PathBuf, policy: Policy) -> Result<Vec<u8>> {

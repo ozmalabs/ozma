@@ -1,6 +1,6 @@
 //! Combined recovery for one persisted controller and one witnessed replica.
 use crate::{
-    controller::{CheckpointPin, PolicyStore, SignedCheckpoint},
+    controller::{CheckpointPin, GenerationStore, PolicyStore, SignedCheckpoint},
     local::{Nodes, Witness},
     Commit, Context, Error, Outcome, Policy, Replica, Result,
 };
@@ -14,9 +14,30 @@ pub struct Recovery {
     expected: Vec<u8>,
     nodes: Nodes,
     witness: Witness,
+    generation: Option<(GenerationStore, u64)>,
 }
 
 impl Recovery {
+    /// Pin the independently stored generation and reverify it on every call.
+    pub fn open_current(
+        store: PolicyStore,
+        nodes: Nodes,
+        trusted: impl AsRef<Path>,
+        generations: GenerationStore,
+        context: Context,
+    ) -> Result<Self> {
+        let verified = generations.restart(&store)?;
+        let mut handle = Self::open(
+            store,
+            nodes,
+            trusted,
+            verified.evidence().checkpoint,
+            context,
+        )?;
+        handle.generation = Some((generations, verified.pin().generation));
+        handle.status(context)?;
+        Ok(handle)
+    }
     /// Verify the independent signature once and pin the exact authenticated
     /// bytes. Each operation compares the on-disk state with those same bytes.
     /// Close the handle when the external signing pin or generation changes.
@@ -47,6 +68,7 @@ impl Recovery {
             expected: expected.to_vec(),
             nodes,
             witness,
+            generation: None,
         };
         recovery.status(context)?;
         Ok(recovery)
@@ -55,6 +77,14 @@ impl Recovery {
     // Never refresh the witness here: even an acknowledgement-only update by
     // another handle must invalidate this one. Nodes verifies it before use.
     fn policy(&self, context: Context) -> Result<Policy> {
+        if let Some((store, expected)) = &self.generation {
+            let verified = store.restart(&self.store)?;
+            if verified.pin().generation != *expected
+                || verified.evidence().checkpoint != self.expected
+            {
+                return Err(Error::RecoveryRequired);
+            }
+        }
         let policy = self.store.restart(&self.expected)?;
         if policy.identify(context)? != self.witness.pinned_identity()? {
             return Err(Error::Denied);

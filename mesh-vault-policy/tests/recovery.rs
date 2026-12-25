@@ -8,6 +8,51 @@ use mesh_vault_policy::{
 use tempfile::TempDir;
 
 #[test]
+fn same_policy_new_generation_invalidates_pending_handle() {
+    use ed25519_dalek::{Signer, SigningKey};
+    use mesh_vault_policy::controller::GenerationStore;
+    let d = Deployment::new(Scenario::personal());
+    let key = SigningKey::generate(&mut rand_core::OsRng);
+    let generations = || {
+        GenerationStore::new(
+            d.root.path().join("generation"),
+            key.verifying_key().to_bytes(),
+            d.delete.scope,
+        )
+    };
+    let sign = |msg: &[u8]| Ok(key.sign(msg).to_bytes());
+    generations()
+        .provision(&d.store(), &d.expected, sign)
+        .unwrap();
+    let open = || {
+        Recovery::open_current(
+            d.store(),
+            d.nodes(),
+            d.root.path().join("trusted"),
+            generations(),
+            d.context,
+        )
+    };
+    let mut first = open().unwrap();
+    first.append(d.context, d.delete).unwrap();
+    // Re-approving the existing replica advances generation without changing policy bytes.
+    let next = generations()
+        .update(
+            &d.store(),
+            1,
+            Action::ApproveReplica(d.context.identity.unwrap().device),
+            sign,
+        )
+        .unwrap();
+    assert_eq!(next.evidence().checkpoint, d.expected);
+    assert_eq!(
+        first.replicate_next(d.context),
+        Err(Error::RecoveryRequired)
+    );
+    assert_eq!(open().unwrap().replicate_next(d.context), Ok(Some(1)));
+}
+
+#[test]
 fn signed_recovery_checks_generation_before_delivery() {
     use ed25519_dalek::{Signer, SigningKey};
     use mesh_vault_policy::controller::{checkpoint_message, CheckpointPin, SignedCheckpoint};

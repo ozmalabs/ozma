@@ -97,7 +97,49 @@ This is an opt-in restart API. Existing `update` and `Recovery::open` still
 require independently trusted bytes; verify the current signed checkpoint first
 under the same serialization lock if using those APIs with detached evidence.
 Never fall back to unsigned operation after failure. The crate provides no
-signing service or monotonic store. Tests generate ephemeral signing keys in memory.
+signing service. Tests generate ephemeral signing keys in memory.
+
+### Optional local generation store
+
+`controller::GenerationStore::new(path, public_key, scope)` takes a separately
+protected directory and an externally pinned Ed25519 verifier and full scope.
+Supply these from trusted configuration on every process start. Use a dedicated
+new directory with an existing trusted parent outside the policy, nodes and
+witness. Protect its contents against replacement, deletion and rollback
+independently of those stores. Directory checks cannot enforce storage isolation.
+
+1. Once, immediately after `PolicyStore::provision`, call
+   `generations.provision(&store, &checkpoint, sign)` with its trusted result.
+   The callback signs the supplied `checkpoint_message` bytes and returns
+   `Result<[u8; 64], Error>`. Keep private keys outside the store. Generation
+   one and its verified signed checkpoint are published in `generation-v1.json`.
+2. In a fresh process call `let current = generations.restart(&store)?;`.
+   This rereads and verifies the stored generation, detached signature, exact
+   policy and directory bindings. Use `current.policy()` immediately, or pass
+   `current.pin()` and `Some(current.evidence())` to `Recovery::open_signed`.
+3. For administration use only `generations.update(&store, current.pin().generation,
+   action, sign)`. It verifies the current state again and requires the exact
+   expected generation. Each successful update advances by one, including
+   same-epoch changes. Exhaustion stops updates. Discard prior snapshots and
+   recovery handles on change. Serialize all access across processes and stores,
+   including the signer callback; the generation check provides no locking.
+
+Before writing an update the controller syncs `uncertain` and its directory.
+It publishes policy, obtains and verifies the signature, then syncs and renames
+the pending generation record before clearing the marker and syncing again.
+Missing or invalid records, mismatches, `pending` or `uncertain` block restart.
+Stop for independent review after any uncertain write or signing error. Never
+clear markers, rebootstrap or use the unsigned APIs to bypass failure. A crash
+after marker removal can lose the acknowledgement of a committed operation.
+There is no atomic transaction across directories. The Linux filesystem and
+trusted path assumptions below apply.
+
+Monotonicity depends on protection of the local generation directory. A coordinated
+rollback of policy and generation record to matching signed copies at the same
+paths passes verification. Even restoring the generation record alone can pass
+if policy bytes recur. Stronger freshness requires independent rollback-resistant
+storage. `tests/generation.rs` exercises process restarts and an exit during
+signing; it does not simulate power loss.
 
 ## Combined recovery
 
@@ -253,6 +295,13 @@ provides no evidence of remote erasure, backup expiry or upstream rotation.
   per operation. There are no network listeners or background replication tasks.
 
 ## Assumptions and limits
+
+`Recovery::open_current` accepts a separately provisioned `GenerationStore`.
+It checks the persisted signature, generation and exact policy on every call.
+Advancing the generation invalidates existing recovery handles even if an
+idempotent administration action leaves all policy bytes unchanged. Reopen
+using current evidence. Calls require the same external serialization as the
+other recovery APIs. Local generation storage cannot detect coordinated rollback.
 
 `Recovery::open_signed` calls `PolicyStore::restart_signed` before loading the
 replica witness. The recovered handle pins the authenticated bytes and checks
