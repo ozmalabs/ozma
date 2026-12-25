@@ -23,6 +23,9 @@ rebind = int(sys.argv[2])
 assert 0 < backend <= 65535
 assert 0 <= rebind <= 65535 and rebind != backend
 progress = '/api/v1/media/progress'
+orphan = root / 'private/orphan'
+stall = orphan.exists() and orphan.read_text().startswith('stall-')
+DRAIN_SECONDS = 1.0
 
 
 class Front:
@@ -40,6 +43,8 @@ class Front:
         self.writes = []
         self.denied = 0
         self.failed = False
+        self.pending = set()
+        self.expired = False
 
     async def __call__(self, scope, receive, send):
         request = Request(scope, receive)
@@ -56,7 +61,19 @@ class Front:
                     self.peer = scope['client']
                 assert self.peer == scope['client']
             if admitted:
-                response = await self.forward(request)
+                async with asyncio.timeout(None) as deadline:
+                    self.pending.add(deadline)
+                    try:
+                        response = await self.forward(request)
+                    except asyncio.CancelledError:
+                        if not deadline.expired():
+                            raise
+                        assert stall and self.recovering and not self.open
+                        self.expired = True
+                        response = Response(b'outcome unknown', status_code=504,
+                                            headers={'Cache-Control': 'no-store'})
+                    finally:
+                        self.pending.remove(deadline)
             else:
                 # Consume only this bounded fixture body so h11 can reuse the connection.
                 self.denied += 1
@@ -103,6 +120,9 @@ class Front:
             os.close(fd)
             self.open = False
             self.recovering = True
+            if stall:
+                for deadline in self.pending:
+                    deadline.reschedule(loop.time() + DRAIN_SECONDS)
             self.owner_lost.set()
 
         loop.add_reader(fd, lost)
@@ -114,8 +134,14 @@ class Front:
             return True
         if command == 'snapshot':
             return dict(peer=self.peer, requests=self.requests, forwarded=self.forwarded,
-                        writes=self.writes, denied=self.denied, active=self.active)
+                        writes=self.writes, denied=self.denied, active=self.active, expired=self.expired)
+        if command == 'reconciled':
+            assert self.expired and self.recovering and not self.active and not self.sealed
+            self.expired = False
+            return True
         if command == 'confirmed':
+            if self.expired or self.sealed:
+                return False
             assert self.recovering and not self.active and not self.open
             self.recovering = False
             return True
