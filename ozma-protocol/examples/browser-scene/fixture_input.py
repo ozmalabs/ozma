@@ -5,6 +5,8 @@
 import ctypes
 import os
 import sys
+import time
+from pathlib import Path
 
 if not os.environ.get("DISPLAY", "").startswith(":"):
     raise SystemExit("the fixture requires a dedicated local Xvfb display")
@@ -42,10 +44,16 @@ try:
         focused = ctypes.c_ulong()
         revert = ctypes.c_int()
         x11.XGetInputFocus(display, ctypes.byref(focused), ctypes.byref(revert))
-        print(f"XTEST {action} key {key}; X focus={focused.value:#x}", file=sys.stderr)
+        if not os.getenv("C4_SETUP_UI"):
+            print(f"XTEST {action} key {key}; X focus={focused.value:#x}", file=sys.stderr)
         if not xtst.XTestFakeKeyEvent(display, key, action == "down", 0):
             raise SystemExit("XTEST did not accept KeyA")
         x11.XSync(display, 0)
+        if os.getenv('C4_LIFECYCLE') and action == 'up':
+            # Only the completion clock; no event data, key code or session ID.
+            stamp = Path('neutral.tmp')
+            stamp.write_text(str(time.monotonic_ns()))
+            stamp.replace('neutral.clock')
         print("ok", flush=True)
 finally:
     x11.XCloseDisplay(display)

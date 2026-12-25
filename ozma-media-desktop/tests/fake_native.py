@@ -293,6 +293,7 @@ def run_oneshot(global_args: dict, rest: list[str]) -> int:
         emit(json.dumps({"items": matches, "next_cursor": None, "snapshot_revision": 1, "principal_scope": "viewer:test"}, indent=2))
         return 0
     if command == "select":
+        maybe_delay("FAKE_NATIVE_SELECT_DELAY")
         work_id = None
         edition = None
         i = 0

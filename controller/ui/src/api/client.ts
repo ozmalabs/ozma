@@ -2,7 +2,7 @@
  * GraphQL client singleton (graphql-request).
  *
  * - Injects `Authorization: Bearer <token>` on every request.
- * - On a 401 response, clears the in-memory token and redirects to /login
+ * - On a 401 response, clears the in-memory token and redirects to the UI login
  *   so the user is never silently stuck with stale credentials.
  */
 
@@ -21,7 +21,8 @@ function handle401(): void {
   clearToken();
   // Hard redirect — avoids circular imports with AuthContext.
   if (typeof window !== 'undefined') {
-    window.location.href = '/login';
+    const base = import.meta.env?.BASE_URL || '/ui/';
+    window.location.href = `${base.replace(/\/+$/, '')}/login`;
   }
 }
 
@@ -62,7 +63,7 @@ export async function gqlRequest<T>(
 
 /**
  * Authenticated REST helper — uses the same token as the GraphQL client.
- * On 401, triggers the same logout flow.
+ * On 401, log out the session that sent the request if it is still current.
  */
 export async function apiFetch(
   path: string,
@@ -74,7 +75,9 @@ export async function apiFetch(
 
   const res = await fetch(path, { ...init, headers });
 
-  if (res.status === 401) {
+  // A response can outlive logout and a subsequent login. Always return the
+  // failure to the caller, but never clear a replacement viewer's credential.
+  if (res.status === 401 && getToken() === token) {
     handle401();
   }
 

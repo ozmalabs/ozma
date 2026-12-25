@@ -24,6 +24,7 @@ const HELP: &str = "\
 ozma-media-native — terminal client for Ozma media
 
 Usage:
+  ozma-media-native [GLOBAL OPTIONS] continue-watching
   ozma-media-native [GLOBAL OPTIONS] browse [--limit N] [--provider P] [--media-type T] [--cursor C]
   ozma-media-native [GLOBAL OPTIONS] search <query> [--limit N] [--mode prefix|substring] [--provider P] [--cursor C]
   ozma-media-native [GLOBAL OPTIONS] select <work_id> [--edition ID] [--min-width W] [--min-height H]
@@ -209,7 +210,7 @@ pub fn run() -> i32 {
     }
     let command = rest.first().map(|s| s.as_str()).unwrap_or("repl");
     match command {
-        "browse" | "search" | "select" | "tracks" => {
+        "browse" | "search" | "select" | "tracks" | "continue-watching" => {
             let api = match build_client(&global) {
                 Ok(api) => api,
                 Err(err) => {
@@ -253,6 +254,20 @@ fn execute_oneshot(global: &Global, api: &ApiClient, args: &[String]) -> Result<
     let command = args[0].as_str();
     let tokens: Vec<&str> = args[1..].iter().map(|s| s.as_str()).collect();
     match command {
+        "continue-watching" => {
+            if !tokens.is_empty() {
+                return Err("continue-watching accepts no arguments".into());
+            }
+            let page = api.continue_watching().map_err(|e| e.to_string())?;
+            if global.json {
+                println!("{}", serde_json::to_string(&page).map_err(|e| e.to_string())?);
+            } else {
+                for item in page.items {
+                    println!("{}  {}/{} ms  work={} edition={}", item.title,
+                        item.position_ms, item.duration_ms, item.work_id, item.edition_id);
+                }
+            }
+        }
         "browse" => {
             let (limit, provider, media_type, cursor) = parse_browse_flags(&tokens)?;
             let page = api

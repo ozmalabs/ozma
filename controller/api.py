@@ -6909,11 +6909,27 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         status, payload = await _proxy_node_response(node_id, "/api/v1/sessions", "POST", spec)
         return _session_response(status, payload)
 
-    def _setup_residual(status: int, requirement: str, reason: str) -> JSONResponse:
+    def _setup_residual(
+        status: int, requirement: str, reason: str, *,
+        recourse: str = "Check the selected target and review a fresh Setup plan.",
+    ) -> JSONResponse:
         return JSONResponse(status_code=status, content={"error": reason, "details": {"residuals": [{
             "requirement": requirement, "reason": reason,
-            "recourse": "Check the selected target and review a fresh Setup plan.",
+            "recourse": recourse,
         }]}})
+
+    earlier_attempt = "The outcome of any earlier attempt is unknown."
+    reconcile_setup = (
+        "Before reviewing a fresh Setup plan, wait for the original plan to expire and all in-flight "
+        "requests to finish. Then ask the original target operator to check for the earlier request "
+        "and deny it or end its session. If unsure, stop here."
+    )
+
+    def _setup_unconfirmed(status: int) -> JSONResponse:
+        return _setup_residual(
+            status, "target", "Setup admission is unknown. The target may have received the request.",
+            recourse="Retry only the same plan while valid. " + reconcile_setup,
+        )
 
     @app.post("/api/v1/nodes/{node_id}/setup-plans")
     async def preview_setup_session(request: Request, node_id: str, body: dict[str, Any]) -> Any:
@@ -6982,7 +6998,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if (candidate is None or candidate.expires_at <= datetime.now(timezone.utc)
                 or candidate.principal != principal or candidate.node_id != node_id
                 or candidate.api_url != api_url or body["alternative_id"] != ALTERNATIVE):
-            return _setup_residual(409, "plan", "This plan is stale or does not match the approved target, requester or route.")
+            return _setup_residual(
+                409, "plan", "This plan is unavailable, expired or does not match the approved request. "
+                + earlier_attempt, recourse=reconcile_setup,
+            )
         try:
             admission = {"plan": candidate.plan, "alternative_id": ALTERNATIVE}
             if candidate.expected_input_owner is not None:
@@ -6992,13 +7011,34 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 "admission": admission,
             }, bound_node=node)
         except HTTPException as error:
-            return _setup_residual(error.status_code, "target", "The target did not confirm admission. Retry this same plan to recover its result.")
+            return _setup_unconfirmed(error.status_code)
+        if status >= 500 or status == 408:
+            return _setup_unconfirmed(status)
+        if status < 400:
+            session_id = candidate.confirmed_session_id(payload)
+            if not 200 <= status < 300 or session_id is None:
+                return _setup_unconfirmed(502)
+            try:
+                _safe_native_session_id(session_id)
+            except HTTPException:
+                return _setup_unconfirmed(502)
+            return _session_response(status, payload)
+
+        # A refusal can precede the node's duplicate lookup. It cannot resolve
+        # a previous POST whose reply was lost, even if authorization changed.
         if status in (401, 403):
-            return _setup_residual(502, "authority", _node_auth_error(status))
+            return _setup_residual(502, "authority", f"{_node_auth_error(status)} {earlier_attempt}",
+                                   recourse=reconcile_setup)
         details = payload.get("details") if isinstance(payload, dict) else None
-        if status >= 400 and isinstance(payload, dict) and not (isinstance(details, dict) and details.get("residuals")):
-            return _setup_residual(status, "admission", payload.get("message") or payload.get("error") or "The target refused admission.")
-        return _session_response(status, payload)
+        residuals = details.get("residuals") if isinstance(details, dict) else None
+        if isinstance(residuals, list) and residuals and all(isinstance(r, dict) for r in residuals):
+            for residual in residuals:
+                residual["reason"] = f"{residual.get('reason') or 'Admission failed.'} {earlier_attempt}"
+                residual["recourse"] = reconcile_setup
+            return _session_response(status, payload)
+        reason = (payload.get("message") or payload.get("error")) if isinstance(payload, dict) else None
+        return _setup_residual(status, "admission", f"{reason or 'Admission failed.'} {earlier_attempt}",
+                               recourse=reconcile_setup)
 
     @app.get("/api/v1/nodes/{node_id}/sessions/{session_id}")
     async def get_node_session(request: Request, node_id: str, session_id: str) -> Any:

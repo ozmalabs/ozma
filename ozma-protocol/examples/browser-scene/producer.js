@@ -149,6 +149,7 @@ start.addEventListener("click", async () => {
     videoContext.arc(40 + phase % 240, 90, 24, 0, Math.PI * 2);
     videoContext.fill();
     videoFrame += 1;
+    paintFrame?.(videoFrame);
     emit("video_frame", { surface_id: 1, frame: videoFrame });
   };
   requestAnimationFrame(draw);
@@ -165,20 +166,49 @@ function commitPlacement() {
 
 stage.addEventListener("scroll", commitPlacement, { passive: true });
 
+let paintFrame;
 if (new URLSearchParams(location.search).has("focus-probe")) {
   const observed = window.ozmaAppObservation ??= {};
   Object.assign(observed, { focusProbe: true, keyDown: 0, keyUp: 0 });
   const marker = document.createElement("div");
   marker.style = "position:fixed;left:0;bottom:0;width:80px;height:40px;background:#9b111e";
   document.body.append(marker);
+  // The Setup fixture distinguishes successive neutral pictures after release.
+  const sequence = document.createElement("div");
+  if (new URLSearchParams(location.search).has("setup-probe")) {
+    sequence.style = "position:fixed;left:80px;bottom:0;width:48px;height:40px;background:rgb(20,20,20)";
+    document.body.append(sequence);
+    // Encode the run ID and publisher frame in high-contrast cells. The
+    // receiver can compare decoded pixels with independent host observations.
+    const strip = document.createElement("canvas");
+    strip.width = 480;
+    strip.height = 32;
+    strip.style = "position:fixed;left:136px;bottom:0";
+    document.body.append(strip);
+    const ctx = strip.getContext("2d");
+    const id = Number(new URLSearchParams(location.search).get("setup-probe"));
+    paintFrame = frame => {
+      for (let i = 0; i < 48; i++) {
+        const bit = i < 32 ? id >>> i : frame >>> (i - 32);
+        ctx.fillStyle = bit & 1 ? "white" : "black";
+        ctx.fillRect(i * 10, 0, 10, 32);
+      }
+    };
+  }
+  function paintSequence() {
+    const shade = 20 + 24 * (observed.keyDown + observed.keyUp);
+    sequence.style.background = `rgb(${shade},${shade},${shade})`;
+  }
   window.addEventListener("keydown", event => {
     if (event.code !== "KeyA" || event.repeat) return;
     observed.keyDown += 1;
+    paintSequence();
     marker.style.background = "#00e000";
   });
   window.addEventListener("keyup", event => {
     if (event.code !== "KeyA") return;
     observed.keyUp += 1;
+    paintSequence();
     marker.style.background = "#9b111e";
   });
 }

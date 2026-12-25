@@ -77,6 +77,17 @@ impl InputSink for XvfbKeySink {
     fn submit_report(&self, event: &InputEvent) -> Result<SubmitReport, ApiError> {
         match event {
             InputEvent::Key { code: 4, down, .. } => self.set(*down),
+            // Setup negative control: record both KeyB edges at the actual
+            // sink boundary. Never send them to XTEST or mutate held KeyA.
+            InputEvent::Key { code: 5, down, .. } if std::env::var_os("C4_SETUP_UI").is_some() => {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("sink-only.edges")
+                    .and_then(|mut file| file.write_all(if *down { b"D" } else { b"U" }))
+                    .map_err(|e| ApiError::internal(e.to_string()))?;
+                Ok(SubmitReport::noop())
+            }
             InputEvent::ReleaseAll => self.set(false),
             _ => Err(ApiError::invalid("the Xvfb fixture only handles KeyA")),
         }
@@ -109,34 +120,75 @@ async fn live_window_target_observes_handoff() {
     let token = std::env::var("OZMA_API_TOKEN").unwrap();
     let display = std::env::var("DISPLAY").unwrap();
     let hub = Arc::new(BrowserSceneHub::new());
+    let setup = std::env::var_os("C4_SETUP_UI").is_some();
+    let mut caps = NodeCapabilities::fake("c4-xvfb-fixture");
+    if setup {
+        caps.encode[0].backend = ozma_protocol::EncoderBackend::Software;
+    }
     let backend = Arc::new(
-        SessionBackend::new(
-            NodeCapabilities::fake("c4-xvfb-fixture"),
-            ConsentPolicy::for_machine(MachineClass::Server),
-        )
-        .with_capture_registry(
-            CaptureRegistry::new().with_x11_display(
-                X11CaptureConfig::new(display)
-                    .with_dimensions(640, 480)
-                    .with_fps(30),
-            ),
-        )
-        .with_scene_producer(hub.clone())
-        .with_input_sink(Arc::new(XvfbKeySink::new())),
+        SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
+            .with_capture_registry(
+                CaptureRegistry::new().with_x11_display(
+                    X11CaptureConfig::new(display)
+                        .with_dimensions(640, 480)
+                        .with_fps(30),
+                ),
+            )
+            .with_scene_producer(hub.clone())
+            .with_input_sink(Arc::new(XvfbKeySink::new())),
     );
     let quic = QuicRuntime::bind_on(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
-    let web = WebTransportRuntime::bind(0).unwrap();
+    let web = WebTransportRuntime::bind_on(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).unwrap();
+    if setup {
+        backend.configure_webtransport_with_certificate(
+            web.endpoint(),
+            web.fingerprint(),
+            web.certificate_der(),
+        );
+    }
     let address = quic.local_addr();
     let cert = quic.certificate_der().to_vec();
     let browser_cert = base64::engine::general_purpose::STANDARD.encode(web.certificate_der());
     let browser_endpoint = web.endpoint();
     let browser_fingerprint = web.fingerprint().to_owned();
     backend.configure_transport(quic.endpoint(), quic.fingerprint());
+    if setup && std::env::var_os("C4_LIFECYCLE").is_some() {
+        // Append only the event kind and wall clock for cross-process tracing.
+        let mut events = backend.manager().subscribe();
+        let mut log = std::fs::File::create(scratch.join("session.clock")).unwrap();
+        tokio::spawn(async move {
+            use ozma_protocol::SessionEvent;
+            while let Ok(event) = events.recv().await {
+                let label = match event {
+                    SessionEvent::InputReleased { .. } => "manager_release",
+                    SessionEvent::Ended { .. } => "manager_end",
+                    _ => continue,
+                };
+                writeln!(log, "{label} {}", epoch_ms()).unwrap();
+            }
+        });
+    }
     tokio::spawn(ozma_node::transport::run(quic, backend.clone()));
     tokio::spawn(ozma_node::transport::run_webtransport(web, backend.clone()));
 
-    let api =
-        ozma_api::router::router_with_token_and_scene(backend.clone(), Some(hub), Some(token));
+    // The controller checks this descriptor against the admitted H3 offer.
+    // Keep it behind the same bearer middleware as the normal node API.
+    let descriptor = setup.then(|| {
+        let node = backend.clone();
+        axum::Router::new().route(
+            "/api/v1/webtransport",
+            axum::routing::get(move || async move {
+                axum::Json(node.webtransport_info().expect("configured WebTransport"))
+            }),
+        )
+    });
+    let api = ozma_api::router::router_with_sinks_and_extra(
+        backend.clone(),
+        Some(hub),
+        None,
+        Some(token),
+        descriptor,
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:7382")
         .await
         .unwrap();
@@ -149,6 +201,15 @@ async fn live_window_target_observes_handoff() {
         .unwrap();
     });
     std::fs::write(scratch.join("listener.ready"), b"").unwrap();
+    if setup {
+        timeout(
+            Duration::from_secs(150),
+            wait_for_file(&scratch.join("setup.done")),
+        )
+        .await
+        .expect("Setup browser fixture did not finish");
+        return;
+    }
 
     timeout(Duration::from_secs(60), async {
         wait_for_file(&scratch.join("publisher.ready")).await;

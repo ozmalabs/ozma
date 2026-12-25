@@ -206,6 +206,104 @@ class DesktopGuiTest(unittest.TestCase):
             self.assertNotIn(token_text, widget_text)
 
     # -- tests -------------------------------------------------------------
+    def test_empty_replacement_clears_play_but_keeps_active_transport_and_manual_entry(self):
+        self.start_ready()
+        app = self.app
+        app.browse_button.invoke()
+        self.wait(lambda: not app.catalog_busy and app.results_list.size() == 3)
+        app._select_result_index(0)
+        app.select_button.invoke()
+        self.wait(lambda: not app.catalog_busy and app.tracks)
+        app.task_buttons["media.play"].invoke()
+        self.wait(lambda: app.status.state == "playing" and not app.pending_task_id)
+        app.search_var.set("nothing matching")
+        app.search_button.invoke()
+        self.wait(lambda: not app.catalog_busy and app.results_list.size() == 0)
+        self.assertEqual((app.work_var.get(), app.edition_var.get()), ("", ""))
+        self.assertIsNone(app.selected_offer)
+        self.assertIsNone(app.tracks)
+        self.assertTrue(app.task_buttons["media.play"].instate(["disabled"]))
+        app.task_buttons["media.pause"].invoke()
+        self.wait(lambda: app.status.state == "paused" and not app.pending_task_id)
+        for task in ("media.resume", "media.seek", "media.stop"):
+            self.assertTrue(app.task_buttons[task].instate(["!disabled"]))
+        app.task_buttons["media.stop"].invoke()
+        self.wait(lambda: app.status.state == "closed" and not app.pending_task_id)
+        self.type_into(app.work_entry, "movie:tmdb:123")
+        self.type_into(app.edition_entry, "ozma-local:extended")
+        app.task_buttons["media.play"].invoke()
+        self.wait(lambda: app.status.state == "playing" and not app.pending_task_id)
+        self.assertEqual(app.status.edition_id, "ozma-local:extended")
+
+    def test_delayed_resolution_cannot_restore_old_edition_or_play_failed_lookup(self):
+        self.set_env("FAKE_NATIVE_SELECT_DELAY", "0.3")
+        self.start_ready()
+        app = self.app
+        app.browse_button.invoke()
+        self.wait(lambda: not app.catalog_busy and app.results_list.size() == 3)
+        app._select_result_index(0)
+        app.select_button.invoke()
+        app._select_result_index(1)
+        self.assertTrue(app.task_buttons["media.play"].instate(["disabled"]))
+        app._activate_task("media.play")
+        self.assertIsNone(app.command_busy)
+        self.wait(lambda: not app.catalog_busy)
+        self.assertIn("Stale", app.error_var.get())
+        self.assertEqual(app.edition_var.get(), "ozma-local:extended")
+        self.assertIsNone(app.selected_offer)
+        self.assertIsNone(app.tracks)
+        self.set_env("FAKE_NATIVE_SELECT_MISMATCH", "1")
+        app.select_button.invoke()
+        self.wait(lambda: not app.catalog_busy)
+        self.assertIn("mismatch", app.error_var.get())
+        self.assertTrue(app.task_buttons["media.play"].instate(["disabled"]))
+        self.set_env("FAKE_NATIVE_SELECT_MISMATCH", None)
+        app.select_button.invoke()
+        self.wait(lambda: not app.catalog_busy and app.selected_offer)
+        self.assertEqual(app.selected_offer["edition_id"], "ozma-local:extended")
+        self.assertTrue(app.task_buttons["media.play"].instate(["!disabled"]))
+        self.assertEqual(app.status.state, "idle")
+        app.edition_var.set("ozma-local:missing")
+        app.select_button.invoke()
+        self.wait(lambda: not app.catalog_busy)
+        self.assertIn("select failed", app.error_var.get())
+        self.assertIsNone(app.selected_offer)
+        self.assertTrue(app.task_buttons["media.play"].instate(["disabled"]))
+        app._activate_task("media.play")
+        self.assertIsNone(app.command_busy)
+        app.edition_var.set("ozma-local:clip1")
+        self.assertTrue(app.task_buttons["media.play"].instate(["!disabled"]))
+
+    def test_continue_watching_rejects_invalid_rows_without_losing_results(self):
+        self.start_ready()
+        app = self.app
+        item = dict(work_id="movie:tmdb:123", edition_id="ozma-local:clip1",
+                    title="Synthetic", position_ms=62000, duration_ms=180000)
+
+        def deliver(row):
+            app._on_catalog_result(dict(action="continue-watching", ok=True, data={"items": [row]}))
+
+        deliver(item.copy())
+        self.assertIn("Resume at 01:02 / 03:00", app.results_list.get(0))
+        for bad in [None, dict(item, edition_id=""), dict(item, position_ms=True),
+                    dict(item, position_ms=180000)]:
+            deliver(bad)
+            self.assertIn("Invalid Continue Watching", app.error_var.get())
+            self.assertIn("Resume at 01:02", app.results_list.get(0))
+        deliver(item.copy())
+        self.assertFalse(app.error_var.get())
+        self.assertEqual(app.status.state, "idle")
+        self.assertFalse(app.work_var.get())
+
+    def test_track_pickers_fit_minimum_window(self):
+        self.start_ready()
+        self.root.geometry("900x660")
+        self.pump()
+        for picker in (self.app.audio_picker, self.app.subtitle_picker):
+            self.assertTrue(picker.winfo_ismapped())
+            self.assertGreater(picker.winfo_width(), 100)
+            self.assertLessEqual(picker.winfo_x() + picker.winfo_width(), picker.master.winfo_width())
+
     def test_keyboard_navigation_exact_edition_transport_and_close(self):
         self.start_ready()
         app = self.app
@@ -694,6 +792,37 @@ class DesktopGuiTest(unittest.TestCase):
         app.request_close()
         self.wait(lambda: app.closed, message="closed")
         self.assert_secret_hygiene()
+
+    def test_refresh_respects_explicit_default_and_off_during_lookup(self):
+        self.start_ready()
+        app = self.app
+        app.work_var.set("movie:tmdb:123")
+        app.edition_var.set("ozma-local:clip1")
+        app.select_button.invoke()
+        self.wait(lambda: app.tracks and not app.tracks_busy)
+        app.hls_check.invoke()
+        self.set_env("FAKE_NATIVE_TRACKS_DELAY", "0.5")
+        for reset_audio, reset_subtitle in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(audio_default=reset_audio, subtitle_off=reset_subtitle):
+                self.press(app.audio_picker, "<End>")
+                self.press(app.subtitle_picker, "<End>")
+                self.assertEqual((app.selected_audio_index, app.selected_subtitle_index), (2, 3))
+                app.tracks_refresh_button.invoke()
+                if reset_audio:
+                    self.press(app.audio_picker, "<Home>")
+                    self.assertIn("Default audio", app.audio_var.get())
+                if reset_subtitle:
+                    self.press(app.subtitle_picker, "<Home>")
+                    self.assertIn("Off", app.subtitle_var.get())
+                self.assertTrue(app.tracks_busy)
+                self.wait(lambda: app.tracks and not app.tracks_busy)
+                self.assertEqual((app.selected_audio_index, app.selected_subtitle_index),
+                                 (None if reset_audio else 2, None if reset_subtitle else 3))
+                if reset_audio:
+                    self.assertIn("Default audio", app.audio_var.get())
+                if reset_subtitle:
+                    self.assertIn("Off", app.subtitle_var.get())
+                self.assertEqual(app.status.state, "idle")
 
     def test_stale_tracks_are_ignored_and_new_offer_has_no_stale_index(self):
         self.set_env("FAKE_NATIVE_TRACKS_DELAY", "1.2")

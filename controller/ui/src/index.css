@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/* Tailwind 4 generates utilities from the color namespace. Keep the existing
+   custom properties available to consumers outside Tailwind as well. */
+@theme inline {
+  --color-oz-bg: var(--oz-bg);
+  --color-oz-surface: var(--oz-surface);
+  --color-oz-border: var(--oz-border);
+  --color-oz-muted: var(--oz-muted);
+  --color-oz-text: var(--oz-text);
+  --color-oz-primary: var(--oz-primary);
+  --color-oz-accent: var(--oz-accent);
+  --color-oz-warning: var(--oz-warning);
+  --color-oz-error: var(--oz-error);
+}
+
 /* Force dark mode on the root */
 :root {
   color-scheme: dark;
@@ -7,10 +21,12 @@
   /* Ozma design token CSS custom properties */
   --oz-bg:      #18181b;
   --oz-surface: #27272a;
-  --oz-border:  #3f3f46;
-  --oz-muted:   #71717a;
+  --oz-border:  #85858f;
+  --oz-muted:   #b7b7c1;
   --oz-text:    #f4f4f5;
   --oz-primary: #34d399;
+  --oz-accent:  #67e8f9;
+  --oz-focus:   #fde047;
   --oz-warning: #fbbf24;
   --oz-error:   #f87171;
 }
@@ -24,4 +40,34 @@ html, body, #root {
 
 * {
   box-sizing: border-box;
+}
+
+/* Filled controls need dark ink even where the old markup asks for white. */
+:is(button, a):is(.bg-oz-primary, .bg-oz-accent) {
+  color: #09090b;
+}
+
+.text-oz-muted\/60, .text-zinc-500 { color: var(--oz-muted); }
+:is(input, select, textarea, button).border-zinc-700 { border-color: var(--oz-border); }
+
+/* The application shell is dark, but some forms use white cards. */
+main h1.text-gray-900 { color: var(--oz-text); }
+section.bg-white {
+  color-scheme: light;
+  color: #18181b;
+  --oz-focus: #1e40af;
+  --oz-muted: #52525b;
+}
+section.bg-white :is(.text-gray-400, .text-gray-500) { color: var(--oz-muted); }
+section.bg-white .text-green-600 { color: #166534; }
+section.bg-white .text-red-600 { color: #b91c1c; }
+section.bg-white .border-gray-300 { border-color: #71717a; }
+section.bg-white ::placeholder { color: var(--oz-muted); }
+
+/* Keep a gap from bright button fills, independent of utility ring styles. */
+:is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--oz-focus);
+  outline-offset: 3px;
+  /* transition-colors otherwise starts the outline at the button's ink. */
+  transition-duration: 0s;
 }

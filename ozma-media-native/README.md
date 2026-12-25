@@ -108,10 +108,14 @@ ozma-media-native --base-url http://127.0.0.1:7382 --token-file ~/.config/ozma/m
 
 # One-shot catalog commands
 ozma-media-native --base-url URL --token-file FILE browse --json
+ozma-media-native --base-url URL --token-file FILE continue-watching --json
 ozma-media-native --base-url URL --token-file FILE search "Arrival"
 ozma-media-native --base-url URL --token-file FILE select movie:tmdb:329865
 ozma-media-native --base-url URL --token-file FILE tracks OFFER_ID
 ```
+
+`continue-watching` is a read-only one-shot command. It lists unfinished
+editions and saved times for the current viewer without starting playback.
 
 REPL commands: `browse`, `search`, `select`, `tracks`, `play <work_id>
 [--hls] [--audio N] [--subtitle N] [--resume|--no-resume] [--start SECONDS]

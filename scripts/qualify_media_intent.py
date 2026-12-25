@@ -22,6 +22,7 @@ restart, and revoked-grant denials where applicable. It never contacts a live
 provider, never opens external URLs, and never changes host audio settings
 (Chromium is muted and no virtual audio device is created). The browser
 playback lease secret is never printed or persisted by this script.
+Set OZMA_MEDIA_EVIDENCE_DIR to save synthetic UI screenshots and step timings.
 """
 
 from __future__ import annotations
@@ -878,6 +879,7 @@ def attach_page_observers(page, observations: dict, lease_secret_holder: dict) -
 def open_ui_media_page(
     playwright, browser_candidates, origin: str, observations: dict,
     lease_secret_holder: dict, *, dedicated_media: bool, label: str = "viewer",
+    username=USERNAME, password=PASSWORD, ui_only=False,
 ):
     browser = playwright.chromium.launch(
         executable_path=str(browser_candidates[-1]), headless=True,
@@ -889,7 +891,8 @@ def open_ui_media_page(
     context = browser.new_context(viewport={"width": 1280, "height": 900})
     page = context.new_page()
     page.set_default_timeout(15_000)
-    page.add_init_script(WASM_INIT_SCRIPT)
+    if not ui_only:
+        page.add_init_script(WASM_INIT_SCRIPT)
 
     def block_external(route):
         parsed = urllib.parse.urlsplit(route.request.url)
@@ -903,7 +906,15 @@ def open_ui_media_page(
         route.continue_()
 
     page.route("**/*", block_external)
-    attach_page_observers(page, observations, lease_secret_holder)
+    if not ui_only:
+        attach_page_observers(page, observations, lease_secret_holder)
+    else:
+        def count(request):
+            if request.url == origin + '/api/v1/media/continue-watching':
+                observations['reads'] += 1
+            if request.url == origin + '/api/v1/media/playback/open':
+                observations['opens'] += 1
+        page.on('request', count)
 
     if dedicated_media:
         media_response = page.goto(origin + "/media", wait_until="domcontentloaded")
@@ -913,7 +924,7 @@ def open_ui_media_page(
                 f"HTTP {media_response.status if media_response else 'none'}"
             )
         page.wait_for_timeout(500)
-        if fill_login_form(page, USERNAME, PASSWORD):
+        if fill_login_form(page, username, password):
             page.wait_for_timeout(500)
         if urllib.parse.urlsplit(page.url).path.rstrip("/") != "/media":
             page.goto(origin + "/media", wait_until="domcontentloaded")
@@ -921,19 +932,19 @@ def open_ui_media_page(
     else:
         page.goto(origin + "/ui/login", wait_until="domcontentloaded")
         try:
-            page.get_by_label("Username (optional)").fill(USERNAME)
+            page.get_by_label("Username (optional)").fill(username)
         except Exception:
             username_field = visible_locator(page, [
                 'input[autocomplete="username"]', 'input[type="text"]',
             ])
             if username_field is not None:
-                username_field.fill(USERNAME)
+                username_field.fill(username)
         password_field = visible_locator(page, [
             'input[type="password"]', 'input[autocomplete="current-password"]',
         ])
         if password_field is None:
             raise SystemExit("Controller login page did not expose a password field.")
-        password_field.fill(PASSWORD)
+        password_field.fill(password)
         submit = find_button(page, r"^Sign in$")
         if submit is not None:
             submit.click()
@@ -954,7 +965,69 @@ def open_ui_media_page(
     return browser, context, page
 
 
-def search_and_select_fixture(page, title: str) -> None:
+def checkpoint(page, step: str, started: float, *, surface=None) -> None:
+    elapsed = round((time.monotonic() - started) * 1000)
+    print(f"Media journey: {step} {elapsed} ms")
+    target = os.environ.get("OZMA_MEDIA_EVIDENCE_DIR")
+    if not target:
+        return
+    directory = Path(target)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (directory / "timings.jsonl").open("a", encoding="utf-8") as output:
+        output.write(json.dumps({"step": step, "elapsed_ms": elapsed}) + "\n")
+    if surface is not None:
+        surface.screenshot(path=directory / f"{step}.png")
+    else:
+        page.screenshot(path=directory / f"{step}.png")
+
+
+def qualify_search_recovery(page, observations: dict) -> None:
+    desktop = page.viewport_size
+    # Leave room for the controller's persistent sidebar beside a narrow main pane.
+    page.set_viewport_size({"width": 640, "height": 844})
+    query = page.get_by_label("Search media", exact=True)
+    if query.evaluate("el => el.clientWidth < 150 || el.getBoundingClientRect().right > innerWidth"):
+        raise SystemExit("Search field is unusable in the narrow media pane.")
+    query.fill("No such synthetic title")
+    started = time.monotonic()
+    query.press("Enter")
+    page.get_by_text("No matching catalog items.", exact=True).wait_for()
+    checkpoint(page, "empty-search", started)
+    # Fail one request in Chromium only. The retry must reach the real catalog.
+    page.route("**/api/v1/media/catalog/search?*", lambda route: route.fulfill(
+        status=503, json={"detail": "Fixture temporarily unavailable"},
+    ), times=1)
+    query.fill("Media Intent")
+    started = time.monotonic()
+    query.press("Enter")
+    page.get_by_text(re.compile(r"Fixture temporarily unavailable.*Try Search catalog again")).wait_for()
+    checkpoint(page, "search-failure", started)
+    if query.input_value() != "Media Intent":
+        raise SystemExit("Failed catalog search lost the query.")
+    started = time.monotonic()
+    page.get_by_role("button", name="Search catalog", exact=True).click()
+    results = page.get_by_role("list", name="Catalog results")
+    for title in (FIXTURE_TITLE, HLS_FIXTURE_TITLE):
+        results.get_by_text(title, exact=True).wait_for()
+    page.wait_for_function("document.activeElement?.getAttribute('aria-label') === 'Catalog results'")
+    if not results.evaluate("el => el.firstElementChild.getBoundingClientRect().bottom <= innerHeight"):
+        raise SystemExit("The first catalog result is below the viewport after search.")
+    if observations["open_requests"]:
+        raise SystemExit("Catalog search unexpectedly opened playback.")
+    if not results.evaluate("el => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth"):
+        raise SystemExit("Catalog results overflow the narrow media pane.")
+    checkpoint(page, "search-recovery", started, surface=results)
+    page.set_viewport_size(desktop)
+
+
+def check_player_visible(page) -> None:
+    page.wait_for_function("""() => {
+      const rect = document.querySelector('video').getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight && rect.width > 0;
+    }""", timeout=3000)
+
+
+def search_and_select_fixture(page, title: str, *, existing_results: bool = False) -> None:
     search_input = None
     search_deadline = time.monotonic() + 10
     while time.monotonic() < search_deadline:
@@ -968,7 +1041,7 @@ def search_and_select_fixture(page, title: str) -> None:
         if search_input is not None:
             break
         page.wait_for_timeout(100)
-    if search_input is not None:
+    if search_input is not None and not existing_results:
         search_input.fill(title)
         search_button = find_button(page, r"^Search( catalog| media)?$")
         if search_button is not None:
@@ -983,29 +1056,17 @@ def search_and_select_fixture(page, title: str) -> None:
             f"Media page did not show the registered fixture {title!r} "
             f"at {page.url}: {body_text!r}"
         )
-    page.wait_for_timeout(300)
-    item_title = page.get_by_text(title, exact=True)
-    clicked_item_play = False
-    if item_title.count() > 0:
-        container = item_title.first.locator(
-            "xpath=ancestor::li[1] | ancestor::article[1] | ancestor::tr[1]"
-        )
-        if container.count() > 0:
-            play_in_item = container.get_by_role("button", name=re.compile(r"^Play$", re.I))
-            if play_in_item.count() > 0:
-                try:
-                    if play_in_item.first.is_visible() and play_in_item.first.is_enabled():
-                        play_in_item.first.click()
-                        clicked_item_play = True
-                except Exception:
-                    pass
-    if not clicked_item_play:
-        play_button = find_button(page, r"^(Play|Play now|Open)$")
-        if play_button is not None:
-            play_button.click()
-        else:
-            page.get_by_text(re.compile(re.escape(title), re.I)).first.click()
-    page.wait_for_timeout(500)
+    results = page.get_by_role("list", name="Catalog results")
+    row = results.get_by_role("listitem").filter(has=page.get_by_text(title, exact=True))
+    started = time.monotonic()
+    row.get_by_role("button", name="Play", exact=True).click()
+    heading = page.get_by_role("heading", name=title, exact=True)
+    heading.wait_for()
+    page.wait_for_function("document.activeElement?.id === 'media-selection'")
+    if not heading.evaluate("el => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight"):
+        raise SystemExit("Selected title was outside the viewport.")
+    if existing_results:
+        checkpoint(page, "direct-selection", started, surface=heading.locator(".."))
     fill_identity_inputs(page)
 
 
@@ -1167,6 +1228,7 @@ def qualify_hls_fixture(
         )
         if chosen_subtitle is None:
             raise SystemExit("Media page did not expose an enabled subtitle choice.")
+        tracks_started = time.monotonic()
         audio_select.select_option(value=alternate_audio["value"])
         subtitle_select.select_option(value=chosen_subtitle["value"])
         if (
@@ -1174,7 +1236,8 @@ def qualify_hls_fixture(
             or subtitle_select.input_value() != chosen_subtitle["value"]
         ):
             raise SystemExit("Visible HLS track selectors did not retain the chosen options.")
-        page.wait_for_timeout(150)
+        checkpoint(page, "hls-tracks", tracks_started, surface=page.locator("#media-selection").locator(".."))
+        started = time.monotonic()
         wait_button(page, r"^Start playback$", timeout=10).click()
 
         deadline = time.monotonic() + 120
@@ -1224,8 +1287,11 @@ def qualify_hls_fixture(
                 f"open_request={open_request}, hls_session={hls_session_id}"
             )
         playing_state = wait_playing_video(page, timeout=30)
+        check_player_visible(page)
+        checkpoint(page, "hls-playing", started, surface=page.locator("video"))
         start_seconds = playing_state["currentTime"]
         advanced_state = wait_video_advance(page, start_seconds, delta=0.8, timeout=15)
+        checkpoint(page, "hls-caption", started, surface=page.locator("video"))
         if advanced_state["currentTime"] <= start_seconds + 0.6:
             raise SystemExit("HLS playback did not advance.")
         observed = validate_lease_binding(
@@ -1271,6 +1337,138 @@ def qualify_hls_fixture(
         finally:
             browser.close()
 
+
+
+def qualify_direct_recovery(
+    playwright, browser_candidates, origin, viewer_token, offer, *, dedicated_media,
+    progress_query, saved_ms,
+) -> None:
+    """Interrupt an active renewal, then simulate removed bytes on explicit retry."""
+    obs = create_observations()
+    secret = {"value": None}
+    browser, context, page = open_ui_media_page(
+        playwright, browser_candidates, origin, obs, secret,
+        dedicated_media=dedicated_media, label="Recovery viewer",
+    )
+    base = f"{origin}/api/v1/media/offers/{urllib.parse.quote(offer.offer_id, safe='')}"
+    tickets = 0
+    reads = 0
+    missing = False
+    failures = []
+
+    def ticket(route):
+        nonlocal tickets
+        tickets += 1
+        if tickets == 2:
+            route.abort("internetdisconnected")
+        else:
+            route.continue_()
+
+    def content(route):
+        nonlocal reads
+        reads += 1
+        if missing:
+            route.fulfill(status=404, headers={"Cache-Control": "no-store"}, body="Unavailable")
+        else:
+            route.continue_()
+
+    def progress():
+        status, _, data = api_request(origin, "GET", f"/api/v1/media/progress?{progress_query}", token=viewer_token)
+        if status != 200 or not data.get("progress"):
+            raise SystemExit("Missing viewer progress during recovery.")
+        return data["progress"]["position_ms"]
+
+    def leases(expected):
+        sessions = obs["open_sessions"]
+        if len(obs["open_requests"]) != len(expected) or len(sessions) != len(expected):
+            raise SystemExit("Unexpected number of leases during recovery.")
+        if len({s["session_id"] for s in sessions}) != len(expected):
+            raise SystemExit("Reused lease during recovery.")
+        for session, state in zip(sessions, expected):
+            query = urllib.parse.urlencode({"session_id": session["session_id"]})
+            status, _, data = api_request(origin, "GET", f"/api/v1/media/playback?{query}", token=viewer_token)
+            if session is not sessions[-1]:
+                # The next open fences all earlier generations of this owner.
+                if status != 409:
+                    raise SystemExit(f"Earlier lease was not fenced: HTTP {status}.")
+                continue
+            if status != 200 or data.get("state") != state or data.get("active") != (state == "playing"):
+                raise SystemExit(f"Unexpected recovery lease state: expected {state}, got {data.get('state')}.")
+
+    def stopped(step, pattern, expected, started):
+        error = page.get_by_text(re.compile(pattern, re.I)).first
+        error.wait_for(timeout=8000)
+        page.wait_for_function("""() => {
+          const v = document.querySelector('video');
+          return v.paused && !v.getAttribute('src') && v.readyState === 0;
+        }""")
+        before = (tickets, reads, len(obs["open_requests"]))
+        page.wait_for_timeout(3500)  # Longer than the existing short ticket lifetime.
+        if before != (tickets, reads, len(obs["open_requests"])):
+            raise SystemExit("Automatic retry after playback failure.")
+        leases(expected)
+        assert_lease_secret_not_exposed(page, secret)
+        visible = error.evaluate("el => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight")
+        actionable = "try Start playback again" in error.inner_text()
+        position = progress()
+        print(f"{step}: error in viewport={visible}, guidance={actionable}, progress={position}ms, "
+              f"latest lease={expected[-1]}, prior fenced={len(expected)-1}, ticket requests={tickets}, "
+              f"content reads={reads}, quiet=3500ms")
+        checkpoint(page, step, started)
+        if not visible or not actionable:
+            failures.append(f"{step} needs a visible actionable error")
+        if not page.get_by_role("button", name="Start playback", exact=True).evaluate(
+            "el => !el.disabled && el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight"
+        ):
+            failures.append(f"{step} needs a visible retry control")
+        return position
+
+    try:
+        page.route(base + "/content-ticket", ticket)
+        page.route(base + "/content", content)
+        search_and_select_fixture(page, FIXTURE_TITLE)
+        started = time.monotonic()
+        wait_button(page, r"^Start playback$").click()
+        initial = wait_playing_video(page)
+        wait_video_advance(page, initial["currentTime"], delta=0.5)
+        if abs(initial["currentTime"] * 1000 - saved_ms) > 1000:
+            raise SystemExit("Recovery scenario did not begin at the saved checkpoint.")
+        interrupted = stopped("disconnected", "Playback stopped: .*ticket renewal", ["closed"], started)
+        if tickets != 2 or interrupted < saved_ms + 500:
+            raise SystemExit("Interruption did not retain newly played progress.")
+        missing = True
+        prior_reads = reads
+        started = time.monotonic()
+        wait_button(page, r"^Start playback$").click()
+        retained = stopped("missing-content", "could not open|media is unavailable", ["closed", "failed"], started)
+        if tickets != 3 or reads != prior_reads + 1 or retained != interrupted:
+            raise SystemExit("Missing content retried or changed saved progress.")
+        missing = False
+        started = time.monotonic()
+        wait_button(page, r"^Start playback$").click()
+        recovered = wait_playing_video(page)
+        wait_video_advance(page, recovered["currentTime"], delta=0.5)
+        leases(["closed", "failed", "playing"])
+        checkpoint(page, "restored", started, surface=page.locator("video"))
+        print(f"Restored at {recovered['currentTime']:.3f}s, saved={retained}ms, leases=fenced/fenced/playing")
+        if abs(recovered["currentTime"] * 1000 - retained) > 700:
+            failures.append("explicit retry lost the interruption checkpoint")
+        if tickets != 4 or obs["page_errors"] or page.locator("video").count() != 1:
+            raise SystemExit("Unexpected ticket requests, duplicate players or page errors.")
+        if page.get_by_text(re.compile("try Start playback again")).count():
+            raise SystemExit("Recovery left stale error guidance on screen.")
+        assert_lease_secret_not_exposed(page, secret)
+        wait_button(page, r"^Stop playback$|^Stop$").click()
+        page.wait_for_timeout(3500)
+        leases(["closed", "failed", "closed"])
+        if tickets != 4 or sum(e["event"] == "playing" for e in obs["event_requests"]) != 2:
+            raise SystemExit("Unexpected automatic renewal or duplicate playing event.")
+        if failures:
+            raise SystemExit("; ".join(failures))
+        print("PASS: direct interruption, missing content, explicit resume and final release.")
+    finally:
+        context.close()
+        browser.close()
 
 
 def qualify_direct_ticket_renewal(
@@ -1359,7 +1557,8 @@ def qualify_direct_ticket_renewal(
         page.route("**/api/v1/media/offers/*/content-ticket", ticket_route)
         page.on("response", ticket_response)
         search_and_select_fixture(page, FIXTURE_TITLE)
-        wait_button(page, r"^Start playback$", timeout=10).click()
+        started = time.monotonic()
+        wait_button(page, r"^Start over$", timeout=10).click()
         open_entry, open_request = wait_for_open_session(page, observations, timeout=30)
         if open_request.get("offer_id") != offer.offer_id:
             raise SystemExit(
@@ -1367,6 +1566,10 @@ def qualify_direct_ticket_renewal(
                 f"open_request={open_request}"
             )
         playing_state = wait_playing_video(page, timeout=30)
+        if playing_state["currentTime"] > 2:
+            raise SystemExit("Start over resumed saved progress instead of starting from zero.")
+        checkpoint(page, "start-over", started, surface=page.locator("video"))
+        print(f"Start over decoded at {playing_state['currentTime']:.2f}s.")
         wait_video_advance(page, playing_state["currentTime"], delta=0.4, timeout=12)
 
         renewal_deadline = time.monotonic() + 12
@@ -1562,7 +1765,12 @@ def qualify_continue_watching_resume(
             page.wait_for_timeout(100)
         else:
             raise SystemExit("Visible Continue Watching Resume control was not enabled.")
+        started = time.monotonic()
         resume_button.click()
+        saved = saved_position_ms // 1000
+        page.get_by_text(f"Start playback resumes at {saved // 60}:{saved % 60:02d}.", exact=True).wait_for()
+        checkpoint(page, "resume-choice", started, surface=page.locator("#media-selection").locator(".."))
+        started = time.monotonic()
         wait_button(page, r"^Start playback$", timeout=10).click()
 
         open_entry, open_request = wait_for_open_session(page, observations, timeout=25)
@@ -1578,6 +1786,7 @@ def qualify_continue_watching_resume(
                 f"{open_request}"
             )
         playing_state = wait_playing_video(page, timeout=20)
+        checkpoint(page, "resumed", started, surface=page.locator("video"))
         saved_seconds = saved_position_ms / 1000.0
         if not saved_seconds - 1.5 <= playing_state["currentTime"] <= saved_seconds + 10.0:
             raise SystemExit(
@@ -1614,6 +1823,677 @@ def qualify_continue_watching_resume(
         finally:
             browser.close()
         raise
+
+
+def household(playwright, candidates, origin, index_path):
+    import sqlite3
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout
+    probe = os.environ.get('TRIAL', 'switch')
+    altered = {'wrong-work', 'wrong-edition', 'wrong-duration', 'wrong-watched', 'wrong-completion'}
+    held_reads = {'readback-switch', 'readback-logout', 'readback-late401', 'readback-current401'}
+    rewatch = held_reads | {'stale-watched', 'same-time', 'bad-time', 'missing-time', 'rewatch', 'fresh-looking',
+               'readback-denied', 'readback-switch', 'wrong-scope', 'readback-old'}
+    extra = altered | rewatch | {'mismatch', 'empty', 'malformed', 'title', 'title-reject', 'switch-final', 'post-late401', 'post-current401', 'lost-final', 'watched'}
+    mode = 'hold-final' if probe in extra else probe
+    print('Independent case', probe)
+    real_rows = []
+    assert mode in {'rapid', 'delay-a-stop', 'delay-b-stop', 'shelf', 'selected', 'restart',
+                    'rewind', 'switch', 'progress-switch', 'deny-prior', 'stall-prior', 'early-reader',
+                    'reject-final', 'hold-final'}
+    print('TRIAL', mode)
+    held_pause = []
+    saves = {}
+    acks = {}
+    progress_reads = {}
+    stops = []
+    shelves = {}
+    api = origin + '/api/v1/media/'
+
+    def db():
+        with sqlite3.connect(index_path.as_uri() + '?mode=ro', uri=True) as conn:
+            rows = conn.execute('SELECT position_ms FROM media_playback_progress').fetchall()
+        assert len(rows) <= 1
+        return rows[0][0] if rows else 0
+
+    def frames(page):
+        page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
+
+    def hold(page, endpoint, held, action):
+        def delay(route):
+            response = route.fetch(max_redirects=0)
+            assert response.status == 200
+            held.append((route, response))
+            page.evaluate('window.arrived = true')
+        page.evaluate('window.arrived = false')
+        page.route(api + endpoint, delay, times=1)
+        action()
+        page.wait_for_function('window.arrived', timeout=5000)
+        print('held', endpoint, 'db_ms', db())
+
+    def release(held):
+        route, response = held.pop()
+        route.fulfill(response=response)
+    """Sequential, UI-only, no token injection or direct controller reads."""
+    browsers = []
+    pages = []
+    errors = []
+    counts = {}
+
+    def profile(name, username=USERNAME, password=PASSWORD):
+        saves[name] = []
+        acks[name] = []
+        progress_reads[name] = []
+        shelves[name] = []
+        counts[name] = {'reads': 0, 'opens': 0}
+        browser, _, page = open_ui_media_page(
+            playwright, candidates, origin, counts[name], {}, dedicated_media=False, label=name,
+            username=username, password=password, ui_only=True,
+        )
+        browsers.append(browser)
+        pages.append(page)
+        page.context.new_cdp_session(page).send('Emulation.setFocusEmulationEnabled', {'enabled': False})
+        page.on('pageerror', lambda _: errors.append(name))
+        def saving(request):
+            if request.url == api + 'progress' and request.method == 'POST':
+                saves[name].append(request.post_data_json['position_ms'])
+                print(name, 'POST_ms', saves[name][-1])
+        page.on('request', saving)
+        def observe_save(response):
+            if response.url == origin + '/api/v1/media/progress' and response.request.method == 'POST':
+                print(name, 'ack', response.status, response.request.post_data_json['position_ms'])
+                if response.ok:
+                    acks[name].append(response.request.post_data_json['position_ms'])
+                    if (probe == 'mismatch' or probe in rewatch) and response.status == 200:
+                        real_rows.append(response)
+            if response.url.startswith(api + 'progress?') and response.ok:
+                row = response.json()['progress']
+                progress_reads[name].append(row['position_ms'] if row else 0)
+        page.on('response', observe_save)
+        return page
+
+    def shelf(page):
+        return page.get_by_role('region', name='Continue Watching', exact=True)
+
+    def background(page):
+        other = page.context.new_page()
+        other.bring_to_front()
+        page.wait_for_function('!document.hasFocus()', timeout=3000)
+        return other
+
+    def foreground(name, page, other, expected, phase='idle'):
+        started = time.monotonic()
+        before = counts[name].copy()
+        if expected:
+            with page.expect_response(lambda r: r.url == api + 'continue-watching') as read:
+                page.bring_to_front()
+            response = read.value
+            if response.ok:
+                shelves[name].append(response.json()['items'][0]['position_ms'])
+                print(name, 'shelf_GET_ms', shelves[name][-1], 'db_ms', db())
+        else:
+            page.bring_to_front()
+        page.wait_for_function('document.hasFocus()', timeout=3000)
+        page.bring_to_front()
+        frames(page)
+        delta = counts[name]['reads'] - before['reads']
+        print(f'{name} {phase}: foreground reads={delta}, opens={counts[name]["opens"] - before["opens"]}, visibility={page.evaluate("document.visibilityState")}')
+        if phase == 'idle':
+            checkpoint(page, f'{name}-foreground-{before["opens"]}', started, surface=shelf(page))
+        other.close()
+        if delta != expected or counts[name]['opens'] != before['opens']:
+            raise SystemExit(f'{name}: expected {expected} shelf reads and no automatic open on return.')
+
+    def idle():
+        for page in pages:
+            page.wait_for_function("""() => {
+              const v = document.querySelector('video');
+              return v && v.paused && !v.getAttribute('src') && v.readyState === 0;
+            }""", timeout=3000)
+
+    def start(page, label, expected, started, restart=False):
+        idle()
+        name = 'A' if page == pages[0] else 'B'
+        reads = len(progress_reads[name])
+        page.get_by_role('button', name='Start over' if restart else 'Start playback', exact=True).click()
+        state = wait_playing_video(page)
+        actual = progress_reads[name][reads:]
+        print(label, 'start_GET_ms', actual)
+        assert actual == ([] if restart else [round(expected * 1000)])
+        elapsed = state['currentTime']
+        if abs(elapsed - expected) > 0.7:
+            raise SystemExit(f'{label}: expected {expected:.2f}s, got {elapsed:.2f}s')
+        wait_video_advance(page, elapsed, delta=0.5)
+        if sum(not video_state(p)['paused'] for p in pages) != 1:
+            raise SystemExit('Expected one playing profile.')
+        print(f'{label}: started at {elapsed:.3f}s, previous checkpoint {expected:.3f}s')
+        checkpoint(page, label, started, surface=page.locator('video'))
+
+    def notice(page, text, label):
+        status = page.get_by_role('status', name='Progress save', exact=True)
+        status.filter(has_text=text).wait_for(timeout=4000)
+        assert status.get_attribute('aria-live') == 'polite' and status.get_attribute('aria-atomic') == 'true'
+        assert status.inner_text().startswith(text)
+        print(label, status.inner_text())
+        if directory := os.environ.get('OZMA_MEDIA_EVIDENCE_DIR'):
+            page.screenshot(path=Path(directory) / f'{label}.png')
+        assert status.evaluate('el => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight')
+
+    held_final = []
+
+    def stop(page, label, target=None):
+        if target is not None:
+            if mode in ('deny-prior', 'stall-prior', 'reject-final', 'hold-final') and label == 'a-stop':
+                # Hold the actual outgoing Pause request without sending it to the server.
+                def block(route):
+                    assert route.request.method == 'POST'
+                    held_pause.append(route)
+                    page.evaluate('window.pauseBlocked = true')
+                page.route(api + 'progress', block, times=1)
+                click_transport_button(page, 'Pause')
+                page.wait_for_function('window.pauseBlocked', timeout=3000)
+            elif mode == 'delay-' + label or (mode in ('progress-switch', 'early-reader') and label == 'a-stop'):
+                hold(page, 'progress', held_pause, lambda: click_transport_button(page, 'Pause'))
+            else:
+                click_transport_button(page, 'Pause')
+            page.wait_for_function("document.querySelector('video').paused")
+            slider = page.get_by_role('slider', name='Seek position')
+            slider.press('Home')
+            for _ in range(target // 3):
+                slider.press('PageUp')  # 10% of the 30-second fixture.
+            if abs(float(slider.input_value()) - target) > .1:
+                raise SystemExit(f'Seek slider did not reach {target}s.')
+            click_transport_button(page, 'Seek')
+            page.wait_for_function("""target => {
+              const v = document.querySelector('video');
+              return !v.seeking && Math.abs(v.currentTime - target) < 0.1;
+            }""", arg=target)
+            click_transport_button(page, 'Play')
+            wait_video_advance(page, target, delta=.65)
+        # Scroll before sampling: Playwright's actionability wait while scrolling
+        # can otherwise include additional playback before the actual Stop click.
+        stop_button = wait_transport_button(page, 'Stop')
+        if mode in ('reject-final', 'hold-final') and label == 'a-stop':
+            def hold_final(route):
+                assert route.request.method == 'POST'
+                response = route.fetch(max_redirects=0) if mode == 'hold-final' and probe not in ('stale-watched','fresh-looking','mismatch','empty','malformed','title-reject') else None
+                held_final.append((route, response))
+                page.evaluate('window.finalBlocked = true')
+            page.route(api + 'progress', hold_final, times=1)
+        stop_button.scroll_into_view_if_needed()
+        position = video_state(page)['currentTime']
+        started = time.monotonic()
+        stop_button.evaluate("el => el.addEventListener('click', () => window.stopAt = document.querySelector('video').currentTime, {capture:true,once:true})")
+        stop_button.click()
+        page.get_by_text('Playback stopped.', exact=True).wait_for()
+        idle()
+        position = page.evaluate('window.stopAt')
+        name = label[0].upper()
+        if mode in ('progress-switch', 'deny-prior', 'stall-prior', 'early-reader', 'reject-final', 'hold-final') and label == 'a-stop':
+            print(label, 'actual_click_ms', round(position*1000), 'held_db_ms', db())
+            return position
+        stops.append((name, round(position * 1000)))
+        print(label, 'actual_click_ms', round(position*1000), 'db_ms', db())
+        if not held_pause:
+            checkpoint(page, label, started, surface=page.get_by_text('Playback stopped.', exact=True))
+        if held_pause:
+            assert not any(abs(p-position*1000)<50 for p in saves[name])
+            release(held_pause)
+        print(f'{label}: stopped near {position:.3f}s; all profiles idle')
+        return position
+
+    def resume(page, label, position, select_only=False):
+        started = time.monotonic()
+        section = shelf(page)
+        section.get_by_text(FIXTURE_TITLE, exact=True).wait_for()
+        match = re.search(r'(\d+)% watched', section.inner_text())
+        assert match
+        assert abs(int(match[1]) - position / 30 * 100) <= 1
+        print(label, 'previous_stop_ms', round(position*1000), 'rendered_pct', match[1], 'db_ms', db())
+        checkpoint(page, label + '-shelf', started, surface=section)
+        started = time.monotonic()
+        with page.expect_response(lambda r: r.url.startswith(api + 'progress?')) as selection:
+            section.get_by_role('button', name='Resume', exact=True).click()
+        selected = selection.value.json()['progress']['position_ms']
+        assert selected == db() and abs(selected - position*1000) <= 50
+        print(label, 'selection_GET_ms', selected, 'db_ms', db())
+        page.get_by_role('heading', name=FIXTURE_TITLE, exact=True).wait_for()
+        page.get_by_text(re.compile(r'Start playback resumes at 0:\d+')).wait_for()
+        print(f'{label}: shelf shows {match[0]}')
+        if select_only:
+            return selected / 1000
+        start(page, label, selected / 1000, started)
+
+    def expire_and_sign_in(page, route):
+        documents = []
+        opens = counts['A']['opens']
+        prior = list(saves['A'])
+        def observe(response):
+            if response.request.resource_type == 'document' and response.request.frame == page.main_frame:
+                documents.append((response.url, response.status))
+        page.on('response', observe)
+        with page.expect_response(lambda r: r.request.resource_type == 'document', timeout=5000) as navigation:
+            route.fulfill(status=401, json={'detail':'synthetic expiry'})
+        login = navigation.value
+        print('Sign-in document status', login.status, 'at configured path', login.url == origin + '/ui/login')
+        assert login.status == 200 and login.url == origin + '/ui/login'
+        submit = page.get_by_role('button', name='Sign in', exact=True)
+        submit.wait_for(timeout=5000)
+        page.get_by_label('Username (optional)').fill(USERNAME)
+        page.locator('input[type="password"]').fill(PASSWORD)
+        with page.expect_response(lambda r: r.url == origin + '/api/v1/auth/token', timeout=5000) as signed:
+            submit.click()
+        assert signed.value.status == 200
+        with page.expect_response(lambda r: r.url == api + 'continue-watching', timeout=5000) as shelf_read:
+            page.get_by_role('link', name='Media').first.click(timeout=5000)
+        assert shelf_read.value.status == 200
+        shelf(page).get_by_role('button', name='Refresh').wait_for(timeout=5000)
+        frames(page)
+        assert documents == [(origin + '/ui/login', 200)]
+        assert page.url == origin + '/ui/media' and not submit.is_visible()
+        assert saves['A'] == prior and counts['A']['opens'] == opens and not errors
+        print('One login document, visible form, login and authenticated shelf 200, no loop or playback')
+
+    def switch_to_c(page):
+        page.get_by_role('button', name='Logout').click()
+        page.get_by_label('Username (optional)').fill(OTHER_USERNAME)
+        page.locator('input[type="password"]').fill(OTHER_PASSWORD)
+        page.get_by_role('button', name='Sign in', exact=True).click()
+        page.get_by_role('link', name='Media').first.click()
+        denial = shelf(page).get_by_role('alert').filter(has_text='not bound to this authenticated user')
+        denial.wait_for()
+        return denial
+
+    try:
+        a = profile('A')
+        shelf(a).get_by_text('Nothing in progress.', exact=True).wait_for()
+        started = time.monotonic()
+        a.get_by_label('Search media', exact=True).fill(FIXTURE_TITLE)
+        a.get_by_role('button', name='Search catalog', exact=True).click()
+        results = a.get_by_role('list', name='Catalog results')
+        results.get_by_text(FIXTURE_TITLE, exact=True).wait_for()
+        results.get_by_role('button', name='Play', exact=True).click()
+        a.get_by_role('heading', name=FIXTURE_TITLE, exact=True).wait_for()
+        foreground('A', a, background(a), 0, 'selected')
+        a.get_by_role('heading', name=FIXTURE_TITLE, exact=True).wait_for()
+        started = time.monotonic()
+        start(a, 'a-first', 0, started)
+        playing = video_state(a)['currentTime']
+        foreground('A', a, background(a), 0, 'playing')
+        wait_video_advance(a, playing, delta=.3)
+        if probe in rewatch:
+            # Generate a genuine receipt for a different playback sample that
+            # maps to the same watched checkpoint. Rewind before the held Stop.
+            def seek_from_pause(seconds):
+                slider = a.get_by_role('slider', name='Seek position')
+                slider.press('Home')
+                for _ in range(seconds // 3):
+                    slider.press('PageUp')
+                click_transport_button(a,'Seek')
+                a.wait_for_function('t=>{const v=document.querySelector("video");return !v.seeking && Math.abs(v.currentTime-t)<.1}',arg=seconds)
+                click_transport_button(a,'Play')
+                wait_video_advance(a, seconds, delta=.35)
+            click_transport_button(a,'Pause')
+            a.get_by_role('status',name='Progress save').filter(has_text='Progress saved').wait_for()
+            seek_from_pause(27)
+            with a.expect_response(lambda r: r.url==api+'progress' and r.request.method=='POST' and r.ok) as old:
+                click_transport_button(a,'Pause')
+            old_body = old.value.json()
+            assert old_body['progress']['watched'] and old_body['progress']['position_ms']==db()==30000
+            status = a.get_by_role('status', name='Progress save', exact=True)
+            status.filter(has_text='Marked as watched.').wait_for(timeout=4000)
+            print('Genuine watched Pause sample',old.value.request.post_data_json['position_ms'],'stored',db())
+            seek_from_pause(3)
+        first = stop(a, 'a-stop', 27 if probe in rewatch or probe in ('watched', 'wrong-completion') else 9)
+        if probe in rewatch:
+            held_pause.pop().continue_()
+            a.wait_for_function('window.finalBlocked',timeout=5000)
+            route, response=held_final.pop()
+            rewind = real_rows[-1].json()['progress']
+            assert 3000 <= rewind['position_ms'] < 6000 and not rewind['watched']
+            assert 27000 <= saves['A'][-1] < 30000 and abs(first*1000-saves['A'][-1]) <= 50
+            print('Rewind persisted', rewind['position_ms'], 'Stop attempted', saves['A'][-1], 'forwarded', bool(response))
+            assert 'Saving progress' in status.inner_text()
+            if response is None:
+                assert db() == rewind['position_ms']
+                body = old_body
+            else:
+                body = response.json()
+                assert body['progress']['watched'] and db() == 30000
+            if probe == 'same-time':
+                body['progress']['updated_at'] = rewind['updated_at']
+            elif probe == 'bad-time':
+                body['progress']['updated_at'] = '2099-02-30T00:00:00.000001+00:00'
+            elif probe == 'missing-time':
+                del body['progress']['updated_at']
+            elif probe == 'wrong-scope':
+                body['progress']['principal_scope'] = 'different-fixture'
+            elif probe == 'fresh-looking':
+                body['progress']['updated_at'] = '2099-01-01T00:00:00+00:00'
+            reads = []
+            def readback(r):
+                assert r.request.method == 'GET'
+                reads.append(True)
+                if probe == 'readback-denied':
+                    r.fulfill(status=403, json={'detail':'fixture denial'})
+                elif probe == 'readback-old':
+                    r.fulfill(status=200, json=old_body)
+                elif probe in held_reads:
+                    held_final.append((r, r.fetch(max_redirects=0)))
+                    a.evaluate('window.readHeld = true')
+                else:
+                    r.continue_()
+            a.route(api + 'progress?*', readback)
+            route.fulfill(status=200,json=body)
+            if probe in held_reads:
+                a.wait_for_function('window.readHeld',timeout=5000)
+                assert 'Saving progress' in status.inner_text()
+                pending, genuine = held_final.pop()
+                assert genuine.status == 200 and genuine.json()['progress'] == body['progress']
+                if probe == 'readback-current401':
+                    expire_and_sign_in(a, pending)
+                elif probe == 'readback-logout':
+                    a.get_by_role('button', name='Logout').click()
+                    login = a.get_by_role('button', name='Sign in', exact=True)
+                    login.wait_for(timeout=5000)
+                    logout_url = a.url
+                    pending.fulfill(status=401,json={'detail':'synthetic expiry'})
+                    frames(a)
+                    assert login.is_visible() and a.url == logout_url
+                else:
+                    denied = switch_to_c(a)
+                    if probe == 'readback-late401':
+                        pending.fulfill(status=401,json={'detail':'synthetic expiry'})
+                    else:
+                        pending.fulfill(response=genuine)
+                    frames(a)
+                    with a.expect_response(lambda r: r.url == api + 'continue-watching' and r.status == 403,timeout=5000):
+                        shelf(a).get_by_role('button', name='Refresh').click(timeout=5000)
+                    denied.wait_for(timeout=5000)
+                    assert not status.inner_text().strip() and not errors
+                assert len(saves['A']) == 5 and len(reads) == 1 and db() == 30000
+                print('PASS:', probe, 'current 401 redirect' if probe == 'readback-current401' else 'stale response isolated')
+                return
+            status.filter(has_text=re.compile('Marked as watched|Could not confirm')).wait_for(timeout=4000)
+            print('Status:',status.inner_text(),'db_ms',db(),'POSTs',saves['A'], 'final readbacks',len(reads))
+            assert not errors and len(saves['A']) == 5 and counts['A']['opens'] == 1
+            assert len(reads) == int(probe in ('rewatch','fresh-looking','readback-old','readback-denied'))
+            status.scroll_into_view_if_needed()
+            a.screenshot(path=Path(os.environ['OZMA_MEDIA_EVIDENCE_DIR'])/'stale-watched.png')
+            if probe == 'rewatch':
+                assert status.inner_text().startswith('Marked as watched.') and db() == 30000
+            else:
+                assert status.inner_text().startswith('Could not confirm'), 'FALSE SUCCESS: uncertain watched receipt after rewind'
+            print('PASS:', probe)
+            return
+        if probe in extra:
+            status = a.get_by_role('status', name='Progress save', exact=True)
+            assert 'Saving progress' in status.inner_text()
+            held_pause.pop().continue_()
+            a.wait_for_function('window.finalBlocked', timeout=5000)
+            assert len(held_final) == 1 and len(saves['A']) == 3
+            final = saves['A'][-1]
+            assert abs(first*1000-final) < 50 and 'Saving progress' in status.inner_text()
+            route, response = held_final.pop()
+            print('pending:', status.inner_text(), 'stop_ms', final, 'db_ms', db())
+            if probe == 'post-current401':
+                assert response.status == 200 and db() == final
+                expire_and_sign_in(a, route)
+                print('PASS: current POST 401 sign-in recovery')
+                return
+            if probe in ('title','title-reject'):
+                a.get_by_label('Search media', exact=True).fill(HLS_FIXTURE_TITLE)
+                a.get_by_role('button', name='Search catalog', exact=True).click()
+                results.get_by_text(HLS_FIXTURE_TITLE, exact=True).wait_for(timeout=5000)
+                results.get_by_role('button', name='Play', exact=True).click()
+                a.get_by_role('heading', name=HLS_FIXTURE_TITLE, exact=True).wait_for(timeout=5000)
+                print('different title selected, before settlement:', status.inner_text())
+                assert FIXTURE_TITLE in status.inner_text() and HLS_FIXTURE_TITLE not in status.inner_text()
+            if probe in ('switch-final', 'post-late401'):
+                denied = switch_to_c(a)
+                assert not status.inner_text().strip()
+                if probe == 'post-late401':
+                    with a.expect_response(lambda r: r.url == api + 'progress' and r.status == 401,timeout=5000):
+                        route.fulfill(status=401,json={'detail':'synthetic expiry'})
+                    with a.expect_response(lambda r: r.url == api + 'continue-watching' and r.status == 403,timeout=5000):
+                        shelf(a).get_by_role('button', name='Refresh').click(timeout=5000)
+                    denied.wait_for(timeout=5000)
+                else:
+                    route.fulfill(response=response)
+                frames(a)
+                assert denied.is_visible() and not status.inner_text().strip()
+                assert counts['A']['opens'] == 1 and len(saves['A']) == 3 and not errors
+                print('PASS: final response released after account switch, status empty, denial retained')
+                return
+            if probe == 'mismatch':
+                prior = real_rows[-1].json()['progress']
+                assert prior['position_ms'] == db() and db() != final and not prior['watched']
+                print('replaying previous Pause body at', prior['position_ms'], 'instead of', final)
+                route.fulfill(status=200, json={'progress': prior})
+            elif probe == 'empty':
+                assert db() != final
+                route.fulfill(status=204, body='')
+            elif probe == 'malformed':
+                assert db() != final
+                route.fulfill(status=200, content_type='application/json', body='{')
+            elif probe in altered:
+                assert response.status == 200
+                row = response.json()['progress']
+                assert row['position_ms'] == db()
+                if probe == 'wrong-completion':
+                    assert row['watched'] and db() == row['duration_ms'] and final < db()
+                row.update({
+                    'wrong-work': {'work_id': 'unrelated'},
+                    'wrong-edition': {'edition_id': 'unrelated'},
+                    'wrong-duration': {'duration_ms': row['duration_ms'] + 1},
+                    'wrong-watched': {'watched': True},
+                    'wrong-completion': {'position_ms': final},
+                }[probe])
+                route.fulfill(status=200, json={'progress': row})
+            elif probe == 'title-reject':
+                route.fulfill(status=403, json={'detail':'fixture refusal'})
+            elif probe == 'lost-final':
+                assert response.status == 200 and db() == final
+                route.abort('failed')
+            else:
+                assert response.status == 200
+                row = response.json()['progress']
+                print('server returned_ms', row['position_ms'], 'watched', row['watched'])
+                assert row['position_ms'] == db()
+                if probe == 'watched':
+                    assert row['watched'] and db() == row['duration_ms'] and final < db()
+                route.fulfill(response=response)
+            status.filter(has_text=re.compile('Progress saved|Could not confirm|Marked as watched')).wait_for(timeout=4000)
+            text = status.inner_text()
+            print('settled:', text, 'db_ms', db(), 'final_ms', final)
+            assert len(saves['A']) == 3 and counts['A']['opens'] == 1 and not errors
+            if probe.startswith('title'):
+                assert a.get_by_role('heading', name=HLS_FIXTURE_TITLE, exact=True).is_visible()
+                status.scroll_into_view_if_needed()
+                a.screenshot(path=Path(os.environ['OZMA_MEDIA_EVIDENCE_DIR'])/'title.png', full_page=True)
+                print('OTHER TITLE status scoped to previous title:', FIXTURE_TITLE in text)
+            assert FIXTURE_TITLE in text and HLS_FIXTURE_TITLE not in text
+            if probe == 'watched':
+                assert text.startswith('Marked as watched.') and '0:27' not in text
+            elif probe == 'title':
+                assert text.startswith('Progress saved at 0:09.')
+            else:
+                assert text.startswith('Could not confirm'), 'FALSE SUCCESS: invalid or missing acknowledgement'
+            print('PASS:', probe)
+            return
+        if mode in ('stall-prior', 'progress-switch', 'deny-prior', 'reject-final', 'hold-final'):
+            notice(a, 'Saving progress at 0:09. Leaving this page now may lose progress.', 'stop-held')
+        if mode in ('reject-final', 'hold-final'):
+            held_pause.pop().continue_()
+            a.wait_for_function('window.finalBlocked', timeout=5000)
+            assert len(held_final) == 1 and len(saves['A']) == 3
+            final = saves['A'][-1]
+            assert abs(final - first*1000) <= 50 and acks['A'] == saves['A'][:-1]
+            notice(a, 'Saving progress at 0:09.', 'final-pending')
+            route, response = held_final.pop()
+            if mode == 'reject-final':
+                route.fulfill(status=403, json={'detail': 'fixture refusal'})
+                notice(a, 'Could not confirm progress at 0:09.', 'final-unconfirmed')
+                assert db() == acks['A'][-1] and db() != final
+            else:
+                assert response.status == 200 and db() == final
+                route.fulfill(response=response)
+                notice(a, 'Progress saved at 0:09.', 'final-confirmed')
+                assert acks['A'] == saves['A']
+            a.wait_for_timeout(1500)  # Bounded negative observation after settlement.
+            assert len(saves['A']) == 3 and counts['A']['opens'] == 1 and not errors
+            print('PASS:', mode, 'posts_ms', saves['A'], 'acks_ms', acks['A'], 'db_ms', db(), 'quiet_ms 1500')
+            return
+        if mode in ('deny-prior', 'stall-prior', 'early-reader'):
+            old = db()
+            assert 0 < old < 3000 and len(held_pause) == 1
+            assert not any(abs(p-first*1000) <= 50 for p in saves['A'])
+            if mode == 'early-reader':
+                b = profile('B')
+                resume(b, 'b-before-release', old/1000, select_only=True)
+                print('Before release B selected old checkpoint', old)
+            if mode == 'stall-prior':
+                results.get_by_role('button', name='Play', exact=True).click()
+                a.get_by_role('heading', name=FIXTURE_TITLE, exact=True).wait_for()
+                assert progress_reads['A'][-1] == old
+                reads = len(progress_reads['A'])
+                with a.expect_response(lambda r: r.url.startswith(api + 'progress?'), timeout=6000) as fresh:
+                    a.get_by_role('button', name='Start playback', exact=True).click()
+                    try:
+                        a.wait_for_function("!document.querySelector('video').paused", timeout=2000)
+                    except PlaywrightTimeout:
+                        assert len(progress_reads['A']) == reads and counts['A']['opens'] == 1
+                        assert db() == old and len(held_pause) == 1
+                        print('Start blocked for 2000 ms; zero new opens or Start progress reads')
+                        notice(a, 'Start is waiting for progress to save. Leaving this page now may lose progress.', 'start-held')
+                    else:
+                        raise AssertionError('Unexpected start while previous save blocked')
+                    held_pause.pop().abort('timedout')
+                saved = fresh.value.json()['progress']['position_ms']
+                assert saved == db() and abs(saved-first*1000) <= 50
+                elapsed = wait_playing_video(a)['currentTime']
+                assert abs(elapsed - first) < .7 and counts['A']['opens'] == 2
+                print('After prior timeout Start read_ms', saved, 'playing_ms', round(elapsed*1000))
+            else:
+                with a.expect_response(lambda r: r.url == api + 'progress' and r.ok and
+                                       abs(r.request.post_data_json['position_ms']-first*1000) <= 50,
+                                       timeout=5000) as final:
+                    if mode == 'deny-prior':
+                        held_pause.pop().fulfill(status=403, json={'detail': 'fixture denial'})
+                    else:
+                        release(held_pause)
+                saved = final.value.request.post_data_json['position_ms']
+                assert db() == saved
+                if mode == 'early-reader':
+                    start(b, 'b-after-release', saved/1000, time.monotonic())
+            matches = [p for p in saves['A'] if abs(p-first*1000) <= 50]
+            assert matches == [saved] and saved in acks['A'] and not errors
+            print('Verified queued Stop POST and persisted_ms', saved)
+            if mode == 'deny-prior':
+                notice(a, 'Progress saved at 0:09.', 'prior-denied-final-saved')
+            if mode == 'stall-prior':
+                assert 'Start is waiting' not in a.locator('body').inner_text()
+            if mode != 'deny-prior':
+                player = b if mode == 'early-reader' else a
+                wait_video_advance(player, first, delta=.4)
+                stop(player, 'b-final-stop' if mode == 'early-reader' else 'a-final-stop')
+            print('PASS:', mode)
+            return
+        if mode == 'progress-switch':
+            prior = list(saves['A'])
+            denial = switch_to_c(a)
+            release(held_pause)
+            frames(a)
+            assert denial.is_visible() and prior == saves['A'] and db() == prior[-1]
+            assert not a.get_by_role('status', name='Progress save').inner_text().strip()
+            checkpoint(a, 'account-cleared', started)
+            assert counts['A'] == {'reads': 2, 'opens': 1} and not errors
+            print('PASS: held Pause released after logout; zero queued writes as C, db_ms', db())
+            return
+        delayed_shelf = []
+        if mode == 'shelf':
+            hold(a, 'continue-watching', delayed_shelf, lambda: shelf(a).get_by_role('button',name='Refresh').click())
+        if mode in ('selected', 'restart', 'rewind'):
+            shelf(a).get_by_role('button', name='Refresh').click()
+            previous = resume(a, 'a-selected', first, select_only=True)
+        parked = background(a)
+        b = profile('B')
+        resume(b, 'b-resume', first)
+        second = stop(b, 'b-stop', 3 if mode == 'rewind' else 18)
+        if mode == 'shelf':
+            foreground('A', a, parked, 0, 'loading')
+            foreground('A', a, background(a), 0, 'loading-again')
+            print('delayed shelf_GET_ms', delayed_shelf[0][1].json()['items'][0]['position_ms'], 'db_ms', db())
+            with a.expect_response(lambda r: r.url == api + 'continue-watching' and r.ok
+                                    and abs(r.json()['items'][0]['position_ms'] - second*1000) <= 50) as fresh:
+                release(delayed_shelf)
+            print('coalesced shelf_GET_ms', fresh.value.json()['items'][0]['position_ms'])
+            shelf(a).get_by_text(FIXTURE_TITLE, exact=True).wait_for()
+        elif mode in ('selected', 'restart', 'rewind'):
+            foreground('A', a, parked, 0, 'selected')
+        else:
+            foreground('A', a, parked, 1)
+        if mode in ('selected', 'restart', 'rewind'):
+            print('a-return selected_ms', round(previous*1000), 'db_ms', db())
+            assert abs(previous - second) > 3 and abs(db() - second*1000) <= 50
+            start(a, 'a-return', 0 if mode == 'restart' else db() / 1000, time.monotonic(), mode == 'restart')
+        else:
+            resume(a, 'a-return', second)
+        stop(a, 'a-final-stop')
+        assert counts == {'A': {'reads': 3 if mode == 'shelf' else 2, 'opens': 2}, 'B': {'reads': 1, 'opens': 1}}
+        for name, click in stops:
+            matches = [p for p in saves[name] if abs(p-click) <= 50]
+            assert len(matches) == 1 and matches[0] in acks[name], (name, click, saves[name], acks[name])
+        assert db() == saves['A'][-1] and abs(db() - stops[-1][1]) <= 50
+        assert saves == acks
+        print('Stop clicks_ms', stops, 'acknowledged POSTs_ms', acks, 'progress GETs_ms', progress_reads)
+        if mode != 'switch':
+            assert not errors
+            print('PASS:', mode, 'db_ms', db())
+            return
+        started = time.monotonic()
+        c = profile('C', OTHER_USERNAME, OTHER_PASSWORD)
+        section = shelf(c)
+        section.get_by_role('alert').wait_for()
+        foreground('C', c, background(c), 1)
+        section.get_by_role('button', name='Refresh').click()
+        section.get_by_role('alert').filter(has_text='Media playback is not bound to this authenticated user').wait_for()
+        if (FIXTURE_TITLE in c.locator('body').inner_text() or '% watched' in section.inner_text()
+                or section.get_by_role('button', name='Resume').count()):
+            raise SystemExit('Unrelated viewer saw progress.')
+        checkpoint(c, 'c-denied', started, surface=section)
+        print('C: signed in, media binding denied; no title, progress or Resume action.')
+        if counts != {'A': {'reads': 2, 'opens': 2}, 'B': {'reads': 1, 'opens': 1},
+                      'C': {'reads': 3, 'opens': 0}}:
+            raise SystemExit('Unexpected shelf or playback request counts.')
+        print('Handoff request totals:', counts)
+        # Hold a real, authorized shelf response across logout in the same tab.
+        # No body inspection, credential handling or controller changes.
+        held = []
+
+        def delay(route):
+            response = route.fetch(max_redirects=0)
+            if response.status != 200:
+                raise SystemExit('Expected an authorized shelf response before logout.')
+            held.append((route, response))
+
+        hold(a, 'continue-watching', held, lambda: shelf(a).get_by_role('button', name='Refresh').click())
+        foreground('A', a, background(a), 0, 'loading')
+        denial = switch_to_c(a)
+        route, response = held.pop()
+        route.fulfill(response=response)
+        frames(a)
+        if (not denial.is_visible() or FIXTURE_TITLE in a.locator('body').inner_text()
+                or '% watched' in shelf(a).inner_text() or shelf(a).get_by_role('button', name='Resume').count()
+                or counts['A'] != {'reads': 4, 'opens': 2}):
+            raise SystemExit('Account switch exposed earlier progress or caused unexpected requests.')
+        print('A signed out and C signed in on the same tab: stale read cancelled or ignored, denial retained.')
+        if errors:
+            raise SystemExit(f'Browser errors in profiles {errors}')
+        print('PASS: sequential A to B to original A; C denied; all players stopped.')
+    finally:
+        print('UI requests:', counts)
+        for browser in reversed(browsers):
+            browser.close()
 
 
 def main() -> None:
@@ -1753,6 +2633,12 @@ def main() -> None:
             )
             listener, server, server_thread, port = start_controller(app)
             origin = f"http://127.0.0.1:{port}"
+            if sys.argv[1:] == ['--household']:
+                with sync_playwright() as playwright:
+                    household(playwright, browser_candidates, origin, index_path)
+                stop_controller(listener, server, server_thread)
+                listener = server = server_thread = None
+                return
             viewer_token = login_token(origin, USERNAME, PASSWORD)
             other_token = login_token(origin, OTHER_USERNAME, OTHER_PASSWORD)
             print(
@@ -1782,8 +2668,10 @@ def main() -> None:
                     lease_secret_holder, dedicated_media=dedicated_media,
                     label="Direct viewer",
                 )
-                search_and_select_fixture(page, FIXTURE_TITLE)
+                qualify_search_recovery(page, observations)
+                search_and_select_fixture(page, FIXTURE_TITLE, existing_results=True)
 
+                started = time.monotonic()
                 deadline = time.monotonic() + 30
                 start_button_clicked_at = None
                 start_click_count = 0
@@ -1867,6 +2755,8 @@ def main() -> None:
                     timeout=15_000,
                 )
                 start_state = video_state(page)
+                check_player_visible(page)
+                checkpoint(page, "direct-playing", started, surface=page.locator("video"))
                 page.wait_for_function(
                     """startTime => {
                       const video = document.querySelector('video');
@@ -2236,6 +3126,11 @@ def main() -> None:
                     DIRECT_RENEWAL_TICKET_TTL_SECONDS
                 )
                 try:
+                    qualify_direct_recovery(
+                        playwright, browser_candidates, origin, viewer_token, offer,
+                        dedicated_media=dedicated_media, progress_query=progress_query,
+                        saved_ms=stored_position,
+                    )
                     renewal_result = qualify_direct_ticket_renewal(
                         playwright, browser_candidates, origin, viewer_token, offer,
                         dedicated_media=dedicated_media,

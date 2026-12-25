@@ -123,6 +123,22 @@ pub struct CatalogItem {
     pub freshness: Option<String>,
 }
 
+#[derive(Deserialize, Serialize)]
+pub(crate) struct ContinueWatchingPage {
+    pub items: Vec<ContinueWatchingItem>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(crate) struct ContinueWatchingItem {
+    pub work_id: String,
+    pub edition_id: String,
+    pub title: String,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    provider: String,
+    media_type: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CatalogPage {
     #[serde(default)]
@@ -818,6 +834,10 @@ impl ApiClient {
         let url = self.endpoint(&["api", "v1", "media", "hls", session_id], &[])?;
         let _response = self.request(reqwest::Method::DELETE, url, None)?;
         Ok(())
+    }
+
+    pub(crate) fn continue_watching(&self) -> Result<ContinueWatchingPage, ApiError> {
+        self.get_json(&["api", "v1", "media", "continue-watching"], &[])
     }
 
     pub fn fetch_progress(

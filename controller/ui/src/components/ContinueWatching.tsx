@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../api/client'
 
 export interface ContinueWatchingItem {
@@ -14,6 +14,7 @@ export interface ContinueWatchingItem {
 }
 
 interface ContinueWatchingProps {
+  refreshOnReturn: boolean
   onSelect: (item: ContinueWatchingItem) => void
   disabled?: boolean
 }
@@ -35,6 +36,7 @@ function progressLabel(item: ContinueWatchingItem): string {
 }
 
 export default function ContinueWatching({
+  refreshOnReturn,
   onSelect,
   disabled = false,
 }: ContinueWatchingProps) {
@@ -42,6 +44,35 @@ export default function ContinueWatching({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const pendingReturn = useRef(false)
+
+  useEffect(() => {
+    if (!refreshOnReturn) {
+      pendingReturn.current = false
+      return
+    }
+    // A tab switch can emit both visibilitychange and focus, in either order.
+    // Consume one return only after the document is visible and focused.
+    let away = document.hidden || !document.hasFocus()
+    const leave = () => { away = true }
+    const check = () => {
+      if (document.hidden || !document.hasFocus()) {
+        away = true
+      } else if (away) {
+        away = false
+        if (loading) pendingReturn.current = true
+        else setReloadKey(key => key + 1)
+      }
+    }
+    window.addEventListener('blur', leave)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [refreshOnReturn, loading])
 
   useEffect(() => {
     let cancelled = false
@@ -55,13 +86,18 @@ export default function ContinueWatching({
         })
         if (!response.ok) throw await responseError(response)
         const result = await response.json() as { items?: ContinueWatchingItem[] }
-        if (!cancelled) setItems(Array.isArray(result.items) ? result.items : [])
+        if (!cancelled && !pendingReturn.current) setItems(Array.isArray(result.items) ? result.items : [])
       } catch (reason) {
         if (cancelled) return
         setItems([])
         setError(reason instanceof Error ? reason.message : 'Could not load continue watching.')
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) {
+          const refresh = pendingReturn.current && !document.hidden && document.hasFocus()
+          pendingReturn.current = false
+          if (refresh) setReloadKey(key => key + 1)
+          else setLoading(false)
+        }
       }
     }
     void load()

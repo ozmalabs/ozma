@@ -116,6 +116,74 @@ the [existing frame and binding APIs](../../../docs/apps-architecture.md#experim
 The publication path carries observations only; it does not ingest video pixels
 or associate a node capture or session with the instance.
 
+## Normal browser Setup (C4, Linux loopback)
+
+From a checkout with the pinned SDK and the local alpha fixture tools:
+
+```sh
+flock -w 120 ../heavy.lock timeout 900 bash ozma-protocol/examples/browser-scene/run_setup.sh ../evidence-experience
+```
+
+Use a separate output root per checkout. Requires unprivileged network namespaces,
+Xvfb, xauth, xset, xdpyinfo, Openbox, XTEST, FFmpeg, the offline Cargo dependencies,
+the wasm32 target, matching wasm-bindgen CLI and Python with controller dependencies,
+Playwright, Pillow, httpx and websockets. See `run_setup.sh` for staged tool defaults
+and overrides (`PYTHON`, `NODE`, `UI_MODULES`, `WASM_BINDGEN`, `C4_STAGE`,
+`WINDOW_MANAGER`, `C4_CHROMIUM`). Use absolute paths for overrides. The runner
+copies UI dependencies, builds the current UI, WebAssembly client and test node,
+and creates an isolated X display. No existing desktop or browser profile is used.
+
+Look for `PASS: normal Setup` and a successful exit. `run.*/observations.json`
+contains hashed identifiers and per-session observations. The PNGs show only
+synthetic content from the headless receiver's canvas. The grayscale strip at
+the bottom encodes a random 32-bit picture ID and a 16-bit publisher frame.
+The verifier checks the authenticated publisher's application transitions and
+requires a later matching frame, including its sequence patch and held marker.
+It rejects failed draws, stale frames and sink-only acknowledgements. These
+are test observations; Setup's production residuals must remain unverified.
+
+The normal page signs in with a disposable read/write account. The harness
+approves each request through the separate target-local consent API. It closes
+a page with input held, terminates another session via the node API, restarts
+the node with an active neutral session, and checks fresh approval and control.
+Old-page inactivity is an effect check. The separate old-offer probe reports
+`INCONCLUSIVE` if transport closure preempts a typed denial. A successful
+old-offer connection fails the run. Restarting an ended session via HTTP
+must return 409. Release
+and terminal cleanup are timed separately; transport loss can take the 30 s
+idle timeout. This does not test physical input, display scanout, held input
+across process death, controller restart or latency budgets.
+
+### Separate Setup lifetime regression
+
+```sh
+flock -w 120 ../experience.lock timeout 900 bash ozma-protocol/examples/browser-scene/run_setup.sh ../evidence-experience/v2 lifecycle
+```
+
+This mode runs the existing generic QUIC scene reconnect (fresh offer), and
+the separate synthetic Setup handoff (stale-owner `forbidden`, replacement
+input retained). It then measures the normal End session button, closing the
+tab and abrupt loss of the disposable headless browser. The latter uses Linux
+pidfd and checks the browser executable, private profile and network namespace
+before terminating it. The publisher stays alive. `lifecycle.json` records
+elapsed milliseconds from each action, including sink neutralization, publisher
+observation of release, node ownership loss and terminal state. HTTP polling and
+the publisher's 250 ms update interval add observation delay. Manager event
+timestamps use the local wall clock; other intervals use monotonic time.
+
+The generic session manager permits reconnect with a fresh offer. Setup
+explicitly stops the admitted session on transport exit and must refuse resume
+after termination (409). A hidden tab or simulated cached pagehide can release
+held input while retaining the session. An unannounced transport loss can take
+the full idle timeout; these probes leave the 30 s WebTransport setting intact.
+For End session and noncached tab close the regression checks separate
+five-second observation bounds for sink release, application release,
+ownership loss and session end. These bounds detect fallback to the idle
+timeout. They do not qualify physical latency. Abrupt loss records the real
+delay and requires eventual cleanup. For a paired diagnostic only, set
+`C4_BASELINE_VIEWER` to an absolute path to the saved v1 SetupViewer.tsx;
+this records the old tab behavior without enforcing the new tab bounds.
+
 ## Live window continuity (C4)
 
 `verify_window.py` joins the three existing paths in a dedicated, view-only

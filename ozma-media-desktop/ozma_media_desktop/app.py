@@ -133,6 +133,8 @@ class MediaDesktopApp:
         self.closed_cleanly = False
         self.command_busy: str | None = None
         self.catalog_busy = False
+        self.resolving_edition = False
+        self.failed_edition: tuple[str, str] | None = None
         self.pending_task_id: str | None = None
         self.pending_expected: str | None = None
         self.pending_since: float = 0.0
@@ -281,6 +283,10 @@ class MediaDesktopApp:
             takefocus=True,
         )
         self.browse_button.grid(row=0, column=3)
+        self.continue_button = ttk.Button(
+            search_row, text="Continue Watching", command=self._do_continue_watching, takefocus=True
+        )
+        self.continue_button.grid(row=0, column=4, padx=(6, 0))
 
         results_frame = ttk.Frame(catalog)
         results_frame.grid(row=1, column=0, columnspan=4, sticky="nsew", pady=(0, 6))
@@ -397,9 +403,11 @@ class MediaDesktopApp:
 
         hls_row = ttk.Frame(transport)
         hls_row.grid(row=6, column=0, sticky="ew", pady=(2, 0))
+        hls_row.columnconfigure(2, weight=1)
+        hls_row.columnconfigure(4, weight=1)
         self.hls_check = ttk.Checkbutton(
             hls_row,
-            text="Use HLS (transcode) [--hls, Alt+H]",
+            text="Use HLS (Alt+H)",
             variable=self.hls_var,
             takefocus=True,
         )
@@ -414,7 +422,7 @@ class MediaDesktopApp:
         )
         self.audio_combo = self.audio_picker
         self.audio_entry = self.audio_picker  # compatibility alias for stream-index input
-        self.audio_picker.grid(row=0, column=2, padx=(0, 12))
+        self.audio_picker.grid(row=0, column=2, sticky="ew", padx=(0, 12))
         ttk.Label(hls_row, text="Subtitle burn-in (Alt+S)").grid(row=0, column=3, padx=(0, 4))
         self.subtitle_picker = ttk.Combobox(
             hls_row,
@@ -425,7 +433,7 @@ class MediaDesktopApp:
         )
         self.subtitle_combo = self.subtitle_picker
         self.subtitle_entry = self.subtitle_picker  # compatibility alias for stream-index input
-        self.subtitle_picker.grid(row=0, column=4, padx=(0, 12))
+        self.subtitle_picker.grid(row=0, column=4, sticky="ew")
         tracks_row = ttk.Frame(transport)
         tracks_row.grid(row=7, column=0, sticky="ew", pady=(0, 0))
         tracks_row.columnconfigure(0, weight=1)
@@ -480,6 +488,7 @@ class MediaDesktopApp:
             self.search_entry,
             self.search_button,
             self.browse_button,
+            self.continue_button,
             self.results_list,
             self.work_entry,
             self.edition_entry,
@@ -1029,6 +1038,7 @@ class MediaDesktopApp:
         catalog_enabled = active and not self.catalog_busy
         self.search_button.state(["!disabled"] if catalog_enabled else ["disabled"])
         self.browse_button.state(["!disabled"] if catalog_enabled else ["disabled"])
+        self.continue_button.state(["!disabled"] if catalog_enabled else ["disabled"])
         self.select_button.state(["!disabled"] if catalog_enabled else ["disabled"])
         for entry in (self.search_entry, self.work_entry, self.edition_entry):
             entry.state(["!disabled"] if (active or not self.closing) else ["disabled"])
@@ -1043,7 +1053,8 @@ class MediaDesktopApp:
             return False
         state = self.status.state if self.status.connected else "idle"
         if task_id == "media.play":
-            return bool(self.work_var.get().strip() and self.edition_var.get().strip())
+            target = (self.work_var.get().strip(), self.edition_var.get().strip())
+            return all(target) and not self.resolving_edition and target != self.failed_edition
         if task_id == "media.pause":
             return state == "playing"
         if task_id == "media.resume":
@@ -1295,18 +1306,24 @@ class MediaDesktopApp:
         current_subtitle = self._selected_subtitle_index_quiet()
         restore_audio = restore[1] if restore and restore[0] == offer_id else None
         restore_subtitle = restore[2] if restore and restore[0] == offer_id else None
+        # Refresh blanks both fields while loading. A user choosing Default or
+        # Off during that interval has explicitly overridden the saved index.
+        explicit_default = self.audio_var.get().strip() == AUDIO_DEFAULT_LABEL
+        explicit_off = self.subtitle_var.get().strip() == SUBTITLE_OFF_LABEL
         chosen_audio = current_audio if current_audio in audio_by_index else None
-        if chosen_audio is None and restore_audio in audio_by_index:
-            chosen_audio = restore_audio
-        self.audio_var.set(audio_by_index[chosen_audio] if chosen_audio is not None else "")
+        if not explicit_default:
+            if chosen_audio is None and restore_audio in audio_by_index:
+                chosen_audio = restore_audio
+            self.audio_var.set(audio_by_index[chosen_audio] if chosen_audio is not None else "")
         chosen_subtitle = current_subtitle
         subtitle_choice = subtitle_by_index.get(chosen_subtitle) if chosen_subtitle is not None else None
         if subtitle_choice is None or not subtitle_choice[1].hls_burn_in_supported:
             subtitle_choice = subtitle_by_index.get(restore_subtitle) if restore_subtitle is not None else None
-        if subtitle_choice is not None and subtitle_choice[1].hls_burn_in_supported:
-            self.subtitle_var.set(subtitle_choice[0])
-        else:
-            self.subtitle_var.set("")
+        if not explicit_off:
+            if subtitle_choice is not None and subtitle_choice[1].hls_burn_in_supported:
+                self.subtitle_var.set(subtitle_choice[0])
+            else:
+                self.subtitle_var.set("")
         supported_count = sum(1 for t in parsed.subtitle_tracks if t.hls_burn_in_supported)
         summary = (
             f"Tracks for offer {offer_id}: {len(parsed.audio_tracks)} audio · "
@@ -1401,6 +1418,14 @@ class MediaDesktopApp:
         self.activity_var.set(f"Browse requested ({label}, control {control.control_id if control else '-'}).")
         return "break"
 
+    def _do_continue_watching(self):
+        if self.closing or not self.connected or self.catalog_busy:
+            return "break"
+        self.error_var.set("")
+        self.backend.submit_catalog("continue-watching", self._request_id())
+        self._set_catalog_busy(True, "Loading Continue Watching…")
+        return "break"
+
     def _do_select(self):
         if self.closing:
             return "break"
@@ -1426,7 +1451,9 @@ class MediaDesktopApp:
         self.error_var.set("")
         control = self.control_by_task.get("media.details")
         label = control.task_id if control else "media.details"
+        self.resolving_edition = True
         self.selected_offer = None
+        self.offer_var.set("Resolving exact edition…")
         self._invalidate_tracks(
             f"Selecting exact edition {edition_id}; tracks will load for the returned offer."
         )
@@ -1443,13 +1470,14 @@ class MediaDesktopApp:
         title = str(item.get("title") or "(untitled)")
         year = item.get("release_year")
         year_text = f" ({year})" if year is not None else ""
+        progress = item.get("resume_label", "")
         media_type = item.get("media_type") or "media"
         identity = item.get("media_identity") if isinstance(item.get("media_identity"), dict) else {}
         work_id = str(identity.get("work_id") or "")
         edition_id = str(identity.get("edition_id") or "")
         provider = str(item.get("provider") or "")
         return (
-            f"{index + 1}. {title}{year_text} — {media_type} · work {work_id or '?'} · "
+            f"{index + 1}. {title}{year_text}{progress} — {media_type} · work {work_id or '?'} · "
             f"edition {edition_id or '?'} · source {provider or '?'}"
         )
 
@@ -1460,21 +1488,47 @@ class MediaDesktopApp:
                 return
             self._on_tracks_result(event)
             return
-        self._set_catalog_busy(False)
         request = event.get("request") if isinstance(event.get("request"), dict) else {}
+        if action == "select":
+            self.resolving_edition = False
+            # A failed explicit lookup requires a retry or a different target.
+            self.failed_edition = (str(request.get("work_id", "")), str(request.get("edition_id", "")))
+        self._set_catalog_busy(False)
         if self.closing:
             return
         if not event.get("ok"):
             if action == "select":
                 self.selected_offer = None
+                self.offer_var.set("Exact edition unavailable. Retry selection or choose another edition.")
                 self._invalidate_tracks("Exact edition select failed; no tracks are loaded.")
             self.error_var.set(f"{action} failed: {event.get('message')}")
             self.activity_var.set(f"Catalog {action} failed; previous results are unchanged.")
             return
         data = event.get("data") if isinstance(event.get("data"), dict) else {}
-        if action in ("browse", "search"):
+        if action in ("browse", "search", "continue-watching"):
             items = data.get("items") if isinstance(data.get("items"), list) else []
             normalized = [item for item in items if isinstance(item, dict)]
+            if action == "continue-watching":
+                if not isinstance(data.get("items"), list) or len(normalized) != len(items):
+                    self.error_var.set("Invalid Continue Watching result. Try again.")
+                    return
+                for item in normalized:
+                    position, duration = item.get("position_ms"), item.get("duration_ms")
+                    identity = {key: item.get(key) for key in ("work_id", "edition_id")}
+                    if (type(position) is not int or type(duration) is not int
+                            or not 0 < position < duration
+                            or not all(isinstance(v, str) and v.strip() for v in identity.values())):
+                        self.error_var.set("Invalid Continue Watching result. Try again.")
+                        return
+                    item["media_identity"] = identity
+                    item["resume_label"] = f" · Resume at {format_time(position)} / {format_time(duration)}"
+            # Only a validated replacement retires the previous Play target.
+            # The observed playback session and its transport remain independent.
+            self.selected_offer = None
+            self._invalidate_tracks("Select an exact edition to load tracks.")
+            self.work_var.set("")
+            self.edition_var.set("")
+            self.offer_var.set("Choose a result or enter a work ID and exact edition ID to play.")
             self.catalog_items = normalized
             self.results_list.delete(0, tk.END)
             for index, item in enumerate(normalized):
@@ -1488,7 +1542,8 @@ class MediaDesktopApp:
                 # auto-selected, so an accidental Enter cannot pick an edition.
                 self.results_list.focus_set()
             else:
-                self.activity_var.set(f"No catalog items returned for {action}.")
+                self.activity_var.set("No unfinished titles to continue." if action == "continue-watching"
+                                      else f"No catalog items returned for {action}.")
             self.results_list.selection_clear(0, tk.END)
             self.error_var.set("")
         elif action == "select":
@@ -1500,6 +1555,7 @@ class MediaDesktopApp:
                 or self.edition_var.get().strip() != requested_edition
             ):
                 self.selected_offer = None
+                self.offer_var.set("Selection changed. Select the new exact edition to load tracks.")
                 self._invalidate_tracks(
                     "Select result discarded because the exact edition selection changed."
                 )
@@ -1526,6 +1582,7 @@ class MediaDesktopApp:
                     f"{offer.get('work_id')}/{offer.get('edition_id')}."
                 )
                 return
+            self.failed_edition = None
             self.selected_offer = offer
             self.work_var.set(requested_work)
             self.edition_var.set(requested_edition)
@@ -1641,6 +1698,12 @@ class MediaDesktopApp:
                 self.error_var.set("Playback owner is not connected.")
             elif self.command_busy is not None:
                 self.error_var.set(f"Please wait: {self.command_busy} is still awaiting a reply.")
+            elif task_id == "media.play" and self.resolving_edition:
+                self.error_var.set("Wait for the exact edition lookup to finish.")
+            elif task_id == "media.play" and self.failed_edition == (
+                self.work_var.get().strip(), self.edition_var.get().strip()
+            ):
+                self.error_var.set("Retry Select exact edition or choose a different edition before Play.")
             elif task_id == "media.play":
                 self.error_var.set("Select a work and exact edition before Play.")
             elif task_id == "media.pause":
