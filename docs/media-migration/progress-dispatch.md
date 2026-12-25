@@ -581,9 +581,10 @@ child subreaper support, `pidfd_open` (including Python `os.pidfd_open`) and
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_orphan_recovery
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_orphan_inflight_recovery
 ```
 
-An isolated test driver becomes a child subreaper. A separate supervisor
+In the first test an isolated driver becomes a child subreaper. A separate supervisor
 charges the initial launch in the durable budget above and starts the
 unmodified packaged Python service. The driver checks the supervisor socket's
 peer PID, pins the backend with a pidfd and checks its parent. The HTTP frontend
@@ -618,13 +619,46 @@ gets 504 and later reads the exact 1000 ms row, resumes and closes playback.
 The budget ends exhausted. The forwarding trace, worker counter and audit
 require one seed and one update with no replay of the refused writes.
 
+**Supervisor loss during an admitted POST.** The second test uses three
+fresh roots and the test-only `packaged_progress_barrier.py` connection
+subclass for the first packaged Python process. It reuses the actual HTTP
+handler and SQLite transaction. After the client saves 899 ms and starts
+playback, it submits an HLS progress update at 875 ms. The driver checks the
+barrier socket's peer PID against the pinned backend before killing only the
+supervisor. The frontend's pidfd notification must close admission with one
+request still active. A separate authenticated 412 ms POST receives a local
+503 within two seconds and leaves forwarding counts unchanged.
+
+| Supervisor death | Independent SQLite observation | Outcome |
+| --- | --- | --- |
+| After upsert, before commit | Only the 899 ms insert is visible until the orphan is released to commit. | The original client receives the 875 ms reply. |
+| After commit, before reply | The 875 ms update is already visible. | The same client receives the reply after release. |
+| After commit, shutdown acknowledgement later withheld | The 875 ms update is visible and acknowledged. | Retirement remains unproven after reap. No successor starts. |
+
+At the pre-reply barrier the frontend must still report one active request,
+the ledger must remain at record 1 and reopening must fail. The driver waits
+for the successful reply, zero active requests, local refusals and direct
+authenticated readback of both progress and playback before sending SIGTERM.
+After reap the test checks another refused write and a failed supervisor
+claim. If the shutdown record is missing, the driver seals admission and
+leaves record 1 outstanding. Repeated claims fail, no Rust grant or dispatch
+appears and the offline audit requires the original session at sequence 1.
+
+With complete evidence the driver follows the manual retirement procedure
+above. Rust reads the exact 875 ms acknowledgement, including its timestamp.
+The original client retains its HTTP connection, JWT, Jellyfin login, native
+HLS bytes and lease through pause, the lost Rust progress reply, Python
+readback, resume and close. Python's attempt log must contain 899 and 875
+once each. The frontend may additionally forward exactly one 900 ms Rust
+update on successful recovery. SQLite must contain only the corresponding
+899, 875 and, on recovery, 1000 ms audit entries.
+
 **Limits.** This procedure requires the original trusted witness, process
-handles, frontend and local storage to survive. The supervisor dies between
-requests. The test checks refusals after pidfd notification, not atomic
+handles, frontend and local storage to survive. The tests check refusals after pidfd notification, not atomic
 closure at the instant of death. The orphan remains directly reachable on
 private loopback until shutdown; the admission gate protects frontend traffic
 only. No recovery is inferred from a PID file, an available lock or a timeout.
-Loss of the witness, a hung backend, in-flight orphan writes, machine restart
+Loss of the witness, a hung backend, an orphan that fails to reply, machine restart
 and automatic retirement of an unknown process remain outside this test.
 
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)

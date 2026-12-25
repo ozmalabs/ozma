@@ -12,7 +12,12 @@ pub(super) async fn launch_python(root: &Path, port: u16, ch: &mut UnixStream) {
         .mode(0o600)
         .open(control(root).join("python.log"))
         .unwrap();
-    let child = service(root).stderr(log).spawn().unwrap();
+    let mut launch = if fs::read_to_string(control(root).join("orphan")).unwrap() == "python" {
+        service(root)
+    } else {
+        command(root, "scripts/packaged_progress_barrier.py")
+    };
+    let child = launch.stderr(log).spawn().unwrap();
     ch.write_u32(child.id().unwrap()).await.unwrap();
     ch.write_u16(port).await.unwrap();
     // The parent pins this exact process before killing us.
@@ -90,12 +95,49 @@ impl Drop for Backend {
     }
 }
 
+async fn staged(root: &Path, session: &mut Session, pid: i32, committed: bool) -> UnixStream {
+    let listener = UnixListener::bind(control(root).join("python.sock")).unwrap();
+    session.begin(json!({"turn":"save"})).await;
+    let (mut gate, _) = timeout(LIMIT, listener.accept()).await.unwrap().unwrap();
+    assert_eq!(gate.peer_cred().unwrap().pid(), Some(pid));
+    let mut signal = [0; 6];
+    gate.read_exact(&mut signal).await.unwrap();
+    assert_eq!(&signal, b"before");
+    if committed {
+        commit(&mut gate).await;
+    }
+    proxy::visible(root, true, committed);
+    gate
+}
+
+async fn commit(gate: &mut UnixStream) {
+    gate.write_all(b"C").await.unwrap();
+    let mut signal = [0; 5];
+    gate.read_exact(&mut signal).await.unwrap();
+    assert_eq!(&signal, b"after");
+}
+
+async fn refused(front: &mut http::Front, state: &Value) {
+    let before = front.control("snapshot").await;
+    timeout(
+        Duration::from_secs(2),
+        proxy::refuse_write(front.addr, state, true),
+    )
+    .await
+    .unwrap();
+    let after = front.control("snapshot").await;
+    assert_eq!(before["forwarded"], after["forwarded"]);
+    assert_eq!(after["writes"], json!([899, 875]));
+}
+
 pub(super) async fn recover(
     root: &Path,
     listener: &UnixListener,
     session: &mut Session,
     front: &mut http::Front,
-) -> Value {
+) -> (Value, bool) {
+    let point = fs::read_to_string(control(root).join("orphan")).unwrap();
+    let inflight = point != "python";
     let addr = session.addr;
     let mut claim = Claim::start(root, addr, listener).await;
     let supervisor = claim.child.id().unwrap();
@@ -116,8 +158,13 @@ pub(super) async fn recover(
     locked(root).await;
     assert_eq!(front.control("open").await, true);
     assert_eq!(front.control(&format!("watch {supervisor}")).await, true);
-    let state = session.request(json!({"turn":"first"})).await;
+    let mut state = session.request(json!({"turn":"first"})).await;
     denied(root, addr, listener, b'B').await;
+    let gate = if inflight {
+        Some(staged(root, session, backend.pid, point != "before").await)
+    } else {
+        None
+    };
     claim.child.start_kill().unwrap();
     assert_eq!(
         claim.child.wait().await.unwrap().signal(),
@@ -125,7 +172,8 @@ pub(super) async fn recover(
     );
     // The frontend watches the supervisor pidfd independently. This command
     // only awaits notification; the driver never asks it to drain here.
-    assert_eq!(front.control("lost").await, 0);
+    let notification = if inflight { "lost-active" } else { "lost" };
+    assert_eq!(front.control(notification).await, usize::from(inflight));
     assert_eq!(front.control("open").await, false);
     backend.check_parent(std::process::id());
     assert_eq!(Ledger::lock(root).unwrap().count().unwrap(), 1);
@@ -135,6 +183,23 @@ pub(super) async fn recover(
     ));
     locked(root).await;
     denied(root, addr, listener, b'X').await;
+    if let Some(mut gate) = gate {
+        proxy::visible(root, true, point != "before");
+        refused(front, &state).await;
+        if point == "before" {
+            commit(&mut gate).await;
+        }
+        proxy::visible(root, true, true);
+        assert_eq!(front.control("pending").await, 1);
+        assert_eq!(Ledger::lock(root).unwrap().count().unwrap(), 1);
+        denied(root, addr, listener, b'X').await;
+        assert_eq!(front.control("open").await, false);
+        gate.write_all(b"R").await.unwrap();
+        let saved = timeout(LIMIT, session.reply()).await.unwrap();
+        assert_eq!(saved["position_ms"], 875);
+        state["expected"] = saved;
+    }
+    assert_eq!(front.control("idle").await, 0);
     let files = confined::Files::new(competing::data_files(root));
     timeout(
         Duration::from_secs(3),
@@ -144,7 +209,14 @@ pub(super) async fn recover(
     .unwrap();
     files.check();
     client(root, "readback", &state).await;
-    assert_eq!(front.control("snapshot").await["writes"], json!([899]));
+    assert_eq!(
+        front.control("snapshot").await["writes"],
+        if inflight {
+            json!([899, 875])
+        } else {
+            json!([899])
+        }
+    );
 
     // Manual recovery: use the surviving handle, observe exit and reap before
     // acknowledging retirement. Neither process death nor free locks suffice.
@@ -160,29 +232,45 @@ pub(super) async fn recover(
         (libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0)
             || (libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == libc::SIGTERM)
     );
-    assert!(fs::read_to_string(log)
-        .unwrap()
-        .contains("Application shutdown complete"));
+    if point == "missing" {
+        fs::rename(&log, control(root).join("withheld-shutdown")).unwrap();
+    }
     session.closed().await;
     drop(acquire(root).unwrap());
     denied(root, addr, listener, b'X').await;
     assert_eq!(front.control("open").await, false);
+    if inflight {
+        refused(front, &state).await;
+    }
     let ledger = Ledger::lock(root).unwrap();
     let _owner = acquire(root).unwrap();
     assert_eq!(ledger.count().unwrap(), 1);
     assert!(!control(root).join("storage-leases.json").exists());
     assert!(fs::read(root.join("dispatches")).unwrap().is_empty());
+    if !fs::read_to_string(log).is_ok_and(|text| text.contains("Application shutdown complete")) {
+        assert_eq!(front.control("seal").await, true);
+        return (state, false);
+    }
     ledger.publish(2, || {}).unwrap();
-    state
+    (state, true)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn packaged_python_orphan_recovery() {
+    isolated(&["python"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn packaged_python_orphan_inflight_recovery() {
+    isolated(&["before", "after", "missing"]).await;
+}
+
+async fn isolated(points: &[&'static str]) {
     if env::var_os("TEST_PACKAGED_SUBREAPER").is_none() {
         let name = std::thread::current().name().unwrap().to_owned();
-        assert!(name.ends_with("::packaged_python_orphan_recovery"));
+        assert!(name.contains("::packaged_python_orphan_"));
         let output = timeout(
-            Duration::from_secs(120),
+            Duration::from_secs(120 * points.len() as u64),
             Command::new("/proc/self/exe")
                 .env_clear()
                 .env("PATH", env::var_os("PATH").unwrap())
@@ -204,10 +292,13 @@ async fn packaged_python_orphan_recovery() {
         unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) },
         0
     );
-    timeout(
-        Duration::from_secs(100),
-        run_case(&capture_fixture(), Case::Orphan),
-    )
-    .await
-    .unwrap();
+    let fixture = capture_fixture();
+    for point in points {
+        timeout(
+            Duration::from_secs(100),
+            run_case(&fixture, Case::Orphan(point)),
+        )
+        .await
+        .unwrap();
+    }
 }

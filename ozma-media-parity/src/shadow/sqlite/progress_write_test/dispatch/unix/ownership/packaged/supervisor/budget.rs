@@ -278,7 +278,7 @@ enum Case {
     Race,
     Partial,
     Reserved,
-    Orphan,
+    Orphan(&'static str),
 }
 
 async fn run_case(fixture: &Fixture, case: Case) {
@@ -288,10 +288,13 @@ async fn run_case(fixture: &Fixture, case: Case) {
         .find(|c| c.name == "session at threshold")
         .unwrap();
     let (scratch, _trace) = workspace(fixture);
+    let orphan = matches!(case, Case::Orphan(_));
+    let inflight = orphan && case != Case::Orphan("python");
+    let unresolved = case == Case::Orphan("missing");
     let root = &scratch.0.canonicalize().unwrap();
     fs::write(
         root.join("private/owner"),
-        if matches!(case, Case::Race | Case::Orphan) {
+        if case == Case::Race || orphan {
             "supervised"
         } else {
             "unproven"
@@ -300,8 +303,8 @@ async fn run_case(fixture: &Fixture, case: Case) {
     .unwrap();
     fs::write(root.join("clock"), &update.now).unwrap();
     fs::write(root.join("dispatches"), []).unwrap();
-    if case == Case::Orphan {
-        create(&control(root).join("orphan"), "python").unwrap();
+    if let Case::Orphan(point) = case {
+        create(&control(root).join("orphan"), point).unwrap();
     }
     let mut session = Session::start(root, Transport::Http).await;
     let addr = session.addr;
@@ -312,8 +315,14 @@ async fn run_case(fixture: &Fixture, case: Case) {
     let mut state = Value::Null;
     for attempt in 0..=BUDGET {
         session.closed().await;
-        if case == Case::Orphan && attempt == 0 {
-            state = orphan::recover(root, &listener, &mut session, &mut front).await;
+        if orphan && attempt == 0 {
+            let (observed, retired) =
+                orphan::recover(root, &listener, &mut session, &mut front).await;
+            state = observed;
+            assert_eq!(retired, !unresolved);
+            if !retired {
+                break;
+            }
             continue;
         }
         let mut claim = if attempt == 2 && case == Case::Race {
@@ -352,7 +361,7 @@ async fn run_case(fixture: &Fixture, case: Case) {
         claim.ch.write_all(b"L").await.unwrap();
         assert_eq!(byte(&mut claim.ch).await, b'A');
         denied(root, addr, &listener, b'B').await;
-        if case == Case::Orphan && attempt == 1 {
+        if orphan && attempt == 1 {
             assert_eq!(front.control("open").await, false);
             assert_eq!(front.control("confirmed").await, true);
         }
@@ -361,7 +370,7 @@ async fn run_case(fixture: &Fixture, case: Case) {
             0 => state = session.request(json!({"turn":"first"})).await,
             1 => {
                 session
-                    .request(json!({"turn":"worker", "expected":state["seed"]}))
+                    .request(json!({"turn":"worker", "expected":state["expected"]}))
                     .await;
                 session.request(json!({"turn":"paused"})).await;
                 fs::write(root.join("lose-response"), []).unwrap();
@@ -389,9 +398,14 @@ async fn run_case(fixture: &Fixture, case: Case) {
         );
     }
     session.closed().await;
-    simultaneous::intact(root, 1, 1, true);
+    if unresolved {
+        assert_eq!(Ledger::lock(root).unwrap().count().unwrap(), 1);
+        assert!(!control(root).join("storage-leases.json").exists());
+    } else {
+        simultaneous::intact(root, 1, 1, true);
+    }
     let unchanged = confined::Files::new(competing::data_files(root));
-    let expected = if matches!(case, Case::Race | Case::Orphan) {
+    let expected = if case == Case::Race || (orphan && !unresolved) {
         b'E'
     } else {
         b'X'
@@ -426,14 +440,29 @@ async fn run_case(fixture: &Fixture, case: Case) {
     assert_eq!(front.control("open").await, false);
     let summary = session.request(json!({"turn":"summary"})).await;
     assert!(session.child.wait().await.unwrap().success());
-    front
-        .verify(
-            summary,
-            json!([899, 900]),
-            if case == Case::Orphan { 6 } else { 4 },
-        )
-        .await;
-    assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
+    let mut writes = vec![899];
+    if inflight {
+        writes.push(875);
+        assert_eq!(
+            fs::read(control(root).join("python-attempts")).unwrap(),
+            b"899\n875\n"
+        );
+    }
+    if !unresolved {
+        writes.push(900);
+    }
+    let refusals = if inflight {
+        8
+    } else if orphan {
+        6
+    } else {
+        4
+    };
+    front.verify(summary, json!(writes), refusals).await;
+    assert_eq!(
+        fs::read(root.join("dispatches")).unwrap(),
+        b"post\n".repeat(usize::from(!unresolved))
+    );
     client(root, "audit", &state).await;
 }
 

@@ -165,9 +165,9 @@ async def main():
             command = line.decode().strip()
             if command == 'stop':
                 break
-            if command == 'lost':
+            if command in ('lost', 'lost-active'):
                 await asyncio.wait_for(front.owner_lost.wait(), timeout=10)
-                command = 'idle'
+                command = 'idle' if command == 'lost' else 'pending'
             if command == 'idle':
                 await asyncio.wait_for(front.idle.wait(), timeout=10)
                 command = 'pending'

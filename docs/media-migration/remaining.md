@@ -326,7 +326,11 @@ flowchart LR
   requests, the frontend closes admission while Python retains the writer lock
   and remains reachable on private loopback. The charged reservation blocks
   takeover until a surviving witness verifies shutdown and manually records
-  retirement. Recovery without that witness remains open. Drain encoders,
+  retirement. When the supervisor exits during an admitted Python write, the
+  frontend rejects new mutations while the original write finishes. The witness
+  checks the 875 ms result and shutdown before recording retirement. Missing
+  shutdown evidence blocks takeover. Recovery without a witness or with a
+  stalled backend remains open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

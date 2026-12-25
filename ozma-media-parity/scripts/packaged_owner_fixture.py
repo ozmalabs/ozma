@@ -24,6 +24,9 @@ assert front_fault is None or (phase == 'drain' and (combined or front_fault in 
 supervised = phase in ('supervised', 'unproven')
 orphan = (root / 'private/orphan').is_file()
 assert not orphan or phase == 'supervised'
+orphan_point = (root / 'private/orphan').read_text() if orphan else None
+inflight = orphan_point in ('before', 'after', 'missing')
+unresolved = orphan_point == 'missing'
 assert supervised or phase in ('packaged', 'before', 'after', 'python-before', 'python-after', 'drain')
 python_crash = phase.startswith('python-')
 os.umask(0o077)
@@ -90,15 +93,17 @@ def audit():
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
     with database(index) as db:
         writes = [('INSERT', 899)]
-        if phase == 'drain':
+        if phase == 'drain' or inflight:
             writes.append(('UPDATE', 875))
-        if phase not in ('before', 'python-before') and front_fault not in ('rollback', 'both-before'):
+        if not unresolved and phase not in ('before', 'python-before') and front_fault not in ('rollback', 'both-before'):
             writes.append(('UPDATE', 1000))
         assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == writes
     with database(registry) as db:
         lease = state['lease']
         paused = phase == 'unproven' or front_fault == 'both-missing'
         final = (1, 0, 2, 725) if paused else (0, 0, 4, 900)
+        if unresolved:
+            final = (1, 0, 1, 650)
         assert db.execute('''SELECT session_id, generation, token_digest, active, expired,
             last_sequence, position_ms FROM playback_owner_sessions WHERE owner_id='handoff' ''').fetchall() == [
                 (lease['session_id'], lease['generation'], hashlib.sha256(lease['lease_token'].encode()).digest(),
@@ -241,8 +246,12 @@ def session_client():
             turns = ['first', 'worker', 'paused', 'progress']
             if orphan:
                 turns.insert(1, 'gap')
+            if inflight:
+                turns.insert(1, 'save')
             if phase == 'supervised':
                 turns.append('last')
+            if unresolved:
+                turns = ['first', 'save', 'gap']
             turns.extend(['gap', 'gap', 'summary'])
         for turn in turns:
             command = json.loads(sys.stdin.readline())
@@ -250,7 +259,7 @@ def session_client():
             before = requests
             if turn == 'summary':
                 progress = '/api/v1/media/progress'
-                assert posts.count(progress) == (6 if combined else 4 + int(orphan))
+                assert posts.count(progress) == (6 if combined else 4 + int(orphan) + int(inflight and not unresolved))
                 assert posts.count('/api/v1/auth/token') == posts.count('/Users/AuthenticateByName') == 1
                 print(json.dumps(dict(requests=requests, admitted=admitted, peer=peer)), flush=True)
                 continue

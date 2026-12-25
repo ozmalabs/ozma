@@ -13,6 +13,9 @@ root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 phase = (root / 'private/owner').read_text()
+if phase == 'supervised':
+    assert (root / 'private/orphan').read_text() in ('before', 'after', 'missing')
+    phase = 'drain'
 assert phase in ('python-before', 'python-after', 'drain')
 os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
