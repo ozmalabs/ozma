@@ -417,6 +417,51 @@ refuses connections. Only the synthetic Rust write is interrupted. This does
 not exercise automatic frontend supervision, simultaneous loss of both owners,
 partial HTTP responses, arbitrary clients or durable request deduplication.
 
+### Combined HTTP frontend and signed worker loss (DAG W)
+
+From `ozma-media-parity` with the same HTTP fixture environment:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_http_combined_failure
+```
+
+Three fresh roots repeat the client login, original playback lease, 875 ms
+Python save and signed worker pause above. With the worker stopped at the
+PID-checked transaction barrier, the driver kills and reaps the frontend,
+verifies the client disconnect and listener closure, then kills and reaps
+the worker **without releasing the barrier**. The surviving Host must still
+have live generation 1 evidence. The client reconnects at the original URL
+on a new TCP stream. The replacement frontend refuses an open command and
+returns local 503s for a read and a valid progress POST. A fresh Host must
+also refuse the unretired predecessor despite the released directory lock.
+
+The driver takes the owner lock and fences generation 1. The retired edge
+must refuse reads and close before any new backend binds. Successful takeover
+requires empty holder lists, rejected stale restoration and a retired snapshot
+matching all four directories, markers and epochs. The driver checks the
+evidence again before launching the unmodified packaged service. Admission
+remains closed until an independent HTTP GET with the original JWT reads the
+exact expected row directly from that Python process.
+
+| Worker SIGKILL point | Retirement evidence | Result |
+| --- | --- | --- |
+| After upsert and trigger, before commit | Verified | Python reads the original 875 ms row; audit positions 899, 875. |
+| After commit, before reply | Verified | Python reads the watched 1000 ms row; audit positions 899, 875, 1000. |
+| After commit, before reply | Snapshot withheld before fencing | All four reservations remain held. A second Host fails admission, the frontend stays sealed and no Python successor launches. The offline audit checks the committed update and paused sequence 2 lease. |
+
+In the verified cases the original client checks the recovered row through
+the replacement frontend, reuses the Jellyfin login and HLS assets, and
+resumes and closes the same lease. All cases require a single Rust edge POST
+and worker dispatch, zero progress POSTs forwarded by the replacement, and
+no committed 411 ms refusal probes. The negative case discards the root
+without reconstructing retirement evidence.
+
+**Limits.** These are ordered process kills at a fixed barrier. The test
+driver, capability Host, client and local filesystem survive. The frontend
+address briefly refuses connections. This does not qualify simultaneous
+machine loss, Host recovery, automatic failover, coordinated evidence rollback
+or general client retry safety.
+
 ### Automatic backend supervision behind the HTTP frontend (DAG W)
 
 From `ozma-media-parity` on Linux with the controller environment above and

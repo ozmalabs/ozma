@@ -320,8 +320,10 @@ flowchart LR
   After frontend failure during a Rust write, the replacement refuses requests
   until the driver confirms ownership and reads back the outcome (875 ms after
   rollback or 1,000 ms after commit). Clients reconnect without replay. The
-  address is briefly unbound. Combined frontend and backend failure and
-  supervisor loss with a live backend remain open. Drain encoders,
+  address is briefly unbound. With the driver and Host alive, ordered frontend
+  and worker termination yields the same two recovery outcomes. Withholding
+  the retirement snapshot prevents Python takeover. Supervisor loss with a
+  live backend remains open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

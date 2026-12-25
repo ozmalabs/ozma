@@ -188,6 +188,15 @@ async fn python_interrupt(
 }
 
 async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
+    serve_checked(root, turn, session, None).await
+}
+
+async fn serve_checked(
+    root: &Path,
+    turn: &str,
+    session: &mut Session,
+    recovery: Option<(&Value, &Value)>,
+) -> Value {
     session.closed().await;
     let phase = fs::read_to_string(root.join("private/owner")).unwrap();
     let drain = turn == "first" && phase == "drain";
@@ -211,8 +220,24 @@ async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
     }
     assert!(child.try_wait().unwrap().is_none());
     locked(root).await;
+    let mut message = json!({"turn":turn});
+    if let Some((state, expected)) = recovery {
+        simultaneous::intact(root, 1, 1, true);
+        let front = session.http.as_mut().unwrap();
+        assert_eq!(front.control("open").await, false);
+        // Confirm the new Python owner against the recovered index before
+        // permitting the original client to reach it through the frontend.
+        client(
+            root,
+            "readback",
+            &json!({"jwt":state["jwt"],"expected":expected}),
+        )
+        .await;
+        assert_eq!(front.control("confirmed").await, true);
+        message["expected"] = expected.clone();
+    }
     session.admit().await;
-    let mut result = session.request(json!({"turn":turn})).await;
+    let mut result = session.request(message).await;
     if drain {
         result["saved"] = session
             .drain_write(root, child.id().unwrap(), &result, json!({"turn":"save"}))
@@ -316,6 +341,8 @@ async fn handoff(fixture: &Fixture, phase: &str, transport: Transport) {
     let (scratch, _trace) = workspace(fixture);
     let root = &scratch.0.canonicalize().unwrap();
     let fault = phase.strip_prefix("front-");
+    let combined = fault.is_some_and(|point| point.starts_with("both-"));
+    let withhold = fault == Some("both-missing");
     let phase = if let Some(point) = fault {
         fs::write(root.join("private/front-fault"), point).unwrap();
         "drain"
@@ -368,7 +395,22 @@ async fn handoff(fixture: &Fixture, phase: &str, transport: Transport) {
     let mut first_front = None;
     if let Some(point) = fault {
         first_front = Some(http::interrupt_front(&mut session, &mut w, &state, point, post).await);
-        w.retire(false).await;
+        if combined {
+            let lock = File::open(root).unwrap();
+            lock.try_lock().unwrap();
+            if withhold {
+                fs::rename(
+                    control(root).join("storage-leases.json"),
+                    control(root).join("withheld"),
+                )
+                .unwrap();
+            }
+            w.host.fence_generation(&w.manifest.id, 1);
+            w.listener.abort();
+            reject_stale(root, &w.manifest);
+        } else {
+            w.retire(false).await;
+        }
     } else if python_crash {
         // Read back the uncertain Python write; never submit it to Rust.
         w.retire(false).await;
@@ -392,7 +434,26 @@ async fn handoff(fixture: &Fixture, phase: &str, transport: Transport) {
         })
         .await;
     }
-    simultaneous::intact(root, 1, 1, true);
+    // The fault selector only injects the loss. Decide takeover from the
+    // actual provider state and disk evidence after fencing.
+    let missing = combined && !control(root).join("storage-leases.json").is_file();
+    if combined {
+        for (_, name, _) in STORES {
+            assert_eq!(
+                w.table
+                    .holders(&ResourceKey::new(LeaseKind::Storage, name))
+                    .len(),
+                usize::from(missing)
+            );
+        }
+        assert_eq!(missing, withhold);
+    }
+    if missing {
+        assert!(!control(root).join("storage-leases.json").exists());
+        competing::refused(root, "missing", 2).await;
+    } else {
+        simultaneous::intact(root, 1, 1, true);
+    }
     assert_eq!(exchange(&w.router, progress::A, jwt, "").await.0, 503);
     w.router.close().await;
     assert_eq!(
@@ -403,19 +464,47 @@ async fn handoff(fixture: &Fixture, phase: &str, transport: Transport) {
     );
     session.closed().await;
     drop(w);
+    if combined {
+        let front = session.http.as_mut().unwrap();
+        assert_eq!(front.control("open").await, false);
+        if missing {
+            assert_eq!(front.control("seal").await, true);
+            assert_eq!(front.control("open").await, false);
+        }
+    }
     session.gap().await;
     if matches!(phase, "before" | "after") {
         serve(root, "recover", &mut session).await;
         simultaneous::intact(root, 1, 1, true);
         assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
     }
-    let summary = serve(root, "last", &mut session).await;
+    let summary = if missing {
+        session.closed().await;
+        session.request(json!({"turn":"summary"})).await
+    } else if combined {
+        simultaneous::intact(root, 1, 1, true);
+        let expected = if fault == Some("both-before") {
+            &state["saved"]
+        } else {
+            &update.body["progress"]
+        };
+        serve_checked(root, "last", &mut session, Some((&state, expected))).await
+    } else {
+        serve(root, "last", &mut session).await
+    };
     assert!(session.child.wait().await.unwrap().success());
     if let Some(front) = session.proxy.take() {
         front.finish(summary, phase == "drain").await;
     } else if let Some(front) = session.http.take() {
         if let Some(first) = first_front {
-            front.finish_reconnect(summary, first).await;
+            let owners = if missing {
+                2
+            } else if combined {
+                3
+            } else {
+                4
+            };
+            front.finish_reconnect(summary, first, owners).await;
         } else {
             front.finish(summary).await;
         }

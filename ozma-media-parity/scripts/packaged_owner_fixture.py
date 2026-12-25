@@ -19,7 +19,8 @@ assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 phase = (root / 'private/owner').read_text()
 fault_path = root / 'private/front-fault'
 front_fault = fault_path.read_text() if fault_path.exists() else None
-assert front_fault is None or (phase == 'drain' and front_fault in ('rollback', 'commit', 'after'))
+combined = front_fault in ('both-before', 'both-after', 'both-missing')
+assert front_fault is None or (phase == 'drain' and (combined or front_fault in ('rollback', 'commit', 'after')))
 supervised = phase in ('supervised', 'unproven')
 assert supervised or phase in ('packaged', 'before', 'after', 'python-before', 'python-after', 'drain')
 python_crash = phase.startswith('python-')
@@ -89,12 +90,13 @@ def audit():
         writes = [('INSERT', 899)]
         if phase == 'drain':
             writes.append(('UPDATE', 875))
-        if phase not in ('before', 'python-before') and front_fault != 'rollback':
+        if phase not in ('before', 'python-before') and front_fault not in ('rollback', 'both-before'):
             writes.append(('UPDATE', 1000))
         assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == writes
     with database(registry) as db:
         lease = state['lease']
-        final = (1, 0, 2, 725) if phase == 'unproven' else (0, 0, 4, 900)
+        paused = phase == 'unproven' or front_fault == 'both-missing'
+        final = (1, 0, 2, 725) if paused else (0, 0, 4, 900)
         assert db.execute('''SELECT session_id, generation, token_digest, active, expired,
             last_sequence, position_ms FROM playback_owner_sessions WHERE owner_id='handoff' ''').fetchall() == [
                 (lease['session_id'], lease['generation'], hashlib.sha256(lease['lease_token'].encode()).digest(),
@@ -190,6 +192,7 @@ def session_client():
     origin = f'http://127.0.0.1:{int(options[0]) if options else port()}'
     keep = os.environ.get('FIXTURE_KEEP_ALIVE') == '1'
     stream = None
+    previous = None
     peer = None
     requests = 0
     posts = []
@@ -229,6 +232,9 @@ def session_client():
         if front_fault:
             turns = ['first', 'save', 'gap', 'worker', 'paused', 'ambiguous', 'gap', 'recover', 'gap']
         turns.append('last')
+        if combined:
+            turns = ['first', 'save', 'gap', 'worker', 'paused', 'ambiguous', 'gap', 'gap',
+                     'summary' if front_fault == 'both-missing' else 'last']
         if supervised:
             turns = ['first', 'worker', 'paused', 'progress']
             if phase == 'supervised':
@@ -240,7 +246,7 @@ def session_client():
             before = requests
             if turn == 'summary':
                 progress = '/api/v1/media/progress'
-                assert posts.count(progress) == 4
+                assert posts.count(progress) == (6 if combined else 4)
                 assert posts.count('/api/v1/auth/token') == posts.count('/Users/AuthenticateByName') == 1
                 print(json.dumps(dict(requests=requests, admitted=admitted, peer=peer)), flush=True)
                 continue
@@ -253,6 +259,8 @@ def session_client():
                     assert response.status_code == 503 and response.content == b'draining'
                     assert response.headers['cache-control'] == 'no-store'
                     assert 'retry-after' not in response.headers
+                if combined and previous is not None:
+                    assert stream is not None and stream is not previous
                 result = None
             elif turn == 'save':
                 response = client.post('/api/v1/media/progress', json=dict(session_id=session, position_ms=875,
@@ -289,7 +297,7 @@ def session_client():
             else:
                 if turn == 'worker':
                     state['expected'] = command['expected']
-                if front_fault and turn == 'recover':
+                if front_fault and (turn == 'recover' or (combined and turn == 'last')):
                     assert stream is not None and stream is not previous
                     state['expected'] = command['expected']
                 exercise(client, turn)
@@ -314,7 +322,16 @@ def session_client():
             print(json.dumps(result), flush=True)
 
 
-if mode in ('setup', 'audit'):
+if mode == 'readback':
+    assert combined and front_fault != 'both-missing'
+    env = read_private_env(config)
+    state = json.load(sys.stdin)
+    with httpx.Client(base_url=f'http://127.0.0.1:{port()}', trust_env=False) as probe:
+        saved = probe.get('/api/v1/media/progress', params=dict(work_id='movie:tmdb:1001', edition_id='jellyfin:fx-a'),
+                          headers={'Authorization': 'Bearer ' + state['jwt']})
+        assert saved.status_code == 200 and saved.json()['progress'] == state['expected']
+    print('null')
+elif mode in ('setup', 'audit'):
     state = json.load(sys.stdin)
     if mode == 'setup':
         assert not config.exists()

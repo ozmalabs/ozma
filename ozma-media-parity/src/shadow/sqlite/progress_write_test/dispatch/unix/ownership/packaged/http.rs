@@ -54,9 +54,14 @@ impl Front {
         self.verify(summary, json!([899, 875, 900]), 8).await;
     }
 
-    pub(super) async fn finish_reconnect(mut self, mut summary: Value, first: Value) {
+    pub(super) async fn finish_reconnect(
+        mut self,
+        mut summary: Value,
+        first: Value,
+        owners: usize,
+    ) {
         let counts = summary["admitted"].as_array().unwrap();
-        assert_eq!(counts.len(), 4);
+        assert_eq!(counts.len(), owners);
         assert_eq!(first["forwarded"], json!(&counts[..2]));
         summary["admitted"] = json!(&counts[2..]);
         summary["requests"] =
@@ -96,11 +101,12 @@ pub(super) async fn interrupt_front(
     post["turn"] = json!("ambiguous");
     session.begin(post.clone()).await;
     let mut gate = proxy::barrier(&listener, pid, b"before").await;
-    if point == "after" {
+    let committed = matches!(point, "after" | "both-after" | "both-missing");
+    if committed {
         gate.write_all(b"C").await.unwrap();
         gate = proxy::barrier(&listener, pid, b"after").await;
     }
-    proxy::visible(root, false, point == "after");
+    proxy::visible(root, false, committed);
     let mut old = session.http.take().unwrap();
     let first = old.control("snapshot").await;
     assert_eq!(first["active"], 1);
@@ -122,11 +128,26 @@ pub(super) async fn interrupt_front(
             .kind(),
         std::io::ErrorKind::ConnectionRefused
     );
+    let combined = point.starts_with("both-");
+    if combined {
+        // Keep the gate connected: the backend must die at the exact barrier
+        // without a commit/rollback instruction or a synthetic response.
+        assert!(w.child.try_wait().unwrap().is_none());
+        w.child.start_kill().unwrap();
+        assert_eq!(w.child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
+        simultaneous::intact(root, 1, 1, false);
+    }
     let mut next = Front::bind(root, session.addr, old.addr.port()).await;
     assert_eq!(next.addr, old.addr);
     assert_eq!(next.control("open").await, false);
     session.http = Some(next);
     session.gap().await;
+    if combined {
+        // Death releases the advisory lock but does not retire the grant.
+        competing::challenge(root, &w.table, "dead").await;
+        assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
+        return first;
+    }
     locked(root).await;
     proxy::visible(root, false, point == "after");
     if point == "commit" {
@@ -164,6 +185,23 @@ pub(super) async fn interrupt_front(
         .await;
     assert_eq!(session.http.as_mut().unwrap().control("drain").await, 0);
     first
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn packaged_python_http_combined_failure() {
+    let fixture = capture_fixture();
+    for phase in [
+        "front-both-before",
+        "front-both-after",
+        "front-both-missing",
+    ] {
+        timeout(
+            Duration::from_secs(100),
+            handoff(&fixture, phase, Transport::Http),
+        )
+        .await
+        .unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
