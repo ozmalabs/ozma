@@ -1,6 +1,63 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Foreground packaged service owns the same directory lock as the Unix worker.
 use super::*;
+use std::net::{Ipv4Addr, SocketAddr};
+
+struct Session {
+    addr: SocketAddr,
+    child: tokio::process::Child,
+    replies: BufReader<tokio::process::ChildStdout>,
+}
+
+impl Session {
+    async fn start(root: &Path) -> Self {
+        let port: u16 = serde_json::from_value(client(root, "setup", &Value::Null).await).unwrap();
+        assert_ne!(port, 0);
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let mut child = command(root, "scripts/packaged_owner_fixture.py")
+            .arg("session")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let replies = BufReader::new(child.stdout.take().unwrap());
+        Self {
+            addr,
+            child,
+            replies,
+        }
+    }
+
+    async fn request(&mut self, message: Value) -> Value {
+        assert_eq!(
+            tokio::net::TcpListener::bind(self.addr)
+                .await
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::AddrInUse
+        );
+        self.child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
+        let mut line = String::new();
+        self.replies.read_line(&mut line).await.unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    async fn closed(&self) {
+        assert_eq!(
+            tokio::net::TcpStream::connect(self.addr)
+                .await
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::ConnectionRefused
+        );
+    }
+}
 
 fn command(root: &Path, script: &str) -> Command {
     let mut cmd = Command::new("python3");
@@ -50,7 +107,8 @@ pub(super) async fn locked(root: &Path) {
     files.check();
 }
 
-async fn serve(root: &Path, turn: &str, state: &Value) -> Value {
+async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
+    session.closed().await;
     let mut child = service(root).stderr(Stdio::piped()).spawn().unwrap();
     let mut logs = BufReader::new(child.stderr.take().unwrap()).lines();
     loop {
@@ -59,19 +117,20 @@ async fn serve(root: &Path, turn: &str, state: &Value) -> Value {
             .await
             .unwrap()
             .expect("packaged service exited before readiness");
-        if line.contains("Uvicorn running on http://127.0.0.1:") {
+        if line.contains(&format!("Uvicorn running on http://{} ", session.addr)) {
             break;
         }
     }
     assert!(child.try_wait().unwrap().is_none());
     locked(root).await;
-    let result = client(root, turn, state).await;
+    let result = session.request(json!({"turn":turn})).await;
     if turn == "recover" {
         // The client has observed recovery over HTTP. Lose Python without a
         // graceful shutdown while the original paused lease is still active.
         child.start_kill().unwrap();
         assert_eq!(child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
         drop(acquire(root).unwrap());
+        session.closed().await;
         return result;
     }
     // SAFETY: this direct child has not been reaped, so its PID cannot be reused.
@@ -86,6 +145,7 @@ async fn serve(root: &Path, turn: &str, state: &Value) -> Value {
         stopped |= line.contains("Application shutdown complete");
     }
     assert!(stopped);
+    session.closed().await;
     File::open(root).unwrap().try_lock().unwrap();
     result
 }
@@ -136,12 +196,13 @@ async fn handoff(fixture: &Fixture, phase: &str) {
     fs::write(root.join("private/owner"), phase).unwrap();
     fs::write(root.join("clock"), &update.now).unwrap();
     fs::write(root.join("dispatches"), []).unwrap();
-    client(root, "setup", &Value::Null).await;
-    let mut state = serve(root, "first", &Value::Null).await;
+    let mut session = Session::start(root).await;
+    let state = serve(root, "first", &mut session).await;
     confined::persistent_wal(&root.join("index/native.sqlite"));
-    let mut w = Generation::with_profile(root, 1, ErrorProfile::A4)
+    let mut w = Generation::on_port(root, 1, 1, ErrorProfile::A4, session.addr.port())
         .await
         .unwrap();
+    assert_eq!(w.router.addr, session.addr);
     simultaneous::intact(root, 1, 1, false);
     locked(root).await;
     let jwt = state["jwt"].as_str();
@@ -151,31 +212,40 @@ async fn handoff(fixture: &Fixture, phase: &str) {
         serde_json::from_slice::<Value>(&body).unwrap()["progress"],
         state["seed"]
     );
+    session.request(json!({"turn":"worker"})).await;
     playback_continuity(&w, &state).await;
     media(&w, &state).await;
+    session.request(json!({"turn":"paused"})).await;
+    let post = json!({"turn":"progress", "raw":update.raw, "expected": update.body["progress"]});
     if phase == "packaged" {
-        assert_eq!(
-            send_to(&w.router, PATH, jwt, &update.raw).await,
-            (200, update.body.clone())
-        );
+        let response = session.request(post).await;
+        assert_eq!(response["status"], 200);
+        assert_eq!(response["body"], update.body);
         w.retire(false).await;
     } else {
-        interrupt(&mut w, phase, Mode::Packaged, None, &state, &update.raw).await;
+        interrupt(&mut w, phase, Mode::Packaged, None, |_| async {
+            serde_json::from_value(session.request(post).await["status"].clone()).unwrap()
+        })
+        .await;
     }
     simultaneous::intact(root, 1, 1, true);
     assert_eq!(exchange(&w.router, progress::A, jwt, "").await.0, 503);
+    w.router.close().await;
+    assert_eq!(
+        w.router
+            .progress_posts
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    session.closed().await;
     drop(w);
-    state["expected"] = if phase == "before" {
-        state["seed"].clone()
-    } else {
-        update.body["progress"].clone()
-    };
     if phase != "packaged" {
-        serve(root, "recover", &state).await;
+        serve(root, "recover", &mut session).await;
         simultaneous::intact(root, 1, 1, true);
         assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
     }
-    serve(root, "last", &state).await;
+    serve(root, "last", &mut session).await;
+    assert!(session.child.wait().await.unwrap().success());
     client(root, "audit", &state).await;
     assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
 }

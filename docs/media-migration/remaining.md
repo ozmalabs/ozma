@@ -295,11 +295,14 @@ flowchart LR
   both processes exit and all four records agree. A separate orderly rehearsal
   starts the source-tree Python service CLI before and after Rust. HTTP clients
   retain their JWT, Jellyfin login, playback lease and HLS bytes. Audit triggers
-  confirm one Rust update. The two Python turns reuse a port; Rust uses a separate
-  listener. The packaged service also recovers 899 or 1,000 ms after Rust dies
+  confirm one Rust update. One HTTP client uses the same loopback address through
+  sequential Python and Rust binds, with a brief refusal window between owners.
+  An idle read-only connection keeps the validated index WAL available for
+  progress reads before and after playback observation and pause. The packaged
+  service also recovers 899 or 1,000 ms after Rust dies
   on either side of commit. Killing Python between requests and reopening the
-  stores preserves the original session. In-flight Python writes and listener
-  transfer remain open. Drain encoders,
+  stores preserves the original session. In-flight Python writes and continuous
+  listener availability remain open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

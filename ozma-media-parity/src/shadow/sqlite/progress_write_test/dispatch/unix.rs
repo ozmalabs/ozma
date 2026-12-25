@@ -36,12 +36,35 @@ const LIMIT: Duration = Duration::from_secs(15);
 struct Loopback {
     addr: std::net::SocketAddr,
     server: tokio::task::JoinHandle<()>,
+    progress_posts: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Loopback {
     async fn start(router: Router) -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::bind(router, 0).await
+    }
+
+    async fn bind(router: Router, port: u16) -> Self {
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
         let addr = listener.local_addr().unwrap();
+        let progress_posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let router = if port != 0 {
+            // Count arrivals before authentication or dispatch, including any
+            // retry that reaches the edge after its worker has died.
+            let count = progress_posts.clone();
+            router.layer(axum::middleware::from_fn(
+                move |req: axum::extract::Request, next: axum::middleware::Next| {
+                    if req.method() == axum::http::Method::POST && req.uri().path() == PATH {
+                        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    next.run(req)
+                },
+            ))
+        } else {
+            router
+        };
         let server = tokio::spawn(async move {
             axum::serve(
                 listener,
@@ -50,7 +73,16 @@ impl Loopback {
             .await
             .unwrap();
         });
-        Self { addr, server }
+        Self {
+            addr,
+            server,
+            progress_posts,
+        }
+    }
+
+    async fn close(&mut self) {
+        self.server.abort();
+        assert!((&mut self.server).await.unwrap_err().is_cancelled());
     }
 }
 
@@ -172,6 +204,7 @@ struct Writer {
     issuer: Option<Arc<JwtKeyRing>>,
     discovery_port: Arc<std::sync::OnceLock<u16>>,
     progress: Arc<std::sync::OnceLock<crate::shadow::sqlite::SyntheticIndex>>,
+    packaged_wal: Arc<std::sync::Mutex<Option<rusqlite::Connection>>>,
     direct: std::sync::OnceLock<crate::jellyfin::DirectStream>,
     streams: hls::Streams,
     registry: std::sync::OnceLock<crate::playback_writer::Writer>,
@@ -230,6 +263,9 @@ impl Capability for Writer {
             self.streams.stop().await;
             self.jobs.clear();
         }
+        if matches!(phase, Phase::Unregister) {
+            drop(self.packaged_wal.lock().unwrap().take());
+        }
         if matches!(phase, Phase::Register | Phase::Health | Phase::Serve) {
             self.verified(cx)?;
         }
@@ -237,6 +273,20 @@ impl Capability for Writer {
             ownership::confined::verify(&self.root);
             let index = crate::shadow::sqlite::SyntheticIndex::worker_progress()
                 .map_err(|_| FaultError::new(Fault::Conflict, "progress index unavailable"))?;
+            let packaged = self.root.join("media.env").is_file();
+            if packaged {
+                // Join the existing WAL only after admission and file validation.
+                // Keep an idle connection, never a read transaction or snapshot.
+                let denied = || FaultError::new(Fault::Conflict, "packaged index WAL unavailable");
+                let db = index.open("index/native.sqlite").map_err(|_| denied())?;
+                let mode: String = db
+                    .query_row("PRAGMA main.journal_mode", [], |r| r.get(0))
+                    .map_err(|_| denied())?;
+                if mode != "wal" || !db.is_autocommit() {
+                    return Err(denied().into());
+                }
+                *self.packaged_wal.lock().unwrap() = Some(db);
+            }
             self.progress
                 .set(index)
                 .map_err(|_| FaultError::new(Fault::Conflict, "progress already initialized"))?;
@@ -246,7 +296,7 @@ impl Capability for Writer {
             let boot =
                 fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(|_| denied())?;
             let db = ManuallyDrop::new(Scratch(self.root.join("registry")));
-            let mut registry = if self.root.join("media.env").is_file() {
+            let mut registry = if packaged {
                 crate::playback_writer::Writer::new(
                     crate::playback::LEASE_TTL_SECONDS,
                     crate::playback::MAX_SESSIONS as i64,
@@ -443,6 +493,7 @@ async fn serve(generation: u64) {
         issuer: tickets::issuer(&root),
         discovery_port: Arc::default(),
         progress: Arc::default(),
+        packaged_wal: Arc::default(),
         direct: std::sync::OnceLock::new(),
         streams: hls::Streams::default(),
         registry: std::sync::OnceLock::new(),
@@ -654,6 +705,16 @@ impl Generation {
         epoch: u64,
         profile: ErrorProfile,
     ) -> Option<Self> {
+        Self::on_port(root, generation, epoch, profile, 0).await
+    }
+
+    async fn on_port(
+        root: &Path,
+        generation: u64,
+        epoch: u64,
+        profile: ErrorProfile,
+        port: u16,
+    ) -> Option<Self> {
         let name = capability(root);
         let (doc, verifier) = signed_as(true, name);
         let start = if generation == 1 {
@@ -706,7 +767,7 @@ impl Generation {
             Implementation::RustProcess,
             profile,
         );
-        let router = Loopback::start(hls::ticket::edge(root, router)).await;
+        let router = Loopback::bind(hls::ticket::edge(root, router), port).await;
         if generation == 2 {
             reject_stale(root, &doc.manifest);
         }

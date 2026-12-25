@@ -106,25 +106,54 @@ The first test exercises an orderly transfer. `scripts/packaged_owner_fixture.py
 uses the repository's `qualify_media_handoff.py` setup and private environment
 helpers. The driver starts `scripts/ozma_media_service.py run` twice as direct
 children. Each runs one Uvicorn application with lifespan enabled, shared SQLite
-playback and Jellyfin compatibility. Both Python turns use the same ephemeral
-loopback port; the signed ABI 1.6 `probe` has its own TCP edge. All service
-requests use HTTP. No TestClient or app overrides participate.
+playback and Jellyfin compatibility. The packaged service and the signed ABI
+1.6 `probe`'s Axum edge bind sequentially to the same ephemeral `127.0.0.1`
+port chosen at setup. All service requests use HTTP.
+
+**Same address, separate listeners.** One Python client process keeps the same
+`httpx.Client`, base URL and credentials throughout each case. A request hook
+checks the origin and records the ordered POST paths, including both logins,
+playback commands and exactly two progress requests (seed and update). Redirects
+and transport retries are disabled. Each request uses `Connection: close`.
+The driver checks the announced Uvicorn address and Axum's bound address,
+requires a competing bind to fail with `AddrInUse` during service, and requires
+`ConnectionRefused` between owners. It reaps Python or cancels and awaits the
+Axum listener task before checking for refusal. Every successor must bind the
+original address; there is no fallback port.
+
+An Axum counter before authentication must see one progress POST, including
+any attempts arriving after worker exit. The separate dispatch log counts
+worker attempts and the SQLite triggers count commits.
+
+**WAL lifetime.** Closing the playback authorization connection previously
+removed the last SQLite WAL sidecars, causing a subsequent progress GET to
+return 503. After the first Python exit the driver prepares persistent WAL
+sidecars and closes its connection. At Serve, after verifying the grants, the
+packaged worker opens the pinned index through the existing read-only adapter,
+checks WAL mode and keeps that connection idle in autocommit mode. It releases
+the connection at Unregister or on process death before Python takes over.
+Each progress request still validates the files and uses its own transaction.
+The original client checks the full saved row before and after observing
+playback and again after the pause at sequence 2, in all three cases. The guard
+is specific to the packaged fixture. The separate missing-sidecar, substituted
+index and Landlock tests retain their original behavior.
 
 * Setup generates a disposable named owner and password. Before startup the
   fixture assigns the synthetic catalog's `fixture-user-1` ID to that account
   and points the private environment at the existing four-store fixture.
-  CoreAuth reads the packaged user and key stores. The first client obtains
-  a bearer JWT and a Jellyfin token over HTTP. Rust and the returning Python
-  client reuse both, including `/Users/Me`, and fetch the same authenticated
-  native HLS master, variant and segment. The driver passes credentials by
-  pipe and compares response digests across all three turns.
+  CoreAuth reads the packaged user and key stores. The client obtains a bearer
+  JWT and a Jellyfin token over HTTP once. It checks `/Users/Me` and fetches
+  the same authenticated native HLS master, variant and segment from every
+  owner. The Rust driver receives the original credentials and lease over a
+  private pipe for additional HTTP checks, including the pause command.
 * Python opens a lease and plays at 650 ms. Rust checks the complete observation,
   rejects a competing open and stale events, and pauses at 725 ms. Python
   sees sequence 2, rejects a duplicate close, resumes at 800 ms and closes at
   900 ms. The final offline check requires the original session, generation,
   token digest and sequence 4, inactive and unexpired.
-* Python saves 899/1000 ms. Rust reads that row and sends one HLS progress
-  update at 900 ms. Its acknowledged response matches the controller oracle.
+* Python saves 899/1000 ms. The original client reads that row through Rust
+  and sends one HLS progress update at 900 ms. Its acknowledged response
+  matches the controller oracle.
   Python reads the exact watched row at 1000 ms. After shutdown, triggers on
   insert, update and delete must record only the initial insert and one update.
   The Rust dispatch log must contain one POST. The audit also checks file
@@ -172,8 +201,11 @@ background `start`/PID management and desktop packaging. The worker uses a
 same-boot monotonic sample from the first turn and the service defaults of
 60 seconds and 4096 sessions. The run must finish the handoff within the lease
 window. The service lock is advisory; Python does not verify Rust lease epochs.
-The trusted driver orders every takeover. Listener transfer, browser cookies,
-Jellyfin stream-ticket issuance, reboot and power loss remain outside these tests.
+The trusted driver orders every takeover. Rebinding leaves a refusal window
+and does not reserve the port against another process. The test does not pass
+listener file descriptors, preserve open connections, drain concurrent requests
+or qualify zero-downtime cutover. Browser cookies, Jellyfin stream-ticket
+issuance, reboot and power loss remain outside these tests.
 
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 

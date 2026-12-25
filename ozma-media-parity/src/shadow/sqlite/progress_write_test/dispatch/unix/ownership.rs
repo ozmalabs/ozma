@@ -206,7 +206,12 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     }
     playback_continuity(&w, &state).await;
     compatibility(&w, &state).await;
-    interrupt(&mut w, phase, mode, evidence, &state, &update.raw).await;
+    interrupt(&mut w, phase, mode, evidence, |router| async {
+        exchange(router, PATH, state["jwt"].as_str(), &update.raw)
+            .await
+            .0
+    })
+    .await;
     if let Some(files) = protected {
         files.check();
     }
@@ -219,13 +224,12 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     finish(w, mode, state).await;
 }
 
-async fn interrupt(
-    w: &mut Generation,
+async fn interrupt<'a, F: std::future::Future<Output = u16>>(
+    w: &'a mut Generation,
     phase: &str,
     mode: Mode,
     evidence: Option<confined::Files>,
-    state: &Value,
-    raw: &str,
+    post: impl FnOnce(&'a Loopback) -> F,
 ) {
     let root = &w.root;
     let listener = tokio::net::UnixListener::bind(root.join("private/kill.sock")).unwrap();
@@ -259,11 +263,9 @@ async fn interrupt(
         w.child.start_kill().unwrap();
         assert_eq!(w.child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
     };
-    let ((status, _, _), ()) = timeout(LIMIT, async {
-        tokio::join!(exchange(&w.router, PATH, state["jwt"].as_str(), raw), kill)
-    })
-    .await
-    .unwrap();
+    let (status, ()) = timeout(LIMIT, async { tokio::join!(post(&w.router), kill) })
+        .await
+        .unwrap();
     assert_eq!(status, 504);
     if mode == Mode::Competing {
         competing::challenge(root, &w.table, "dead").await;

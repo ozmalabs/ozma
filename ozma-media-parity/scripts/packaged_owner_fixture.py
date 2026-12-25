@@ -22,8 +22,7 @@ os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from qualify_media_handoff import _free_loopback_port, read_private_env, run_service_command
 
-turn, = sys.argv[1:]
-state = json.load(sys.stdin)
+mode, = sys.argv[1:]
 index = root / 'index/native.sqlite'
 registry = root / 'registry/native.sqlite'
 compat = root / 'compat/compat.sqlite'
@@ -93,7 +92,7 @@ def audit():
                  0, 0, 4, 900)]
 
 
-def exercise(client):
+def exercise(client, turn):
     base = '/api/v1/media/playback'
     progress = '/api/v1/media/progress'
     first = turn == 'first'
@@ -110,6 +109,7 @@ def exercise(client):
         state['login'] = post('/Users/AuthenticateByName', dict(Username=username, Pw=password))['AccessToken']
         state['files'] = identities()
     assert state['files'] == identities()
+    client.headers.pop('Authorization', None)
     assert client.get('/Users/Me', headers={'X-Emby-Token': state['login']}).json()['Id'] == user
     client.headers['Authorization'] = 'Bearer ' + state['jwt']
     if first:
@@ -118,6 +118,15 @@ def exercise(client):
         state['seed'] = post(progress, dict(offer_id=opening['offer_id'], position_ms=899, duration_ms=1000))['progress']
         state['lease'] = post(base + '/open', opening)
     lease = state['lease']
+
+    def check_progress():
+        saved = client.get(progress, params=dict(work_id='movie:tmdb:1001', edition_id='jellyfin:fx-a'))
+        expected = state['seed'] if turn in ('first', 'worker', 'paused') else state['expected']
+        assert saved.status_code == 200, (turn, saved.status_code)
+        assert saved.json()['progress'] == expected, turn
+
+    if turn == 'worker':
+        check_progress()
 
     def event(seq, kind, pos, status=200):
         post(base + '/event', dict(lease, sequence=seq, event=kind, position_ms=pos), status)
@@ -131,6 +140,8 @@ def exercise(client):
         event(1, 'playing', 650)
         state['observed'] = observe()
         assert state['observed']['position_ms'] == 650 and state['observed']['active']
+    elif turn == 'worker':
+        assert observe() == state['observed']
     else:
         paused = dict(state['observed'], sequence=2, state='paused', position_ms=725)
         assert observe() == paused
@@ -143,8 +154,7 @@ def exercise(client):
         assert observe() == dict(paused, sequence=3, state='playing', position_ms=800)
         event(4, 'closed', 900)
         assert not observe()['active']
-    saved = client.get(progress, params=dict(work_id='movie:tmdb:1001', edition_id='jellyfin:fx-a'))
-    assert saved.status_code == 200 and saved.json()['progress'] == state['seed' if first else 'expected']
+    check_progress()
     digests = {}
     for name in assets:
         response = client.get(f'/api/v1/media/hls/{session}/{name}')
@@ -158,23 +168,67 @@ def exercise(client):
         assert state['assets'] == digests
 
 
-if turn in ('setup', 'audit'):
-    if turn == 'setup':
+def port():
+    assert env['OZMA_API_HOST'] == '127.0.0.1'
+    return int(env['OZMA_API_PORT'])
+
+
+def session_client():
+    origin = f'http://127.0.0.1:{port()}'
+    posts = []
+
+    def record(request):
+        assert str(request.url).startswith(origin + '/')
+        if request.method == 'POST':
+            posts.append(request.url.path)
+
+    # Retain the client and credentials across owners, never a live TCP connection.
+    with httpx.Client(base_url=origin, trust_env=False, follow_redirects=False,
+                      transport=httpx.HTTPTransport(retries=0, trust_env=False),
+                      headers={'Connection': 'close'}, event_hooks={'request': [record]},
+                      timeout=15) as client:
+        turns = ['first', 'worker', 'paused', 'progress']
+        if phase != 'packaged':
+            turns.append('recover')
+        for turn in [*turns, 'last']:
+            command = json.loads(sys.stdin.readline())
+            assert command['turn'] == turn
+            if turn == 'progress':
+                response = client.post('/api/v1/media/progress', content=command['raw'].encode(), headers={
+                    'Content-Type': 'application/json',
+                    'X-Ozma-Legacy-Credential-Authorization': 'Bearer forged-carrier',
+                })
+                result = dict(status=response.status_code, body=response.json())
+                state['expected'] = state['seed'] if phase == 'before' else command['expected']
+            else:
+                exercise(client, turn)
+                result = state if turn == 'first' else None
+            if turn == 'last':
+                base = '/api/v1/media/playback'
+                progress = '/api/v1/media/progress'
+                assert posts == ['/api/v1/auth/token', '/Users/AuthenticateByName', progress,
+                                 base + '/open', base + '/event', progress, base + '/open',
+                                 base + '/event', base + '/event', base + '/event']
+            print(json.dumps(result), flush=True)
+
+
+if mode in ('setup', 'audit'):
+    state = json.load(sys.stdin)
+    if mode == 'setup':
         assert not config.exists()
         run_service_command(sys.executable, ['setup', '--port', str(_free_loopback_port()),
                             '--shared-playback', '--jellyfin-compat', '--scope', scope], root)
     lock = os.open('.', os.O_DIRECTORY | os.O_RDONLY)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    if turn == 'setup':
+    if mode == 'setup':
         setup()
+        env = read_private_env(config)
+        print(json.dumps(port()))
     else:
         audit()
+        print('null')
 else:
-    assert turn in ('first', 'recover', 'last')
+    assert mode == 'session'
     env = read_private_env(config)
-    assert env['OZMA_API_HOST'] == '127.0.0.1'
-    if turn == 'first':
-        state = {}
-    with httpx.Client(base_url=f"http://127.0.0.1:{int(env['OZMA_API_PORT'])}", trust_env=False) as client:
-        exercise(client)
-print(json.dumps(state if turn == 'first' else None))
+    state = {}
+    session_client()
