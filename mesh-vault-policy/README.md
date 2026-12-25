@@ -263,6 +263,12 @@ The test reopens a queued deletion, rejects an incorrect generation and checks
 that the receipt survives another signed restart. The signature authenticates
 policy only; storage and administration of the replica witness remain separate.
 
+`cargo test --offline --locked --test signed_process` runs queueing, delivery,
+acknowledgement and retry in fresh OS processes. The parent keeps the ephemeral
+signing key in memory and revokes the replica while another deletion is queued.
+New processes reject stale evidence and deny recovery under the signed revocation.
+The ignored helper runs automatically as a child of the integration test.
+
 - All identifiers and times are synthetic. The harness supplies authenticated
   identities, live authority reachability (`None` models a partition), current
   policy, trusted time, unlock state, accepted delegations and verified writer
