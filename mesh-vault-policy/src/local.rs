@@ -45,6 +45,16 @@ enum State {
 }
 
 impl Witness {
+    pub(crate) fn pinned_identity(&self) -> Result<Identity> {
+        let State::Ready(ready) = &self.0 else {
+            return Err(Error::RecoveryRequired);
+        };
+        ready
+            .journal
+            .destination_identity
+            .ok_or(Error::RecoveryRequired)
+    }
+
     fn commit(
         &mut self,
         nodes: &Nodes,

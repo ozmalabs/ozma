@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub mod controller;
 pub mod fixture;
 pub mod local;
+pub mod recovery;
 
 pub type Id = u64;
 

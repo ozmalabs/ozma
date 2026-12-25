@@ -72,6 +72,43 @@ The same trusted filesystem assumptions as below apply. Matching rollback of
 both policy and checkpoint remains undetectable. There is no authentication,
 atomic cross-store update or automatic recovery.
 
+## Combined recovery
+
+Use `recovery::Recovery` after provisioning the policy and durable nodes below.
+Supply the independently protected checkpoint and paths for the same deployment.
+Every call reloads the exact policy, checks the live identity against the full
+identity pinned at provisioning, and verifies the witness and both node files.
+Supply fresh `Context` observations each time. As with direct replication,
+metadata operations can run while locked.
+
+```rust
+use mesh_vault_policy::{controller::PolicyStore, fixture::Scenario, local::Nodes,
+    recovery::Recovery, Change, Outcome};
+let root = tempfile::tempdir().unwrap();
+let store = || PolicyStore::new(root.path().join("policy"));
+let nodes = || Nodes::new(root.path().join("writer"), root.path().join("replica"));
+let trusted = root.path().join("trusted");
+let mut s = Scenario::personal();
+s.policy.approve_replica(2).unwrap();
+let deletion = s.commit(1, Change::Delete(9));
+let expected = store().provision(s.policy).unwrap(); // protect separately
+nodes().provision_trusted(&store().restart(&expected).unwrap(), s.context, 2, &trusted).unwrap();
+let reopen = || Recovery::open(store(), nodes(), &trusted, &expected, s.context).unwrap();
+let mut session = reopen();
+session.append(s.context, deletion).unwrap();
+assert_eq!(session.replicate_next(s.context), Ok(Some(1)));
+drop(session);
+assert_eq!(reopen().acknowledge_deletion(s.context, deletion), Ok(Outcome::Applied));
+assert_eq!(reopen().deletion_acknowledged(s.context, deletion), Ok(true));
+```
+
+Serialize all operations across stores. A handle tracks its own successful node
+writes. A different handle's write, including an acknowledgement with unchanged
+sequences, or a policy change even within an epoch invalidates the old handle.
+Stop on mismatch. After independently confirming the current deployment state,
+reopen with its latest checkpoint. This adds no cross-store transaction or
+protection against joint rollback of data and trusted evidence.
+
 ## Local storage and ordered delivery
 
 `local::Nodes` takes two independent, private directory paths with existing
