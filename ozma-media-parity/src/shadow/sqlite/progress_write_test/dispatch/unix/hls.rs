@@ -9,6 +9,7 @@ use axum::body::Bytes;
 use ozma_capability::capability::ResponseBody;
 use rusqlite::OptionalExtension;
 use tokio::sync::mpsc;
+pub(super) mod jellyfin;
 pub(super) mod prepare;
 mod streaming;
 pub(super) mod ticket;
@@ -192,6 +193,7 @@ fn open_asset(cx: &Cx, session: &str, asset: &str) -> Option<File> {
 }
 
 struct Transfer {
+    compat: Option<jellyfin::Playback>,
     session: String,
     binding: Option<ozma_capability::context::SessionId>,
     worker: Writer,
@@ -224,6 +226,7 @@ impl Transfer {
             return None;
         }
         Some(Self {
+            compat: None,
             session: session.into(),
             binding,
             worker: worker.clone(),
@@ -239,6 +242,9 @@ impl Transfer {
     fn check(&self) -> Result<(), &'static str> {
         self.worker.verified(&self.cx).map_err(|_| STORAGE)?;
         let live = authorize(&self.worker.root, &self.session).map_err(|_| STORAGE)??;
+        if let Some(play) = &self.compat {
+            play.check(&self.worker, &live)?;
+        }
         if self.binding.as_ref().is_some_and(|id| id != &live.digest()) {
             return Err(GRANT);
         }

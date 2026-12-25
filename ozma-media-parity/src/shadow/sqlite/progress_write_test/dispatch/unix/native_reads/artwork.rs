@@ -35,6 +35,18 @@ pub(super) fn get(tx: &Transaction, root: &Path, path: &str) -> Result<HttpRespo
     {
         return Ok(detail(422, "Migration artwork identity is invalid."));
     }
+    read(tx, root, entity, id, kind, index, false)
+}
+
+pub(in super::super) fn read(
+    tx: &Transaction,
+    root: &Path,
+    entity: &str,
+    id: &str,
+    kind: &str,
+    index: i64,
+    compat: bool,
+) -> Result<HttpResponse> {
     let sql = "SELECT relative_path,content_type,size_bytes,sha256 FROM media_migration_artwork
         WHERE principal_scope=? AND provider='jellyfin' AND entity_type=? AND entity_id=?
         AND image_type=? AND image_index=? AND state='current'";
@@ -53,6 +65,11 @@ pub(super) fn get(tx: &Transaction, root: &Path, path: &str) -> Result<HttpRespo
     };
     if !root.join("private/art-configured").is_file() {
         return Ok(detail(503, "Media artwork storage is not configured"));
+    }
+    if compat
+        && (name.starts_with('/') || name.contains('\\') || name.split('/').any(|p| p == ".."))
+    {
+        return Ok(detail(503, "Stored artwork reference is invalid"));
     }
     if !matches!(
         mime.as_str(),
@@ -95,7 +112,11 @@ pub(super) fn get(tx: &Transaction, root: &Path, path: &str) -> Result<HttpRespo
     if bytes.len() as u64 != size || format!("{:x}", Sha256::digest(&bytes)) != digest {
         return Err(InvalidQuery);
     }
-    Ok(HttpResponse::new(200, bytes)
+    let mut reply = HttpResponse::new(200, bytes);
+    if compat {
+        reply = reply.header("content-length", &size.to_string());
+    }
+    Ok(reply
         .header("content-type", &mime)
         .header("cache-control", "private, max-age=3600")
         .header("etag", &format!("\"{digest}\"")))

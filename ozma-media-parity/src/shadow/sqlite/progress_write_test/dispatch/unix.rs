@@ -311,6 +311,9 @@ impl Capability for Writer {
         if DIRECT.contains(&request.route.as_str()) {
             return Ok(direct::dispatch(self, request, &cx).await);
         }
+        if JF_HLS.contains(&request.route.as_str()) {
+            return Ok(hls::jellyfin::dispatch(self, request, &cx));
+        }
         // Even the shared storage health check opens SQLite. Refuse a missing
         // WAL or changed file before that probe can bootstrap sidecars.
         let index_read = matches!(

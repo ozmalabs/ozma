@@ -3,7 +3,7 @@ use super::*;
 use rusqlite::Connection;
 use std::collections::HashMap;
 
-pub(super) fn oracle(root: &Path, args: &[&str]) -> Vec<Value> {
+pub(in super::super::super) fn oracle(root: &Path, args: &[&str]) -> Vec<Value> {
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/shadow/sqlite/progress_write_test/dispatch/unix/direct/connection/oracle.py"

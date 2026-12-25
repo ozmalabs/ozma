@@ -6,6 +6,9 @@ import unittest
 from scripts import media_route_coverage as coverage
 
 JOBS = 'workflows/jobs'
+ASSETS = [('GET', prefix + path) for prefix in ('', '/emby') for path in (
+    '/Items/{item_id}/Images/{image_type}', '/Items/{item_id}/Images/{image_type}/{image_index}',
+    '/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path:path}')]
 JELLYFIN_EXTRAS = [(method, prefix + '/' + path) for prefix in ('', '/emby')
                    for method, paths in [('POST', ['Sessions/Capabilities/Full']), ('GET', [
                        'DisplayPreferences/{preference_id}', 'Items/{item_id}/Ancestors',
@@ -86,9 +89,9 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(self.counts["manifest_operations"], 130)
         self.assertEqual(self.counts["python_operations"], 137)
         self.assertEqual(self.counts["media"], dict(
-            registered_routes=130, registered_operations=132, manifest_registered=124,
-            manifest_missing=6, python_registered_outside_manifest=7,
-            python_missing=6, fixture_only=1,
+            registered_routes=136, registered_operations=138, manifest_registered=130,
+            manifest_missing=0, python_registered_outside_manifest=7,
+            python_missing=0, fixture_only=1,
         ))
         for row in self.rows.values():
             if row["manifest"]:
@@ -100,8 +103,8 @@ class RouteCoverageTest(unittest.TestCase):
         offer = coverage.PREFIX + "offers/{offer_id}/content"
         self.assertEqual([k for k, r in self.rows.items() if r["media"] != r["probe"]],
                          [("POST", offer + "-ticket")])
-        self.assertEqual(self.counts["probe"], dict(registered_routes=129, registered_operations=131,
-                         manifest_registered=123, manifest_missing=7, python_missing=7,
+        self.assertEqual(self.counts["probe"], dict(registered_routes=135, registered_operations=137,
+                         manifest_registered=129, manifest_missing=1, python_missing=1,
                          python_registered_outside_manifest=7, fixture_only=1))
         for verb in ("GET", "HEAD"):
             self.assertEqual(self.rows[verb, offer]["probe"], "media.offers.offer_id.content.read")
@@ -115,10 +118,15 @@ class RouteCoverageTest(unittest.TestCase):
             self.assertTrue(row['python'] and row['manifest'])
             self.assertEqual(row['media'], row['manifest'])
             self.assertEqual(row['probe'], row['manifest'])
-        self.assertEqual({k for k, v in self.rows.items() if v['manifest'] and not v['media']}, {
-            ('GET', prefix + path) for prefix in ('', '/emby') for path in (
-                '/Items/{item_id}/Images/{image_type}', '/Items/{item_id}/Images/{image_type}/{image_index}',
-                '/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path:path}')})
+
+    def test_jellyfin_assets(self):
+        self.assertEqual(len({self.rows[k]['manifest'] for k in ASSETS}), 6)
+        for key in ASSETS:
+            row = self.rows[key]
+            self.assertTrue(row['python'] and row['manifest'])
+            self.assertEqual(row['media'], row['manifest'])
+            self.assertEqual(row['probe'], row['manifest'])
+        self.assertTrue(all(r['media'] for r in self.rows.values() if r['python']))
 
     def test_jellyfin_library(self):
         self.assertEqual(len({self.rows[k]['manifest'] for k in LIBRARY_GETS}), 24)
@@ -217,7 +225,7 @@ class RouteCoverageTest(unittest.TestCase):
         self.assertEqual(report["counts"]["media"]["manifest_registered"], 21)
         self.assertEqual(report["counts"]["probe"]["manifest_registered"], 20)
         baseline = {(r["method"], r["path"]): r for r in report["operations"]}
-        for key in CONNECTIONS + LIBRARY_GETS + JELLYFIN_EXTRAS:
+        for key in CONNECTIONS + LIBRARY_GETS + JELLYFIN_EXTRAS + ASSETS:
             self.assertIsNone(baseline[key]['media'])
             self.assertIsNone(baseline[key]['probe'])
         for method, path, _ in WATCHES + WORKFLOWS + PLACEMENT + NATIVE_READS + NATIVE_POSTS:

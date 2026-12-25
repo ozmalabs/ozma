@@ -146,6 +146,46 @@ pub(super) fn serve(
                 server,
                 ids: &ids[&scope],
             };
+            if let ["Items", id, "Images", kind, tail @ ..] = route {
+                let missing = || detail(404, "Artwork is unavailable");
+                if scope != MOVIES {
+                    return Ok(missing());
+                }
+                let Some(key) = library.resolve(id)? else {
+                    return Ok(missing());
+                };
+                let raw = tail
+                    .first()
+                    .copied()
+                    .or_else(|| query.last("image_index"))
+                    .unwrap_or("0");
+                let Ok(n) = raw.parse::<i64>() else {
+                    return Ok(detail(422, "Artwork identity is invalid"));
+                };
+                if !(0..=3).contains(&n)
+                    || !matches!(
+                        *kind,
+                        "Primary"
+                            | "Thumb"
+                            | "Logo"
+                            | "Art"
+                            | "Banner"
+                            | "Disc"
+                            | "Box"
+                            | "Backdrop"
+                    )
+                {
+                    return Ok(detail(422, "Artwork identity is invalid"));
+                }
+                let reply =
+                    native_reads::artwork::read(tx, &worker.root, "item", &key, kind, n, true)
+                        .unwrap_or_else(|_| detail(503, "Media artwork is unavailable"));
+                return Ok(if reply.status == 200 {
+                    reply.header("x-content-type-options", "nosniff")
+                } else {
+                    reply
+                });
+            }
             if route == ["Sessions"] {
                 library.sessions(token(request).ok_or(InvalidQuery)?)
             } else {

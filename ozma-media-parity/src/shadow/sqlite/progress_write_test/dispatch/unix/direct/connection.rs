@@ -3,13 +3,13 @@
 use super::*;
 use ozma_controller_auth::users::{User, UserStore};
 mod library;
-mod tests;
+pub(in super::super) mod tests;
 
 const USERS: &str = "private/connection/users.json";
 const ATTEMPTS: &str = "private/connection/logins";
 const TTL: i64 = 43200;
 
-pub(super) fn viewer(worker: &Writer, id: &str) -> Option<User> {
+pub(in super::super) fn viewer(worker: &Writer, id: &str) -> Option<User> {
     UserStore::open(worker.root.join(USERS)).get(id)
 }
 fn response(status: u16, body: Value) -> HttpResponse {

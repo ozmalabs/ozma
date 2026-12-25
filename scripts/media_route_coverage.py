@@ -64,7 +64,7 @@ def worker_routes(source, routes, capability, *, baseline=False):
     builder = source[source.index("fn signed("):source.index("async fn router(")]
     digest = hashlib.sha256((constants + builder).encode()).hexdigest()
     expected = ("02ecbebebe1eaaa4d97d59a5f6ff586b735fbc849838fcfc85d9d1f7a8f915a6" if baseline else
-                "24e9d173c217b11e2ec2152b8dca63d5732aad0ea966b265774595ce43127d55")
+                "4ae8842b0106e6274e1ff4b6f02b0fd7294da1842e6360365ab79094a394f497")
     if digest != expected:
         raise ValueError(f"review signed_as and route constants before updating inventory: {digest}")
     values = dict(re.findall(r'const (\w+): &str = "([^"]+)";', constants))
@@ -83,6 +83,9 @@ def worker_routes(source, routes, capability, *, baseline=False):
     # Case-sensitive Jellyfin aliases can have a collision suffix after .public.
     pattern = r'"([\w.]+\.public)"' if baseline else r'"([\w.]+\.public(?:\.[0-9a-f]{6})?)"'
     cloned.extend(re.findall(pattern, constants))
+    if not baseline:
+        # These two long IDs end in a truncated name plus digest instead of .public.
+        cloned.extend(re.findall(r'"((?:emby\.)?videos\.item_id\.hls\.[\w.]+\.[0-9a-f]{8})"', constants))
     by_id = {route["id"]: route for route in routes}
     result = [by_id[rid] for rid in cloned]
     if not baseline:

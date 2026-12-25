@@ -242,12 +242,14 @@ flowchart LR
    Session visibility, capabilities, related media and client preferences match
    Python, including endpoints that return empty results. Bitrate tests cover
    5,000,000 bytes and midstream logout. Live SyncPlay remains unverified.
-   The [route inventory](route-coverage.md) records 124 of 130 manifest
-   operations in the signed `media` test worker, up from 21 at `e4711a484`.
-   The Host admission test checks both variants against this inventory.
-   `media` registers all 43 native operations and 81 of 87 compatibility
-   operations. The remaining six cover Jellyfin images and HLS, counting aliases
-   separately. `probe` intentionally excludes native content-ticket issuance.
+   The [route inventory](route-coverage.md) records all 130 manifest operations
+   in the signed `media` test worker: 43 native and 87 Jellyfin, including
+   aliases. Host admission checks both variants; `probe` intentionally excludes
+   native content-ticket issuance. The final six GETs cover images through 8 MiB
+   and HLS delivery for an existing session. [HLS credential differences](progress-dispatch.md#jellyfin-images-and-hls-525374d2c)
+   block full parity: the Host selects the first nonempty `api_key`, Python the
+   last, and login-only requests return different 401 details. End-to-end
+   PlaybackInfo transcoding and per-block image revocation remain unverified.
 
 ## Wave 3 — release rehearsal and decision
 

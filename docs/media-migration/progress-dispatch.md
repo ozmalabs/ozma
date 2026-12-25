@@ -620,6 +620,70 @@ on request or publish or delete packages. Playback operations verify the grants 
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## Jellyfin images and HLS (`525374d2c`)
+
+Run from `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib jellyfin_assets_match_python_over_tcp
+```
+
+Both signed Unix workers serve the two Images templates and the Videos HLS
+template at the root and under `/emby`. The A4 edge receives loopback TCP
+requests. Python runs the real controller middleware and handlers with a
+private copy of the index. The Python runtime issues synthetic logins,
+tickets and playback bindings. The worker gets an initial SQLite backup so
+the rewritten playlist URLs can be compared byte for byte. The client checks
+status, error JSON, successful headers, exact length, SHA-256 and EOF, reading
+in 8 KiB chunks. SQLite data versions check for unexpected writes.
+
+* Images use the compatibility login and scoped Jellyfin mapping. A second
+  login for the same viewer works; a foreign login or mapping fails. The
+  fixture checks default, explicit and query indices, PNG bytes including a
+  padded 8 MiB boundary case, MIME type, private cache policy, quoted digest
+  ETag and `nosniff`. Missing or stale rows, missing files, escape paths,
+  symlinks, short files and same-size corruption are covered. The worker
+  buffers at most the configured image bound plus a one-byte size probe and
+  verifies the digest before release. Image visibility survives playback
+  grant revocation; it still requires an active login.
+* HLS uses only the manifest's query `api_key`. The ticket must match the
+  item, active login, user, non-stopped playback session, offer and grant.
+  The play session must be bound to the requested HLS session. The worker
+  checks the live native session, offer fingerprint, revision and grant.
+  Master and variant playlist links use the canonical `/Videos/` prefix
+  even through `/emby`, carrying the scoped ticket and `PlaySessionId`.
+  The test compares those bodies by digest without printing the URLs.
+* The inspected FFmpeg package contains one 240p variant and one multi-block
+  MPEG-TS segment. The worker uses the native transfer's private descriptor
+  walk, pinned metadata and per-block digests. It reserves channel capacity
+  before reading more and rechecks authorization around each 16 KiB read.
+  A private rendezvous after block one tests ticket revocation, playback
+  stop, grant revocation and a changed segment. Each truncates the stream.
+  Same-size first-block corruption is rejected before a successful response.
+  Stale storage epochs block both asset families. Replacement exercises live
+  and revoked state. The integrity pins and mid-transfer tests are additional
+  worker checks; Python does not enforce those digest pins.
+
+**ABI 1.6 blockers:** The host forwards the first nonempty literal `api_key`
+and removes all matching query entries. Python reads the last value. With
+an invalid then valid ticket Python returns 200 and the worker 401; with a
+valid then invalid ticket Python returns 401 and the worker 200. The worker
+cannot detect the duplicate after extraction. A valid login header alone
+gets 401 from both, but Python reports `A scoped playback ticket is required`
+and the worker reports `Authentication required`. The manifest declares no
+login header credential for HLS. The fixture does not use undeclared headers
+as authentication. These cases have separate assertions; matching them needs
+an edge or credential contract decision. No production policy was changed.
+
+**Limits:** This covers existing synthetic sessions and one allowlisted VOD
+package. It does not establish end-to-end transcoding from PlaybackInfo,
+arbitrary playlists, extra renditions, live devices, TLS or image decoding.
+Fixture playlists fit one 16 KiB block and assets are capped at 1 MiB for
+HLS. Image validation is complete before delivery; there is no per-block
+image revocation check. Malformed paths outside Python's middleware patterns,
+all validation error shapes and concurrent cross-store updates remain outside
+the comparison.
+
 ## Jellyfin client and session routes (`d58880a91`)
 
 Run from `ozma-media-parity` with the controller Python environment on `PATH`:
@@ -775,7 +839,7 @@ concurrent account changes, or atomicity between `last_seen` and token commit.
 Run `cargo test --locked --offline --lib direct_stream_aliases` to exercise
 `GET /Videos/{item_id}/stream` and `GET /emby/Videos/{item_id}/stream`.
 The signed Unix probe copies both credential routes from the media manifest.
-The Host permits credential forwarding for those two GET routes, 46 library
+The Host permits credential forwarding for those two GET routes, six asset GETs, 46 library
 and client GETs, eight protected connection GETs, both capabilities POSTs
 and ten PlaybackInfo, Logout and Playing POST routes. The Jellyfin tests
 use the controller split router's A4 error profile: the legacy profile applies

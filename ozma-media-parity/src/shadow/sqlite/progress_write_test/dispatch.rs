@@ -144,7 +144,15 @@ const CAPABILITIES: [&str; 2] = [
     "sessions.capabilities.full.public",
     "emby.sessions.capabilities.full.public",
 ];
-const JF_LIBRARY: [&str; 46] = [
+const JF_HLS: [&str; 2] = [
+    "videos.item_id.hls.play_session_id.hls_session_id.asset.7c5c61c9",
+    "emby.videos.item_id.hls.play_session_id.hls_session_id..6c5a2ffc",
+];
+const JF_LIBRARY: [&str; 50] = [
+    "items.item_id.images.image_type.public",
+    "emby.items.item_id.images.image_type.public",
+    "items.item_id.images.image_type.image_index.public",
+    "emby.items.item_id.images.image_type.image_index.public",
     "displaypreferences.preference_id.public",
     "emby.displaypreferences.preference_id.public",
     "items.item_id.ancestors.public",
@@ -203,6 +211,7 @@ fn jellyfin_routes() -> Vec<&'static str> {
         .chain(jellyfin_writes())
         .chain(SERVER_PRIVATE)
         .chain(JF_LIBRARY)
+        .chain(JF_HLS)
         .chain(CAPABILITIES)
         .collect()
 }
@@ -402,7 +411,13 @@ fn signed_as(process: bool, capability: &str) -> (ManifestDocument, ManifestVeri
                 json!({"in":"header","name":"x-emby-token"}),
                 json!({"in":"header","name":"authorization"}),
             ];
-            if DIRECT.contains(&id) {
+            if JF_HLS.contains(&id) {
+                assert_eq!(route["methods"], json!(["GET"]));
+                assert_eq!(route["credential"]["kind"], "jellyfin_stream");
+                assert_eq!(route["timeout_ms"], 300000);
+                sources.clear();
+            }
+            if DIRECT.contains(&id) || JF_HLS.contains(&id) {
                 sources.insert(0, json!({"in":"query","name":"api_key"}));
             }
             assert_eq!(route["credential"]["sources"], json!(sources));

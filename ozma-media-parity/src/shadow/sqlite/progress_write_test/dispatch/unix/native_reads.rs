@@ -3,7 +3,7 @@
 use super::*;
 use crate::shadow::query_values;
 use rusqlite::{params, Error::InvalidQuery, OptionalExtension, Result, Transaction};
-mod artwork;
+pub(super) mod artwork;
 mod providers;
 mod tests;
 

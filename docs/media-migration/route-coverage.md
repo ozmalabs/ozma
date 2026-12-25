@@ -1,10 +1,11 @@
 # DAG I: signed four-store worker route inventory
 
-With 24 Jellyfin client and session operations added after `d58880a91`, the
-`media` process fixture registers **124 of 130 manifest HTTP operations** and
-all seven additional Python operations. The remaining six operations
-form the queue for [integration review](remaining.md). Other Rust implementations
-and tests can cover operations independently.
+With six Jellyfin asset GETs added after `525374d2c`, the `media` process
+fixture registers **130 of 130 manifest HTTP operations** and all seven
+additional Python operations. Both signed variants register all 87 Jellyfin
+operations. Registration is complete for `media`; the [HLS credential
+differences](progress-dispatch.md#jellyfin-images-and-hls-525374d2c) still
+block a claim of full behavioral parity.
 
 From the repository root, using only Python 3.9+ and Git:
 
@@ -16,7 +17,8 @@ python3 -B -m unittest discover -s tests/unit -p test_media_route_coverage.py
 
 The first command reads all four inputs from `e4711a484` (requires local
 history). That baseline retains 21 manifest operations for `media` and 20
-for `probe`, with Jellyfin client, session listing, library, discovery and connection routes, control, play,
+for `probe`, with Jellyfin images, Videos HLS, client, session listing,
+library, discovery and connection routes, control, play,
 granted offer play, acquisitions, catalog artwork, Seerr discovery, health,
 router search, placement and optimization policies, placement jobs,
 workflow jobs, watchlist, movie watches, both item PUTs, the four imported
@@ -26,7 +28,7 @@ the working tree. Tests check both inventories when local history permits.
 JSON rows are sorted
 by method and exact, case-sensitive path template. `python` records decorator
 presence; `manifest`, `media` and `probe` hold route IDs or `null`. Filter on
-`python == true` and `media == null` for the remaining Python operations.
+`python == true` and `media == null` to check for omissions (currently none).
 
 ## What the counts include
 
@@ -37,8 +39,8 @@ including `/emby`, count separately. No implicit HEAD or OPTIONS are added.
 
 | Signed process variant | Registered IDs | Operations | From manifest | Manifest operations absent | Extra Python operations | Fixture only |
 |---|---:|---:|---:|---:|---:|---:|
-| `media` | 130 | 132 | 124 | 6 | 7 | 1 |
-| `probe` | 129 | 131 | 123 | 7 | 7 | 1 |
+| `media` | 136 | 138 | 130 | 0 | 7 | 1 |
+| `probe` | 135 | 137 | 129 | 1 | 7 | 1 |
 
 Both clone catalog browse, search, item, collections, collection members,
 library access and identity candidates GET, item identity and metadata PUTs,
@@ -52,11 +54,14 @@ including acquisitions, catalog artwork, Seerr discovery, admin health and
 router search. Both clone `control`, `play` and `offers/{offer_id}/play`
 POSTs under `/api/v1/media/`. Only `media` clones content-ticket POST.
 That gives `media` all 43 native operations and `probe` 42. Both
-clone 81 of 87 compatibility operations: stream GET and PlaybackInfo, Logout,
+clone 87 of 87 compatibility operations: stream GET and PlaybackInfo, Logout,
 Playing, Progress and Stopped POSTs on both aliases, plus 21 connection,
-24 library and 24 client and session operations. The six remaining GETs for
-`media` are the two `Items` image templates and the `Videos` HLS asset
-template, each at the root and under `/emby`.
+24 library, 24 client and session operations and six asset GETs. Each asset
+template is registered at the root and under `/emby`:
+
+* `/Items/{item_id}/Images/{image_type}`
+* `/Items/{item_id}/Images/{image_type}/{image_index}`
+* `/Videos/{item_id}/hls/{play_session_id}/{hls_session_id}/{asset_path:path}`
 
 The client and session operations use both prefixes:
 
@@ -108,6 +113,11 @@ against the working-tree inventory. Run it from the repository root:
 ```sh
 cargo test --locked --manifest-path ozma-media-parity/Cargo.toml --lib inventory_matches_admitted_worker_routes
 ```
+
+The [Jellyfin asset test](progress-dispatch.md#jellyfin-images-and-hls-525374d2c)
+compares image bytes, rewritten playlists and MPEG-TS segments across
+replacement. It separately asserts known differences for duplicate query
+tickets and header-only HLS requests.
 
 The [Jellyfin client and session test](progress-dispatch.md#jellyfin-client-and-session-routes-d58880a91)
 compares Python responses and session maintenance, checks bounded bitrate
