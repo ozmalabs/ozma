@@ -92,7 +92,11 @@ pub(super) async fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx) -> 
     }
     let user = auth.principal_id;
     let scope = match user.as_str() {
-        "fixture-user-1" if worker.discovery_port.get().is_some() => "viewer:fixture-user-1",
+        "fixture-user-1"
+            if worker.discovery_port.get().is_some() || ownership::enabled(&worker.root) =>
+        {
+            "viewer:fixture-user-1"
+        }
         "alice" => "local",
         "bob" => "viewer:bob",
         _ => {

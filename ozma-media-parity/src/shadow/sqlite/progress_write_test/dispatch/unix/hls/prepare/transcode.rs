@@ -6,7 +6,7 @@ use jellyfin::USER;
 mod periodic;
 pub(super) mod recovery;
 pub(in super::super::super) use periodic::start;
-mod tests;
+pub(in super::super::super) mod tests;
 
 const ORIGIN: &str = "private/connection/origin";
 const FAILED: &str = "HLS transcoding could not be prepared";

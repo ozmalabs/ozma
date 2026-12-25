@@ -34,7 +34,11 @@ async fn start(root: &Path, generation: u64) -> Generation {
     w
 }
 
-async fn get(w: &Generation, path: &str, expected: u16) -> Vec<u8> {
+pub(in super::super::super::super) async fn get(
+    w: &Generation,
+    path: &str,
+    expected: u16,
+) -> Vec<u8> {
     let addr = w.router.addr;
     let mut input = BufReader::new(tokio::net::TcpStream::connect(addr).await.unwrap());
     input

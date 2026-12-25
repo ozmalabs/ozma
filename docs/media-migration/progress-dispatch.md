@@ -35,6 +35,63 @@ The Host returns 500, the reopened rows are unchanged, and a fresh request
 after removing the fault succeeds. Each dispatch consumes the request clock
 once, so an automatic replay would fail the test.
 
+## Python → signed Unix worker → Python (`3da1eab6b`, DAG W)
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib signed_cross_owner_handoff
+```
+
+This Linux rehearsal uses the disposable stores below and the owner lock and
+crash cases from [cross-owner](cross-owner.md). Each case starts with a new
+private root. `scripts/unix_owner_fixture.py` runs the Python controller routes
+through FastAPI TestClient in two separate processes. Between them the Host
+admits the test-signed `probe` manifest and activates the actual ABI 1.6 Unix
+worker with four exclusive read-write grants. Rust requests go over loopback
+TCP through CoreAuth and the A4 edge. The parent retains the original client
+credentials in memory and passes them to the successor on stdin.
+
+Each owner takes a nonblocking exclusive lock on the workspace directory
+before opening the stores. During each Python turn, during Rust service and
+at the crash barrier, separate Python and Rust contenders must both exit 75
+before opening SQLite. The parent waits for the first Python process to exit
+before starting Rust. It checks the barrier socket's peer PID, sends SIGKILL,
+verifies the wait status, fences the generation, checks all four holder lists
+are empty and rejects stale lease restoration before starting Python again.
+
+| Store | Evidence across both transfers |
+| --- | --- |
+| Media index | Python writes 899/1000 ms. Rust sends one authenticated progress POST for the ready HLS session at 900 ms, the watched threshold. Python checks the full progress response, unrelated rows and the logical dump of other tables. |
+| Playback registry | Python opens the owner slot and reports playing at sequence 1. Rust reads it and pauses at sequence 2 with the original JWT and lease. Python observes 725 ms, resumes and closes at sequences 3 and 4, then reopens with the next generation and a new session and token. |
+| Jellyfin compatibility | The original Python login works at `/Users/Me` throughout. The runtime issues a stream ticket and binds its play session to the seeded package. Python checks the compatibility database's logical dump on return. |
+| HLS packages | All three turns follow the original scoped master and its rewritten links. The master, variant and single MPEG-TS segment must have identical response digests throughout. Python also checks the files on disk. |
+
+The successor checks device and inode identities, SQLite integrity and foreign
+keys. Competing opens and duplicate sequences return 409. Rust rejects a wrong
+generation and token. After replacement Python rejects the old session, old
+generation and old token without changing the registry dump. Both leases end
+inactive and unexpired, with the original invalidated. Python checks the final
+positions, sequences and stored token digests.
+
+Both progress requests lose the response with HTTP 504. The **before** barrier
+runs after the update and its audit trigger inside the transaction. Python
+must see the original 899 ms and no audit row. The **after** barrier runs after
+commit, before handler return. Python must see the controller's expected
+watched row at 1000 ms and exactly one audit row. The dispatch log must contain
+one attempt in each case. Neither the Host nor the client retries the write.
+
+**Boundaries.** The directory lock is advisory and fixture-specific. Python
+does not participate in Host lease epochs. The contenders exercise the startup
+lock; there is no second live Host, hostile writer exclusion, Landlock policy,
+inherited descriptor audit or isolation of keys from the worker. The confined
+helper in `cross-owner.md` has a different write policy. The registry uses a
+fixed same-boot clock within its TTL. Progress references the HLS session;
+playback commands independently check the owner lease. There is no atomic
+transaction across stores. Rust mutates the registry and index; compatibility
+and HLS coverage here is continuity of reads. Python uses separate native and
+compatibility test apps, synthetic accounts and a private signing key. This
+does not exercise packaged service deployment, listener transfer, browser
+cookie continuity, reboot, power loss, supervisor restart or live cutover.
+
 ## Unix process handoff
 
 Each worker generation gets an Axum listener on an ephemeral loopback port.

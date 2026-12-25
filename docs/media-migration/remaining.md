@@ -274,8 +274,12 @@ flowchart LR
 
 * **W after I and S — storage and operations.** The disposable writer rehearsal
   recovered the original client lease in both crash cases. A replacement
-  generation rejected stale commands with 409. Repeat the [crash matrix](cross-owner.md)
-  with the actual worker, all four stores and surviving clients. Drain encoders,
+  generation rejected stale commands with 409. The [signed Unix handoff](progress-dispatch.md#python--signed-unix-worker--python-3da1eab6b-dag-w)
+  now repeats the [crash matrix](cross-owner.md) with four leased stores.
+  Python recovered 899 ms before commit or a watched 1,000 ms after commit,
+  with zero or one audit row respectively. The original lease, login and HLS
+  ticket survived. The test uses advisory exclusion and separate Python test
+  applications. Add filesystem confinement to this worker. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

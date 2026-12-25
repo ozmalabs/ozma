@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+use super::*;
+use sha2::{Digest, Sha256};
+use std::{fs::File, io::Read, os::unix::process::ExitStatusExt, process::Stdio};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+pub(super) fn enabled(root: &Path) -> bool {
+    root.join("private/owner").is_file()
+}
+pub(super) fn acquire(root: &Path) -> Option<File> {
+    if !enabled(root) {
+        return None;
+    }
+    let lock = File::open(root).unwrap();
+    match lock.try_lock() {
+        Ok(()) => Some(lock),
+        Err(std::fs::TryLockError::WouldBlock) => std::process::exit(75),
+        Err(e) => panic!("{e}"),
+    }
+}
+pub(super) fn checkpoint(root: &Path, phase: &str) -> bool {
+    if fs::read_to_string(root.join("private/owner"))
+        .as_deref()
+        .ok()
+        != Some(phase)
+    {
+        return true;
+    }
+    let mut socket =
+        std::os::unix::net::UnixStream::connect(root.join("private/kill.sock")).unwrap();
+    socket.set_read_timeout(Some(LIMIT)).unwrap();
+    socket.write_all(phase.as_bytes()).unwrap();
+    let _ = socket.read(&mut [0]);
+    false
+}
+fn python(root: &Path, phase: &str) -> Command {
+    let mut cmd = Command::new("python3");
+    cmd.env_clear()
+        .env("PATH", env::var_os("PATH").unwrap())
+        .current_dir(root)
+        .arg("-IB")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/unix_owner_fixture.py"))
+        .arg(phase)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true);
+    cmd
+}
+async fn excluded(root: &Path) {
+    let mut rival = Command::new("/proc/self/exe");
+    rival
+        .current_dir(root)
+        .env_clear()
+        .env("PROGRESS_GENERATION", "2")
+        .args([
+            "--ignored",
+            "--exact",
+            "shadow::sqlite::progress_write_test::dispatch::unix::worker",
+        ])
+        .stdout(Stdio::null())
+        .kill_on_drop(true);
+    assert_eq!(rival.status().await.unwrap().code(), Some(75));
+    assert_eq!(
+        python(root, "contend").status().await.unwrap().code(),
+        Some(75)
+    );
+}
+
+async fn continuity(w: &Generation, state: &Value) {
+    let jwt = state["jwt"].as_str();
+    let lease = &state["lease"];
+    let read = format!(
+        "{READ}?session_id={}",
+        lease["session_id"].as_str().unwrap()
+    );
+    assert!(send_to(&w.router, &read, jwt, "").await == (200, state["observed"].clone()));
+    assert_eq!(
+        send_to(&w.router, OPEN, jwt, &state["opening"].to_string())
+            .await
+            .0,
+        409
+    );
+    let mut event = lease.clone();
+    event["sequence"] = json!(2);
+    event["position_ms"] = json!(725);
+    event["event"] = json!("paused");
+    for (field, value, status) in [
+        ("generation", json!(99), 409),
+        ("sequence", json!(1), 409),
+        ("lease_token", json!("incorrect"), 403),
+    ] {
+        let mut stale = event.clone();
+        stale[field] = value;
+        assert_eq!(
+            send_to(&w.router, EVENT, jwt, &stale.to_string()).await.0,
+            status
+        );
+    }
+    assert_eq!(
+        send_to(&w.router, EVENT, jwt, &event.to_string()).await.0,
+        200
+    );
+    event["event"] = json!("closed");
+    assert_eq!(
+        send_to(&w.router, EVENT, jwt, &event.to_string()).await.0,
+        409
+    );
+    let headers = format!("X-Emby-Token: {}\r\n", state["login"].as_str().unwrap());
+    let (code, _, me) =
+        direct::connection::tests::exchange(w, "GET", "/Users/Me", &headers, "").await;
+    assert_eq!(code, 200);
+    assert_eq!(me["Id"], "11111111-1111-4111-8111-111111111111");
+    let mut path = state["master"].as_str().unwrap().to_owned();
+    for i in 0..3 {
+        let bytes = hls::prepare::transcode::tests::get(w, &path, 200).await;
+        assert!(state["digests"][i] == format!("{:x}", Sha256::digest(&bytes)));
+        if i < 2 {
+            path = std::str::from_utf8(&bytes)
+                .unwrap()
+                .lines()
+                .find(|s| !s.is_empty() && !s.starts_with('#'))
+                .unwrap()
+                .to_owned();
+        }
+    }
+}
+
+async fn run(fixture: &Fixture, phase: &str) {
+    let (scratch, _trace) = workspace(fixture);
+    let root = scratch.0.canonicalize().unwrap();
+    let update = fixture
+        .cases
+        .iter()
+        .find(|c| c.name == "session at threshold")
+        .unwrap();
+    for (name, value) in [
+        ("private/owner", phase),
+        ("clock", &update.now),
+        ("playback-clock", "202"),
+        ("dispatches", ""),
+    ] {
+        fs::write(root.join(name), value).unwrap();
+    }
+    let mut first = python(&root, "first").spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(first.stdout.take().unwrap())
+        .read_line(&mut line)
+        .await
+        .unwrap();
+    let mut state: Value = serde_json::from_str(&line).unwrap();
+    excluded(&root).await;
+    first
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"release\n")
+        .await
+        .unwrap();
+    assert!(first.wait().await.unwrap().success());
+    let mut w = Generation::with_profile(&root, 1, ErrorProfile::A4)
+        .await
+        .unwrap();
+    excluded(&root).await;
+    continuity(&w, &state).await;
+    let listener = tokio::net::UnixListener::bind(root.join("private/kill.sock")).unwrap();
+    let kill = async {
+        use tokio::io::AsyncReadExt;
+        let (mut gate, _) = listener.accept().await.unwrap();
+        assert_eq!(
+            gate.peer_cred().unwrap().pid().unwrap() as u32,
+            w.child.id().unwrap()
+        );
+        let mut signal = vec![0; phase.len()];
+        gate.read_exact(&mut signal).await.unwrap();
+        assert_eq!(signal, phase.as_bytes());
+        excluded(&root).await;
+        w.child.start_kill().unwrap();
+        assert_eq!(w.child.wait().await.unwrap().signal(), Some(libc::SIGKILL));
+    };
+    let ((status, _, _), ()) = timeout(LIMIT, async {
+        tokio::join!(
+            exchange(&w.router, PATH, state["jwt"].as_str(), &update.raw),
+            kill
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(status, 504);
+    w.host.fence_generation(&w.manifest.id, 1);
+    for (_, name, _) in STORES {
+        assert!(w
+            .table
+            .holders(&ResourceKey::new(LeaseKind::Storage, name))
+            .is_empty());
+    }
+    reject_stale(&root, &w.manifest);
+    w.listener.abort();
+    drop(w);
+    state["committed"] = json!(phase == "after");
+    state["expected"] = if phase == "after" {
+        update.body["progress"].clone()
+    } else {
+        state["seed"].clone()
+    };
+    let mut last = python(&root, "last").spawn().unwrap();
+    let mut input = last.stdin.take().unwrap();
+    input
+        .write_all(format!("{state}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut ack = String::new();
+    BufReader::new(last.stdout.take().unwrap())
+        .read_line(&mut ack)
+        .await
+        .unwrap();
+    assert_eq!(ack, "reopened\n");
+    excluded(&root).await;
+    input.write_all(b"release\n").await.unwrap();
+    assert!(last.wait().await.unwrap().success());
+    assert_eq!(fs::read(root.join("dispatches")).unwrap(), b"post\n");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signed_cross_owner_handoff() {
+    let fixture = capture_fixture();
+    for phase in ["before", "after"] {
+        timeout(Duration::from_secs(90), run(&fixture, phase))
+            .await
+            .unwrap();
+    }
+}

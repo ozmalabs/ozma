@@ -4,6 +4,7 @@ mod direct;
 mod hls;
 mod native_posts;
 mod native_reads;
+mod ownership;
 mod placement;
 mod playback;
 mod progress;
@@ -366,6 +367,9 @@ impl Capability for Writer {
             .write_all(b"post\n")
             .unwrap();
         let response = write(&db, request, &now, || {
+            if !ownership::checkpoint(&self.root, "before") {
+                return false;
+            }
             // Fault injection after the progress row and audit trigger ran.
             if let Ok(dir) = fs::read_to_string(self.root.join("interrupt")) {
                 assert!(STORES.iter().any(|s| s.2 == dir));
@@ -380,6 +384,9 @@ impl Capability for Writer {
             self.verified(&cx).is_ok()
         })
         .await;
+        if response.status == 200 {
+            ownership::checkpoint(&self.root, "after");
+        }
         if response.status == 200 && self.root.join("lose-response").exists() {
             // SQLite committed, but the runtime has never seen the reply.
             std::process::exit(LOST);
@@ -396,6 +403,7 @@ async fn worker() {
     };
     let generation = generation.parse().unwrap();
     let root = env::current_dir().unwrap();
+    let _owner = ownership::acquire(&root);
     let manifest = Arc::new(signed_as(true, capability(&root)).0.manifest);
     let writer = Arc::new(Writer {
         probing: Arc::default(),
