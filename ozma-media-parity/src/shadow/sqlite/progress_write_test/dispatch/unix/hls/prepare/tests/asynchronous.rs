@@ -3,6 +3,7 @@ use super::*;
 use tokio::net::TcpStream;
 mod active;
 mod selection;
+pub(in super::super) use selection::decode_switch;
 
 async fn send_request(
     worker: &Generation,

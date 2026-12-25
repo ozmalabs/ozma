@@ -3,7 +3,7 @@ use super::*;
 use std::os::unix::process::ExitStatusExt;
 use tokio::net::UnixListener;
 
-async fn interrupt(
+pub(super) async fn interrupt(
     mut w: Generation,
     point: &str,
     path: &str,
@@ -30,7 +30,14 @@ async fn interrupt(
             .read_to_string(&mut response)
             .await
             .unwrap();
-        assert!(response.starts_with("HTTP/1.1 504 ") && response.len() < 16385);
+        assert!(
+            response.starts_with("HTTP/1.1 504 ") && response.len() < 16385,
+            "{point}: status {:?}",
+            response
+                .split_whitespace()
+                .nth(1)
+                .and_then(|n| n.parse::<u16>().ok())
+        );
         let login = headers.trim().strip_prefix("X-Emby-Token: ").unwrap();
         assert!(!response.contains("api_key") && !response.contains(login));
     };

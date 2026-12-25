@@ -288,10 +288,7 @@ fn inspect_profile(dir: &Path, compatibility: bool) -> Option<(u64, Value)> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         _ => return None,
     };
-    if compatibility && dual {
-        return None;
-    }
-    let master = if compatibility {
+    let master = if compatibility && !dual {
         transcode::MASTER
     } else {
         ladder::master(dual)
@@ -483,7 +480,7 @@ async fn prepare(
     let dest = root.join("hls").join(&id);
     let variant = stage.join("240p");
     let dual = original.dual;
-    if compatibility && (dual || selection != Selection::default()) {
+    if compatibility && selection != Selection::default() {
         return Err(503);
     }
     let intent = publication::begin(worker, cx, &mut db, &id, &stage, dual, compatibility)?;
@@ -631,9 +628,6 @@ async fn prepare(
             if bytes.len() + upper.len() > MAX {
                 return Err(503);
             }
-            if compatibility {
-                transcode::validate_segment(&bytes).await.ok_or(503u16)?;
-            }
             let low = if dual {
                 ladder::split(&bytes, 1)?
             } else {
@@ -651,6 +645,11 @@ async fn prepare(
             {
                 if name == HIGH[1] {
                     publication::checkpoint(root, BETWEEN, &id)?;
+                }
+                if compatibility {
+                    transcode::validate_rendition(part, dual, name.starts_with("360p/"))
+                        .await
+                        .ok_or(503u16)?;
                 }
                 publication::record_output(worker, cx, &mut db, &id, part, name)?;
                 let start = if name == ASSETS[2] { 188 } else { 0 };

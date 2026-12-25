@@ -2,6 +2,7 @@
 use super::*;
 use tokio::net::UnixListener;
 mod asynchronous;
+pub(super) use asynchronous::decode_switch;
 mod crash;
 
 pub(super) fn python(root: &Path, id: Option<&str>) -> Vec<u8> {

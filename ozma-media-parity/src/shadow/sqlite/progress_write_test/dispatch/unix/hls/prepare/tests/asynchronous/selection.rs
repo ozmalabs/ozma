@@ -2,6 +2,7 @@
 use super::*;
 mod discovery_test;
 mod dual;
+pub(in super::super::super) use dual::decode_switch;
 
 const FIRST: &str = r#"{"audio_stream_index":1,"subtitle_stream_index":null}"#;
 const SECOND: &str = r#"{"audio_stream_index":2}"#;

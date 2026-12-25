@@ -2,6 +2,7 @@
 use super::*;
 mod crash;
 mod expiry;
+mod switching;
 use direct::connection::tests::{exchange, oracle};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -9,7 +10,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 fn cpu_master_rejects_mismatched_streams() {
     let reference = json!({"streams":[{"codec_type":"video","codec_name":"h264","width":320,"height":240,"pix_fmt":"yuv420p","profile":"High","level":13,"extradata":"\n00000000: 0000 0167 6400 0dac  ..."},
         {"codec_type":"audio","codec_name":"aac","profile":"LC","channels":2,"sample_rate":"48000"}]});
-    assert!(validate_profile(&reference).is_some());
+    assert!(validate_profile(&reference, false, false).is_some());
     for (stream, field, value) in [
         (0, "extradata", json!("00000000: 0000 0167 6401 0dac  ...")),
         (0, "width", json!(426)),
@@ -21,7 +22,7 @@ fn cpu_master_rejects_mismatched_streams() {
     ] {
         let mut bad = reference.clone();
         bad["streams"][stream][field] = value;
-        assert!(validate_profile(&bad).is_none());
+        assert!(validate_profile(&bad, false, false).is_none());
     }
 }
 
@@ -84,12 +85,15 @@ struct Package {
 }
 impl Package {
     fn persisted(root: &Path, login: &str) -> Self {
+        Self::with_duration(root, login, 20000000)
+    }
+    fn with_duration(root: &Path, login: &str, duration: i64) -> Self {
         let db = compat(root).unwrap();
         let (item,play,id,ttl):(String,String,String,i64)=db.query_row("SELECT s.item_id,s.session_id,h.hls_session_id,t.expires_at-unixepoch()
             FROM compat_sessions s JOIN compat_session_hls h ON h.play_session_id=s.session_id
             JOIN compat_stream_tickets t ON t.token_hash=s.token_hash AND t.item_id=s.item_id AND t.user_id=s.user_id AND t.grant_id=s.grant_id AND t.offer_id=s.offer_id
-            WHERE s.token_hash=? AND s.user_id=? AND s.offer_id=? AND s.grant_id='grant:fixture:fx-zero' AND s.state='created' AND s.duration_ticks=20000000
-            AND t.revoked_at IS NULL ORDER BY t.expires_at DESC LIMIT 1",params![format!("{:x}",Sha256::digest(login)),USER,OFFER],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+            WHERE s.token_hash=? AND s.user_id=? AND s.offer_id=? AND s.grant_id='grant:fixture:fx-zero' AND s.state='created' AND s.duration_ticks=?
+            AND t.revoked_at IS NULL ORDER BY t.expires_at DESC LIMIT 1",params![format!("{:x}",Sha256::digest(login)),USER,OFFER,duration],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
         assert!((14000..=14400).contains(&ttl));
         assert!(valid_id(&id));
         assert_eq!(play.len(), 36);
@@ -230,6 +234,8 @@ impl Package {
         );
         for (db, table) in [
             (&db, "compat_session_hls"),
+            (&db, "fixture_transcode_link"),
+            (&database(root).unwrap(), "fixture_transcode_owner"),
             (&database(root).unwrap(), "fixture_hls_pins"),
             (&database(root).unwrap(), "fixture_hls_reservation"),
         ] {

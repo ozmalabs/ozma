@@ -253,7 +253,10 @@ flowchart LR
    decodable audio and video, and stop cleans up after replacement. Master
    and variant playlists match Python after scoped links are normalized for
    the single-segment 320×240 CPU profile. The worker checks H.264 and AAC
-   properties before advertising 510,400 bit/s. Across 22 SIGKILL
+   properties before advertising 510,400 bit/s. A ten-second Jellyfin fixture
+   matches all three Python playlists and decodes six segments across 360p and
+   240p. Explicit switches in both directions preserve timing across replacement;
+   live adaptive selection remains unverified. Across 22 SIGKILL
    interruptions, recovery removes incomplete issuance, preserves committed
    bindings and finishes interrupted stops before serving. After a lost reply,
    replacement or explicit preparation reclaims the expired slot without private

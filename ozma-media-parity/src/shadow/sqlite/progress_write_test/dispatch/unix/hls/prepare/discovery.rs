@@ -63,7 +63,16 @@ pub(super) async fn probe_format(bytes: &[u8], format: &str, fields: &str) -> Op
         let mut output = child.stdout.take()?.take(32769);
         let mut raw = Vec::new();
         tokio::try_join!(
-            async move { input.write_all(bytes).await },
+            async move {
+                // A fast-start MP4 can supply every requested field before EOF.
+                // Still require successful probe exit and a valid projection.
+                match input.write_all(bytes).await {
+                    Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe && format == "mov" => {
+                        Ok(())
+                    }
+                    result => result,
+                }
+            },
             output.read_to_end(&mut raw)
         )
         .ok()?;

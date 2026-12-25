@@ -162,7 +162,9 @@ pub(in super::super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx)
     if *session != binding.session {
         return error(MISSING);
     }
-    if !ASSETS.contains(asset) {
+    let dual = *session != SESSION
+        && prepare::pins(&worker.root, session).is_some_and(|p| p.get(prepare::HIGH[0]).is_some());
+    if !prepare::assets(dual).any(|name| name == *asset) {
         return error(ASSET);
     }
     let Some(mut transfer) = Transfer::open(worker, cx, session, asset, None) else {
@@ -207,10 +209,19 @@ pub(in super::super) fn dispatch(worker: &Writer, request: HttpRequest, cx: &Cx)
                 }
                 out.push_str(line);
             } else {
-                let child = match (*asset, uri) {
-                    ("master.m3u8", "240p/index.m3u8") => ASSETS[1],
-                    ("240p/index.m3u8", "segment_00000.ts") => ASSETS[2],
-                    _ => return error(ASSET),
+                let Some(child) = prepare::assets(dual).find(|name| {
+                    if *asset == ASSETS[0] {
+                        return name.ends_with("/index.m3u8") && *name == uri;
+                    }
+                    name.ends_with(".ts")
+                        && name.rsplit_once('/').is_some_and(|(dir, file)| {
+                            file == uri
+                                && asset
+                                    .split_once('/')
+                                    .is_some_and(|(parent, _)| parent == dir)
+                        })
+                }) else {
+                    return error(ASSET);
                 };
                 out.push_str(&format!(
                     "/Videos/{item}/hls/{play}/{session}/{child}?api_key={t}&PlaySessionId={play}"

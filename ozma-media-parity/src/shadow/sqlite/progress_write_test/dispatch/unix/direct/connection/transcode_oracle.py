@@ -28,7 +28,7 @@ def check_master(master, segment):
                       f'CODECS="avc1.{sps[1].hex()},mp4a.40.2"\n240p/index.m3u8\n\n')
 
 
-def capture(root, private, accounts, open_client, db, expiry=False):
+def capture(root, private, accounts, open_client, db, expiry=False, dual=False):
     alice, bob = accounts
     src = root / 'compat/source/prepare.mp4'
     packages = private / 'vod'
@@ -108,6 +108,9 @@ def capture(root, private, accounts, open_client, db, expiry=False):
     second = client.post('/Users/AuthenticateByName', json={'Username': 'one', 'Pw': 'synthetic-one'}).json()['AccessToken']
     body = dict(UserId=alice, MediaSourceId=item, EnableDirectPlay=False, EnableTranscoding=True,
                 DeviceProfile={'TranscodingProfiles': [dict(Type='Video', Protocol='hls', VideoCodec='h264', AudioCodec='aac')]})
+    if dual:
+        from ladder_oracle import exercise
+        return exercise(client, runtime, index, ref, packages, item, body, headers)
     cases = []
     for prefix in ['', '/emby']:
         path = f'{prefix}/Items/{item}/PlaybackInfo'

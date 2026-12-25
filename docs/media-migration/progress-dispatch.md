@@ -762,6 +762,59 @@ external database writers or Python controller crashes. A committed binding
 whose reply was lost remains durable; recovery cannot return the lost secret
 to the client. The test uses private state to identify it for explicit stop.
 
+## Jellyfin PlaybackInfo rendition switching (`97a87a96a`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib jellyfin_switching_over_tcp
+```
+
+The signed `probe` and `media` workers each receive authenticated PlaybackInfo
+POSTs at the root and under `/emby`. The ten-second synthetic 640×360 MP4
+uses the native CPU ladder. Verified source dimensions and duration select
+this profile. Both responses describe the source tracks and 100,000,000
+runtime ticks. The version 6 master lists these H.264 High / AAC-LC variants:
+
+| Playlist | Dimensions | Advertised bit/s | CODECS |
+| --- | --- | ---: | --- |
+| `360p/index.m3u8` | 640×360 | 985600 | `avc1.64001e,mp4a.40.2` |
+| `240p/index.m3u8` | 426×240 | 510400 | `avc1.640015,mp4a.40.2` |
+
+The worker splits FFmpeg's packet-aligned ranges into 4, 4 and 2 second
+segments for each variant. It probes all six segments before publication,
+including the AVC sequence parameter set bytes and stereo 48 kHz audio.
+FFprobe may close its input after reading the fast-start MP4 metadata. The
+fixture accepts that early pipe closure only for MP4 discovery with successful
+exit and validated output. Source digest verification still covers every byte.
+
+The Python controller independently packages the same source through its
+PlaybackInfo handler with libx264. The test checks each rewritten URL against
+the item, play ID, HLS ID, ticket and exact child path. After restoring only
+the relative child names, all three playlists must match the Python files
+byte for byte. Each runtime serves its own encoded bytes. A variant can link
+only to its own numbered segments. The allowlist comes from the pinned
+profile; the two-second and seeded packages keep their original three paths.
+The package cap remains 1 MiB, playlists fit one block and segments retain
+the one-slot channel and per-block checks.
+
+Both first segments arrive before retirement. The client uses the same scoped
+URLs through the opposite alias on the replacement for the remaining cuts.
+The native decoder checks both 360p → 240p → 360p and the reverse: 300 video
+frames, keyframe starts, identical presentation timelines, steps of 3000 video
+and 1920 audio ticks at 90 kHz, and continuous 440 Hz audio around both cuts.
+Grant withdrawal denies all nine paths. Explicit stop still works; restoring
+the grant cannot revive a stopped package. A changed final 360p segment
+blocks activation until repaired. Actual SIGKILL between rendition writes
+and after the first cleanup unlink tests recovery of both directories and
+all pins without automatic POST replay. The unrelated health package remains.
+
+**Limits:** this adds one fixed SDR CPU ladder, default English audio and no
+burn-in. The client selects the switches explicitly. Live adaptive bitrate
+selection, arbitrary ladders, alternate Jellyfin audio/subtitle negotiation,
+NVENC and identical encoded bytes across runtimes remain unverified. The
+existing ABI 1.6 query credential differences below still apply.
+
 ## Jellyfin PlaybackInfo CPU master (`fa89956ee`)
 
 Run `cargo test --locked --offline --lib hls::prepare::transcode::tests`
@@ -801,8 +854,9 @@ remain in force.
 
 This covers the two-second 320×240 source, one 240p rendition, default English
 audio, no subtitle burn-in and a single TS segment. It does not generalize to
-other dimensions, encoder versions producing different headers, NVENC,
-multi-rendition compatibility playback or byte-identical encodes. Native
+arbitrary dimensions, encoder versions producing different headers, NVENC
+or byte-identical encodes. The separate ten-second test above covers two
+compatibility renditions. Native
 single-rendition and switching tests retain their own master expectations.
 
 ## Jellyfin PlaybackInfo to FFmpeg and HLS (`312759121`)
@@ -854,8 +908,8 @@ Both outputs decode. The CPU master comparison above covers the advertised
 bitrate and codec tags. Encoded bytes are compared to each runtime's
 own file. The native preparation route retains its two-hour and grant-end
 caps. Compatibility preparation now uses four hours from reservation and
-checks the grant independently. Only the fixed 240p single-segment profile,
-default audio and empty device fields are qualified. General negotiation,
+checks the grant independently. This test covers the fixed 240p single-segment
+profile, default audio and empty device fields. General negotiation,
 production scheduling and automatic client retries remain unverified. The SIGKILL test
 above covers the separate commits in the signed fixtures. The ABI 1.6 duplicate
 query and header-only credential differences below still apply. No policy or

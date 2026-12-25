@@ -47,10 +47,10 @@ def open_client():
     return TestClient(app)
 
 
-if sys.argv[1:] in (['transcode'],['expiry']):
+if sys.argv[1:] in (['transcode'],['expiry'],['ladder']):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from transcode_oracle import capture
-    print(json.dumps(capture(root, private, accounts, open_client, db, expiry=sys.argv[1]=='expiry')))
+    print(json.dumps(capture(root, private, accounts, open_client, db, expiry=sys.argv[1]=='expiry', dual=sys.argv[1]=='ladder')))
     sys.exit(0)
 
 if sys.argv[1:] == ['assets']:

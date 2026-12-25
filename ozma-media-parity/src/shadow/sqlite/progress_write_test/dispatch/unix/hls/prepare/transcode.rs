@@ -35,14 +35,17 @@ pub(super) fn output(command: &mut Command) {
 }
 
 pub(super) async fn validate_segment(bytes: &[u8]) -> Option<()> {
+    validate_rendition(bytes, false, false).await
+}
+pub(super) async fn validate_rendition(bytes: &[u8], dual: bool, high: bool) -> Option<()> {
     if bytes.is_empty() || bytes.len() > MAX {
         return None;
     }
     let doc=discovery::probe_format(bytes,"mpegts","stream=codec_type,codec_name,profile,level,width,height,pix_fmt,extradata,channels,sample_rate").await?;
-    validate_profile(&doc)
+    validate_profile(&doc, dual, high)
 }
 
-fn validate_profile(doc: &Value) -> Option<()> {
+fn validate_profile(doc: &Value, dual: bool, high: bool) -> Option<()> {
     let [video, audio] = doc["streams"].as_array()?.as_slice() else {
         return None;
     };
@@ -57,17 +60,23 @@ fn validate_profile(doc: &Value) -> Option<()> {
         .strip_prefix("00000167")
         .or_else(|| hex.strip_prefix("0000000167"))?;
     let codec = sps.get(..6)?;
-    let (_, video_rate, audio_rate) = ladder::LOW;
+    let (master, width, height, level) = match (dual, high) {
+        (false, false) => (MASTER, 320, 240, 13),
+        (true, false) => (ladder::master(true), 426, 240, 21),
+        (true, true) => (ladder::master(true), 640, 360, 30),
+        _ => return None,
+    };
+    let (_, video_rate, audio_rate) = ladder::profiles(dual).find(|p| p.0 == height)?;
     let bandwidth = (video_rate + audio_rate) * 110 / 100;
     let dimensions = format!("{}x{}", video["width"].as_u64()?, video["height"].as_u64()?);
     let tag=format!("#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={dimensions},CODECS=\"avc1.{codec},mp4a.40.2\"");
-    (MASTER.lines().nth(2) == Some(tag.as_str())
+    (master.contains(&format!("\n{tag}\n{height}p/index.m3u8\n"))
         && video["codec_type"] == "video"
         && video["codec_name"] == "h264"
         && video["profile"] == "High"
-        && video["level"] == 13
-        && video["width"] == 320
-        && video["height"] == 240
+        && video["level"] == level
+        && video["width"] == width
+        && video["height"] == height
         && video["pix_fmt"] == "yuv420p"
         && audio["codec_type"] == "audio"
         && audio["codec_name"] == "aac"
@@ -122,11 +131,12 @@ fn supported(body: &Value) -> bool {
 
 fn tracks(src: &Source, raw: &Value) -> Option<Value> {
     let info = discovery::project(src, raw)?;
-    if src.dual || raw["format"]["duration"].as_str()?.parse::<f64>().ok()? != 2.0 {
+    if raw["format"]["duration"].as_str()?.parse::<f64>().ok()? != if src.dual { 10.0 } else { 2.0 }
+    {
         return None;
     }
     let mut streams = vec![
-        json!({"Type":"Video","Index":0,"Codec":info["video_codec"],"Width":320,"Height":240,"IsDefault":true}),
+        json!({"Type":"Video","Index":0,"Codec":info["video_codec"],"Width":raw["streams"][0]["width"],"Height":raw["streams"][0]["height"],"IsDefault":true}),
     ];
     for a in info["audio_tracks"].as_array()? {
         streams.push(json!({"Type":"Audio","Index":a["stream_index"],"Codec":a["codec"],"Language":a["language"],
@@ -369,6 +379,7 @@ fn publish(
     let doc: Value = serde_json::from_slice(&data).expect("native preparation JSON");
     let id = doc["session_id"].as_str().expect("prepared session");
     let user = USER;
+    let duration = if src.dual { 100000000 } else { 20000000 };
     let origin = fs::read_to_string(worker.root.join(ORIGIN)).unwrap_or_default();
     let issue = || -> Option<(String, String, String)> {
         let mut db = compat(&worker.root).ok()?;
@@ -399,7 +410,7 @@ fn publish(
             grant: &src.grant,
             device_id: "",
             device_name: "",
-            duration_ticks: Some(20000000),
+            duration_ticks: Some(duration),
         };
         fence(worker, cx).ok()?;
         let issued = clock(&worker.root).ok()?.map(|t| t.timestamp());
@@ -448,5 +459,5 @@ fn publish(
         "Id":item,"Name":title,"Container":"mp4","Protocol":"Http","RequiredHttpHeaders":[],
         "Path":url,"StreamUrl":url,"DirectStreamUrl":relative,"Type":"Default","IsRemote":false,
         "SupportsDirectPlay":false,"SupportsDirectStream":false,"SupportsTranscoding":true,"RequiresOpening":false,
-        "MediaStreams":streams,"RunTimeTicks":20000000}]})).header("cache-control","private, no-store")
+        "MediaStreams":streams,"RunTimeTicks":duration}]})).header("cache-control","private, no-store")
 }

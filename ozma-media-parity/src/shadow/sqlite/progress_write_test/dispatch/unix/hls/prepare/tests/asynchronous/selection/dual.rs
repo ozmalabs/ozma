@@ -108,20 +108,37 @@ async fn switch(
     high_first: bool,
     mut before_retirement: Option<Vec<u8>>,
 ) -> (Vec<i64>, Vec<i64>) {
+    let mut segments = Vec::new();
+    for i in 0..3 {
+        let name = if high_first == (i % 2 == 0) {
+            HIGH_TS[i]
+        } else {
+            LOW_TS[i]
+        };
+        segments.push(match before_retirement.take() {
+            Some(bytes) => bytes,
+            None => get_asset(worker, read, id, name, 200).await,
+        });
+    }
+    decode_switch(segments, cues, high_first).await
+}
+
+pub(in super::super::super::super) async fn decode_switch(
+    segments: Vec<Vec<u8>>,
+    cues: Option<&Value>,
+    high_first: bool,
+) -> (Vec<i64>, Vec<i64>) {
+    assert_eq!(segments.len(), 3);
     let burn = cues.is_some();
     let mut video = Vec::new();
     let mut audio = Vec::new();
     let mut h264 = Vec::new();
     let mut aac = Vec::new();
-    for i in 0..3 {
+    for (i, bytes) in segments.into_iter().enumerate() {
         let (name, width, height) = if high_first == (i % 2 == 0) {
             (HIGH_TS[i], 640, 360)
         } else {
             (LOW_TS[i], 426, 240)
-        };
-        let bytes = match before_retirement.take() {
-            Some(bytes) => bytes,
-            None => get_asset(worker, read, id, name, 200).await,
         };
         let (v, a) = probe_segment(&bytes, width, height).await;
         let frames = if i == 2 { 60 } else { 120 };

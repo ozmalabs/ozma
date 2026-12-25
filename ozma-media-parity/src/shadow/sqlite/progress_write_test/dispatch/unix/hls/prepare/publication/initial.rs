@@ -88,7 +88,7 @@ pub(in super::super) fn create(
     }
     let mut files = std::collections::BTreeMap::new();
     let playlist = ladder::playlist(dual);
-    let master = if record["compatibility"] == true {
+    let master = if record["compatibility"] == true && !dual {
         transcode::MASTER
     } else {
         ladder::master(dual)
