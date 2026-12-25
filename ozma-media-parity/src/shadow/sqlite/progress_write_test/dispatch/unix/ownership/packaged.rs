@@ -38,6 +38,11 @@ impl Session {
     }
 
     async fn request(&mut self, message: Value) -> Value {
+        self.begin(message).await;
+        self.reply().await
+    }
+
+    async fn begin(&mut self, message: Value) {
         assert_eq!(
             tokio::net::TcpListener::bind(self.proxy.as_ref().map_or(self.addr, |p| p.addr))
                 .await
@@ -52,6 +57,9 @@ impl Session {
             .write_all(format!("{message}\n").as_bytes())
             .await
             .unwrap();
+    }
+
+    async fn reply(&mut self) -> Value {
         let mut line = String::new();
         self.replies.read_line(&mut line).await.unwrap();
         serde_json::from_str(&line).unwrap()
@@ -158,8 +166,9 @@ async fn python_interrupt(
 async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
     session.closed().await;
     let phase = fs::read_to_string(root.join("private/owner")).unwrap();
+    let drain = turn == "first" && phase == "drain";
     let instrument = turn == "first" && phase.starts_with("python-");
-    let mut launch = if instrument {
+    let mut launch = if instrument || drain {
         command(root, "scripts/packaged_progress_barrier.py")
     } else {
         service(root)
@@ -180,7 +189,11 @@ async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
     locked(root).await;
     session.admit().await;
     let mut result = session.request(json!({"turn":turn})).await;
-    if turn == "first" {
+    if drain {
+        result["saved"] = session
+            .drain_write(root, child.id().unwrap(), &result, json!({"turn":"save"}))
+            .await;
+    } else if turn == "first" {
         session.quiesce(&result).await;
     } else if let Some(front) = &session.proxy {
         front.drain_idle().await;
@@ -277,6 +290,9 @@ async fn handoff(fixture: &Fixture, phase: &str, persistent: bool) {
     session.gap().await;
     let python_crash = phase.starts_with("python-");
     let mut expected = state["seed"].clone();
+    if phase == "drain" {
+        expected = state["saved"].clone();
+    }
     if phase == "python-after" {
         expected = update.body["progress"].clone();
         expected["updated_at"] = state["attempted_at"].clone();
@@ -312,11 +328,19 @@ async fn handoff(fixture: &Fixture, phase: &str, persistent: bool) {
     if python_crash {
         // Read back the uncertain Python write; never submit it to Rust.
         w.retire(false).await;
-    } else if phase == "packaged" {
-        let response = session.request(post).await;
+    } else if matches!(phase, "packaged" | "drain") {
+        let response = if phase == "drain" {
+            session
+                .drain_write(root, w.child.id().unwrap(), &state, post)
+                .await
+        } else {
+            session.request(post).await
+        };
         assert_eq!(response["status"], 200);
         assert_eq!(response["body"], update.body);
-        session.quiesce(&state).await;
+        if phase != "drain" {
+            session.quiesce(&state).await;
+        }
         w.retire(false).await;
     } else {
         interrupt(&mut w, phase, Mode::Packaged, None, |_| async {
@@ -344,9 +368,15 @@ async fn handoff(fixture: &Fixture, phase: &str, persistent: bool) {
     let summary = serve(root, "last", &mut session).await;
     assert!(session.child.wait().await.unwrap().success());
     if let Some(front) = session.proxy.take() {
-        front.finish(summary).await;
+        front.finish(summary, phase == "drain").await;
     }
     client(root, "audit", &state).await;
+    if phase == "drain" {
+        assert_eq!(
+            fs::read(root.join("private/python-attempts")).unwrap(),
+            b"899\n875\n"
+        );
+    }
     if python_crash {
         assert!(fs::read(root.join("dispatches")).unwrap().is_empty());
         assert_eq!(

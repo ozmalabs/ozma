@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-"""Instrument only the disposable first Python owner for in-flight SIGKILL tests."""
+"""Instrument only the disposable first Python owner for crash and drain tests."""
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 phase = (root / 'private/owner').read_text()
-assert phase in ('python-before', 'python-after')
+assert phase in ('python-before', 'python-after', 'drain')
 os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 import ozma_media_service
@@ -28,10 +28,11 @@ class BarrierConnection(sqlite3.Connection):
         if sql.lstrip().startswith('INSERT INTO media_playback_progress ('):
             scope, work, edition, position, duration, watched, at = parameters
             assert (scope, work, edition) == ('viewer:fixture-user-1', 'movie:tmdb:1001', 'jellyfin:fx-a')
-            assert (position, duration, watched) in ((899, 1000, 0), (1000, 1000, 1))
+            target = (875, 1000, 0) if phase == 'drain' else (1000, 1000, 1)
+            assert (position, duration, watched) in ((899, 1000, 0), target)
             with (root / 'private/python-attempts').open('a') as log:
                 print(position, file=log)
-            if watched:
+            if position == target[0]:
                 assert datetime.fromisoformat(at).tzinfo == timezone.utc
                 self.pending = at
         return super().execute(sql, parameters)
@@ -42,7 +43,18 @@ class BarrierConnection(sqlite3.Connection):
         # The real handler has executed its upsert and the audit trigger.
         assert self.in_transaction
         assert self.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == [
-            ('INSERT', 899), ('UPDATE', 1000)]
+            ('INSERT', 899), ('UPDATE', 875 if phase == 'drain' else 1000)]
+        if phase == 'drain':
+            with socket.socket(socket.AF_UNIX) as gate:
+                gate.settimeout(15)
+                gate.connect(str(root / 'private/python.sock'))
+                gate.sendall(b'before')
+                assert gate.recv(1) == b'C'
+                result = super().__exit__(*exc)
+                assert not self.in_transaction
+                gate.sendall(b'after')
+                assert gate.recv(1) == b'R'
+                return result
         if phase == 'python-after':
             super().__exit__(*exc)
             assert not self.in_transaction

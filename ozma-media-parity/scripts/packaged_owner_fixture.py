@@ -17,14 +17,14 @@ root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 phase = (root / 'private/owner').read_text()
-assert phase in ('packaged', 'before', 'after', 'python-before', 'python-after')
+assert phase in ('packaged', 'before', 'after', 'python-before', 'python-after', 'drain')
 python_crash = phase.startswith('python-')
 os.umask(0o077)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from qualify_media_handoff import _free_loopback_port, read_private_env, run_service_command
 
 mode, *options = sys.argv[1:]
-assert not options or (mode == 'session' and phase == 'packaged' and len(options) == 1)
+assert not options or (mode == 'session' and phase in ('packaged', 'drain') and len(options) == 1)
 index = root / 'index/native.sqlite'
 registry = root / 'registry/native.sqlite'
 compat = root / 'compat/compat.sqlite'
@@ -83,6 +83,8 @@ def audit():
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
     with database(index) as db:
         writes = [('INSERT', 899)]
+        if phase == 'drain':
+            writes.append(('UPDATE', 875))
         if phase not in ('before', 'python-before'):
             writes.append(('UPDATE', 1000))
         assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == writes
@@ -203,6 +205,8 @@ def session_client():
             turns.append('recover')
         if options:
             turns = ['first', 'gap', 'gap', 'worker', 'paused', 'progress', 'gap', 'gap']
+        if phase == 'drain':
+            turns = ['first', 'save', 'gap', 'worker', 'paused', 'progress', 'gap']
         for turn in [*turns, 'last']:
             command = json.loads(sys.stdin.readline())
             assert command['turn'] == turn
@@ -217,6 +221,12 @@ def session_client():
                     assert response.headers['cache-control'] == 'no-store'
                     assert 'retry-after' not in response.headers
                 result = None
+            elif turn == 'save':
+                response = client.post('/api/v1/media/progress', json=dict(session_id=session, position_ms=875,
+                                                                          duration_ms=1000))
+                assert response.status_code == 200
+                result = response.json()['progress']
+                assert result == dict(state['seed'], position_ms=875, updated_at=result['updated_at'])
             elif turn == 'interrupt':
                 try:
                     client.post('/api/v1/media/progress', json=dict(session_id=session, position_ms=900,
@@ -245,9 +255,12 @@ def session_client():
                 base = '/api/v1/media/playback'
                 progress = '/api/v1/media/progress'
                 gap = [progress] * 2 if options else []
+                if phase == 'drain':
+                    gap = [progress]
+                save = [progress] if phase == 'drain' else []
                 pause = [base + '/open', base + '/event', base + '/event'] if options else []
                 assert posts == ['/api/v1/auth/token', '/Users/AuthenticateByName', progress,
-                                 base + '/open', base + '/event', *gap, *pause, progress, *gap, base + '/open',
+                                 base + '/open', base + '/event', *save, *gap, *pause, progress, *gap, base + '/open',
                                  base + '/event', base + '/event', base + '/event']
                 result = dict(requests=requests, admitted=admitted)
             print(json.dumps(result), flush=True)

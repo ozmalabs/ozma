@@ -306,8 +306,11 @@ flowchart LR
   CLI recover the original or committed row, respectively, without replay.
   A supervisor-owned loopback proxy stays bound across both transfers. It drains
   admitted GETs and returns eight local 503s, including four progress mutations
-  that never reach an owner. The backend still rebinds. Draining in-flight
-  writes, persistent connections and automatic restart remain open. Drain encoders,
+  that never reach an owner. A second rehearsal holds admitted Python and Rust
+  writes before commit and before reply. Ownership remains exclusive until
+  the reply completes. Six rejected mutations leave no audit records. The
+  backend still rebinds. Persistent connections and automatic restart remain
+  open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

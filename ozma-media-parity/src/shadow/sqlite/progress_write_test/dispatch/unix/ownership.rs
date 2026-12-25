@@ -39,11 +39,9 @@ pub(super) fn acquire(root: &Path) -> Option<File> {
     }
 }
 pub(super) fn checkpoint(root: &Path, phase: &str) -> bool {
-    if fs::read_to_string(root.join("private/owner"))
-        .as_deref()
-        .ok()
-        != Some(phase)
-    {
+    let mode = fs::read_to_string(root.join("private/owner")).ok();
+    let drain = mode.as_deref() == Some("drain");
+    if !drain && mode.as_deref() != Some(phase) {
         return true;
     }
     let mut socket =
@@ -51,6 +49,12 @@ pub(super) fn checkpoint(root: &Path, phase: &str) -> bool {
     socket.set_read_timeout(Some(LIMIT)).unwrap();
     confined::acknowledge(&mut socket);
     socket.write_all(phase.as_bytes()).unwrap();
+    if drain {
+        let mut release = [0];
+        socket.read_exact(&mut release).unwrap();
+        assert_eq!(release, [if phase == "before" { b'C' } else { b'R' }]);
+        return true;
+    }
     let _ = socket.read(&mut [0]);
     false
 }

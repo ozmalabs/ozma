@@ -241,6 +241,7 @@ From `ozma-media-parity` with the same controller environment:
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_persistent_listener
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_persistent_mutation_drain
 ```
 
 This separate test leaves the direct rebind cases above in place. The test
@@ -253,7 +254,7 @@ readiness and ownership checks. A competing bind to the front address must
 fail throughout the client turns, including the gaps. After final proxy
 shutdown that address must refuse connections.
 
-At each transfer the driver opens an authenticated `/Users/Me` request and
+In the first test, at each transfer the driver opens an authenticated `/Users/Me` request and
 holds its final header terminator until the proxy confirms a connection to
 the current owner and closes admission. The original client then sends a
 playback GET and a valid HLS progress POST at 411 ms. Both must receive a
@@ -275,10 +276,45 @@ watched update at 1000 ms. The original client uses one front URL, JWT,
 Jellyfin login and lease to play, pause, resume and close. It checks the
 progress row and native HLS bytes through all owners.
 
+**Draining admitted writes.** The second test uses the same persistent proxy
+and original client. The first packaged service uses the test-only SQLite
+connection subclass described above. The signed worker uses its existing
+transaction checkpoints with explicit release signals. The returning Python
+service runs the unmodified packaged CLI. Neither writer is killed in this case.
+
+After each admitted progress POST stages its upsert and audit trigger, the
+driver verifies the barrier socket's peer PID and closes admission. A separate
+read-only SQLite connection checks the committed row and complete ordered
+audit history, then closes before the driver allows commit. The writer stops
+again after commit and before returning the HTTP response. The driver repeats
+the independent read. At **both** stops the proxy must refuse an explicit
+attempt to reopen admission, the drain must remain pending, and a competing
+packaged service and fixture contenders must fail the ownership lock checks.
+Python retains the root before any Rust grant; Rust retains all four live
+generation 1 markers and leases during its turn.
+
+| Admitted request | Visible before commit | Visible before reply |
+| --- | --- | --- |
+| Python HLS progress at 875 ms | Initial insert at 899 ms | One update to 875 ms |
+| Rust HLS progress at 900 ms | Python's 875 ms row | Second update to watched at 1000 ms |
+
+At each stop a concurrent authenticated progress POST at 412 ms must return
+the exact local 503 within two seconds. After each owner exits the original
+client repeats the playback GET and 411 ms POST during the backend gap.
+The proxy counts eight refusals, six of them mutations. Forwarding totals
+must match the original client's admitted requests per owner. The driver
+releases the reply barrier, waits for the client response and forwarding
+completion, then verifies the old owner still holds the lock before starting
+retirement. Rust reads Python's acknowledged row and the returning Python
+service reads the full watched row after resuming and closing the same lease.
+The Python attempt log requires one seed and one update, the Rust edge and
+dispatch log require one update, and the final audit requires exactly one
+insert and two updates. No rejected position may appear in that history.
+
 **Limits.** This is a test-only TCP proxy for trusted, single-request HTTP/1.1
 connections with `Connection: close`. Admission is decided at accept time.
-The test holds a partially sent GET, not a running mutation, across each
-drain. It does not transfer a listener descriptor, migrate existing sockets,
+The second test checks a single admitted write per drain and successful
+delivery of its reply. It does not transfer a listener descriptor, migrate existing sockets,
 handle pipelining or qualify overload, kernel backlog races, proxy failure,
 TLS or a production cutover. The backend port still has a rebind window.
 The direct crash tests above remain separate.

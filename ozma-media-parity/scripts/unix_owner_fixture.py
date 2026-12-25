@@ -14,7 +14,7 @@ from unittest.mock import patch
 root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
-assert (root / 'private/owner').read_text() in ('before', 'after', 'packaged', 'python-before', 'python-after')
+assert (root / 'private/owner').read_text() in ('before', 'after', 'packaged', 'python-before', 'python-after', 'drain')
 assert sys.argv[1:] in (['first'], ['last'], ['contend'])
 os.umask(0o077)
 lock = os.open('.', os.O_DIRECTORY | os.O_RDONLY)
