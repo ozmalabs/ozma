@@ -170,10 +170,8 @@ impl Library<'_> {
         Ok(response(200, body))
     }
 
-    pub(super) fn sessions(&self, t: &str) -> Result<HttpResponse> {
-        let now: i64 = self
-            .mapping
-            .query_row("SELECT unixepoch()", [], |r| r.get(0))?;
+    pub(super) fn sessions(&self, t: &str, clock: Option<i64>) -> Result<HttpResponse> {
+        let now = clock.unwrap_or_else(|| chrono::Utc::now().timestamp());
         self.mapping.execute(
             "UPDATE compat_sessions SET state='stopped',stopped_at=?1,updated_at=?1
             WHERE user_id=?2 AND state!='stopped' AND updated_at<?1-43200",
@@ -186,6 +184,9 @@ impl Library<'_> {
         let Some(mut live) = self.live()? else {
             return Ok(response(200, json!([])));
         };
+        if clock.is_some() {
+            live.now_ms = now * 1000;
+        }
         let mut stmt=self.mapping.prepare("SELECT session_id,item_id,offer_id,grant_id,device_id,device_name,position_ticks,is_paused
             FROM compat_sessions WHERE user_id=? AND token_hash=? AND state='playing' ORDER BY started_at DESC LIMIT 32")?;
         let mut rows = stmt.query([OWNER, &format!("{:x}", Sha256::digest(t))])?;

@@ -620,6 +620,56 @@ on request or publish or delete packages. Playback operations verify the grants 
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## PlaybackInfo expiry and lost replies (`7f79887cf`)
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib playback_expiry
+```
+
+The signed `probe` (root) and `media` (`/emby`) workers and the actual Python
+controller independently transcode the synthetic MP4. The test controls a
+private clock in each disposable workspace. Python patches the time sources
+in `jellyfin_compat` and `media_index` in a subprocess. The worker reads a
+bounded timestamp outside HTTP; fixture SQLite triggers timestamp the writer's
+rows in the issuance transaction. A one-day login keeps login expiry separate
+from idle playback. The test refreshes synthetic offer observations before
+new preparations and session listings that need fresh evidence.
+
+| Time since first reservation | Observable result |
+| --- | --- |
+| 7 s | Encoding has finished. Ticket and play session start seven seconds after the package clock. |
+| 59 / 60 / 61 s | The original grant allows delivery, expires at equality (404), then allows delivery after its end is cleared. Expiring the grant leaves the package intact. |
+| 14,399 / 14,400 s | The package survives replacement one second before expiry. At equality delivery returns 404 even with a valid ticket. |
+| 14,406 / 14,407 s | The old URL returns 404 then 401. Ticket validity ends exactly four hours after issuance. Expired ticket rows are pruned on new issuance. |
+| 28,806 / 28,807 s | The second preparation, committed at 14,407 s with a lost reply, still occupies the slot (503) then expires. An explicit new PlaybackInfo succeeds. |
+| 57,607 / 57,608 s | `/Sessions` leaves the lost `created` session intact at exactly 12 hours idle and marks it stopped one second later. |
+| 72,007 / 72,008 s | The first `playing` session, refreshed by Progress at 28,807 s, stays visible at the inclusive idle boundary then stops. |
+
+The worker exits after the second binding commit and TCP returns 504. The
+Python client discards that response. Neither client retrieves the missing
+play ID, package ID or ticket from private state. The harness checks aggregate
+occupancy, session states and the operation trace independently. No replacement
+issues a ticket or repeats a POST. The client follows the first and fresh
+master and variant links, decodes the segments and explicitly stops the fresh
+session. Progress on the original play ID still works after its package and
+ticket expire. Its playback state and the unrelated health package survive
+replacement and cleanup.
+
+**Cleanup differences.** Python capacity ignores expired rows. Its configured
+cleanup removes package rows and files but leaves `compat_session_hls` behind.
+The worker reconciles during `Serve` and before accepting a supported new
+preparation. It detaches only the owned expired binding and uses the sealed
+retirement path below, preserving the compatibility session and independent
+ticket lifetime. The test exercises both cleanup paths. Each stale store epoch
+and a changed package deadline prevent replacement from reclaiming the slot.
+The worker checks the deadline against the owner record and reservation time.
+There is no periodic sweeper in the fixture. The test covers deterministic
+second boundaries, not elapsed wall-clock scheduling, login renewal, Python
+process death or 30-day history retention. The ABI 1.6 credential differences
+documented below remain unchanged.
+
 ## PlaybackInfo recovery after SIGKILL (`471f624d8`)
 
 Run `cargo test --locked --offline --lib playback_info_sigkill_recovery` from
@@ -639,7 +689,7 @@ succeeds. The binding transaction decides whether playback survives:
 | --- | --- |
 | Native publication committed, or compatibility intent pending | Remove only the newly owned package, pins and ready row. |
 | Ticket and play session committed, including a kill inside the binding transaction | Delete the exact unpublished pair and retire its package. |
-| Binding committed, or stop transaction still open | Preserve the original session, ticket, binding and inspected package. |
+| Binding committed, or stop transaction still open | Preserve the original session, ticket, binding and inspected package until their respective expiry rules apply. |
 | Stop committed, including after the compatibility cleanup record is cleared | Keep stopped history and the ordinary ticket expiry semantics; finish native retirement. |
 | Native retirement committed, or first file unlinked | Resume the existing sealed reservation cleanup, validating every remaining entry before deletion. |
 
@@ -711,10 +761,11 @@ profiles, variant text with links normalized, grant denial and stop cleanup.
 Both outputs decode. The worker master advertises 464000 bits/s; Python's
 FFmpeg master also supplies version, resolution and codec tags and advertises
 510400 bits/s in this environment. Encoded bytes are compared to each runtime's
-own file. The worker's native expiry is capped at two hours and the grant's
-end; Python requests four hours. Only the fixed 240p single-segment profile,
+own file. The native preparation route retains its two-hour and grant-end
+caps. Compatibility preparation now uses four hours from reservation and
+checks the grant independently. Only the fixed 240p single-segment profile,
 default audio and empty device fields are qualified. General negotiation,
-long-running expiry and client retries remain unverified. The SIGKILL test
+wall-clock scheduling and automatic client retries remain unverified. The SIGKILL test
 above covers the separate commits in the signed fixtures. The ABI 1.6 duplicate
 query and header-only credential differences below still apply. No policy or
 ABI change is part of this test.

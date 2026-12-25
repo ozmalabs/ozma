@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
 mod crash;
+mod expiry;
 use direct::connection::tests::{exchange, oracle};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -151,6 +152,10 @@ impl Package {
         }
         let segment = get(w, &format!("{prefix}{target}"), 200).await;
         assert!(segment == fs::read(w.root.join("hls").join(&self.id).join(ASSETS[2])).unwrap());
+        Self::decode(&segment).await;
+        target
+    }
+    async fn decode(segment: &[u8]) {
         let mut decode = Command::new("/usr/bin/ffmpeg")
             .env_clear()
             .kill_on_drop(true)
@@ -181,11 +186,10 @@ impl Package {
             .stdin
             .take()
             .unwrap()
-            .write_all(&segment)
+            .write_all(segment)
             .await
             .unwrap();
         assert!(decode.wait().await.unwrap().success());
-        target
     }
     fn cleaned(&self, root: &Path) {
         let db = compat(root).unwrap();

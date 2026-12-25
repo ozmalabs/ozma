@@ -251,11 +251,14 @@ flowchart LR
    last, and login-only requests return different 401 details. PlaybackInfo
    now creates a 240p package from a synthetic MP4. Both aliases deliver
    decodable audio and video, and stop cleans up after replacement. Master
-   metadata, advertised bitrate and expiry differ from Python. Across 22 SIGKILL
+   metadata and advertised bitrate differ from Python. Across 22 SIGKILL
    interruptions, recovery removes incomplete issuance, preserves committed
-   bindings and finishes interrupted stops before serving. A lost reply can
-   leave a committed session whose ticket the client never received. Expiry
-   of that session and per-block image revocation remain unverified.
+   bindings and finishes interrupted stops before serving. After a lost reply,
+   replacement or explicit preparation reclaims the expired slot without private
+   client lookups. Independent four-hour package and ticket lifetimes and the
+   12-hour idle boundary match Python under a controlled clock. The worker
+   detaches the expired binding that Python retains. Periodic expiry, 30-day
+   history retention and per-block image revocation remain unverified.
 
 ## Wave 3 — release rehearsal and decision
 

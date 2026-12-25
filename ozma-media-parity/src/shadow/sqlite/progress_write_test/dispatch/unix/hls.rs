@@ -117,9 +117,8 @@ fn authorize(
     let Some((id, grant, payload, expires, revision)) = session else {
         return Ok(Err(MISSING));
     };
-    if !chrono::DateTime::parse_from_rfc3339(&expires)
-        .is_ok_and(|t| t.timestamp_millis() > live.now_ms)
-    {
+    let at = prepare::transcode::clock(root)?.map_or(live.now_ms, |t| t.timestamp_millis());
+    if !chrono::DateTime::parse_from_rfc3339(&expires).is_ok_and(|t| t.timestamp_millis() > at) {
         return Ok(Err(MISSING));
     }
     // Existing HLS sessions retain their original offer and grant. A newly
@@ -141,7 +140,7 @@ fn authorize(
             && live
                 .offer_grants
                 .iter()
-                .any(|g| g.grant_id == grant && grant_allows_playback(g, o, SCOPE, live.now_ms))
+                .any(|g| g.grant_id == grant && grant_allows_playback(g, o, SCOPE, at))
     });
     Ok(if active {
         Ok(ticket::Binding {

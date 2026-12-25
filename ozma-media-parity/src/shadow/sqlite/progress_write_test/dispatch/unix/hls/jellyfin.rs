@@ -22,12 +22,13 @@ pub(super) struct Playback {
 impl Playback {
     fn lookup(worker: &Writer, item: &str, play: &str, hash: &str) -> Result<Self, &'static str> {
         let db = stores::read(&worker.root.join("compat/compat.sqlite")).map_err(|_| STORAGE)?;
-        let sql="SELECT t.token_hash,t.user_id,t.offer_id,t.grant_id FROM compat_stream_tickets t
+        let sql = "SELECT t.token_hash,t.user_id,t.offer_id,t.grant_id FROM compat_stream_tickets t
           JOIN compat_tokens a ON a.token_hash=t.token_hash AND a.user_id=t.user_id
-          WHERE t.ticket_hash=? AND t.item_id=? AND t.expires_at>unixepoch() AND t.revoked_at IS NULL
-          AND a.expires_at>unixepoch() AND a.revoked_at IS NULL";
+          WHERE t.ticket_hash=? AND t.item_id=? AND t.expires_at>?3 AND t.revoked_at IS NULL
+          AND a.expires_at>?3 AND a.revoked_at IS NULL";
+        let now = prepare::transcode::now(&worker.root).map_err(|_| STORAGE)?;
         let mut binding = db
-            .query_row(sql, [hash, item], |r| {
+            .query_row(sql, rusqlite::params![hash, item, now], |r| {
                 Ok(Self {
                     session: String::new(),
                     item: item.into(),
@@ -58,7 +59,7 @@ impl Playback {
                     binding.offer,
                     binding.grant
                 ],
-                |r| r.get(0),
+                |r| r.get::<_, Option<String>>(0),
             )
             .optional()
             .map_err(|_| STORAGE)?

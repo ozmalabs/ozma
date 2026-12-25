@@ -7,7 +7,7 @@ from controller.media_index import MediaIndex
 from shadow_controller_capture import SCOPE
 
 
-def capture(root, private, accounts, open_client, db):
+def capture(root, private, accounts, open_client, db, expiry=False):
     alice, bob = accounts
     src = root / 'compat/source/prepare.mp4'
     packages = private / 'vod'
@@ -38,25 +38,42 @@ def capture(root, private, accounts, open_client, db):
     with sqlite3.connect(root / 'index/native.sqlite') as native:
         native.execute('''CREATE TABLE fixture_transcode_owner(
             slot INTEGER PRIMARY KEY CHECK(slot=1), hls TEXT UNIQUE NOT NULL,
-            generation INTEGER NOT NULL, seal TEXT NOT NULL, grant_id TEXT NOT NULL)''')
+            generation INTEGER NOT NULL, seal TEXT NOT NULL, grant_id TEXT NOT NULL,
+            expires_at TEXT NOT NULL)''')
     with sqlite3.connect(root / 'compat/compat.sqlite') as target:
         db.backup(target)
         target.executescript('''
             CREATE TABLE fixture_transcode_link(
                 slot INTEGER PRIMARY KEY CHECK(slot=1), hls TEXT UNIQUE NOT NULL,
                 viewer TEXT NOT NULL, item TEXT NOT NULL, offer TEXT NOT NULL, grant_id TEXT NOT NULL,
-                login TEXT NOT NULL, ticket TEXT, play TEXT, phase TEXT NOT NULL);
+                login TEXT NOT NULL, ticket TEXT, play TEXT, phase TEXT NOT NULL, issued_at INTEGER);
             CREATE TRIGGER fixture_ticket AFTER INSERT ON compat_stream_tickets BEGIN
+                DELETE FROM compat_stream_tickets WHERE ticket_hash!=NEW.ticket_hash AND expires_at<=
+                    (SELECT issued_at FROM fixture_transcode_link WHERE phase='pending');
                 UPDATE fixture_transcode_link SET ticket=NEW.ticket_hash
                 WHERE phase='pending' AND ticket IS NULL AND viewer=NEW.user_id AND login=NEW.token_hash
                   AND item=NEW.item_id AND offer=NEW.offer_id AND grant_id=NEW.grant_id;
+                UPDATE compat_stream_tickets SET expires_at=(SELECT issued_at+14400 FROM fixture_transcode_link)
+                WHERE ticket_hash=NEW.ticket_hash AND EXISTS(SELECT 1 FROM fixture_transcode_link
+                    WHERE ticket=NEW.ticket_hash AND issued_at IS NOT NULL);
             END;
             CREATE TRIGGER fixture_play AFTER INSERT ON compat_sessions BEGIN
+                UPDATE compat_sessions SET state='stopped',updated_at=(SELECT issued_at FROM fixture_transcode_link),
+                    stopped_at=(SELECT issued_at FROM fixture_transcode_link) WHERE user_id=NEW.user_id
+                    AND state!='stopped' AND session_id!=NEW.session_id AND updated_at<
+                    (SELECT issued_at-43200 FROM fixture_transcode_link WHERE phase='pending');
                 UPDATE fixture_transcode_link SET play=NEW.session_id, phase='issued'
                 WHERE phase='pending' AND ticket IS NOT NULL AND viewer=NEW.user_id AND login=NEW.token_hash
                   AND item=NEW.item_id AND offer=NEW.offer_id AND grant_id=NEW.grant_id;
+                UPDATE compat_sessions SET started_at=(SELECT issued_at FROM fixture_transcode_link),
+                    updated_at=(SELECT issued_at FROM fixture_transcode_link)
+                WHERE session_id=NEW.session_id AND EXISTS(SELECT 1 FROM fixture_transcode_link
+                    WHERE play=NEW.session_id AND issued_at IS NOT NULL);
             END;
         ''')
+    if expiry:
+        from expiry_oracle import exercise
+        return exercise(private, client, index, ref, runtime, db, item, alice, native, target)
     token = client.post('/Users/AuthenticateByName', json={'Username': 'one', 'Pw': 'synthetic-one'}).json()['AccessToken']
     headers = {'X-Emby-Token': token}
     second = client.post('/Users/AuthenticateByName', json={'Username': 'one', 'Pw': 'synthetic-one'}).json()['AccessToken']

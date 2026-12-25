@@ -195,7 +195,10 @@ fn snapshot(tx: &Transaction, root: &Path) -> Result<(Source, Vec<u8>), SourceFa
     };
     let live = crate::shadow::sqlite::authorization::load(tx, &viewer)
         .map_err(|_| SourceFailure::Storage)?;
-    let (offer, grant) = crate::shadow::authorize_delivery_offer(&live, SCOPE, OFFER, live.now_ms)
+    let at = transcode::clock(root)
+        .map_err(|_| SourceFailure::Storage)?
+        .map_or(live.now_ms, |t| t.timestamp_millis());
+    let (offer, grant) = crate::shadow::authorize_delivery_offer(&live, SCOPE, OFFER, at)
         .ok_or(SourceFailure::Offer)?;
     let path = root.join(SOURCE);
     let file = File::options()
@@ -462,6 +465,9 @@ async fn prepare(
         (src, file)
     };
     let id = ozma_capability::session::secret_token(16).map_err(|_| 503u16)?;
+    let reserved = transcode::clock(root)
+        .map_err(|_| 503u16)?
+        .unwrap_or_else(Utc::now);
     let stage = root.join("hls").join(format!(".{id}.building"));
     let dest = root.join("hls").join(&id);
     let variant = stage.join("240p");
@@ -672,10 +678,14 @@ async fn prepare(
         if original != current {
             return Err(409);
         }
-        let now = Utc::now();
-        let until = (now + chrono::Duration::hours(2))
-            .timestamp_millis()
-            .min(current.until.unwrap_or(i64::MAX));
+        let now = if compatibility { reserved } else { Utc::now() };
+        let until = if compatibility {
+            (reserved + chrono::Duration::hours(4)).timestamp_millis()
+        } else {
+            (now + chrono::Duration::hours(2))
+                .timestamp_millis()
+                .min(current.until.unwrap_or(i64::MAX))
+        };
         let expires = DateTime::from_timestamp_millis(until)
             .ok_or(503u16)?
             .to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
@@ -721,9 +731,9 @@ async fn prepare(
         if compatibility
             && tx
                 .execute(
-                    "INSERT INTO fixture_transcode_owner SELECT slot,session_id,generation,seal,?
+                    "INSERT INTO fixture_transcode_owner SELECT slot,session_id,generation,seal,?,?
              FROM fixture_hls_reservation WHERE slot=1 AND session_id=?",
-                    params![current.grant, id],
+                    params![current.grant, expires, id],
                 )
                 .map_err(|_| 503u16)?
                 != 1

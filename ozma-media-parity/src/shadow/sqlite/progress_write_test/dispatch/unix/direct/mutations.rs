@@ -20,8 +20,8 @@ pub(in super::super) fn error(status: u16, detail: &str) -> HttpResponse {
 
 pub(super) fn user(root: &Path, token: &str) -> rusqlite::Result<Option<String>> {
     stores::read(&root.join("compat/compat.sqlite"))?.query_row(
-        "SELECT user_id FROM compat_tokens WHERE token_hash=? AND revoked_at IS NULL AND expires_at>unixepoch()",
-        [format!("{:x}",Sha256::digest(token))], |r| r.get(0)).optional()
+        "SELECT user_id FROM compat_tokens WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
+        rusqlite::params![format!("{:x}",Sha256::digest(token)),hls::prepare::transcode::now(root)?], |r| r.get(0)).optional()
 }
 
 pub(in super::super) async fn dispatch(

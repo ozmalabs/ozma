@@ -73,7 +73,38 @@ pub(in super::super) fn recover(worker: &Writer, cx: &Cx) -> Result<(), u16> {
         }
         validate(&tx, &id, &grant, &phase)?;
         if phase == "bound" {
-            return Ok(());
+            let (created, expires): (String, String) = storage(db.query_row(
+                "SELECT created_at,s.expires_at FROM media_hls_sessions s JOIN fixture_transcode_owner o
+                 ON o.hls=s.session_id AND o.expires_at=s.expires_at WHERE s.session_id=?",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            ))?;
+            let parse = |s: &str| {
+                DateTime::parse_from_rfc3339(s)
+                    .map(|t| t.timestamp_millis())
+                    .map_err(|_| 503u16)
+            };
+            let deadline = parse(&expires)?;
+            if parse(&created)?.checked_add(14_400_000) != Some(deadline) {
+                return Err(503);
+            }
+            if storage(clock(&worker.root))?
+                .unwrap_or_else(Utc::now)
+                .timestamp_millis()
+                < deadline
+            {
+                return Ok(());
+            }
+            // Expiry belongs to the package, not to its login, ticket or session.
+            // Leave the latter for the compatibility runtime's lazy TTL rules.
+            if storage(tx.execute(
+                "DELETE FROM compat_session_hls WHERE hls_session_id=? AND
+                play_session_id=(SELECT play FROM fixture_transcode_link WHERE phase='bound')",
+                [&id],
+            ))? != 1
+            {
+                return Err(503);
+            }
         }
         if phase == "issued" {
             // Both rows came from one transaction. Remove exactly that unpublished

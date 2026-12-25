@@ -187,7 +187,10 @@ pub(super) fn serve(
                 });
             }
             if route == ["Sessions"] {
-                library.sessions(token(request).ok_or(InvalidQuery)?)
+                library.sessions(
+                    token(request).ok_or(InvalidQuery)?,
+                    hls::prepare::transcode::clock(&worker.root)?.map(|t| t.timestamp()),
+                )
             } else {
                 library.read(route, &query, scoped, max)
             }

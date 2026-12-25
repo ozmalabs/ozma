@@ -9,6 +9,26 @@ mod tests;
 const ORIGIN: &str = "private/connection/origin";
 const FAILED: &str = "HLS transcoding could not be prepared";
 
+// No request field controls time. Only the disposable expiry workspace has
+// this file; malformed clock data must never authorize a destructive sweep.
+pub(in super::super::super) fn clock(root: &Path) -> rusqlite::Result<Option<DateTime<Utc>>> {
+    let path = root.join("private/connection/clock");
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(s) => s
+            .parse::<i64>()
+            .ok()
+            .filter(|n| (2_051_222_400..=2_051_395_200).contains(n))
+            .and_then(|n| DateTime::from_timestamp(n, 0))
+            .map(Some)
+            .ok_or(rusqlite::Error::InvalidQuery),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+pub(in super::super::super) fn now(root: &Path) -> rusqlite::Result<i64> {
+    Ok(clock(root)?.unwrap_or_else(Utc::now).timestamp())
+}
+
 fn supported(body: &Value) -> bool {
     if body.get("EnableTranscoding").is_some_and(|v| v != true) {
         return false;
@@ -58,18 +78,25 @@ fn compat(root: &Path) -> rusqlite::Result<Connection> {
     )
 }
 
-fn stop(worker: &Writer, cx: &Cx, token: &str, body: &Value) -> Result<HttpResponse, u16> {
+fn report(
+    worker: &Writer,
+    cx: &Cx,
+    token: &str,
+    body: &Value,
+    stop: bool,
+) -> Result<HttpResponse, u16> {
     let play = body["PlaySessionId"].as_str().ok_or(422u16)?;
     let item = body["ItemId"].as_str().ok_or(422u16)?;
     let mut db = compat(&worker.root).map_err(|_| 503u16)?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| 503u16)?;
-    let sql="SELECT h.hls_session_id FROM compat_sessions s JOIN compat_session_hls h ON h.play_session_id=s.session_id
+    let at = now(&worker.root).map_err(|_| 503u16)?;
+    let sql="SELECT h.hls_session_id,s.updated_at,s.grant_id FROM compat_sessions s LEFT JOIN compat_session_hls h ON h.play_session_id=s.session_id
         JOIN compat_tokens t ON t.token_hash=s.token_hash AND t.user_id=s.user_id
         WHERE s.session_id=? AND s.user_id=? AND s.token_hash=? AND s.item_id=? AND s.offer_id=? AND s.state!='stopped'
-        AND t.revoked_at IS NULL AND t.expires_at>unixepoch()";
-    let id: Option<String> = tx
+        AND t.revoked_at IS NULL AND t.expires_at>?";
+    let session: Option<(Option<String>, i64, String)> = tx
         .query_row(
             sql,
             params![
@@ -77,19 +104,50 @@ fn stop(worker: &Writer, cx: &Cx, token: &str, body: &Value) -> Result<HttpRespo
                 USER,
                 format!("{:x}", Sha256::digest(token)),
                 item,
-                OFFER
+                OFFER,
+                at
             ],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(|_| 503u16)?;
-    let Some(id) = id else {
+    let Some((id, updated, grant)) = session else {
         return Ok(reject(404, "Playback session is unavailable"));
     };
+    let idle = updated < at - 43200;
+    let success =
+        || HttpResponse::new(204, Vec::new()).header("x-ozma-progress-mode", "provider-read-only");
+    if !stop && !idle {
+        if !discovery::read(worker, cx).is_ok_and(|(src, _)| src.grant == grant) {
+            return Ok(reject(403, "Playback session grant is no longer active"));
+        }
+        let position = body["PositionTicks"].as_i64();
+        let paused = body["IsPaused"].as_bool();
+        if (!body["PositionTicks"].is_null()
+            && !position.is_some_and(|p| (0..=100_000_000_000_000).contains(&p)))
+            || (!body["IsPaused"].is_null() && paused.is_none())
+        {
+            return Ok(reject(422, "Invalid session event"));
+        }
+        tx.execute("UPDATE compat_sessions SET state='playing',updated_at=?,position_ticks=min(duration_ticks,coalesce(?,position_ticks)),is_paused=coalesce(?,is_paused) WHERE session_id=?",params![at,position,paused,play]).map_err(|_|503u16)?;
+        fence(worker, cx)?;
+        tx.commit().map_err(|_| 503u16)?;
+        return Ok(success());
+    }
+    tx.execute("UPDATE compat_sessions SET state='stopped',updated_at=?1,stopped_at=?1 WHERE session_id=?2",params![at,play]).map_err(|_|503u16)?;
+    if idle || id.is_none() {
+        fence(worker, cx)?;
+        tx.commit().map_err(|_| 503u16)?;
+        return Ok(if idle {
+            reject(404, "Playback session is unavailable")
+        } else {
+            success()
+        });
+    }
+    let id = id.ok_or(503u16)?;
     if pins(&worker.root, &id).is_none() {
         return Err(503);
     }
-    tx.execute("UPDATE compat_sessions SET state='stopped',updated_at=unixepoch(),stopped_at=unixepoch() WHERE session_id=?",[play]).map_err(|_|503u16)?;
     tx.execute(
         "DELETE FROM compat_session_hls WHERE play_session_id=?",
         [play],
@@ -102,7 +160,7 @@ fn stop(worker: &Writer, cx: &Cx, token: &str, body: &Value) -> Result<HttpRespo
     tx.commit().map_err(|_| 503u16)?;
     publication::checkpoint(&worker.root, "private/jf-stopped.sock", &id)?;
     recovery::recover(worker, cx)?;
-    Ok(HttpResponse::new(204, Vec::new()).header("x-ozma-progress-mode", "provider-read-only"))
+    Ok(success())
 }
 
 pub(in super::super::super) async fn dispatch(
@@ -132,8 +190,8 @@ pub(in super::super::super) async fn dispatch(
     let Ok(slot) = worker.preparing.clone().try_lock_owned() else {
         return reject(503, FAILED);
     };
-    if event == Some(2) {
-        return stop(worker, cx, token, &body)
+    if let Some(operation) = event {
+        return report(worker, cx, token, &body, operation == 2)
             .unwrap_or_else(|_| reject(503, "Playback cleanup failed"));
     }
     let Some(item) = item else {
@@ -189,6 +247,9 @@ pub(in super::super::super) async fn dispatch(
             200,
             &json!({"MediaSources":[],"PlaySessionId":id,"ErrorCode":"NoCompatibleStream"}),
         );
+    }
+    if recovery::recover(worker, cx).is_err() {
+        return reject(503, FAILED);
     }
     let Ok(0) = stores::read(&worker.root.join("index/native.sqlite")).and_then(|db| {
         db.query_row(
@@ -273,16 +334,17 @@ fn publish(
             duration_ticks: Some(20000000),
         };
         fence(worker, cx).ok()?;
+        let issued = clock(&worker.root).ok()?.map(|t| t.timestamp());
         db.execute(
-            "INSERT INTO fixture_transcode_link(slot,hls,viewer,item,offer,grant_id,login,phase)
-            VALUES(1,?,?,?,?,?,?,'pending')",
+            "INSERT INTO fixture_transcode_link(slot,hls,viewer,item,offer,grant_id,login,phase,issued_at)
+            VALUES(1,?,?,?,?,?,?,'pending',?)",
             params![
                 id,
                 user,
                 item,
                 OFFER,
                 src.grant,
-                format!("{:x}", Sha256::digest(token))
+                format!("{:x}", Sha256::digest(token)),issued
             ],
         )
         .ok()?;
