@@ -246,7 +246,15 @@ impl Capability for Writer {
             let boot =
                 fs::read_to_string("/proc/sys/kernel/random/boot_id").map_err(|_| denied())?;
             let db = ManuallyDrop::new(Scratch(self.root.join("registry")));
-            let mut registry = crate::playback_writer::Writer::new(10.0, 4).unwrap();
+            let mut registry = if self.root.join("media.env").is_file() {
+                crate::playback_writer::Writer::new(
+                    crate::playback::LEASE_TTL_SECONDS,
+                    crate::playback::MAX_SESSIONS as i64,
+                )
+            } else {
+                crate::playback_writer::Writer::new(10.0, 4)
+            }
+            .unwrap();
             registry
                 .reopen(&mut db.open(), boot.trim())
                 .map_err(|_| denied())?;

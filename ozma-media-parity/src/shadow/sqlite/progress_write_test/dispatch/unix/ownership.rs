@@ -5,6 +5,7 @@ use std::{fs::File, io::Read, os::unix::process::ExitStatusExt, process::Stdio};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 mod competing;
 pub(super) mod confined;
+mod packaged;
 mod simultaneous;
 pub(super) fn stop_before_register() {
     // SAFETY: stop only this disposable child, after hello. Its supervisor
@@ -86,7 +87,7 @@ async fn excluded(root: &Path) {
     );
 }
 
-async fn continuity(w: &Generation, state: &Value) {
+async fn playback_continuity(w: &Generation, state: &Value) {
     let jwt = state["jwt"].as_str();
     let lease = &state["lease"];
     let read = format!(
@@ -125,7 +126,6 @@ async fn continuity(w: &Generation, state: &Value) {
         send_to(&w.router, EVENT, jwt, &event.to_string()).await.0,
         409
     );
-    compatibility(w, state).await;
 }
 
 async fn compatibility(w: &Generation, state: &Value) {
@@ -203,7 +203,8 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     if mode == Mode::Competing {
         competing::challenge(&root, &w.table, "live").await;
     }
-    continuity(&w, &state).await;
+    playback_continuity(&w, &state).await;
+    compatibility(&w, &state).await;
     let listener = tokio::net::UnixListener::bind(root.join("private/kill.sock")).unwrap();
     let kill = async {
         use tokio::io::AsyncReadExt;

@@ -93,6 +93,61 @@ compatibility test apps, synthetic accounts and a private signing key. This
 does not exercise packaged service deployment, listener transfer, browser
 cookie continuity, reboot, power loss, supervisor restart or live cutover.
 
+### Packaged Python → signed Unix worker → packaged Python (DAG W)
+
+From `ozma-media-parity` on Linux:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_signed_unix_handoff
+```
+
+This enabled test exercises an orderly transfer. `scripts/packaged_owner_fixture.py`
+uses the repository's `qualify_media_handoff.py` setup and private environment
+helpers. The driver starts `scripts/ozma_media_service.py run` twice as direct
+children. Each runs one Uvicorn application with lifespan enabled, shared SQLite
+playback and Jellyfin compatibility. Both Python turns use the same ephemeral
+loopback port; the signed ABI 1.6 `probe` has its own TCP edge. All service
+requests use HTTP. No TestClient or app overrides participate.
+
+* Setup generates a disposable named owner and password. Before startup the
+  fixture assigns the synthetic catalog's `fixture-user-1` ID to that account
+  and points the private environment at the existing four-store fixture.
+  CoreAuth reads the packaged user and key stores. The first client obtains
+  a bearer JWT and a Jellyfin token over HTTP. Rust and the returning Python
+  client reuse both, including `/Users/Me`, and fetch the same authenticated
+  native HLS master, variant and segment. The driver passes credentials by
+  pipe and compares response digests across all three turns.
+* Python opens a lease and plays at 650 ms. Rust checks the complete observation,
+  rejects a competing open and stale events, and pauses at 725 ms. Python
+  sees sequence 2, rejects a duplicate close, resumes at 800 ms and closes at
+  900 ms. The final offline check requires the original session, generation,
+  token digest and sequence 4, inactive and unexpired.
+* Python saves 899/1000 ms. Rust reads that row and sends one HLS progress
+  update at 900 ms. Its acknowledged response matches the controller oracle.
+  Python reads the exact watched row at 1000 ms. After shutdown, triggers on
+  insert, update and delete must record only the initial insert and one update.
+  The Rust dispatch log must contain one POST. The audit also checks file
+  identities, SQLite integrity and foreign keys.
+* The packaged service and worker lock the same private root. During each
+  turn a second packaged `run` must report the owner lock conflict and both
+  fixture contenders must exit 75. The driver checks the databases, existing
+  sidecars, assets and dispatch log across these refusals. It requires Uvicorn
+  shutdown completion and process reap before transfer. Rust unloads, reaps
+  its worker, releases all four leases and publishes retirement; the old edge
+  must return 503 before Python restarts.
+
+**Packaging and limits.** Use a controller environment on `PATH` where
+`python3 -IB` can import the controller dependencies including `httpx`,
+FastAPI and Uvicorn. The test uses the source-tree service CLI, its Uvicorn
+readiness and shutdown messages, FFmpeg with `libx264` and the existing seeded
+synthetic catalog and media. It installs nothing and skips library scanning,
+background `start`/PID management and desktop packaging. The worker uses a
+same-boot monotonic sample from the first turn and the service defaults of
+60 seconds and 4096 sessions. The run must finish the handoff within the lease
+window. The service lock is advisory; Python does not verify Rust lease epochs.
+This covers orderly sequential ownership, without listener transfer, browser
+cookies, Jellyfin stream-ticket issuance or crash recovery in the packaged app.
+
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:

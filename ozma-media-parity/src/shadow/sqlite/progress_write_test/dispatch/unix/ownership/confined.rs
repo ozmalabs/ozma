@@ -300,7 +300,7 @@ pub(in super::super) fn verify(root: &Path) {
 
 // Pin the SQLite sidecar inodes before exec. No directory needs CREATE or
 // REMOVE rights, even for the two DBs that share directories with markers.
-fn persistent_wal(path: &Path) {
+pub(super) fn persistent_wal(path: &Path) {
     use rusqlite::{ffi, Connection};
     let db = Connection::open(path).unwrap();
     let mut on = 1i32;

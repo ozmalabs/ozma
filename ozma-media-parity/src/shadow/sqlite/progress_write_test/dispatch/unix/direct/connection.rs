@@ -10,7 +10,12 @@ const ATTEMPTS: &str = "private/connection/logins";
 const TTL: i64 = 43200;
 
 pub(in super::super) fn viewer(worker: &Writer, id: &str) -> Option<User> {
-    UserStore::open(worker.root.join(USERS)).get(id)
+    let users = if worker.root.join("media.env").is_file() {
+        "state/users.json"
+    } else {
+        USERS
+    };
+    UserStore::open(worker.root.join(users)).get(id)
 }
 fn response(status: u16, body: Value) -> HttpResponse {
     HttpResponse::json(status, &body).header("cache-control", "no-store")

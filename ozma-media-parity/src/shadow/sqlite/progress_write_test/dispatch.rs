@@ -749,19 +749,26 @@ fn controller(
     implementation: Implementation,
     profile: ErrorProfile,
 ) -> (Router, CoreAuth) {
-    let users = dir.join("users.json");
-    fs::write(
-        &users,
-        json!({"users": [
-            {"id":"fixture-user-1", "username":"first", "role":"owner"},
-            {"id":"fixture-user-2", "username":"second", "role":"member"},
-            {"id":"alice", "username":"alice", "role":"member"},
-            {"id":"bob", "username":"bob", "role":"member"}
-        ]})
-        .to_string(),
-    )
-    .unwrap();
-    let keys = KeyPaths::in_dir(&dir.join("keys"));
+    let (users, keys) = if dir.join("media.env").is_file() {
+        (
+            dir.join("state/users.json"),
+            KeyPaths::in_dir(&dir.join("state")),
+        )
+    } else {
+        let users = dir.join("users.json");
+        fs::write(
+            &users,
+            json!({"users": [
+                {"id":"fixture-user-1", "username":"first", "role":"owner"},
+                {"id":"fixture-user-2", "username":"second", "role":"member"},
+                {"id":"alice", "username":"alice", "role":"member"},
+                {"id":"bob", "username":"bob", "role":"member"}
+            ]})
+            .to_string(),
+        )
+        .unwrap();
+        (users, KeyPaths::in_dir(&dir.join("keys")))
+    };
     let auth = CoreAuth::new(
         AuthConfig {
             enabled: true,

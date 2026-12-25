@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+"""Private setup, HTTP client and offline audit for the packaged Unix handoff."""
+from contextlib import closing
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import time
+
+import httpx
+
+root = Path.cwd()
+assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
+assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
+assert (root / 'private/owner').read_text() == 'packaged'
+os.umask(0o077)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from qualify_media_handoff import _free_loopback_port, read_private_env, run_service_command
+
+turn, = sys.argv[1:]
+state = json.load(sys.stdin)
+index = root / 'index/native.sqlite'
+registry = root / 'registry/native.sqlite'
+compat = root / 'compat/compat.sqlite'
+config = root / 'media.env'
+user = 'fixture-user-1'
+scope = 'viewer:' + user
+session = 'a' * 32
+assets = ['master.m3u8', '240p/index.m3u8', '240p/segment_00000.ts']
+
+
+def database(path):
+    return closing(sqlite3.connect(f'file:{path}?mode=rw', uri=True))
+
+
+def identities():
+    result = []
+    for path in [index, registry, compat, root / 'state/controller-jwt.key',
+                 root / 'state/controller-master.key', *(root / 'hls' / session / p for p in assets)]:
+        info = path.lstat()
+        assert path.is_file() and not path.is_symlink() and info.st_nlink == 1
+        assert info.st_mode & 0o077 == 0
+        result.append([info.st_dev, info.st_ino])
+    return result
+
+
+def setup():
+    # Keep the generated password/hash and keys; bind the account to the seeded viewer.
+    path = root / 'state/users.json'
+    users = json.loads(path.read_text())
+    owner, = users['users']
+    owner['id'] = user
+    path.write_text(json.dumps(users))
+    overrides = dict(OZMA_MEDIA_INDEX_PATH=index, OZMA_MEDIA_PLAYBACK_DB=registry,
+                     OZMA_JELLYFIN_COMPAT_DB=compat, OZMA_MEDIA_PRINCIPAL_USER_ID=user,
+                     OZMA_MEDIA_ROUTER_PRINCIPAL_USER_ID=user)
+    lines = []
+    for line in config.read_text().splitlines():
+        key = line.partition('=')[0]
+        lines.append(f'{key}={overrides.pop(key)}' if key in overrides else line)
+    assert not overrides
+    config.write_text('\n'.join(lines) + '\n')
+    with database(index) as db:
+        assert db.execute('PRAGMA journal_mode=WAL').fetchone() == ('wal',)
+        db.execute('CREATE TABLE owner_audit(operation TEXT, position INTEGER)')
+        for op in ('INSERT', 'UPDATE', 'DELETE'):
+            row = 'old' if op == 'DELETE' else 'new'
+            db.execute(f'''CREATE TRIGGER handoff_{op} AFTER {op} ON media_playback_progress
+                        BEGIN INSERT INTO owner_audit VALUES('{op}', {row}.position_ms); END''')
+
+
+def audit():
+    assert identities() == state['files']
+    for path in [index, registry, compat]:
+        with database(path) as db:
+            assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+            assert not db.execute('PRAGMA foreign_key_check').fetchall()
+    with database(index) as db:
+        assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == [
+            ('INSERT', 899), ('UPDATE', 1000)]
+    with database(registry) as db:
+        lease = state['lease']
+        assert db.execute('''SELECT session_id, generation, token_digest, active, expired,
+            last_sequence, position_ms FROM playback_owner_sessions WHERE owner_id='handoff' ''').fetchall() == [
+                (lease['session_id'], lease['generation'], hashlib.sha256(lease['lease_token'].encode()).digest(),
+                 0, 0, 4, 900)]
+
+
+def exercise(client):
+    base = '/api/v1/media/playback'
+    progress = '/api/v1/media/progress'
+    first = turn == 'first'
+
+    def post(path, body, status=200):
+        response = client.post(path, json=body)
+        assert response.status_code == status, (path, response.status_code)
+        return response.json()
+
+    if first:
+        username = env['OZMA_MEDIA_SERVICE_LOGIN_USERNAME']
+        password = env['OZMA_MEDIA_SERVICE_LOGIN_PASSWORD']
+        state['jwt'] = post('/api/v1/auth/token', dict(username=username, password=password))['token']
+        state['login'] = post('/Users/AuthenticateByName', dict(Username=username, Pw=password))['AccessToken']
+        state['files'] = identities()
+    assert state['files'] == identities()
+    assert client.get('/Users/Me', headers={'X-Emby-Token': state['login']}).json()['Id'] == user
+    client.headers['Authorization'] = 'Bearer ' + state['jwt']
+    if first:
+        opening = state['opening'] = dict(offer_id='offer:fixture:fx-a', owner_id='handoff',
+                                          encoder_id='enc', destination_id='dest')
+        state['seed'] = post(progress, dict(offer_id=opening['offer_id'], position_ms=899, duration_ms=1000))['progress']
+        state['lease'] = post(base + '/open', opening)
+    lease = state['lease']
+
+    def event(seq, kind, pos, status=200):
+        post(base + '/event', dict(lease, sequence=seq, event=kind, position_ms=pos), status)
+
+    def observe():
+        response = client.get(base, params={'session_id': lease['session_id']})
+        assert response.status_code == 200 and 'lease_token' not in response.json()
+        return response.json()
+
+    if first:
+        event(1, 'playing', 650)
+        state['observed'] = observe()
+        assert state['observed']['position_ms'] == 650 and state['observed']['active']
+    else:
+        paused = dict(state['observed'], sequence=2, state='paused', position_ms=725)
+        assert observe() == paused
+        post(base + '/open', state['opening'], 409)
+        event(2, 'closed', 900, 409)
+        assert observe() == paused
+        event(3, 'playing', 800)
+        assert observe() == dict(paused, sequence=3, state='playing', position_ms=800)
+        event(4, 'closed', 900)
+        assert not observe()['active']
+    saved = client.get(progress, params=dict(work_id='movie:tmdb:1001', edition_id='jellyfin:fx-a'))
+    assert saved.status_code == 200 and saved.json()['progress'] == state['seed' if first else 'expected']
+    digests = {}
+    for name in assets:
+        response = client.get(f'/api/v1/media/hls/{session}/{name}')
+        assert response.status_code == 200, (name, response.status_code)
+        assert response.content == (root / 'hls' / session / name).read_bytes()
+        digests[name] = hashlib.sha256(response.content).hexdigest()
+    if first:
+        state['assets'] = digests
+        (root / 'playback-clock').write_text(str(time.monotonic()))
+    else:
+        assert state['assets'] == digests
+
+
+if turn in ('setup', 'audit'):
+    if turn == 'setup':
+        assert not config.exists()
+        run_service_command(sys.executable, ['setup', '--port', str(_free_loopback_port()),
+                            '--shared-playback', '--jellyfin-compat', '--scope', scope], root)
+    lock = os.open('.', os.O_DIRECTORY | os.O_RDONLY)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if turn == 'setup':
+        setup()
+    else:
+        audit()
+else:
+    assert turn in ('first', 'last')
+    env = read_private_env(config)
+    assert env['OZMA_API_HOST'] == '127.0.0.1'
+    if turn == 'first':
+        state = {}
+    with httpx.Client(base_url=f"http://127.0.0.1:{int(env['OZMA_API_PORT'])}", trust_env=False) as client:
+        exercise(client)
+print(json.dumps(state if turn == 'first' else None))

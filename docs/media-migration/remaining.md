@@ -292,7 +292,11 @@ flowchart LR
   the provider mutex is process-local. [Supervisor death during publication](progress-dispatch.md#supervisor-death-during-publication)
   leaves partial evidence intact and blocks admission pending manual review.
   A complete grant witnessed before Register can be retired explicitly after
-  both processes exit and all four records agree. Drain encoders,
+  both processes exit and all four records agree. A separate orderly rehearsal
+  starts the source-tree Python service CLI before and after Rust. HTTP clients
+  retain their JWT, Jellyfin login, playback lease and HLS bytes. Audit triggers
+  confirm one Rust update. The two Python turns reuse a port; Rust uses a separate
+  listener. Packaged crash recovery and listener transfer remain open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.
