@@ -205,8 +205,41 @@ evidence before discarding each root. Neither worker receives Register or
 opens the stores for service. An inconsistent outcome fails this diagnostic;
 successful trials cannot prove cross-process serialization. The regular
 qualification uses the supervisor lock and never continues from diagnostic
-state. Neither test covers a supervisor crash halfway through publication,
-distributed filesystems, hostile writers or rollback of all evidence together.
+state. Distributed filesystems, hostile writers and rollback of all evidence
+together remain outside these tests.
+
+### Supervisor death during publication
+
+From `ozma-media-parity` with the controller Python environment on `PATH`:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib supervisor_death_during_grant
+```
+
+An isolated Linux test process acts as a child subreaper. It starts a separate
+Host and worker on a private root with a retired generation 1. The worker stops
+after negotiation, before Register. For the two interrupted writes, a file-size
+limit in the Host pauses publication during a temporary file write. The driver
+checks the supervisor lock and evidence, kills and waits for the Host, acquires
+the released lock, then verifies adoption and reaps the stopped worker via a
+pidfd. An independent generation 3 must still be denied access. The test checks
+that the denial preserves the database files, HLS assets and dispatch log.
+
+* **Partial registry marker:** the index has advanced, but the registry epoch
+  and marker disagree. The remaining two stores retain generation 1.
+* **Partial snapshot:** all four store markers have advanced, but the published
+  snapshot still records the retired predecessor. Both partial cases preserve
+  the incomplete temporary file, reject restoration and require manual review.
+  The fixture discards those roots without attempting repair.
+* **Complete publication before Register:** the driver witnessed the return of
+  all four grants. After confirming both processes exited and validating the
+  complete generation 2 evidence, it explicitly retires that generation. The
+  successor acquires epoch 3, resumes the original playback and retires before
+  Python reopens the stores.
+
+The last case depends on a surviving trusted observer. It does not establish
+safe automatic retirement after losing that observer, or prove recovery from
+power loss. This test requires Linux procfs, pidfds and child subreaper support.
 
 ### Opt-in Landlock handoff (`ea28a782c`, DAG W)
 

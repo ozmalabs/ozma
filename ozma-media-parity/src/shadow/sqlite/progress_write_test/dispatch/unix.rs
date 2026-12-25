@@ -452,6 +452,9 @@ async fn serve(generation: u64) {
         .await
         .unwrap();
     assert_eq!(conn.generation, generation);
+    if env::var_os("TEST_ORPHAN_GATE").is_some() {
+        ownership::stop_before_register();
+    }
     conn.closed().await;
 }
 

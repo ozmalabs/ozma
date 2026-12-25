@@ -2,6 +2,7 @@
 //! Two independent Host processes rendezvous inside grant, after signed admission
 //! and worker hello. Only the supervised case may register a writer.
 use super::*;
+pub(super) mod death;
 use ozma_capability::{
     host::HostError,
     leases::{Holder, StorageMarker, EPOCH_FILE, MARKER_FILE},
@@ -27,6 +28,7 @@ struct Supervisor {
     channel: Mutex<UnixStream>,
     lock: OnceLock<File>,
     diagnostic: bool,
+    crash: Option<String>,
 }
 
 impl LeaseProvider for Supervisor {
@@ -55,6 +57,15 @@ impl LeaseProvider for Supervisor {
                 return Err(FaultError::new(Fault::Conflict, BUSY))
             }
             Err(e) => panic!("supervisor lock: {e}"),
+        }
+        if let Some(point) = &self.crash {
+            death::arm(point, &gate);
+            let grants = self.leases.grant(h, false).unwrap();
+            assert_eq!(point, "published");
+            assert_eq!(grants.len(), 4);
+            gate.write_all(b"P").unwrap();
+            expect(&mut gate, b'!');
+            panic!("publication barrier released");
         }
         self.leases.grant(h, false)
     }
@@ -109,12 +120,14 @@ async fn host_process() {
         .set_read_timeout(Some(Duration::from_secs(45)))
         .unwrap();
     let diagnostic = env::var_os("TEST_DIAGNOSTIC").is_some();
+    let crash = env::var("TEST_GRANT_CRASH").ok();
     let table = LeaseTable::new();
     let provider = Arc::new(Supervisor {
         leases: DurableStorageLeases::new(table.clone(), evidence(&root), StorageStart::Retired),
         channel: Mutex::new(socket.try_clone().unwrap()),
         lock: OnceLock::new(),
         diagnostic,
+        crash: crash.clone(),
     });
     let (doc, verifier) = signed_as(true, "probe");
     let mut config = process_config("probe", true);
@@ -125,10 +138,17 @@ async fn host_process() {
     let listener = host.serve_unix(root.join(format!("host{g}.sock"))).unwrap();
     let ticket = host.admit(&doc).unwrap();
     assert_eq!(ticket.generation, g);
-    let mut child = Generation::launch(&root, &host, &ticket)
-        .env("TEST_COMPETING_HOST", "1")
-        .spawn()
-        .unwrap();
+    let mut launch = Generation::launch(&root, &host, &ticket);
+    launch.env("TEST_COMPETING_HOST", "1");
+    if crash.is_some() {
+        launch.env("TEST_ORPHAN_GATE", "1");
+    }
+    let mut child = launch.spawn().unwrap();
+    if crash.is_some() {
+        let pid = child.id().unwrap();
+        death::WORKER.set(pid as i32).unwrap();
+        socket.write_all(&pid.to_be_bytes()).unwrap();
+    }
     match host.activate(&ticket).await {
         Err(HostError::Fault(e)) => {
             assert_eq!(e.fault, Fault::Conflict);

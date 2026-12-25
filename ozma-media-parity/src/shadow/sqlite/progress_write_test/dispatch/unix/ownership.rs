@@ -6,6 +6,14 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 mod competing;
 pub(super) mod confined;
 mod simultaneous;
+pub(super) fn stop_before_register() {
+    // SAFETY: stop only this disposable child, after hello. Its supervisor
+    // verifies WIFSTOPPED before starting durable publication.
+    unsafe {
+        libc::raise(libc::SIGSTOP);
+    }
+    panic!("orphan unexpectedly resumed");
+}
 
 pub(super) fn control(root: &Path) -> PathBuf {
     if confined::enabled(root) {
@@ -147,6 +155,7 @@ enum Mode {
     Confined,
     Competing,
     Simultaneous,
+    Published,
 }
 async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     let sandbox = mode == Mode::Confined;
@@ -256,6 +265,9 @@ async fn run(fixture: &Fixture, phase: &str, mode: Mode) {
     }
     if mode == Mode::Simultaneous {
         simultaneous::successors(&w, &mut state).await;
+    }
+    if mode == Mode::Published {
+        simultaneous::death::published(&root, &mut state).await;
     }
     drop(w);
     let mut last = python(&root, "last").spawn().unwrap();

@@ -289,8 +289,10 @@ flowchart LR
   Two simultaneous Host processes yielded one successor holding all four leases
   under a fixture supervisor lock acquired before grant publication. The loser
   left the winner's evidence intact. Production must supply this external lock;
-  the provider mutex is process-local. Supervisor death during publication
-  remains unverified. Drain encoders,
+  the provider mutex is process-local. [Supervisor death during publication](progress-dispatch.md#supervisor-death-during-publication)
+  leaves partial evidence intact and blocks admission pending manual review.
+  A complete grant witnessed before Register can be retired explicitly after
+  both processes exit and all four records agree. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

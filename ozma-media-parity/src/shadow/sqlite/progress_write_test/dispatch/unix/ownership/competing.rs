@@ -26,12 +26,8 @@ fn held(table: &LeaseTable, generation: u64) {
     }
 }
 
-async fn refused(root: &Path, label: &str, generation: u64) {
-    let mut files = confined::evidence_paths(root);
-    if label == "missing" {
-        files[0] = control(root).join("withheld");
-    }
-    files.push(root.join("dispatches"));
+pub(super) fn data_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = vec![root.join("dispatches")];
     for name in [
         "index/native.sqlite",
         "registry/native.sqlite",
@@ -45,6 +41,15 @@ async fn refused(root: &Path, label: &str, generation: u64) {
         }
     }
     files.extend(stores::ASSETS.map(|p| root.join("hls").join(stores::SESSION).join(p)));
+    files
+}
+
+pub(super) async fn refused(root: &Path, label: &str, generation: u64) {
+    let mut files = confined::evidence_paths(root);
+    if label == "missing" {
+        files[0] = control(root).join("withheld");
+    }
+    files.extend(data_files(root));
     let unchanged = confined::Files::new(files);
     let (doc, verifier) = signed_as(true, "probe");
     let table = LeaseTable::new();
