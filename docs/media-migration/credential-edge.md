@@ -78,3 +78,22 @@ Host. The default legacy split path checks controller authentication before
 dispatch. The live test buffers a small response in a test worker. It does not
 exercise production worker routing, provider connectivity, mid-stream revocation
 or streaming backpressure. Neither test changes the production descriptor.
+
+## HLS release decision still open
+
+The direct-stream results above do not establish HLS compatibility. The
+[signed worker comparison](progress-dispatch.md#jellyfin-images-and-hls-525374d2c)
+records two outstanding differences on the HLS asset routes:
+
+* Repeated query credentials can change the authorization outcome. The Host
+  and Python select different occurrences. Once the Host has stripped the
+  original query entries the worker cannot reconcile this difference.
+* A login header alone yields 401 in both implementations, with different
+  response details. The HLS manifest does not declare a login header. A login
+  alone must never authorize a scoped HLS asset.
+
+Keep this decision with the core edge, SDK and media owners. Before releasing
+HLS, record a single duplicate-parameter policy and expected denial response,
+verify both aliases against the agreed contract, and retain the original
+comparison results. No candidate policy has been accepted. Keep HLS on the
+Python owner until the decision and verification are complete.
