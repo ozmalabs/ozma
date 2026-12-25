@@ -17,6 +17,9 @@ root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 phase = (root / 'private/owner').read_text()
+fault_path = root / 'private/front-fault'
+front_fault = fault_path.read_text() if fault_path.exists() else None
+assert front_fault is None or (phase == 'drain' and front_fault in ('rollback', 'commit', 'after'))
 supervised = phase in ('supervised', 'unproven')
 assert supervised or phase in ('packaged', 'before', 'after', 'python-before', 'python-after', 'drain')
 python_crash = phase.startswith('python-')
@@ -86,7 +89,7 @@ def audit():
         writes = [('INSERT', 899)]
         if phase == 'drain':
             writes.append(('UPDATE', 875))
-        if phase not in ('before', 'python-before'):
+        if phase not in ('before', 'python-before') and front_fault != 'rollback':
             writes.append(('UPDATE', 1000))
         assert db.execute('SELECT * FROM owner_audit ORDER BY rowid').fetchall() == writes
     with database(registry) as db:
@@ -223,6 +226,8 @@ def session_client():
             turns = ['first', 'gap', 'gap', 'worker', 'paused', 'progress', 'gap', 'gap']
         if phase == 'drain':
             turns = ['first', 'save', 'gap', 'worker', 'paused', 'progress', 'gap']
+        if front_fault:
+            turns = ['first', 'save', 'gap', 'worker', 'paused', 'ambiguous', 'gap', 'recover', 'gap']
         turns.append('last')
         if supervised:
             turns = ['first', 'worker', 'paused', 'progress']
@@ -255,6 +260,17 @@ def session_client():
                 assert response.status_code == 200
                 result = response.json()['progress']
                 assert result == dict(state['seed'], position_ms=875, updated_at=result['updated_at'])
+            elif turn == 'ambiguous':
+                previous = stream
+                assert previous is not None
+                try:
+                    client.post('/api/v1/media/progress', content=command['raw'].encode(),
+                                headers={'Content-Type': 'application/json'})
+                except (httpx.RemoteProtocolError, httpx.ReadError):
+                    result = dict(disconnected=True, peer=peer, requests=requests)
+                    stream = None
+                else:
+                    raise AssertionError('unexpected frontend reply')
             elif turn == 'interrupt':
                 try:
                     client.post('/api/v1/media/progress', json=dict(session_id=session, position_ms=900,
@@ -273,10 +289,13 @@ def session_client():
             else:
                 if turn == 'worker':
                     state['expected'] = command['expected']
+                if front_fault and turn == 'recover':
+                    assert stream is not None and stream is not previous
+                    state['expected'] = command['expected']
                 exercise(client, turn)
                 result = state if turn == 'first' else None
             if options and turn != 'gap':
-                if turn in ('first', 'worker', 'last'):
+                if turn in ('first', 'worker', 'last') or (front_fault and turn == 'recover'):
                     admitted.append(0)
                 admitted[-1] += requests - before
             if turn == 'last' and not supervised:
@@ -288,7 +307,8 @@ def session_client():
                 save = [progress] if phase == 'drain' else []
                 pause = [base + '/open', base + '/event', base + '/event'] if options else []
                 assert posts == ['/api/v1/auth/token', '/Users/AuthenticateByName', progress,
-                                 base + '/open', base + '/event', *save, *gap, *pause, progress, *gap, base + '/open',
+                                 base + '/open', base + '/event', *save, *gap, *pause, progress, *gap,
+                                 *([progress] if front_fault else []), base + '/open',
                                  base + '/event', base + '/event', base + '/event']
                 result = dict(requests=requests, admitted=admitted, peer=peer)
             print(json.dumps(result), flush=True)

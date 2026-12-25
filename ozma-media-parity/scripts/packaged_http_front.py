@@ -19,7 +19,9 @@ assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 assert (root / 'private/owner').read_text() in ('drain', 'supervised', 'unproven')
 os.umask(0o077)
 backend = int(sys.argv[1])
+rebind = int(sys.argv[2])
 assert 0 < backend <= 65535
+assert 0 <= rebind <= 65535 and rebind != backend
 progress = '/api/v1/media/progress'
 
 
@@ -27,6 +29,7 @@ class Front:
     def __init__(self):
         self.open = False
         self.sealed = False
+        self.recovering = bool(rebind)
         self.active = 0
         self.idle = asyncio.Event()
         self.idle.set()
@@ -91,12 +94,19 @@ class Front:
 
     def control(self, command):
         assert not self.failed
+        if command == 'snapshot':
+            return dict(peer=self.peer, requests=self.requests, forwarded=self.forwarded,
+                        writes=self.writes, denied=self.denied, active=self.active)
+        if command == 'confirmed':
+            assert self.recovering and not self.active and not self.open
+            self.recovering = False
+            return True
         if command == 'seal':
             assert not self.open and not self.active
             self.sealed = True
             return True
         if command == 'open':
-            if self.sealed or self.open or self.active:
+            if self.recovering or self.sealed or self.open or self.active:
                 return False
             self.open = True
             self.forwarded.append(0)
@@ -128,7 +138,8 @@ async def main():
     reader = asyncio.StreamReader()
     await asyncio.get_running_loop().connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer)
     with socket.socket() as listener:
-        listener.bind(('127.0.0.1', 0))
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(('127.0.0.1', rebind))
         listener.listen()
         task = asyncio.create_task(server.serve(sockets=[listener]))
         reply(listener.getsockname()[1])

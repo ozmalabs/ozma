@@ -315,6 +315,13 @@ async fn handoff(fixture: &Fixture, phase: &str, transport: Transport) {
         .unwrap();
     let (scratch, _trace) = workspace(fixture);
     let root = &scratch.0.canonicalize().unwrap();
+    let fault = phase.strip_prefix("front-");
+    let phase = if let Some(point) = fault {
+        fs::write(root.join("private/front-fault"), point).unwrap();
+        "drain"
+    } else {
+        phase
+    };
     fs::write(root.join("private/owner"), phase).unwrap();
     fs::write(root.join("clock"), &update.now).unwrap();
     fs::write(root.join("dispatches"), []).unwrap();
@@ -358,7 +365,11 @@ async fn handoff(fixture: &Fixture, phase: &str, transport: Transport) {
     }
     session.request(json!({"turn":"paused"})).await;
     let post = json!({"turn":"progress", "raw":update.raw, "expected": update.body["progress"]});
-    if python_crash {
+    let mut first_front = None;
+    if let Some(point) = fault {
+        first_front = Some(http::interrupt_front(&mut session, &mut w, &state, point, post).await);
+        w.retire(false).await;
+    } else if python_crash {
         // Read back the uncertain Python write; never submit it to Rust.
         w.retire(false).await;
     } else if matches!(phase, "packaged" | "drain") {
@@ -403,7 +414,11 @@ async fn handoff(fixture: &Fixture, phase: &str, transport: Transport) {
     if let Some(front) = session.proxy.take() {
         front.finish(summary, phase == "drain").await;
     } else if let Some(front) = session.http.take() {
-        front.finish(summary).await;
+        if let Some(first) = first_front {
+            front.finish_reconnect(summary, first).await;
+        } else {
+            front.finish(summary).await;
+        }
     }
     client(root, "audit", &state).await;
     if phase == "drain" {

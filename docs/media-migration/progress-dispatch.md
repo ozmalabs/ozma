@@ -368,6 +368,55 @@ disabled. Backend sockets and listener descriptors are not transferred. The
 test does not cover pipelining, HTTP/2, TLS, arbitrary proxy traffic, large
 streams, overload, frontend death or interrupted reply delivery.
 
+### Frontend death during a signed worker write (DAG W)
+
+From `ozma-media-parity` with the same HTTP fixture environment:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_http_frontend_failure
+```
+
+The original HTTPX client logs in once, opens playback and saves the 899 ms
+seed and 875 ms update through the instrumented packaged Python service. The
+signed worker takes over, observes the same lease and pauses it at sequence 2.
+While the client's 900 ms HLS update is outstanding, the driver verifies the
+worker PID on the transaction barrier and the frontend's single active request.
+It kills and reaps **only the frontend**, checks listener closure and requires
+a transport disconnect. An HTTP response or a client timeout fails the test.
+
+| Frontend SIGKILL point | Worker disposition | Recovered position | Final committed audit positions |
+| --- | --- | --- | --- |
+| Inside the transaction | Test guard refuses commit | 875 ms | 899, 875 |
+| Inside the transaction | Driver releases commit after frontend death | Watched at 1000 ms | 899, 875, 1000 |
+| After commit, before reply | Already committed | Watched at 1000 ms | 899, 875, 1000 |
+
+The first two cases give the client the same failure with different durable
+outcomes. The test explicitly chooses rollback or commit using the fixture
+guard. A disconnect alone does not determine which occurred.
+
+The replacement Uvicorn frontend binds the original port with admission
+blocked. An ordinary open command fails. The same client reconnects and gets
+local 503s for a read and a distinct valid write while the worker is still
+paused. A separate SQLite reader checks the committed audit and position at
+the barrier. After release the driver checks worker liveness, live ownership
+evidence, the authenticated progress GET through the backend edge, SQLite
+visibility and the single dispatch. Admission still refuses an ordinary open
+until the driver confirms the backend over the private control pipe.
+
+The reconnected client verifies the exact row, original paused lease, Jellyfin
+login and HLS bytes through Rust, then resumes and closes playback through the
+returning packaged Python service. It checks the full row again. The original
+frontend's pre-kill trace must contain exactly the three intended progress
+POSTs. The replacement must forward zero progress POSTs. The test reconciles
+client and frontend request counts across the reconnect, the Rust edge and
+dispatch counts and the final SQLite audit.
+
+**Limits.** A trusted driver survives, checks the expected backend and starts
+the replacement. The original TCP connection is lost and the address briefly
+refuses connections. Only the synthetic Rust write is interrupted. This does
+not exercise automatic frontend supervision, simultaneous loss of both owners,
+partial HTTP responses, arbitrary clients or durable request deduplication.
+
 ### Automatic backend supervision behind the HTTP frontend (DAG W)
 
 From `ozma-media-parity` on Linux with the controller environment above and

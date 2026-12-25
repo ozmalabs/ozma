@@ -287,7 +287,7 @@ async fn signal(gate: &mut tokio::net::UnixStream, expected: &[u8]) {
     assert_eq!(bytes, expected);
 }
 
-async fn barrier(
+pub(super) async fn barrier(
     listener: &tokio::net::UnixListener,
     pid: u32,
     expected: &[u8],
@@ -314,7 +314,7 @@ pub(super) async fn refuse_write(addr: SocketAddr, state: &Value, http: bool) {
 }
 
 // Observe only committed state, without holding a reader across either release.
-fn visible(root: &Path, python: bool, committed: bool) {
+pub(super) fn visible(root: &Path, python: bool, committed: bool) {
     let db = stores::read(&root.join("index/native.sqlite")).unwrap();
     let count = 1 + usize::from(!python) + usize::from(committed);
     let positions = [899, 875, 1000];

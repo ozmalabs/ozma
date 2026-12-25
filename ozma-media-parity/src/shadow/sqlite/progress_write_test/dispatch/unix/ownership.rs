@@ -52,6 +52,9 @@ pub(super) fn checkpoint(root: &Path, phase: &str) -> bool {
     if drain {
         let mut release = [0];
         socket.read_exact(&mut release).unwrap();
+        if phase == "before" && release == *b"B" && root.join("private/front-fault").is_file() {
+            return false;
+        }
         assert_eq!(release, [if phase == "before" { b'C' } else { b'R' }]);
         return true;
     }

@@ -317,7 +317,11 @@ flowchart LR
   keeps admission closed. A separate rehearsal persists the fixed launch sequence
   across supervisor processes. Only one contender reserves the last slot. Missing
   or inconsistent history and a reservation without retirement block admission.
-  Frontend failure and supervisor loss with a live backend remain open. Drain encoders,
+  After frontend failure during a Rust write, the replacement refuses requests
+  until the driver confirms ownership and reads back the outcome (875 ms after
+  rollback or 1,000 ms after commit). Clients reconnect without replay. The
+  address is briefly unbound. Combined frontend and backend failure and
+  supervisor loss with a live backend remain open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.
