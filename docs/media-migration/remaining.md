@@ -251,9 +251,11 @@ flowchart LR
    last, and login-only requests return different 401 details. PlaybackInfo
    now creates a 240p package from a synthetic MP4. Both aliases deliver
    decodable audio and video, and stop cleans up after replacement. Master
-   metadata, advertised bitrate and expiry differ from Python. Crashes between
-   publication, issuance and binding commits and per-block image revocation
-   remain unverified.
+   metadata, advertised bitrate and expiry differ from Python. Across 22 SIGKILL
+   interruptions, recovery removes incomplete issuance, preserves committed
+   bindings and finishes interrupted stops before serving. A lost reply can
+   leave a committed session whose ticket the client never received. Expiry
+   of that session and per-block image revocation remain unverified.
 
 ## Wave 3 — release rehearsal and decision
 

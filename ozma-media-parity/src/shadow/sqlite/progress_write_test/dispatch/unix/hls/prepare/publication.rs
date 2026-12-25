@@ -88,7 +88,7 @@ fn unused(tx: &Transaction, id: &str, dest: &Path) -> Result<(), u16> {
     Ok(())
 }
 
-fn seal(worker: &Writer, id: &str, stage: &Path, pins: &Value) -> Result<Value, u16> {
+pub(super) fn seal(worker: &Writer, id: &str, stage: &Path, pins: &Value) -> Result<Value, u16> {
     let mut seal = json!({"id":id,"offer":OFFER,"scope":SCOPE,"generation":worker.generation});
     seal[""] = identity(stage, true)?;
     seal["240p"] = identity(&stage.join("240p"), true)?;
@@ -259,6 +259,15 @@ pub(super) fn release(tx: &Transaction, id: &str) -> Result<(), u16> {
 // Transfer only a matching fixture session to the same durable cleanup
 // record used for interrupted publication. Never delete an arbitrary path.
 pub(super) fn close(worker: &Writer, cx: &Cx, id: &str) -> Result<(), u16> {
+    close_owned(worker, cx, id, None)
+}
+
+pub(super) fn close_owned(
+    worker: &Writer,
+    cx: &Cx,
+    id: &str,
+    expected: Option<&Value>,
+) -> Result<(), u16> {
     if !valid_id(id) || matches!(id, SESSION | ticket::SIBLING) {
         return Err(404);
     }
@@ -273,13 +282,33 @@ pub(super) fn close(worker: &Writer, cx: &Cx, id: &str) -> Result<(), u16> {
         WHERE session_id=? AND principal_scope=? AND offer_id=? AND package_root=? AND state='ready'",
         params![id,SCOPE,OFFER,dir.to_str()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,u64>(1)?))).optional().map_err(|_|503u16)?;
     let Some((raw, total)) = row else {
-        return Ok(());
+        return if expected.is_some() { Err(503) } else { Ok(()) };
     };
     let (size, pins) = inspect(&dir).ok_or(503u16)?;
     if size != total || pins != serde_json::from_str::<Value>(&raw).map_err(|_| 503u16)? {
         return Err(503);
     }
     let seal = seal(worker, id, &dir, &pins)?;
+    if let Some(expected) = expected {
+        if &seal != expected
+            || tx
+                .execute("DELETE FROM fixture_transcode_owner WHERE hls=?", [id])
+                .map_err(|_| 503u16)?
+                != 1
+        {
+            return Err(503);
+        }
+    } else if worker.root.join("private/connection/transcode").is_file()
+        && tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM fixture_transcode_owner WHERE hls=?)",
+                [id],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(|_| 503u16)?
+    {
+        return Err(503);
+    }
     tx.execute(
         "INSERT INTO fixture_hls_reservation VALUES(1,?,?,?)",
         params![id, worker.generation, seal.to_string()],
@@ -295,6 +324,9 @@ pub(super) fn close(worker: &Writer, cx: &Cx, id: &str) -> Result<(), u16> {
     }
     fence(worker, cx)?;
     tx.commit().map_err(|_| 503u16)?;
+    if expected.is_some() {
+        checkpoint(&worker.root, "private/jf-retired.sock", id)?;
+    }
     recover(worker, cx, &mut db)
 }
 
@@ -425,6 +457,9 @@ pub(super) fn recover(worker: &Writer, cx: &Cx, db: &mut Connection) -> Result<(
                 fs::remove_file(path)
             }
             .map_err(|_| 503u16)?;
+            if !directory && worker.root.join("private/jf-unlink.sock").exists() {
+                checkpoint(&worker.root, "private/jf-unlink.sock", &id)?;
+            }
         }
     }
     fence(worker, cx)?;

@@ -620,6 +620,49 @@ on request or publish or delete packages. Playback operations verify the grants 
 only progress has an additional check immediately before commit. The test
 does not establish atomic transactions across stores.
 
+## PlaybackInfo recovery after SIGKILL (`471f624d8`)
+
+Run `cargo test --locked --offline --lib playback_info_sigkill_recovery` from
+`ozma-media-parity` with the controller Python environment on `PATH`. This
+uses the same synthetic MP4 and real encoder as the TCP test below. The
+signed `probe` worker receives root requests and `media` receives `/emby`
+requests. The parent waits on private Unix sockets, checks the child PID,
+sends SIGKILL and verifies the exit signal, HTTP 504 and lease release.
+Only the package ID and PID cross the barrier. The attempt trace contains
+operation, alias and credential mask. The disposable SQLite records use
+login and ticket hashes; no plaintext credentials or URLs are logged.
+
+The replacement reconciles the stores during `Serve`, before activation
+succeeds. The binding transaction decides whether playback survives:
+
+| Interruption | State before the replacement accepts requests |
+| --- | --- |
+| Native publication committed, or compatibility intent pending | Remove only the newly owned package, pins and ready row. |
+| Ticket and play session committed, including a kill inside the binding transaction | Delete the exact unpublished pair and retire its package. |
+| Binding committed, or stop transaction still open | Preserve the original session, ticket, binding and inspected package. |
+| Stop committed, including after the compatibility cleanup record is cleared | Keep stopped history and the ordinary ticket expiry semantics; finish native retirement. |
+| Native retirement committed, or first file unlinked | Resume the existing sealed reservation cleanup, validating every remaining entry before deletion. |
+
+The native readiness transaction copies the publication seal into a singleton
+owner row. In the separate compatibility store, fixture-only triggers capture
+the ticket hash and play ID inside the existing writer transaction. Binding
+and stop each advance the compatibility record in the same transaction as
+their effects. Cleanup removes the compatibility record first; the native
+owner remains until retirement transfers responsibility to the reservation
+in one commit. Recovery never reruns PlaybackInfo, the encoder, issuance or
+the stop request. The test checks dispatch counts and retained identities,
+including an interrupted issuance after a previous stop for the same login,
+item and grant. It checks the unrelated health package by inode and digest
+and leaves a separate untracked directory intact.
+
+Stale epochs for each of the four stores, conflicting package IDs and a
+byte-identical replacement inode cause activation to fail. The test restores
+the original evidence before retrying. This qualifies process death in the
+single-slot dispatch fixture. It does not simulate power loss, concurrent
+external database writers or Python controller crashes. A committed binding
+whose reply was lost remains durable; recovery cannot return the lost secret
+to the client. The test uses private state to identify it for explicit stop.
+
 ## Jellyfin PlaybackInfo to FFmpeg and HLS (`312759121`)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:
@@ -671,8 +714,8 @@ FFmpeg master also supplies version, resolution and codec tags and advertises
 own file. The worker's native expiry is capped at two hours and the grant's
 end; Python requests four hours. Only the fixed 240p single-segment profile,
 default audio and empty device fields are qualified. General negotiation,
-long-running expiry, client retries and crashes between the separate native,
-compatibility and binding commits remain unverified. The ABI 1.6 duplicate
+long-running expiry and client retries remain unverified. The SIGKILL test
+above covers the separate commits in the signed fixtures. The ABI 1.6 duplicate
 query and header-only credential differences below still apply. No policy or
 ABI change is part of this test.
 

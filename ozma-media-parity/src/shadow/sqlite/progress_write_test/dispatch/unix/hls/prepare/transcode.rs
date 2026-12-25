@@ -3,6 +3,7 @@ use super::*;
 use crate::jellyfin::mutations::{FixtureWriter, NewSession};
 use direct::mutations::error as reject;
 use jellyfin::USER;
+pub(super) mod recovery;
 mod tests;
 
 const ORIGIN: &str = "private/connection/origin";
@@ -94,9 +95,13 @@ fn stop(worker: &Writer, cx: &Cx, token: &str, body: &Value) -> Result<HttpRespo
         [play],
     )
     .map_err(|_| 503u16)?;
+    if tx.execute("UPDATE fixture_transcode_link SET phase='stopped' WHERE phase='bound' AND play=? AND hls=? AND item=? AND login=?",
+        params![play,id,item,format!("{:x}",Sha256::digest(token))]).map_err(|_|503u16)?!=1{return Err(503);}
+    publication::checkpoint(&worker.root, "private/jf-stopping.sock", &id)?;
     fence(worker, cx)?;
     tx.commit().map_err(|_| 503u16)?;
-    publication::close(worker, cx, &id)?;
+    publication::checkpoint(&worker.root, "private/jf-stopped.sock", &id)?;
+    recovery::recover(worker, cx)?;
     Ok(HttpResponse::new(204, Vec::new()).header("x-ozma-progress-mode", "provider-read-only"))
 }
 
@@ -204,7 +209,7 @@ pub(in super::super::super) async fn dispatch(
             &owner,
             &context,
             stop,
-            Consumer::Request(&mut sender),
+            Consumer::Compatibility(&mut sender),
             Selection::default(),
         )
         .await;
@@ -237,7 +242,7 @@ fn publish(
     let user = USER;
     let origin = fs::read_to_string(worker.root.join(ORIGIN)).unwrap_or_default();
     let issue = || -> Option<(String, String, String)> {
-        let db = compat(&worker.root).ok()?;
+        let mut db = compat(&worker.root).ok()?;
         origin
             .strip_prefix("http://127.0.0.1:")?
             .parse::<u16>()
@@ -267,27 +272,43 @@ fn publish(
             device_name: "",
             duration_ticks: Some(20000000),
         };
-        let (ticket, play) = writer.playback_info(token, spec, 14400).ok()?;
-        if db
-            .execute(
-                "INSERT INTO compat_session_hls(play_session_id,hls_session_id) VALUES(?,?)",
-                [play.as_str(), id],
-            )
-            .is_err()
-        {
-            let _ = writer.revoke_ticket(&ticket);
-            let _ = writer.playback_event(
-                token,
-                &play,
+        fence(worker, cx).ok()?;
+        db.execute(
+            "INSERT INTO fixture_transcode_link(slot,hls,viewer,item,offer,grant_id,login,phase)
+            VALUES(1,?,?,?,?,?,?,'pending')",
+            params![
+                id,
+                user,
                 item,
-                crate::jellyfin::mutations::SessionEvent::Stop,
-            );
-            return None;
-        }
+                OFFER,
+                src.grant,
+                format!("{:x}", Sha256::digest(token))
+            ],
+        )
+        .ok()?;
+        publication::checkpoint(&worker.root, "private/jf-pending.sock", id).ok()?;
+        fence(worker, cx).ok()?;
+        let (ticket, play) = writer.playback_info(token, spec, 14400).ok()?;
+        publication::checkpoint(&worker.root, "private/jf-issued.sock", id).ok()?;
+        fence(worker, cx).ok()?;
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .ok()?;
+        if tx.execute("UPDATE fixture_transcode_link SET phase='bound' WHERE phase='issued' AND hls=? AND play=? AND ticket=?",
+            params![id,play,format!("{:x}",Sha256::digest(&ticket))]).ok()?!=1{return None;}
+        tx.execute(
+            "INSERT INTO compat_session_hls(play_session_id,hls_session_id) VALUES(?,?)",
+            [play.as_str(), id],
+        )
+        .ok()?;
+        publication::checkpoint(&worker.root, "private/jf-binding.sock", id).ok()?;
+        fence(worker, cx).ok()?;
+        tx.commit().ok()?;
+        publication::checkpoint(&worker.root, "private/jf-bound.sock", id).ok()?;
         Some((ticket, play, title))
     };
     let Some((ticket, play, title)) = issue() else {
-        let _ = publication::close(worker, cx, id);
+        let _ = recovery::recover(worker, cx);
         return reject(503, FAILED);
     };
     let relative =

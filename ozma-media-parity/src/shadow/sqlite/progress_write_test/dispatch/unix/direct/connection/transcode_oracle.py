@@ -33,8 +33,30 @@ def capture(root, private, accounts, open_client, db):
     client.app.state.media_catalog_runtime = (index, Local(), SCOPE, alice)
     runtime = client.app.state.jellyfin_compat_runtime
     item = runtime.compat_item_id(alice, SCOPE, 'jellyfin', 'fx-zero')
+    # Only disposable worker databases have the cross-store recovery records.
+    # Capture both generated identities inside FixtureWriter's issuance commit.
+    with sqlite3.connect(root / 'index/native.sqlite') as native:
+        native.execute('''CREATE TABLE fixture_transcode_owner(
+            slot INTEGER PRIMARY KEY CHECK(slot=1), hls TEXT UNIQUE NOT NULL,
+            generation INTEGER NOT NULL, seal TEXT NOT NULL, grant_id TEXT NOT NULL)''')
     with sqlite3.connect(root / 'compat/compat.sqlite') as target:
         db.backup(target)
+        target.executescript('''
+            CREATE TABLE fixture_transcode_link(
+                slot INTEGER PRIMARY KEY CHECK(slot=1), hls TEXT UNIQUE NOT NULL,
+                viewer TEXT NOT NULL, item TEXT NOT NULL, offer TEXT NOT NULL, grant_id TEXT NOT NULL,
+                login TEXT NOT NULL, ticket TEXT, play TEXT, phase TEXT NOT NULL);
+            CREATE TRIGGER fixture_ticket AFTER INSERT ON compat_stream_tickets BEGIN
+                UPDATE fixture_transcode_link SET ticket=NEW.ticket_hash
+                WHERE phase='pending' AND ticket IS NULL AND viewer=NEW.user_id AND login=NEW.token_hash
+                  AND item=NEW.item_id AND offer=NEW.offer_id AND grant_id=NEW.grant_id;
+            END;
+            CREATE TRIGGER fixture_play AFTER INSERT ON compat_sessions BEGIN
+                UPDATE fixture_transcode_link SET play=NEW.session_id, phase='issued'
+                WHERE phase='pending' AND ticket IS NOT NULL AND viewer=NEW.user_id AND login=NEW.token_hash
+                  AND item=NEW.item_id AND offer=NEW.offer_id AND grant_id=NEW.grant_id;
+            END;
+        ''')
     token = client.post('/Users/AuthenticateByName', json={'Username': 'one', 'Pw': 'synthetic-one'}).json()['AccessToken']
     headers = {'X-Emby-Token': token}
     second = client.post('/Users/AuthenticateByName', json={'Username': 'one', 'Pw': 'synthetic-one'}).json()['AccessToken']

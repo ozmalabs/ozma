@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
+mod crash;
 use direct::connection::tests::{exchange, oracle};
 use tokio::io::{AsyncBufReadExt, BufReader};
 

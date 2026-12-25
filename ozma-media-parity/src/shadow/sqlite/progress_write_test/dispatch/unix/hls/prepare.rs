@@ -25,6 +25,9 @@ pub(in super::super) fn recover(worker: &Writer, cx: &Cx) -> Result<(), u16> {
     if worker.root.join("private/hls-preparation").is_file() {
         fence(worker, cx)?;
         publication::recover(worker, cx, &mut database(&worker.root)?)?;
+        if worker.root.join("private/connection/transcode").is_file() {
+            transcode::recovery::recover(worker, cx)?;
+        }
     }
     Ok(())
 }
@@ -365,19 +368,20 @@ fn database(root: &Path) -> Result<Connection, u16> {
 
 enum Consumer<'a> {
     Request(&'a mut oneshot::Sender<HttpResponse>),
+    Compatibility(&'a mut oneshot::Sender<HttpResponse>),
     Job(&'a jobs::Job),
 }
 
 impl Consumer<'_> {
     fn stopped(&self) -> bool {
         match self {
-            Self::Request(tx) => tx.is_closed(),
+            Self::Request(tx) | Self::Compatibility(tx) => tx.is_closed(),
             Self::Job(job) => job.stopped(),
         }
     }
     async fn cancelled(&mut self) {
         match self {
-            Self::Request(tx) => tx.closed().await,
+            Self::Request(tx) | Self::Compatibility(tx) => tx.closed().await,
             Self::Job(job) => job.cancelled().await,
         }
     }
@@ -390,9 +394,10 @@ async fn prepare(
     mut consumer: Consumer<'_>,
     selection: Selection,
 ) -> Result<HttpResponse, u16> {
+    let compatibility = matches!(consumer, Consumer::Compatibility(_));
     let job = match consumer {
         Consumer::Job(job) => Some(job),
-        Consumer::Request(_) => None,
+        Consumer::Request(_) | Consumer::Compatibility(_) => None,
     };
     fence(worker, cx)?;
     let root = &worker.root;
@@ -712,6 +717,19 @@ async fn prepare(
             return Err(503);
         }
         let _commit = job.map(jobs::Job::commit_guard).transpose()?;
+        // Transfer the inspected identities in the same commit as readiness.
+        if compatibility
+            && tx
+                .execute(
+                    "INSERT INTO fixture_transcode_owner SELECT slot,session_id,generation,seal,?
+             FROM fixture_hls_reservation WHERE slot=1 AND session_id=?",
+                    params![current.grant, id],
+                )
+                .map_err(|_| 503u16)?
+                != 1
+        {
+            return Err(503);
+        }
         publication::release(&tx, &id)?;
         tx.commit().map_err(|_| 503u16)?;
         if let Some(mut state) = _commit {

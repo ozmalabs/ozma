@@ -75,7 +75,7 @@ async fn play(worker: &Generation, read: &str, id: &str, status: u16) {
     }
 }
 
-async fn paused(listener: &UnixListener) -> (UnixStream, String, u32) {
+pub(super) async fn paused(listener: &UnixListener) -> (UnixStream, String, u32) {
     let (mut gate, _) = timeout(LIMIT, listener.accept()).await.unwrap().unwrap();
     let mut id = [0; 32];
     gate.read_exact(&mut id).await.unwrap();
