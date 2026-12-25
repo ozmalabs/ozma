@@ -2,28 +2,44 @@
 //! Foreground packaged service owns the same directory lock as the Unix worker.
 use super::*;
 use std::net::{Ipv4Addr, SocketAddr};
+mod http;
 mod proxy;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Transport {
+    Direct,
+    Tcp,
+    Http,
+}
 
 struct Session {
     addr: SocketAddr,
     proxy: Option<proxy::Front>,
+    http: Option<http::Front>,
     child: tokio::process::Child,
     replies: BufReader<tokio::process::ChildStdout>,
 }
 
 impl Session {
-    async fn start(root: &Path, persistent: bool) -> Self {
+    async fn start(root: &Path, transport: Transport) -> Self {
         let port: u16 = serde_json::from_value(client(root, "setup", &Value::Null).await).unwrap();
         assert_ne!(port, 0);
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let proxy = if persistent {
+        let proxy = if transport == Transport::Tcp {
             Some(proxy::Front::start(addr).await)
+        } else {
+            None
+        };
+        let http = if transport == Transport::Http {
+            Some(http::Front::start(root, addr).await)
         } else {
             None
         };
         let mut child = command(root, "scripts/packaged_owner_fixture.py")
             .arg("session")
             .args(proxy.as_ref().map(|p| p.addr.port().to_string()))
+            .args(http.as_ref().map(|p| p.addr.port().to_string()))
+            .env("FIXTURE_KEEP_ALIVE", if http.is_some() { "1" } else { "0" })
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -32,6 +48,7 @@ impl Session {
         Self {
             addr,
             proxy,
+            http,
             child,
             replies,
         }
@@ -44,10 +61,16 @@ impl Session {
 
     async fn begin(&mut self, message: Value) {
         assert_eq!(
-            tokio::net::TcpListener::bind(self.proxy.as_ref().map_or(self.addr, |p| p.addr))
-                .await
-                .unwrap_err()
-                .kind(),
+            tokio::net::TcpListener::bind(
+                self.http
+                    .as_ref()
+                    .map(|p| p.addr)
+                    .or_else(|| self.proxy.as_ref().map(|p| p.addr))
+                    .unwrap_or(self.addr)
+            )
+            .await
+            .unwrap_err()
+            .kind(),
             std::io::ErrorKind::AddrInUse
         );
         self.child
@@ -197,6 +220,8 @@ async fn serve(root: &Path, turn: &str, session: &mut Session) -> Value {
         session.quiesce(&result).await;
     } else if let Some(front) = &session.proxy {
         front.drain_idle().await;
+    } else if let Some(front) = &mut session.http {
+        assert_eq!(front.control("drain").await, 0);
     }
     if instrument {
         let timestamp = python_interrupt(root, &phase, &mut child, session).await;
@@ -248,7 +273,7 @@ async fn media(w: &Generation, state: &Value) {
 async fn packaged_python_signed_unix_handoff() {
     timeout(
         Duration::from_secs(100),
-        handoff(&capture_fixture(), "packaged", false),
+        handoff(&capture_fixture(), "packaged", Transport::Direct),
     )
     .await
     .unwrap();
@@ -258,9 +283,12 @@ async fn packaged_python_signed_unix_handoff() {
 async fn packaged_python_signed_unix_interrupted() {
     let fixture = capture_fixture();
     for phase in ["before", "after"] {
-        timeout(Duration::from_secs(100), handoff(&fixture, phase, false))
-            .await
-            .unwrap();
+        timeout(
+            Duration::from_secs(100),
+            handoff(&fixture, phase, Transport::Direct),
+        )
+        .await
+        .unwrap();
     }
 }
 
@@ -268,13 +296,17 @@ async fn packaged_python_signed_unix_interrupted() {
 async fn packaged_python_inflight_progress_recovery() {
     let fixture = capture_fixture();
     for phase in ["python-before", "python-after"] {
-        timeout(Duration::from_secs(100), handoff(&fixture, phase, false))
-            .await
-            .unwrap();
+        timeout(
+            Duration::from_secs(100),
+            handoff(&fixture, phase, Transport::Direct),
+        )
+        .await
+        .unwrap();
     }
 }
 
-async fn handoff(fixture: &Fixture, phase: &str, persistent: bool) {
+async fn handoff(fixture: &Fixture, phase: &str, transport: Transport) {
+    let persistent = transport != Transport::Direct;
     let update = fixture
         .cases
         .iter()
@@ -285,7 +317,7 @@ async fn handoff(fixture: &Fixture, phase: &str, persistent: bool) {
     fs::write(root.join("private/owner"), phase).unwrap();
     fs::write(root.join("clock"), &update.now).unwrap();
     fs::write(root.join("dispatches"), []).unwrap();
-    let mut session = Session::start(root, persistent).await;
+    let mut session = Session::start(root, transport).await;
     let state = serve(root, "first", &mut session).await;
     session.gap().await;
     let python_crash = phase.starts_with("python-");
@@ -369,6 +401,8 @@ async fn handoff(fixture: &Fixture, phase: &str, persistent: bool) {
     assert!(session.child.wait().await.unwrap().success());
     if let Some(front) = session.proxy.take() {
         front.finish(summary, phase == "drain").await;
+    } else if let Some(front) = session.http.take() {
+        front.finish(summary).await;
     }
     client(root, "audit", &state).await;
     if phase == "drain" {

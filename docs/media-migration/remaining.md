@@ -309,8 +309,10 @@ flowchart LR
   that never reach an owner. A second rehearsal holds admitted Python and Rust
   writes before commit and before reply. Ownership remains exclusive until
   the reply completes. Six rejected mutations leave no audit records. The
-  backend still rebinds. Persistent connections and automatic restart remain
-  open. Drain encoders,
+  backend still rebinds. A separate HTTP frontend keeps one sequential HTTP/1.1
+  client connection open across both transfers and opens fresh connections to
+  each backend. It rejects six mutations without replay. Automatic restart and
+  frontend failure remain open. Drain encoders,
   revoke grants, stop and reap the previous process, enforce filesystem isolation,
   then reopen. Require one writer and recover committed state on either side of
   the commit boundary. Keep writes disabled if retirement cannot be proved.

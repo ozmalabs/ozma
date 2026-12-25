@@ -319,6 +319,55 @@ handle pipelining or qualify overload, kernel backlog races, proxy failure,
 TLS or a production cutover. The backend port still has a rebind window.
 The direct crash tests above remain separate.
 
+### HTTP/1.1 keep-alive through both ownership transfers (DAG W)
+
+From `ozma-media-parity` with the controller environment described above:
+
+```sh
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_http_keep_alive
+```
+
+This test repeats the admitted-write drain with a separate HTTP frontend.
+`scripts/packaged_http_front.py` uses Uvicorn's h11 server, Starlette request
+and response handling, and HTTPX for the fixed loopback upstream. The driver
+controls admission over inherited pipes. The frontend stays alive from the
+initial login through the returning Python service's shutdown. The direct
+rebind and connection-level TCP tests remain separate.
+
+The client retains one HTTPX network stream and checks object identity, the
+local socket address and HTTP/1.1 on **every response**, including refusals.
+The frontend independently checks a single peer address and port for that
+client. A reconnect fails the test. The same connection carries both logins,
+the original JWT and Jellyfin token, playback commands on the original lease,
+progress reads and writes, and native HLS master, variant and segment reads.
+
+The frontend decides admission per request before reading the body. An
+admitted request remains active through the ASGI response send. The same
+test-only Python and Rust transaction barriers described above hold the
+875 ms and 900 ms POSTs before commit and before reply. The driver requires
+one active request, failed reopening and continued ownership at both stops.
+Four concurrent 412 ms POST probes use separate connections while the main
+client waits for its replies. The driver requires the original client's
+successful reply and zero active requests before retiring each owner.
+
+In each gap the main connection receives local 503s for a playback GET and
+a 411 ms progress POST, then succeeds against the next owner. The closed gate
+consumes and discards the small request body within one second to preserve
+HTTP framing. No request is saved for later forwarding. The two-second client
+deadlines, eight refusals, per-owner request counts and exact forwarded
+positions (899, 875, 900) are checked alongside the worker dispatch log and
+the final SQLite audit. The returning Python service reads the watched row at
+1000 ms and completes playback.
+
+**Limits.** This trusted fixture uses Python 3.11+ (`asyncio.timeout`), the
+HTTPX `network_stream` response extension and a 120-second keep-alive window.
+It handles sequential HTTP/1.1 requests with bodies up to 8 KiB, buffers the
+small synthetic responses and forwards selected headers only. It opens a
+fresh backend connection per admitted request with retries and redirects
+disabled. Backend sockets and listener descriptors are not transferred. The
+test does not cover pipelining, HTTP/2, TLS, arbitrary proxy traffic, large
+streams, overload, frontend death or interrupted reply delivery.
+
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 
 From `ozma-media-parity` with the controller Python environment on `PATH`:

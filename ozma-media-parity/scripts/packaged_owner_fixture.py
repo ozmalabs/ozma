@@ -183,6 +183,9 @@ def port():
 
 def session_client():
     origin = f'http://127.0.0.1:{int(options[0]) if options else port()}'
+    keep = os.environ.get('FIXTURE_KEEP_ALIVE') == '1'
+    stream = None
+    peer = None
     requests = 0
     posts = []
     admitted = []
@@ -194,10 +197,21 @@ def session_client():
         if request.method == 'POST':
             posts.append(request.url.path)
 
-    # Retain the client and credentials across owners, never a live TCP connection.
+    def received(response):
+        nonlocal stream, peer
+        if keep:
+            assert response.http_version == 'HTTP/1.1'
+            current = response.extensions['network_stream']
+            if stream is None:
+                stream = current
+                peer = stream.get_extra_info('client_addr')
+            assert current is stream and current.get_extra_info('client_addr') == peer
+
+    limits = httpx.Limits(max_connections=1, max_keepalive_connections=1, keepalive_expiry=120)
     with httpx.Client(base_url=origin, trust_env=False, follow_redirects=False,
-                      transport=httpx.HTTPTransport(retries=0, trust_env=False),
-                      headers={'Connection': 'close'}, event_hooks={'request': [record]},
+                      transport=httpx.HTTPTransport(retries=0, trust_env=False, limits=limits),
+                      headers={} if keep else {'Connection': 'close'},
+                      event_hooks={'request': [record], 'response': [received]},
                       timeout=15) as client:
         turns = (['first', 'interrupt', 'worker', 'paused'] if python_crash else
                  ['first', 'worker', 'paused', 'progress'])
@@ -262,7 +276,7 @@ def session_client():
                 assert posts == ['/api/v1/auth/token', '/Users/AuthenticateByName', progress,
                                  base + '/open', base + '/event', *save, *gap, *pause, progress, *gap, base + '/open',
                                  base + '/event', base + '/event', base + '/event']
-                result = dict(requests=requests, admitted=admitted)
+                result = dict(requests=requests, admitted=admitted, peer=peer)
             print(json.dumps(result), flush=True)
 
 

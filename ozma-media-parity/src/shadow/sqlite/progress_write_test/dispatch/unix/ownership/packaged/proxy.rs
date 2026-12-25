@@ -171,10 +171,15 @@ impl Session {
         };
         let listener = tokio::net::UnixListener::bind(root.join(path)).unwrap();
         self.begin(post).await;
-        let front = self.proxy.as_ref().unwrap();
         let mut gate = barrier(&listener, pid, b"before").await;
-        let (count, mut idle) = front.drain().await;
-        assert!(count >= 1);
+        let mut idle = if let Some(front) = &self.proxy {
+            let (count, idle) = front.drain().await;
+            assert!(count >= 1);
+            Some(idle)
+        } else {
+            assert_eq!(self.http.as_mut().unwrap().control("drain").await, 1);
+            None
+        };
         for committed in [false, true] {
             if committed {
                 gate.write_all(b"C").await.unwrap();
@@ -184,10 +189,20 @@ impl Session {
                     gate = barrier(&listener, pid, b"after").await;
                 }
             }
-            assert!(!front.try_open().await);
-            timeout(Duration::from_secs(2), refuse_write(front.addr, state))
-                .await
-                .unwrap();
+            let addr = if let Some(front) = &self.proxy {
+                assert!(!front.try_open().await);
+                front.addr
+            } else {
+                let front = self.http.as_mut().unwrap();
+                assert_eq!(front.control("open").await, false);
+                front.addr
+            };
+            timeout(
+                Duration::from_secs(2),
+                refuse_write(addr, state, self.http.is_some()),
+            )
+            .await
+            .unwrap();
             locked(root).await;
             if python {
                 assert!(!root.join("private/storage-leases.json").exists());
@@ -195,11 +210,19 @@ impl Session {
                 simultaneous::intact(root, 1, 1, false);
             }
             visible(root, python, committed);
-            assert_eq!(idle.try_recv(), Err(oneshot::error::TryRecvError::Empty));
+            if let Some(idle) = &mut idle {
+                assert_eq!(idle.try_recv(), Err(oneshot::error::TryRecvError::Empty));
+            } else {
+                assert_eq!(self.http.as_mut().unwrap().control("pending").await, 1);
+            }
         }
         gate.write_all(b"R").await.unwrap();
         let response = timeout(LIMIT, self.reply()).await.unwrap();
-        timeout(LIMIT, idle).await.unwrap().unwrap();
+        if let Some(idle) = idle {
+            timeout(LIMIT, idle).await.unwrap().unwrap();
+        } else {
+            assert_eq!(self.http.as_mut().unwrap().control("pending").await, 0);
+        }
         // Only the caller may now initiate orderly retirement.
         assert!(matches!(
             File::open(root).unwrap().try_lock(),
@@ -208,14 +231,16 @@ impl Session {
         response
     }
 
-    pub(super) async fn admit(&self) {
+    pub(super) async fn admit(&mut self) {
         if let Some(front) = &self.proxy {
             assert!(front.try_open().await);
+        } else if let Some(front) = &mut self.http {
+            assert_eq!(front.control("open").await, true);
         }
     }
 
     pub(super) async fn gap(&mut self) {
-        if self.proxy.is_some() {
+        if self.proxy.is_some() || self.http.is_some() {
             timeout(Duration::from_secs(3), self.request(json!({"turn":"gap"})))
                 .await
                 .unwrap();
@@ -273,15 +298,19 @@ async fn barrier(
     gate
 }
 
-async fn refuse_write(addr: SocketAddr, state: &Value) {
+async fn refuse_write(addr: SocketAddr, state: &Value, http: bool) {
     let mut socket = TcpStream::connect(addr).await.unwrap();
     let body =
         json!({"session_id":stores::SESSION,"position_ms":412,"duration_ms":1000}).to_string();
-    let request = format!("POST {PATH} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",state["jwt"].as_str().unwrap(),body.len());
+    let request = format!("POST {PATH} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nX-Fixture-Probe: 1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",state["jwt"].as_str().unwrap(),body.len());
     socket.write_all(request.as_bytes()).await.unwrap();
     let mut response = Vec::new();
     socket.take(1024).read_to_end(&mut response).await.unwrap();
-    assert_eq!(response, UNAVAILABLE);
+    if http {
+        assert!(response.starts_with(b"HTTP/1.1 503 ") && response.ends_with(b"\r\n\r\ndraining"));
+    } else {
+        assert_eq!(response, UNAVAILABLE);
+    }
 }
 
 // Observe only committed state, without holding a reader across either release.
@@ -308,7 +337,7 @@ fn visible(root: &Path, python: bool, committed: bool) {
 async fn packaged_python_persistent_mutation_drain() {
     timeout(
         Duration::from_secs(100),
-        handoff(&capture_fixture(), "drain", true),
+        handoff(&capture_fixture(), "drain", Transport::Tcp),
     )
     .await
     .unwrap();
@@ -318,7 +347,7 @@ async fn packaged_python_persistent_mutation_drain() {
 async fn packaged_python_persistent_listener() {
     timeout(
         Duration::from_secs(100),
-        handoff(&capture_fixture(), "packaged", true),
+        handoff(&capture_fixture(), "packaged", Transport::Tcp),
     )
     .await
     .unwrap();

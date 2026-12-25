@@ -1,0 +1,138 @@
+# SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+"""Private HTTP/1.1 admission fixture. Control is exclusively over inherited pipes."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import sys
+
+import httpx
+from starlette.requests import Request
+from starlette.responses import Response
+import uvicorn
+
+root = Path.cwd()
+assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
+assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
+assert (root / 'private/owner').read_text() == 'drain'
+os.umask(0o077)
+backend = int(sys.argv[1])
+assert 0 < backend <= 65535
+progress = '/api/v1/media/progress'
+
+
+class Front:
+    def __init__(self):
+        self.open = False
+        self.active = 0
+        self.peer = None
+        self.requests = 0
+        self.forwarded = []
+        self.writes = []
+        self.denied = 0
+        self.failed = False
+
+    async def __call__(self, scope, receive, send):
+        request = Request(scope, receive)
+        # Decide before the first await, including before reading a POST body.
+        admitted = self.open
+        if admitted:
+            self.active += 1
+        try:
+            assert scope['http_version'] == '1.1' and request.method in ('GET', 'POST')
+            if request.headers.get('x-fixture-probe') != '1':
+                self.requests += 1
+                if self.peer is None:
+                    self.peer = scope['client']
+                assert self.peer == scope['client']
+            if admitted:
+                response = await self.forward(request)
+            else:
+                # Consume only this bounded fixture body so h11 can reuse the connection.
+                self.denied += 1
+                async with asyncio.timeout(1):
+                    await body(request)
+                response = Response(b'draining', status_code=503, headers={'Cache-Control': 'no-store'})
+            await response(scope, receive, send)
+        except BaseException:
+            self.failed = True
+            raise
+        finally:
+            if admitted:
+                self.active -= 1
+
+    async def forward(self, request):
+        path = request.url.path
+        assert path in ('/api/v1/auth/token', '/Users/AuthenticateByName', '/Users/Me') or path.startswith('/api/v1/media/')
+        target = httpx.URL(f'http://127.0.0.1:{backend}', path=path, query=request.scope['query_string'] or None)
+        headers = {name: request.headers[name] for name in (
+            'authorization', 'x-emby-token', 'content-type', 'x-ozma-legacy-credential-authorization'
+        ) if name in request.headers}
+        headers['connection'] = 'close'
+        payload = await body(request)
+        self.forwarded[-1] += 1
+        if request.method == 'POST' and path == progress:
+            self.writes.append(json.loads(payload)['position_ms'])
+        # One fresh upstream transport per admitted request, with no retry loop.
+        async with httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(retries=0, trust_env=False),
+                                     trust_env=False, follow_redirects=False, timeout=15) as client:
+            upstream = await client.request(request.method, target, headers=headers, content=payload)
+        assert len(upstream.content) <= 1024 * 1024
+        headers = {k: upstream.headers[k] for k in ('content-type', 'cache-control') if k in upstream.headers}
+        return Response(upstream.content, status_code=upstream.status_code, headers=headers)
+
+    def control(self, command):
+        assert not self.failed
+        if command == 'open':
+            if self.open or self.active:
+                return False
+            self.open = True
+            self.forwarded.append(0)
+            return True
+        if command == 'drain':
+            assert self.open
+            self.open = False
+        assert command in ('drain', 'pending') and not self.open
+        return self.active
+
+
+async def body(request):
+    data = bytearray()
+    async for chunk in request.stream():
+        assert len(data) + len(chunk) <= 8192
+        data.extend(chunk)
+    return bytes(data)
+
+
+def reply(value):
+    print(json.dumps(value), flush=True)
+
+
+async def main():
+    front = Front()
+    config = uvicorn.Config(front, interface='asgi3', http='h11', ws='none', lifespan='off',
+                            proxy_headers=False, access_log=False, log_level='warning', timeout_keep_alive=120)
+    server = uvicorn.Server(config)
+    reader = asyncio.StreamReader()
+    await asyncio.get_running_loop().connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer)
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        listener.listen()
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        reply(listener.getsockname()[1])
+        while line := await reader.readline():
+            command = line.decode().strip()
+            if command == 'stop':
+                break
+            reply(front.control(command))
+        assert not front.open and not front.active
+        server.should_exit = True
+        await task
+        assert not front.failed
+        reply(dict(peer=front.peer, requests=front.requests, forwarded=front.forwarded,
+                   writes=front.writes, denied=front.denied))
+
+
+asyncio.run(main())
