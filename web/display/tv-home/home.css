@@ -7,6 +7,14 @@ body{margin:0;background:#090f19;color:#f5f8fc;font:1.55vw/1.35 system-ui,sans-s
 .sky:after{background:linear-gradient(#223347,#090f19 65%);clip-path:polygon(0 49%,59% 45%,70% 37%,80% 46%,100% 32%,100% 100%,0 100%)}
 #home[data-theme=cool]{--sky:#285572;--accent:#a9daff}
 #home[data-theme=plain] .sky{opacity:0}
+#home[data-profile=quiet][data-rest]{visibility:hidden}
+body:has(#home[data-rest]){background:black}
+#home[data-profile=mirror][data-rest] :is(.hero,footer,section>div:last-child,h2,header strong){display:none}
+#home[data-profile=mirror][data-rest] header{align-items:flex-start;flex-direction:column-reverse;gap:0}
+#home[data-profile=mirror][data-rest] time{font-size:7vw;letter-spacing:-.06em;font-weight:250}
+#home[data-profile=mirror][data-rest] button{background:none;border:0;color:white;padding:0}
+#home[data-profile=mirror][data-rest] button span{font-size:1.8vw}
+#home[data-profile=mirror][data-rest] button strong{color:#aebac5;font-size:1.3vw}
 dialog{background:#142131;color:white;border:1px solid #6b8296;border-radius:1.4vw;padding:2.5vw;--accent:#90f4df}
 dialog::backdrop{background:#030a13cd}
 form{display:grid;gap:2.5vh}select,input{font:inherit;accent-color:#90f4df}select{float:right;margin-left:3vw}

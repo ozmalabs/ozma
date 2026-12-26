@@ -229,6 +229,25 @@ impl Canvas {
     fn paint(&mut self, m: &Model, pressed: Option<usize>) {
         let t = m.theme;
         let clip = self.clip;
+        if m.ambient_home() {
+            self.rect(clip.x, clip.y, clip.w, clip.h, 0, 0xff000000);
+            for (index, c) in m.cards.iter().enumerate() {
+                let a = c.area;
+                if !clip.intersects(a) {
+                    continue;
+                }
+                self.card_bounds = Some(a);
+                if index == 0 {
+                    self.line(&c.value, 224., 300., 104., t.foreground, Some(c));
+                } else {
+                    let x = (a.x + a.w / 2) as f32;
+                    self.line(&c.label, x, 520., 26., t.muted, Some(c));
+                    self.line(&c.value, x, 573., 36., t.foreground, Some(c));
+                }
+            }
+            self.card_bounds = None;
+            return;
+        }
         self.rect(clip.x, clip.y, clip.w, clip.h, 0, t.background);
         self.rect(70, 50, 32, 32, 16, t.accent);
         self.rect(78, 58, 16, 16, 8, t.background);
@@ -327,6 +346,11 @@ impl Canvas {
                         continue;
                     }
                     let both = !c.label.is_empty() && !c.value.is_empty();
+                    if both && snapshot.definition["layout"]["navigation"] == "spatial" {
+                        self.line(&c.label, x, y - 3., 36., t.foreground, Some(c));
+                        self.line(&c.value, x, y + 36., 24., t.muted, Some(c));
+                        continue;
+                    }
                     if both {
                         self.line(
                             &c.label,

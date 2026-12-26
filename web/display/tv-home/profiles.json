@@ -1,0 +1,46 @@
+{
+  "activities": {
+    "film":{"label":"Beyond the ridge","detail":"Moonfin · 38 min left","private":true},
+    "music":{"label":"Evening radio","detail":"Kitchen · Playing"},
+    "desk":{"label":"Studio desktop","detail":"Workstation · Connected","private":true},
+    "discover":{"label":"Discover","detail":"Pick a time limit"},
+    "app:moonfin":{"label":"Moonfin","detail":"Open app"},
+    "app:youtube":{"label":"YouTube","detail":"Open app"},
+    "app:kodi":{"label":"Kodi","detail":"Open app"},
+    "stock":{"label":"TV Home","detail":"Original launcher"},
+    "custom":{"label":"My home","detail":"Change layout"},
+    "timer":{"label":"Oven timer","detail":"4:12 remaining"},
+    "job":{"label":"Video export","detail":"68% complete","private":true},
+    "lights":{"label":"Lighting","detail":"Warm · 35%"},
+    "audio":{"label":"Sound","detail":"Lounge speakers"},
+    "hdmi":{"label":"HDMI 1","detail":"Console · Ready"},
+    "pc":{"label":"Gaming PC","detail":"HDMI 2 · Ready"},
+    "live":{"label":"Live TV","detail":"Return to broadcast"},
+    "guide":{"label":"Programme guide","detail":"On now and next"},
+    "weather":{"label":"Outside","detail":"18 °C · Clear"},
+    "calendar":{"label":"Next event","detail":"Lunch · 12:30","private":true},
+    "room":{"label":"Lounge","detail":"21 °C · 45% humidity"}
+  },
+  "profiles":{
+    "mixed":{"label":"Lounge","start":"film","rows":[
+      {"title":"Continue & explore","items":["film","music","desk","discover"]},
+      {"title":"Apps & inputs","items":["app:moonfin","app:youtube","app:kodi","hdmi","stock","custom"]},
+      {"title":"Room & tasks","items":["timer","job","lights","audio"]}]},
+    "desk":{"label":"Studio","start":"desk","rows":[
+      {"title":"Room & tasks","items":["timer","job","lights","audio"]},
+      {"title":"Continue & explore","items":["film","music","desk","discover"]},
+      {"title":"Apps & inputs","items":["app:moonfin","app:youtube","app:kodi","hdmi","stock","custom"]}]},
+    "favourites":{"label":"Favourites only","start":"app:moonfin","rows":[
+      {"title":"Apps & inputs","items":["app:moonfin","app:youtube","app:kodi","hdmi","stock","custom"]}]},
+    "mirror":{"label":"Magic Mirror","start":"weather","rows":[
+      {"title":"At a glance","items":["weather","calendar","room","timer"]},
+      {"title":"Controls","items":["lights","audio","stock","custom"]}]},
+    "quiet":{"label":"Only when asked","start":"app:moonfin","rows":[
+      {"title":"Quick access","items":["app:moonfin","live","hdmi","stock","custom"]}]},
+    "tv":{"label":"TV only","start":"live","rows":[
+      {"title":"Television","items":["live","guide","stock","custom"]}]},
+    "gaming":{"label":"Gaming","start":"hdmi","rows":[
+      {"title":"Play","items":["hdmi","pc","desk"]},
+      {"title":"Controls","items":["audio","stock","custom"]}]}
+  }
+}

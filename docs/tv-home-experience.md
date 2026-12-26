@@ -27,11 +27,56 @@ Reviewed saved Hisense VIDAA Home and Moonfin screens, Ozma native timer, Mix ro
 
 ## Prototype and limits
 
-Serve `web/display` locally and open `tv-home/index.html`. My home changes layout, starting focus and motion locally. Lounge, Studio and Favourites only are examples of a host-supplied ordered layout. Use `mountHome` with a trusted `createVidaaCatalog`, activity callbacks and a layout of opaque keys. `update` changes details without moving tiles. `resume` refreshes availability and restores focus. Dispose on audience changes. The demo uses fake apps and readings, no device commands. The film simulates opening Moonfin; item-level resume, HDMI, desktop, audio and process controls need actual adapters. Native Rust Home parity is outstanding.
+Serve `web/display` locally and open `tv-home/index.html`. My home changes layout, starting focus and motion locally. Use `mountHome` with a trusted `createVidaaCatalog`, activity callbacks and a layout of opaque keys. `update` changes details without moving tiles. `resume` refreshes availability and restores focus. Dispose on audience changes. The demo uses fake apps and readings, no device commands. The film simulates opening Moonfin; item-level resume, HDMI, desktop, audio and process controls need actual adapters.
+
+## Choose how much Home to show
+
+![Browser fixtures: Mirror, TV, Gaming, My mix, quiet at rest (black), Lounge](tv-home-modes.jpg)
+
+The viewer chooses the role of a screen independently of the audience and
+the permission to learn. A preference for games does not authorize switching
+an input. Returning to Home never opens a programme automatically.
+
+| `?profile=` | At rest and on invocation |
+|---|---|
+| `mirror` | Black background, clock and bottom readings. OK opens controls; Back returns to glance view. Native clock text comes from the host. |
+| `quiet` | Browser demo is black until Enter; Escape hides it. Native host receives `None` and should leave the existing foreground untouched. Invoke explicitly to open quick access. |
+| `tv` | Live TV and programme guide, plus stock Home and settings. No discovery or room row. |
+| `gaming` | Console and PC inputs first. Personal desktop only for solo. No automatic latency or picture changes. |
+| `mixed`, `desk`, `favourites` | Lounge, task-first and one-row presets. |
+| `combine` | My mix: select two primary rows and a starting activity. Duplicates are removed, stock exit and settings retained. Example: `?profile=combine&section=tv&section=gaming`. |
+
+![Native receiver preview: mirror, TV, gaming, mixed rows, invoked quiet, Lounge, Studio and favourites](tv-home-native.jpg)
+
+`controller.tv_home.build_tv_home` reads the same [profile catalogue](../web/display/tv-home/profiles.json).
+Preview offline: `python -m controller.tv_home mirror > mirror.json` then
+`ozma-appliance-native/target/debug/ozma-appliance-native --preview mirror.json > mirror.ppm`.
+The CLI supplies synthetic labels and action IDs. Production hosts must supply
+fresh, audience-approved values and withdraw expired fields. `HomeSession.show`
+replaces the active action map; bind its generation to the authenticated
+transport generation. Only after transport authorization and replay checks
+call `invoke(generation, action_id)`. The host supplies bounded no-argument
+callbacks and a fresh admission predicate. Never use query parameters as
+authorization. Only matching foreground readback confirms an app. No retry
+on unknown results. The existing read-only publisher remains read-only.
+Native uses Display cards, spatial focus and local pages. The layout editor,
+motion and discovery dialog remain browser implementations.
 
 Focus outlines change immediately; lift is 3.5% over 115 ms. Details wait 135 ms then reveal over 155 ms, avoiding a transition for every repeat. Reduced motion removes the lift and animation. Test these at sofa distance. Home and Back remain host responsibilities; Escape closes browser dialogs. No unsolicited video, audio or launch on focus.
 
-Discovery gives up to three eligible items. Runtime is a hard constraint. Recent intentional selection gives a small topic boost, explicit feedback a larger one, and repeated topics a penalty. Recompute on entry, changing time budget or explicit reset. Hide retains a placeholder and undo. This is a testable heuristic, not a learned model. Choices are kept in page memory; layout is local storage. No telemetry. The 30-minute starting budget and three choices are assumptions to test.
+Discovery gives up to three eligible items. Runtime is a hard constraint. Recent intentional selection gives a small topic boost, explicit feedback a larger one, and repeated topics a penalty. Recompute on entry, changing time budget or explicit reset. Hide retains a placeholder and undo. The 30-minute starting budget and three choices are assumptions to test.
+
+The preview uses synthetic `?audience=solo`, `shared` or `guest`. Shared and
+guest layouts omit private cards. The browser fixture JSON is public; real
+private data must be filtered before delivery. Solo and shared use separate
+local settings. Guest settings use URL state only. Discovery history defaults
+to page memory. **Remember discovery choices locally** enables a scoped store
+of 64 votes and five distinct recent topic codes. Uncheck and Save to revoke.
+Reset removes votes, topics and optional observations. A host running a
+separately consented trial can explicitly use `record()` and `summary()` on
+an isolated preferences store for up to 60 observations, split into earlier
+and later halves. No automatic trial recording or network sync. Compare like
+tasks in each half; small samples cannot establish causality.
 
 ## How to test the experience
 
@@ -62,7 +107,7 @@ TV command or starts a household study. Only fixed commands can execute.
 2. **Run offline** from the repository root using Node, Playwright and Firefox:
    `python web/display/tv-home/review.py /tmp/opencode/tv-home-review`.
    Use a clean output directory. The appliance workflow archives `review.json`,
-   stage logs and six synthetic screenshots for seven days. Failure blocks
+   stage logs and synthetic screenshots for seven days. Failure blocks
    dependent stages. Inspect the images for legibility and clipping; automated
    geometry checks do not establish sofa-distance usability.
 3. **Compare the same task** at `tv-home/index.html?profile=lounge&variant=stable`

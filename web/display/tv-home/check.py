@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 HERE = Path(__file__).resolve().parent
 FILES = {'/tv-home/' + name: HERE/name for name in ('index.html','home.css','home.js','demo.js','discovery.js')}
 FILES['/appliance-catalog.js'] = HERE.parent/'appliance-catalog.js'
+FILES.update({'/tv-home/'+name:HERE/name for name in ('layout.js','preferences.js','outcomes.js','profiles.json')})
 with sync_playwright() as pw:
     browser = pw.firefox.launch()
     page = browser.new_page(service_workers='block', viewport={'width':1280,'height':720})
@@ -71,13 +72,13 @@ with sync_playwright() as pw:
           const r = b.getBoundingClientRect(); return r.left>0 && r.right<innerWidth && r.bottom<innerHeight;
         })''')
     page.locator('[data-id="custom"]').focus()
-    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowDown','ArrowDown','Enter']:
+    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowDown','ArrowDown','ArrowDown','Enter']:
         page.keyboard.press(key)
     expect(page.locator('main button')).to_have_count(6)
     focused('app:youtube')
     page.reload()
     focused('app:youtube')
-    snap('quiet')
+    snap('favourites')
     for variant, first in [('stable','The tide line'),('adaptive','Night sky')]:
         page.goto(url+'?profile=lounge&variant='+variant)
         page.locator('[data-id="discover"]').focus()
@@ -95,6 +96,50 @@ with sync_playwright() as pw:
         expect(titles.first).to_have_text('The tide line')
         page.locator('#done').click()
         focused('discover')
+    page.set_viewport_size({'width':1280,'height':720})
+    for mode in ('quiet','mirror','tv','gaming','combine'):
+        page.goto(url+'?profile='+mode+'&audience=shared&section=mirror&section=gaming')
+        expect(page.locator('main')).to_have_attribute('data-profile',mode)
+        assert not page.locator('[data-id="calendar"],[data-id="desk"],[data-id="job"],[data-id="film"]').count()
+        snap(mode)
+        if mode in ('quiet','mirror'):
+            assert page.locator('main').evaluate('el=>el.inert')
+            if mode=='quiet': expect(page.locator('main')).to_be_hidden()
+            else: expect(page.locator('time')).to_be_visible()
+            page.keyboard.press('Enter')
+            focused('weather' if mode=='mirror' else 'app:moonfin')
+            expect(page.locator('main output')).to_be_empty()
+            page.keyboard.press('Escape')
+            assert page.locator('main').evaluate('el=>el.inert')
+        if mode=='tv':
+            focused('live')
+            assert page.locator('main button').count()==4
+        if mode=='gaming':
+            focused('hdmi')
+            page.keyboard.press('Enter')
+            expect(page.locator('[data-id="hdmi"] span')).to_contain_text('Simulation')
+        if mode=='combine':
+            expect(page.locator('[data-id="hdmi"]')).to_have_count(1)
+            expect(page.locator('[data-id="weather"]')).to_have_count(1)
+    page.goto(url+'?profile=mixed')
+    page.locator('[data-id="custom"]').click()
+    page.select_option('[name=profile]','combine')
+    page.select_option('[name=first]','tv')
+    page.select_option('[name=second]','gaming')
+    page.select_option('[name=start]','pc')
+    page.check('[name=remember]')
+    page.click('[value=save]')
+    focused('pc')
+    expect(page.locator('[data-id="live"]')).to_have_count(1)
+    page.goto(url+'?profile=mixed')
+    page.locator('[data-id="discover"]').click()
+    page.locator('#picks .row').nth(2).locator('button').first.click()
+    page.reload()
+    page.locator('[data-id="discover"]').click()
+    expect(page.locator('#picks strong').first).to_have_text('Night sky')
+    page.goto(url+'?profile=mixed&audience=guest')
+    page.locator('[data-id="discover"]').click()
+    expect(page.locator('#picks strong').first).to_have_text('The tide line')
     assert not errors, errors
     browser.close()
     print('TV Home checks passed')

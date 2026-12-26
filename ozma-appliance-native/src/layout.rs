@@ -410,6 +410,11 @@ fn layout(n: &Value, s: &Snapshot, b: Area, out: &mut Vec<Card>, depth: u8, inhe
 }
 
 impl Model {
+    pub fn ambient_home(&self) -> bool {
+        self.page.as_deref() == Some("ambient")
+            && matches!(&self.event,
+            Event::Display(s) if s.definition["id"] == "tv-home-mirror")
+    }
     pub fn expire_peaks(&mut self, now: Instant) -> bool {
         let mut dirty = false;
         for c in &mut self.cards {
@@ -527,6 +532,16 @@ impl Model {
                     .iter()
                     .position(|c| prev.is_some() && c.action == prev)
             })
+            .or_else(|| {
+                let Event::Display(s) = &self.event else {
+                    return None;
+                };
+                let start = s.definition["layout"]["start_action_id"].as_u64()?;
+                self.cards.iter().position(|c| {
+                    matches!(&c.action,
+                    Some(Target::Wire(Action::Invoke {id,..})) if u64::from(*id)==start)
+                })
+            })
             .or_else(|| self.cards.iter().position(|c| c.action.is_some()));
     }
 
@@ -567,6 +582,31 @@ impl Model {
         if key == Key::Ok {
             return self.activate(i);
         }
+        if matches!(&self.event, Event::Display(s) if s.definition["layout"]["navigation"] == "spatial")
+        {
+            let center = |a: Area| (a.x + a.w / 2, a.y + a.h / 2);
+            let (x, y) = center(self.cards[i].area);
+            let next = self
+                .cards
+                .iter()
+                .enumerate()
+                .filter_map(|(index, card)| {
+                    card.action.as_ref()?;
+                    let (u, v) = center(card.area);
+                    match key {
+                        Key::Up if v < y => Some((y - v, x.abs_diff(u), index)),
+                        Key::Down if v > y => Some((v - y, x.abs_diff(u), index)),
+                        Key::Left if u < x && v == y => Some((0, x - u, index)),
+                        Key::Right if u > x && v == y => Some((0, u - x, index)),
+                        _ => None,
+                    }
+                })
+                .min();
+            if let Some((_, _, index)) = next {
+                self.focus = Some(index);
+            }
+            return None;
+        }
         let n = self.cards.len();
         let reverse = matches!(key, Key::Left | Key::Up);
         self.focus = (1..=n)
@@ -584,6 +624,29 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn spatial_start_edges_and_disabled_cards() {
+        let mut m = Model::default();
+        let mut s = crate::load("examples/studio.json").unwrap();
+        let card = |id| json!({"type":"text", "action_id":id});
+        s.definition["actions"] =
+            json!([{"id":1,"key":"one"},{"id":2,"key":"two"},{"id":3,"key":"three"}]);
+        s.definition["layout"] = json!({"type":"column","navigation":"spatial","start_action_id":3,
+            "children":[{"type":"row","children":[card(1),card(2)]},
+                         {"type":"row","children":[{"type":"text","disabled":true},card(3)]}]});
+        m.update(Event::Display(s));
+        assert_eq!(m.focus, Some(3));
+        for (key, expected) in [
+            (Key::Left, 3),
+            (Key::Up, 1),
+            (Key::Right, 1),
+            (Key::Left, 0),
+            (Key::Down, 3),
+        ] {
+            m.key(key);
+            assert_eq!(m.focus, Some(expected));
+        }
+    }
     #[test]
     fn pages_share_live_values_and_wire_generation() {
         let mut m = Model::default();

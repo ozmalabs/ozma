@@ -13,7 +13,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 commands = {
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
     'catalog': ['node','--test', *sorted(p.name for p in DISPLAY.glob('appliance-*.test.mjs'))],
-    'outcomes': ['node','--test','tv-home/outcomes.test.mjs'],
+    'outcomes': ['node','--test','tv-home/outcomes.test.mjs','tv-home/preferences.test.mjs'],
     'home': [sys.executable,'-B','tv-home/check.py',str(OUT)],
     'handoff': [sys.executable,'-B','appliance-catalog-demo/check_firefox.py'],
 }
@@ -37,6 +37,9 @@ for stage in TopologicalSorter(deps).static_order():
     else:
         with (OUT/f'{stage}.log').open('w') as log:
             try:
+                if stage == 'home':
+                    subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home'],
+                                   cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
                 subprocess.run(commands[stage],cwd=DISPLAY,stdout=log,stderr=subprocess.STDOUT,
                                check=True,timeout=90)
                 status[stage] = 'passed'
