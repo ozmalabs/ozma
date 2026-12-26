@@ -25,6 +25,10 @@ jobs:
       - name: Require KVM for the x86_64 Android emulator
         run: |
           test -c /dev/kvm || { echo "::error::Runner has no KVM device"; exit 1; }
+          if ! test -r /dev/kvm || ! test -w /dev/kvm; then
+            sudo chgrp "$(id -g)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
           test -r /dev/kvm && test -w /dev/kvm || { echo "::error::Runner lacks KVM access"; exit 1; }
 
       - uses: actions/checkout@v4
