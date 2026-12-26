@@ -21,8 +21,13 @@ internal data class TimingEvidence(
     fun verifiedReport(): String {
         check(durationMs in 11_800..12_200) { "unexpected duration" }
         check(red.ms in 500..3_500 && red.updates >= 2 && red.red()) { "missing red playback" }
-        check(pausedMs in red.ms..3_950 && holdElapsedMs >= 600 &&
-            kotlin.math.abs(heldMs - pausedMs) <= 120) { "pause drift" }
+        val deltaMs = heldMs.toLong() - pausedMs
+        fun pauseFailure(reason: String) = "$reason: redMs=${red.ms} pausedMs=$pausedMs heldMs=$heldMs " +
+            "elapsedMs=$holdElapsedMs deltaMs=$deltaMs"
+        check(pausedMs >= red.ms) { pauseFailure("pause before red") }
+        check(pausedMs <= 3_950) { pauseFailure("pause after window") }
+        check(holdElapsedMs >= 600) { pauseFailure("pause hold too short") }
+        check(kotlin.math.abs(deltaMs) <= 120) { pauseFailure("pause drift") }
         check(seekMs in 5_750..6_250) { "seek outside tolerance" }
         check(green.ms in 6_200..7_700 && green.ms >= seekMs + 150 && green.green() &&
             green.updates > red.updates) { "missing green after resume" }
