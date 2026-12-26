@@ -1,0 +1,44 @@
+*{box-sizing:border-box}
+body{margin:0;background:#090f19;color:#f5f8fc;font:1.55vw/1.35 system-ui,sans-serif}
+#home{--accent:#90f4df;--sky:#ae6871;isolation:isolate;position:relative;overflow:hidden;padding:5vh 6vw;height:100vh;display:flex;flex-direction:column;justify-content:space-between}
+.sky,.sky:before,.sky:after{position:absolute;inset:0;content:'';pointer-events:none}
+.sky{z-index:-1;background:linear-gradient(90deg,#09111ef7,transparent 80%),linear-gradient(0deg,#090f19 35%,transparent 80%),radial-gradient(circle at 75% 27%,#ffedc5 0 4%,#ffbc873b 4.2%,transparent 22%),linear-gradient(#243858,var(--sky) 32%,#ffbd91 46%,#152539 63%);transition:opacity 260ms ease}
+.sky:before,.sky:after{background:linear-gradient(#493750,#090f19 65%);clip-path:polygon(0 49%,43% 31%,54% 39%,66% 28%,79% 41%,92% 23%,100% 33%,100% 100%,0 100%)}
+.sky:after{background:linear-gradient(#223347,#090f19 65%);clip-path:polygon(0 49%,59% 45%,70% 37%,80% 46%,100% 32%,100% 100%,0 100%)}
+#home[data-theme=cool]{--sky:#285572;--accent:#a9daff}
+#home[data-theme=plain] .sky{opacity:0}
+dialog{background:#142131;color:white;border:1px solid #6b8296;border-radius:1.4vw;padding:2.5vw;--accent:#90f4df}
+dialog::backdrop{background:#030a13cd}
+form{display:grid;gap:2.5vh}select,input{font:inherit;accent-color:#90f4df}select{float:right;margin-left:3vw}
+dialog button{height:8vh;padding:.7vw;text-align:center}dialog :focus-visible{outline:3px solid #90f4df;outline-offset:4px}
+#discover{width:78vw}#discover .row{margin:1.3vh 0;gap:1vw}
+#discover [aria-pressed=true]{background:#315955}
+#picks .row button:first-child{flex:3;text-align:left}
+#picks button{height:11vh}#discover output{display:block;min-height:2em;font-size:1.3vw}
+header,footer,.row{display:flex;align-items:center;gap:1.4vw}
+header strong{margin-right:auto;font-size:2vw;letter-spacing:-.05em}
+header strong:before{content:'';display:inline-block;width:1.15vw;height:1.15vw;border:.32vw solid var(--accent);border-radius:50%;margin-right:.65vw}
+header span,footer{color:#ccd5e1;font-size:1.28vw}
+.hero{height:26vh;display:flex;flex-direction:column;justify-content:center;max-width:65vw}
+.hero small{color:var(--accent);letter-spacing:.11em;text-transform:uppercase;font-weight:700}
+h1{font-size:4.7vw;line-height:1.2;letter-spacing:-.055em;margin:.3vw 0}
+.hero p,h1,button strong,button span,output{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.hero p{margin:0;color:#e0e6ee}
+section{display:grid;gap:2.8vh}
+h2{margin:0 0 1.35vh;font-size:1.43vw;font-weight:560;color:#c5d1dd}
+.row{gap:1.15vw}
+button{position:relative;flex:1;min-width:0;height:13.5vh;padding:1.25vw;border-radius:1vw;background:linear-gradient(120deg,var(--tile,#253749),#182334);border:1px solid #ffffff21;text-align:left;color:inherit;font:inherit;cursor:pointer;transition:transform 115ms ease-out}
+button strong,button span{display:block}
+button span{font-size:1.22vw;color:#e1e8ef;margin-top:.3vw}
+button:focus{outline:.26vw solid var(--accent);outline-offset:.22vw;transform:scale(1.035);z-index:1}
+button:active{transform:scale(.98)}
+button[aria-disabled=true]{background:#181d28;color:#a6b3c2}
+button i{position:absolute;bottom:0;left:6%;width:88%;height:.3vw;background:#ffffff22}
+button i:after{display:block;content:'';height:100%;width:var(--progress);background:var(--accent)}
+footer{min-height:2em}output{margin-left:auto;color:var(--accent);max-width:52vw}
+.hero.changed{animation:reveal 155ms ease-out}
+@keyframes reveal{from{opacity:.68;transform:translateY(.35vw)}}
+@media(prefers-reduced-motion:reduce){#home *{transition:none;animation:none}button:focus{transform:none}}
+#home[data-motion=off] *{transition:none;animation:none}
+#home[data-motion=off] button:focus{transform:none}
+@media(max-aspect-ratio:4/3){#home{height:auto;min-height:100vh;gap:2rem}body,header strong,h2{font-size:1.1rem}header span,footer,button span{font-size:.95rem}.hero{max-width:100%;height:auto}.row{display:grid;grid-template-columns:repeat(2,1fr);gap:.8rem}button{padding:.8rem;height:6rem}h1{font-size:2rem}button:focus{outline-width:3px}}

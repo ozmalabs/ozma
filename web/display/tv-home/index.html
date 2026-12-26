@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ozma · Lounge preview</title>
+<link rel="stylesheet" href="home.css">
+<main id="home"></main>
+<dialog aria-labelledby="caption"><form method="dialog">
+  <h2 id="caption">My home</h2>
+  <label>Layout <select name="profile"><option value="lounge">Lounge</option><option value="desk">Studio</option><option value="quiet">Favourites only</option></select></label>
+  <label>Start on <select name="start"></select></label>
+  <label><input type="checkbox" name="still"> Reduce motion</label>
+  <small>↑ ↓ Move · ← → Change · Saved only on this device</small>
+  <div class="row"><button value="save">Save</button><button value="cancel">Cancel</button></div><output></output>
+</form></dialog>
+<dialog id="discover" aria-labelledby="discovery-title">
+  <h2 id="discovery-title">How much time do you have?</h2>
+  <div class="row" id="budgets"><button>15 min</button><button>30 min</button><button>90 min</button></div>
+  <div id="picks"></div>
+  <output role="status"></output>
+  <div class="row"><button id="reset">Reset choices</button><button id="done">Back to home</button></div>
+</dialog>
+<script type="module" src="demo.js"></script></html>
