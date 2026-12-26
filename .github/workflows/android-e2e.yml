@@ -18,6 +18,50 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  media-fixture:
+    name: Synthetic Compose Media library (360dp and 840dp)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Require KVM for the x86_64 Android emulator
+        run: |
+          test -c /dev/kvm
+          if ! test -r /dev/kvm || ! test -w /dev/kvm; then
+            sudo chgrp "$(id -g)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Test verifier and build the standalone debug fixture
+        run: |
+          python3 -B -m unittest discover -s tests/unit -p test_library_instrumentation.py
+          cd tests/e2e-mobile/media-fixture
+          gradle --no-daemon --no-parallel --max-workers=2 -PemulatorDebugSigning=true testDebugUnitTest assembleDebug
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          disable-linux-hw-accel: false
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash tests/e2e-mobile/media-fixture/run.sh
+
   android-e2e:
     name: Android Emulator E2E & Smoke
     runs-on: ubuntu-24.04

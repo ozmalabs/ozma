@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- This isolated fixture registers no broadcast receivers. -->
+    <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
+    <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
+    <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="@string/fixture_label"
+        android:testOnly="true" android:allowBackup="false" android:usesCleartextTraffic="false">
+        <activity android:name=".LibraryFixtureActivity" android:exported="false" />
+        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
+        <provider android:name="androidx.startup.InitializationProvider" tools:node="remove" />
+    </application>
+    <instrumentation android:name="labs.ozma.libraryfixture.LibraryInstrumentation"
+        android:targetPackage="labs.ozma.libraryfixture" />
+</manifest>
