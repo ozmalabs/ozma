@@ -3,8 +3,29 @@
 **Draft · 26 December 2026.** Integration work under the [active roadmap](project-plan.md#work-packages).
 Review baseline: runtime `a982fedeb`, SDK submodule `549db9b`; local work in
 progress was present. Record clean revisions again for every acceptance run.
-All checkboxes below are open. Names A0–A8 are local test references; use
+See [execution evidence](#execution-evidence) for partial results. Names A0–A8 are local test references; use
 the parent work-package IDs in PRs and reports.
+
+## Execution evidence
+
+At `07f72cb85` with SDK `549db9b`, 53 appliance Python tests and 21 browser
+adapter JS tests passed locally. Use the [timer instructions](../web/display/appliances/README.md)
+for Playwright and Firefox setup. From the runtime root, run:
+
+```sh
+python -m pytest -q tests/test_appliance*.py tests/unit/test_appliance*.py controller/tests/test_appliance*.py
+node --test web/display/appliance-*.test.mjs
+```
+
+| Case | Demonstrated | Open |
+|---|---|---|
+| A0 | [Synthetic profiles](../tests/fixtures/appliances/inventory/profiles.json), lifecycle and permission replay | Live discovery and admission |
+| A1–A2 | Firefox touch and remote contexts, display-only input refusal, SQLite recovery and expiry; CI job added | CI run, physical remote and touch device, independent Pi isolation |
+| A3 | Mock catalogue and scoped HA observer, withdrawal and image fallback | Firmware bindings, real sensor and foreground readback |
+| A4–A5 | Simulated capture and [two listeners extending one journaled timer](../controller/tests/test_appliance_room.py) with lost receipt, revocation and stale timer | Consented hardware, speech recogniser and speaker effects |
+| A6 | [CPU tone detection and contention](evidence/appliance-inference.md) | Measured appliance inference and W1 placement |
+| A7 | [Three generated playback fixtures](evidence/appliance-playback.md) | Receiver output, panel signalling and remaining matrix |
+| A8 | [Simulated lifecycle](../tests/unit/test_appliance_lifecycle.py) | Physical recovery and stock controls |
 
 ## First demonstration
 
@@ -67,7 +88,7 @@ additional models. A successful demo cannot promote an entire package.
 
 ### Shared application and adapters
 
-- [ ] **A0 · R1/F1/D1/F4 — inventory and replay.** Check in synthetic profiles
+- [x] **A0 · R1/F1/D1/F4 — inventory and replay.** Check in synthetic profiles
   for a VIDAA remote, touch panel and audio-only satellite. For each operation
   record model/firmware, adapter revision, source, observation age, availability
   by foreground/background/standby, permission and evidence level. Replay
