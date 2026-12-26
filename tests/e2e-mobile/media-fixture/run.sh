@@ -22,6 +22,13 @@ run_fixture Library 180s build/instrumentation.txt
 run_fixture Video 90s build/video-instrumentation.txt --video
 run_fixture Subtitle 90s build/subtitle-instrumentation.txt --subtitle
 run_fixture Lifecycle 90s build/lifecycle-instrumentation.txt --lifecycle
+range_status=0
+timeout 90s "${device[@]}" shell am instrument -w -r "$pkg/$pkg.RangeInstrumentation" >build/range-instrumentation.txt || range_status=$?
+cat build/range-instrumentation.txt
+if ! python3 -I -B ../../../scripts/check_range_playback.py "$range_status" src/main/assets/ozma-timing.mp4 <build/range-instrumentation.txt; then
+    echo 'RangeInstrumentation failed' >&2
+    failed=1
+fi
 run_fixture Audio 90s build/audio-instrumentation.txt --audio
 run_fixture Pcm 90s build/pcm-instrumentation.txt --pcm
 # Keep one installation but use two independent instrumentation processes.
