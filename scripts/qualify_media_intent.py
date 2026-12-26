@@ -981,6 +981,103 @@ def checkpoint(page, step: str, started: float, *, surface=None) -> None:
         page.screenshot(path=directory / f"{step}.png")
 
 
+def qualify_catalog_continuations(page) -> None:
+    """Exercise the SPA against isolated index pages without modifying the viewer's catalog."""
+    from media_index import ProviderMediaItem, StaleCatalogCursor
+    from playwright.sync_api import expect
+
+    query = page.locator('#media-query')
+    results = page.get_by_role('list', name='Catalog results').get_by_role('listitem')
+    status = page.locator('main form + p[role="status"]').first
+    browse = page.get_by_role('button', name='Browse catalog', exact=True)
+    search = page.get_by_role('button', name='Search catalog', exact=True)
+    more = page.get_by_role('button', name='Load more', exact=True)
+    scope = 'paging-fixture'
+    pattern = re.compile(r'/api/v1/media/catalog/(browse|search)\?')
+    calls = []
+    pending = []
+    fail_next = False
+    delay = True
+
+    def episode(n, revision):
+        return ProviderMediaItem('jellyfin', f'page-{n:03}', scope, f'Chapter {n:03}',
+                                 'episode', revision, {})
+
+    def respond(route):
+        nonlocal fail_next
+        url = urllib.parse.urlsplit(route.request.url)
+        params = dict(urllib.parse.parse_qsl(url.query))
+        term, cursor = params.get('q'), params.get('cursor')
+        mode = url.path.rsplit('/', 1)[-1]
+        calls.append((mode, term, bool(cursor)))
+        if fail_next:
+            fail_next = False
+            return route.fulfill(status=503, json={'detail': 'Media catalog is not configured'})
+        limit = int(params['limit'])
+        try:
+            if mode == 'search':
+                result = index.search_page(scope, term, limit=limit, cursor=cursor)
+            else:
+                result = index.browse_page(scope, limit=limit, cursor=cursor)
+        except StaleCatalogCursor as exc:
+            return route.fulfill(status=409, json={'detail': str(exc)})
+        payload = dict(items=list(result.items), next_cursor=result.next_cursor,
+                       snapshot_revision=result.snapshot_revision, principal_scope=scope)
+        if delay:
+            pending.append((route, payload))
+            return
+        route.fulfill(json=payload)
+
+    with tempfile.TemporaryDirectory() as directory:
+        index = MediaIndex(Path(directory) / 'pages.sqlite')
+        index.sync('jellyfin', scope, [episode(i, 'a') for i in range(1, 52)],
+                   cursor=None, completed=True, full_scan=True)
+        page.route(pattern, respond)
+        try:
+            query.fill('Chapter')
+            with page.expect_request(pattern):
+                search.click()
+            query.fill('Extra')
+            expect(search).to_be_disabled()
+            delay = False
+            route, payload = pending.pop()
+            route.fulfill(json=payload)
+            expect(results).to_have_count(50)
+            expect(status).to_contain_text('Results for “Chapter”')
+            fail_next = True
+            browse.click()
+            expect(status).to_contain_text('Media catalog is not configured')
+            expect(results).to_have_count(0)
+            expect(more).to_have_count(0)
+
+            for mode, term, start in [('browse', None, browse), ('search', 'Chapter', search)]:
+                query.fill(term or 'Extra')
+                start.click()
+                expect(results).to_have_count(50)
+                query.fill('Extra')
+                index.sync('jellyfin', scope, [episode(1, mode)], cursor=None, completed=True)
+                more.click()
+                restart = page.get_by_role('button', name=f'Catalog changed. Restart {mode}', exact=True)
+                expect(restart).to_be_in_viewport()
+                expect(more).to_have_count(0)
+                expect(results).to_have_count(50)
+                restart.click()
+                expect(more).to_be_enabled()
+                expect(query).to_have_value('Extra')
+                assert calls[-1] == (mode, term, False)
+                fail_next = True
+                more.click()
+                expect(status).to_contain_text('Media catalog is not configured')
+                expect(results).to_have_count(50)
+                more.click()
+                expect(results).to_have_count(51)
+                expect(results.last).to_contain_text('Chapter 051')
+                expect(more).to_have_count(0)
+                assert calls[-2:] == [(mode, term, True)] * 2
+        finally:
+            page.unroute(pattern, respond)
+
+
 def qualify_search_recovery(page, observations: dict) -> None:
     desktop = page.viewport_size
     # Leave room for the controller's persistent sidebar beside a narrow main pane.
@@ -2668,6 +2765,8 @@ def main() -> None:
                     lease_secret_holder, dedicated_media=dedicated_media,
                     label="Direct viewer",
                 )
+                if not dedicated_media:
+                    qualify_catalog_continuations(page)
                 qualify_search_recovery(page, observations)
                 search_and_select_fixture(page, FIXTURE_TITLE, existing_results=True)
 

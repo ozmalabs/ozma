@@ -285,8 +285,10 @@ export default function MediaPage() {
   const [tmdbId, setTmdbId] = useState('')
   const [watchTitle, setWatchTitle] = useState('')
   const [items, setItems] = useState<CatalogItem[]>([])
-  const [catalogQuery, setCatalogQuery] = useState('')
+  // null before a successful page, empty string for Browse, otherwise the submitted prefix.
+  const [catalogQuery, setCatalogQuery] = useState<string | null>(null)
   const [catalogCursor, setCatalogCursor] = useState<string | null>(null)
+  const [catalogStale, setCatalogStale] = useState(false)
   const [seerrItems, setSeerrItems] = useState<SeerrDiscoveryItem[]>([])
   const [seerrMessage, setSeerrMessage] = useState('Search Seerr separately for movie works outside this catalog.')
   const [watchlist, setWatchlist] = useState<WatchlistEntry[]>([])
@@ -794,20 +796,29 @@ export default function MediaPage() {
     }
   }, [session, directPlaybackOffer, playbackSnapshot.binding?.sessionId, playbackSnapshot.binding?.generation])
 
-  async function search(event: FormEvent) {
+  function resetCatalog() {
+    setItems([])
+    setCatalogQuery(null)
+    setCatalogCursor(null)
+    setCatalogStale(false)
+  }
+
+  function search(event: FormEvent) {
     event.preventDefault()
     const normalized = query.trim()
-    if (!normalized) return
+    if (normalized) void searchCatalog(normalized)
+  }
+
+  async function searchCatalog(normalized: string) {
+    if (busy) return
     setBusy(true)
+    resetCatalog()
     setMessage('Searching the scoped catalog…')
-    const priorPlaybackCleaned = await stopCurrentPlayback()
-    setResumePositionMs(0)
-    setItems([])
-    setCatalogQuery(normalized)
-    setCatalogCursor(null)
+    try {
+      const priorPlaybackCleaned = await stopCurrentPlayback()
+      setResumePositionMs(0)
       setSeerrItems([])
       setSeerrMessage('Search Seerr separately for movie works outside this catalog.')
-    try {
       const response = await apiFetch(`/api/v1/media/catalog/search?q=${encodeURIComponent(normalized)}&limit=50`)
       if (!response.ok) throw await responseError(response)
       const result = await response.json() as CatalogPageResponse
@@ -826,26 +837,21 @@ export default function MediaPage() {
     }
   }
 
-  async function browseCatalog(cursor?: string, append = false) {
+  async function browseCatalog() {
+    if (busy) return
     setBusy(true)
-    setMessage(cursor ? 'Loading more catalog items…' : 'Browsing the scoped catalog…')
-    let priorPlaybackCleaned = true
-    if (!append) {
-      priorPlaybackCleaned = await stopCurrentPlayback()
-      setResumePositionMs(0)
-      setItems([])
-    }
+    resetCatalog()
+    setMessage('Browsing the scoped catalog…')
     try {
-      const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
-      const response = await apiFetch(`/api/v1/media/catalog/browse?limit=50${suffix}`)
+      const priorPlaybackCleaned = await stopCurrentPlayback()
+      setResumePositionMs(0)
+      const response = await apiFetch('/api/v1/media/catalog/browse?limit=50')
       if (!response.ok) throw await responseError(response)
       const result = await response.json() as CatalogPageResponse
-      setItems(current => append ? [...current, ...result.items] : result.items)
+      setItems(result.items)
       setCatalogQuery('')
       setCatalogCursor(result.next_cursor)
-      setMessage(result.items.length
-        ? `${result.items.length} catalog item(s)${append ? ' more' : ''}.`
-        : append ? 'No more catalog items.' : 'No catalog items.')
+      setMessage(result.items.length ? `${result.items.length} catalog item(s).` : 'No catalog items.')
       if (!priorPlaybackCleaned) setMessage('Previous playback storage will expire automatically.')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Catalog browse failed.')
@@ -855,17 +861,24 @@ export default function MediaPage() {
   }
 
   async function loadNextCatalogPage() {
-    if (!catalogCursor) return
-    if (!catalogQuery) {
-      await browseCatalog(catalogCursor, true)
+    if (busy || catalogQuery === null) return
+    if (catalogStale) {
+      if (catalogQuery) await searchCatalog(catalogQuery)
+      else await browseCatalog()
       return
     }
+    if (!catalogCursor) return
     setBusy(true)
     setMessage('Loading more catalog items…')
     try {
-      const response = await apiFetch(
-        `/api/v1/media/catalog/search?q=${encodeURIComponent(catalogQuery)}&limit=50&cursor=${encodeURIComponent(catalogCursor)}`,
-      )
+      const path = catalogQuery ? `search?q=${encodeURIComponent(catalogQuery)}&` : 'browse?'
+      const response = await apiFetch(`/api/v1/media/catalog/${path}limit=50&cursor=${encodeURIComponent(catalogCursor)}`)
+      if (response.status === 409) {
+        setCatalogCursor(null)
+        setCatalogStale(true)
+        setMessage('Catalog changed. Restart from the first page to refresh these results.')
+        return
+      }
       if (!response.ok) throw await responseError(response)
       const result = await response.json() as CatalogPageResponse
       setItems(current => [...current, ...result.items])
@@ -1888,7 +1901,14 @@ export default function MediaPage() {
         </div>
       </form>
 
-      <p role="status" aria-live="polite" className="text-sm text-oz-muted">{message}</p>
+      <p role="status" aria-live="polite" className="text-sm text-oz-muted">
+        {message}
+        {catalogQuery !== null && catalogQuery !== query.trim() && (
+          catalogQuery ? <> Results for “<bdi>{catalogQuery.match(/.{1,12}/gu)?.map((part, i) => (
+            <span key={i}>{i > 0 && <wbr />}{part}</span>
+          ))}</bdi>”.</> : ' Showing the full catalog.'
+        )}
+      </p>
 
       <ContinueWatching
         key={user?.id || user?.username}
@@ -2190,11 +2210,11 @@ export default function MediaPage() {
           </form>
         </section>
       )}
-      {catalogCursor && (
+      {(catalogCursor || catalogStale) && (
         <button
           type="button" disabled={busy} onClick={() => void loadNextCatalogPage()}
           className="rounded-md border border-zinc-700 px-4 py-2 text-sm text-zinc-200 disabled:opacity-50"
-        >Load more</button>
+        >{catalogStale ? (catalogQuery ? 'Catalog changed. Restart search' : 'Catalog changed. Restart browse') : 'Load more'}</button>
       )}
 
       {(seerrItems.length > 0 || seerrMessage !== 'Search Seerr separately for movie works outside this catalog.') && (
