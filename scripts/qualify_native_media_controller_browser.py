@@ -1798,17 +1798,27 @@ def main() -> None:
                     page.get_by_label("Search media").wait_for(timeout=10_000)
                     page.get_by_label("Search media").fill("Controller Direct Fixture")
                     page.get_by_role("button", name="Search catalog").click()
-                    page.get_by_text("Controller Direct Fixture", exact=True).wait_for(timeout=10_000)
+                    # The saved title can also appear in Continue Watching after restart.
+                    resumed_results = page.get_by_role("list", name="Catalog results", exact=True)
+                    resumed_results.get_by_text("Controller Direct Fixture", exact=True).wait_for(timeout=10_000)
                     with page.expect_response(
                         lambda response: response.url.endswith(
                             "/api/v1/media/offers/offer%3Acontroller-direct-fixture/tracks"
                         ),
                         timeout=15_000,
                     ) as resumed_native_tracks:
-                        page.get_by_role("button", name="Play").click()
+                        resumed_results.get_by_role("button", name="Play", exact=True).click()
                     if resumed_native_tracks.value.status != 200:
                         raise SystemExit("Native track probing failed after controller restart.")
-                    page.get_by_text("Resume from 20 seconds", exact=False).wait_for(timeout=10_000)
+                    saved_progress = resume_index.get_playback_progress(
+                        principal_scope, direct_work_id, direct_edition_id,
+                    )
+                    if not saved_progress:
+                        raise SystemExit("Native direct progress missing after controller restart.")
+                    saved_seconds = int(saved_progress["position_ms"]) // 1000
+                    page.get_by_text(
+                        f"Start playback resumes at {saved_seconds // 60}:{saved_seconds % 60:02d}.", exact=True,
+                    ).wait_for(timeout=10_000)
                     page.get_by_role("button", name="Start playback").click()
                     page.wait_for_function(
                         "document.querySelector('video')?.currentTime >= 19", timeout=15_000,
