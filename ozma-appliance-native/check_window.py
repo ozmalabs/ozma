@@ -79,6 +79,27 @@ async def main():
                 app.terminate()
                 await app.wait()
 
+    # Feed the operator CLI's exact wire output through the actual Rust decoder.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from controller.appliance_publish import compile_example, native_offer
+    from controller import display_protocol as wire
+    async def publish(ws):
+        assert native_offer(json.loads(await ws.recv()))
+        frame, update = compile_example(json.loads(Path('examples/rich.json').read_text()))
+        await ws.send(frame)
+        await ws.send(wire.encode_frame('data_update', update))
+        await ws.wait_closed()
+
+    async with websockets.serve(publish, '127.0.0.1', 0) as listener:
+        url = f'ws://127.0.0.1:{listener.sockets[0].getsockname()[1]}/'
+        app = await asyncio.create_subprocess_exec('target/debug/ozma-appliance-native', '--display', url, 'fixture-screen',
+                                                   env=dict(os.environ, OZMA_WIDGET_ASSET_DIR='examples'))
+        try:
+            await check('Mix room', 'Listen here')
+        finally:
+            app.terminate()
+            await app.wait()
+
     server = ScreenWebSocketServer(manager, display_requirement={'content_type': SCENE_TYPE})
     async with websockets.serve(server._handle_client, '127.0.0.1', 0) as listener:
         url = f'ws://127.0.0.1:{listener.sockets[0].getsockname()[1]}/'

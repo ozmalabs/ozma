@@ -22,7 +22,7 @@ xvfb-run -a -s '-screen 0 1280x720x24' ../.venv/bin/python check_window.py
 ```
 
 The last command requires the controller dependencies, Python 3.11+ with
-`websockets`, XTest, ImageMagick `import` and Tesseract. It starts the existing
+`websockets`, `aiohttp`, XTest, ImageMagick `import` and Tesseract. It starts the existing
 `ScreenWebSocketServer` and `ScreenManager` on loopback, renders `panel-status`,
 changes a single field, replaces the layout with a library view, and verifies
 the button ID and bound value received by the controller. A second connection
@@ -45,6 +45,23 @@ The live owner remains the [paired Ozma service](../web/display/appliances/READM
 Use a dedicated remote grant; the paired touch peer can run in Firefox. Keep
 pairing codes off logs and screenshots. A live timer is shared with all
 admitted peers, so reserve it before testing.
+
+## Read-only publication on a paired service
+
+From the runtime root on a service host with the publisher installed, use the
+same grants database as the paired service. Only the current approved native
+remote receives the presentation. Browser clients retain their timer. The
+server rejects interactions during publication, including taps on visible
+buttons. Clear or expiry restores the timer. Updates preserve the deadline.
+
+```sh
+python -m controller.appliance_publish --grants /data/grants.db publish --seconds 120 < ozma-appliance-native/examples/rich.json
+echo '{"load":42}' | python -m controller.appliance_publish --grants /data/grants.db update
+python -m controller.appliance_publish --grants /data/grants.db clear
+```
+
+The deployment archive must include `controller/appliance_publish.py` alongside
+`controller/appliance_timer.py`. No public publish endpoint is exposed.
 
 ## Presentation paths
 

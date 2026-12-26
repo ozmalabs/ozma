@@ -33,7 +33,7 @@ jobs:
           sudo apt-get install -y libudev-dev libasound2-dev libpipewire-0.3-dev libspa-0.2-dev \
             libpam0g-dev libxdo-dev libclang-dev clang cmake nasm libdbus-1-dev libssl-dev \
             libxtst6 xvfb xauth tesseract-ocr imagemagick ffmpeg libx11-dev
-          python -m pip install blake3 'protobuf>=7.36.1' websockets
+          python -m pip install aiohttp blake3 'protobuf>=7.36.1' websockets
       - run: cargo test --locked --features kvma
       - run: cargo test --locked --features portable-kvma -- --include-ignored
       - run: cargo test --locked --no-default-features --features framebuffer,network

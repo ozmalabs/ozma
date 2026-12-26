@@ -15,6 +15,7 @@ from aiohttp import WSMsgType, web
 # display_protocol installs the checked-in bindings on the Python import path.
 from . import display_protocol as display  # isort: split
 
+from .appliance_publish import Publications, native_offer
 from .appliance_timer_access import COOKIE, TimerAccess, guard, https_origin
 
 # isort: split
@@ -176,7 +177,7 @@ class TimerOwner:
 
         return target, extend, lookup
 
-    def invoke(self, source, frame, admitted):
+    def invoke(self, source, frame, admitted, *, generation=0):
         if not admitted or source not in ("touch", "remote"):
             return "denied"
         tag, invoke = display.decode_frame(frame)
@@ -197,23 +198,28 @@ class TimerOwner:
         params = display.action_invoke_params(invoke)
         if not isinstance(params, dict) or set(params) != {"version", "revision"}:
             return "invalid"
+        if generation:
+            if type(params["version"]) is not int:
+                return "invalid"
+            params["version"] -= generation
         return self.apply(
             source, invoke.idempotency_key, ACTIONS.get(invoke.action_id), **params
         )
 
-    def update(self, sequence, admitted):
+    def update(self, sequence, admitted, definition=None):
+        definition = definition or self.definition
         revision, status, deadline = self.state()
         minutes, seconds = divmod(max(0, math.ceil(deadline - self.clock())), 60)
         return display.encode_frame(
             "data_update",
             display.build_data_update(
-                self.definition,
+                definition,
                 {
                     "revision": revision,
                     "status": status,
                     "remaining": f"{minutes:02}:{seconds:02}",
                     "input": admitted,
-                    "definition.version": self.definition.version,
+                    "definition.version": definition.version,
                 },
                 sequence=sequence,
             ),
@@ -230,6 +236,7 @@ def create_app(
 ):
     app = web.Application(middlewares=[guard(access, origin)])
     sockets = set()
+    publications = Publications(access) if access is not None else None
     grants = dict(owner.db.execute("SELECT source,until FROM grants"))
     root = Path(__file__).resolve().parents[1] / "web" / "display"
     assets = {
@@ -309,15 +316,45 @@ def create_app(
             if not authorized():
                 await ws.close(code=1008)
                 return ws
-            version = owner.definition.version
-            await ws.send_bytes(display.encode_frame("definition", owner.definition))
+            native = (
+                publications is not None and source == "remote" and native_offer(hello)
+            )
+            digest = bytes.fromhex(lease_key) if native else None
+            version = None
+            selected = None
             sequence = 0
             while not ws.closed:
                 if not authorized():
                     await ws.close(code=1008)
                     break
-                if version != owner.definition.version:
+                generation, frame, data = (
+                    publications.current(digest) if native else (0, None, None)
+                )
+                if generation is None:
+                    await ws.close(code=1008)
+                    break
+                selection = (generation, frame is not None)
+                if selection != selected:
+                    selected = selection
+                    sequence = 0
+                    version = owner.definition.version
+                    if frame is None:
+                        # A native timer restored after a publication gets a fresh
+                        # wire version without disturbing other clients' timers.
+                        timer = (
+                            owner.build(version + generation)
+                            if generation else owner.definition
+                        )
+                        frame = display.encode_frame("definition", timer)
+                    await ws.send_bytes(frame)
+                    # Recheck grant, expiry and selection after every awaited write.
+                    continue
+                if data is None and version != owner.definition.version:
+                    if native:
+                        selected = None
+                        continue
                     new = owner.definition
+                    timer = new
                     patch = display.data_pb2.DefinitionPatch(
                         definition_id=new.id,
                         base_version=version,
@@ -339,7 +376,12 @@ def create_app(
                         await ws.close(code=1008)
                         break
                 sequence += 1
-                await ws.send_bytes(owner.update(sequence, admitted()))
+                if data is None:
+                    await ws.send_bytes(owner.update(sequence, admitted(), timer))
+                else:
+                    update = display.data_pb2.DataUpdate.FromString(data)
+                    update.sequence = sequence
+                    await ws.send_bytes(display.encode_frame("data_update", update))
                 try:
                     msg = await ws.receive(timeout=0.25)
                 except TimeoutError:
@@ -347,10 +389,19 @@ def create_app(
                 if not authorized():
                     await ws.close(code=1008)
                     break
+                writable = data is None
+                if native:
+                    current, active, _ = publications.current(digest)
+                    writable = writable and current == generation and active is None
                 if msg.type == WSMsgType.TEXT and msg.data == "renew":
-                    renew()
+                    if writable:
+                        renew()
                 elif msg.type == WSMsgType.BINARY:
-                    result = owner.invoke(source, msg.data, admitted())
+                    result = "denied"
+                    if writable:
+                        result = owner.invoke(
+                            source, msg.data, admitted(), generation=generation
+                        )
                     await ws.send_json({"type": "receipt", "result": result})
                 else:
                     break
@@ -368,6 +419,8 @@ def create_app(
         async def expire():
             while True:
                 owner.state()
+                if publications is not None:
+                    publications.expire()
                 await asyncio.sleep(0.25)
 
         task = asyncio.create_task(expire())

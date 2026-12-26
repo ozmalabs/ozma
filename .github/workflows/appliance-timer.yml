@@ -4,6 +4,8 @@ on:
     paths: &timer_paths
       - '.github/workflows/appliance-timer.yml'
       - 'controller/appliance_timer*.py'
+      - 'controller/appliance_publish.py'
+      - 'tests/test_appliance_publish.py'
       - 'controller/display_protocol.py'
       - 'controller/proto_gen/ozma/v1/**'
       - 'web/display/**'
@@ -24,5 +26,6 @@ jobs:
       - run: python -m pip install aiohttp blake3 'protobuf>=7.36.1' playwright==1.58.0
       - run: python -m playwright install --with-deps firefox
       - run: python -m unittest discover -s tests -p test_appliance_timer.py -v
+      - run: python -m unittest discover -s tests -p test_appliance_publish.py -v
       - run: node --test web/display/appliance-*.test.mjs
       - run: python web/display/appliance-catalog-demo/check_firefox.py
