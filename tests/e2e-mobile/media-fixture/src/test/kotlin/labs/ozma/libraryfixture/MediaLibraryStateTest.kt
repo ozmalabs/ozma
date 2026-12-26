@@ -122,6 +122,54 @@ class MediaLibraryStateTest {
         assertEquals(shows, model.state)
     }
 
+    @Test fun laterPagesReorderSeasonsWithoutChangingTheSelectedShowOrLosingEditions() {
+        fun episode(id: String, title: String, season: Int, number: Int, show: String = "alpha") =
+            row(id, "episode", show, number).put("title", title).apply {
+                getJSONObject("metadata").put("SeriesName", "Echo").put("ParentIndexNumber", season)
+            }
+
+        model.startFixture()
+        model.act(LibraryAction.Browse(LibrarySection.Shows))
+        model.received(load, page(row("alpha", "series"), row("beta", "series"), more = true))
+        val shows = model.state
+        val (alpha, beta) = shows.items.map { it.key }
+        model.act(LibraryAction.Show(alpha))
+        // Title order puts season ten first and splits the two S01E02 editions.
+        fun firstPage() = page(episode("ten", "Arrival", 10, 1), episode("late", "Beacon", 2, 10),
+            episode("edition-a", "Echo", 1, 2), more = true)
+        model.received(load, firstPage())
+        assertEquals(listOf("edition-a", "late", "ten"), model.state.items.map { it.key.providerItemId })
+        model.act(LibraryAction.More)
+        val alphaLoad = load
+        fun lastPage() = page(episode("edition-b", "Echo", 1, 2), episode("other", "Echo", 1, 2, "beta"),
+            episode("second", "Echo", 2, 1), episode("early", "Opening", 1, 1))
+        val tail = lastPage()
+        model.received(alphaLoad, tail)
+        assertEquals(alpha, model.state.series?.key)
+        assertEquals(listOf("early", "edition-a", "edition-b", "second", "late", "ten"),
+            model.state.items.map { it.key.providerItemId })
+        assertEquals(listOf(1, 2, 10), model.state.items.map { it.seasonNumber }.distinct())
+
+        model.act(LibraryAction.Back)
+        assertEquals(shows, model.state)
+        model.act(LibraryAction.Show(beta))
+        model.received(load, firstPage())
+        assertTrue(model.state.items.isEmpty())
+        assertTrue(model.state.more)
+        model.act(LibraryAction.More)
+        val betaLoad = load
+        model.received(alphaLoad, tail)
+        assertSame(betaLoad, model.pending)
+        assertEquals(beta, model.state.series?.key)
+        assertTrue(model.state.items.isEmpty())
+        model.received(betaLoad, lastPage())
+        assertEquals("other", model.state.items.single().key.providerItemId)
+        model.act(LibraryAction.Back)
+        model.act(LibraryAction.More)
+        model.received(load, page(row("gamma", "series")))
+        assertEquals(listOf("alpha", "beta", "gamma"), model.state.items.map { it.key.providerItemId })
+    }
+
     @Test fun scopeChangeDropsParentAndSelection() {
         model.startFixture()
         model.act(LibraryAction.Browse(LibrarySection.Shows))
