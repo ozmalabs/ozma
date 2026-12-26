@@ -18,8 +18,8 @@ strawberry-graphql[fastapi]>=0.230
 zeroconf>=0.132
 aiohttp>=3.8
 
-# Input capture
-evdev>=1.7
+# Linux input capture
+evdev>=1.7; sys_platform == "linux"
 
 # VNC streaming
 asyncvnc>=1.3

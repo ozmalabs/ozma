@@ -6,9 +6,13 @@ on:
     branches: ["main"]
     paths:
       - "tests/e2e-mobile/**"
+      - "controller/requirements.txt"
+      - ".github/workflows/android-e2e.yml"
   pull_request:
     paths:
       - "tests/e2e-mobile/**"
+      - "controller/requirements.txt"
+      - ".github/workflows/android-e2e.yml"
 
 env:
   CARGO_TERM_COLOR: always
