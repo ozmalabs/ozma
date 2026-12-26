@@ -1,0 +1,23 @@
+{
+  "policy":{
+    "visibility":{"home":"Controls","ambient":"At a glance","quiet":"Only when asked"},
+    "adaptation":{"fixed":"Fixed","explicit":"Explicit","context":"Context","adaptive":"Adaptive"},
+    "defaults":{"panel":"ambient","desktop":"quiet"},
+    "ambient":["build","temperature"],
+    "targets":{"build":"build","mix":"monitor","review":"review"}
+  },
+  "activities":{
+    "build":{"label":"Build","detail":"Linking · 72%"},
+    "temperature":{"label":"Workshop","detail":"21 °C"},
+    "review":{"label":"Review changes","detail":"3 files","private":true},
+    "monitor":{"label":"Audio monitor","detail":"Studio speakers"},
+    "timer":{"label":"Bench timer","detail":"04:15"}
+  },
+  "profiles":{
+    "panel":{"label":"Workshop panel","start":"timer","rows":[
+      {"title":"Workbench","items":["timer","build","temperature"]},
+      {"title":"Studio","items":["monitor","review"]}]},
+    "desktop":{"label":"Workspace","start":"review","rows":[
+      {"title":"Work","items":["review","build","monitor"]}]}
+  }
+}

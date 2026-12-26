@@ -1,4 +1,11 @@
 {
+  "policy": {
+    "ambient":["weather","calendar","room","timer"],
+    "visibility":{"home":"Show my home","quiet":"Only when asked","ambient":"Mirror when idle"},
+    "adaptation":{"fixed":"Fixed order","explicit":"My feedback only","context":"Current activity","adaptive":"Activity and choices"},
+    "defaults":{"quiet":"quiet","mirror":"ambient"},
+    "targets":{"broadcast":"live","console":"hdmi","computer":"pc","desktop":"desk","music":"music","movie":"film"}
+  },
   "activities": {
     "film":{"label":"Beyond the ridge","detail":"Moonfin · 38 min left","private":true},
     "music":{"label":"Evening radio","detail":"Kitchen · Playing"},

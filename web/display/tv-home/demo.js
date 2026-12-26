@@ -27,8 +27,10 @@ temporary.enable();
 const choicesForPage=()=>preferences.enabled()?preferences:temporary;
 let saved = {};
 try { if(audience!=='guest') saved=JSON.parse(storage.getItem(storageKey))||{}; } catch {}
-const layout=resolveLayout(spec,{...saved,audience,...(params.has('profile')?{profile:params.get('profile'),
-  start:params.get('start'),sections:params.getAll('section')}: {})});
+const config=params.has('profile')?{profile:params.get('profile'),start:params.get('start'),
+  sections:params.getAll('section')}:saved;
+const layout=resolveLayout(spec,{...config,audience,activity:params.get('activity'),
+  visibility:params.get('visibility')||config.visibility,adaptation:params.get('adaptation')||config.adaptation});
 const mode=layout.mode;
 let seconds = 252, percent = 68;
 const activities=layout.rows.flatMap(row=>row.items).map(id=>({id,...spec.activities[id],
@@ -47,6 +49,10 @@ const form = dialog.querySelector('form');
 const preset = form.elements.profile;
 const start = form.elements.start;
 const {first,second,remember}=form.elements;
+const {visibility,adaptation}=form.elements;
+for (const field of [visibility,adaptation]) {
+  for (const [value,label] of Object.entries(spec.policy[field.name])) field.add(new Option(label,value));
+}
 for (const [key,p] of Object.entries(spec.profiles)) {
   preset.add(new Option(p.label,key));
   if (key!=='quiet') for (const field of [first,second]) field.add(new Option(p.rows[0].title,key));
@@ -57,26 +63,30 @@ function choices() {
   first.parentElement.hidden=second.parentElement.hidden=preset.value!=='combine';
   const next=resolveLayout(spec,{profile:preset.value,audience,sections:[first.value,second.value]});
   const ids=next.rows.flatMap(row=>row.items).filter(id=>id!=='custom');
-  start.replaceChildren(...ids.map(id=>new Option(spec.activities[id].label,id)));
-  start.value=mode===preset.value && ids.includes(layout.start)?layout.start:next.start;
+  start.replaceChildren(new Option('Automatic',''),...ids.map(id=>new Option(spec.activities[id].label,id)));
+  start.value=mode===preset.value && ids.includes(config.start)?config.start:'';
 }
 function edit() {
   preset.value=mode;
-  first.value=saved.sections?.[0] || 'mirror';second.value=saved.sections?.[1] || 'gaming';
+  first.value=config.sections?.[0] || 'mirror';second.value=config.sections?.[1] || 'gaming';
+  visibility.value=layout.visibility;adaptation.value=layout.adaptation;
   remember.checked=preferences.enabled();
   choices();
   form.elements.still.checked = !motion;
   dialog.showModal();
 }
-preset.onchange = first.onchange = second.onchange = choices;
+first.onchange = second.onchange = choices;
+preset.onchange=()=>{visibility.value=spec.policy.defaults[preset.value]||'home';choices();};
 form.onsubmit = event => {
   if (event.submitter?.value==='cancel') return;
   event.preventDefault();
   try {
-    const settings={profile:preset.value,start:start.value,still:form.elements.still.checked,sections:[first.value,second.value]};
+    const settings={profile:preset.value,start:start.value,still:form.elements.still.checked,sections:[first.value,second.value],
+      visibility:visibility.value,adaptation:adaptation.value};
     const query=new URLSearchParams({audience,variant});
     if (audience==='guest') {
       query.set('profile',settings.profile);query.set('start',settings.start);
+      query.set('visibility',settings.visibility);query.set('adaptation',settings.adaptation);
       for (const key of settings.sections) query.append('section',key);
       if(settings.still) query.set('motion','off');
     } else {
@@ -97,28 +107,49 @@ dialog.onkeydown = event => {
   if (event.target.tagName==='SELECT' && ['ArrowLeft','ArrowRight'].includes(event.key)) {
     const field=event.target;
     field.selectedIndex=Math.min(field.length-1,Math.max(0,field.selectedIndex+delta));
-    if(field!==start) choices();
+    field.onchange?.();
   } else controls[controls.indexOf(event.target)+delta]?.focus();
 };
 const motion = params.get('motion')!=='off' && !saved.still;
 const root=document.querySelector('main');
 root.dataset.profile=mode;
 const home = mountHome(root, {catalog,activities,layout,motion});
+const ambient=document.querySelector('#ambient');
+const readings=new Map();
+if(layout.visibility==='ambient') {
+  for(const id of layout.glance) {
+    const item=spec.activities[id];
+    if(item.private && audience!=='solo') continue;
+    const part=document.createElement('div');
+    part.innerHTML='<strong></strong><span></span>';
+    part.firstChild.textContent=item.label;
+    part.lastChild.textContent=item.detail;
+    readings.set(id,part.lastChild);
+    ambient.querySelector('.row').append(part);
+  }
+}
+function tickClock() {
+  ambient.querySelector('time').textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+}
 function rest() {
-  if (!['quiet','mirror'].includes(mode)) return;
+  if (layout.visibility==='home') return;
+  tickClock();ambient.hidden=layout.visibility!=='ambient';
   root.dataset.rest='true';root.inert=true;
 }
 rest();
 window.addEventListener('keydown',event=>{
   if (document.querySelector('dialog[open]')) return;
   if (root.inert && event.key==='Enter' && !event.repeat) {
-    event.preventDefault();root.inert=false;delete root.dataset.rest;home.resume();
+    event.preventDefault();ambient.hidden=true;root.inert=false;delete root.dataset.rest;home.resume();
   } else if (event.key==='Escape') rest();
 });
 function updateTimer() {
-  home.update('timer',{detail:seconds ? `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining` : 'Ready'});
+  const detail=seconds ? `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining` : 'Ready';
+  home.update('timer',{detail});
+  if(readings.has('timer')) readings.get('timer').textContent=detail;
 }
 setInterval(()=>{
+  if(!ambient.hidden) tickClock();
   seconds=Math.max(0,seconds-1);
   updateTimer();
   percent=Math.min(100,percent+1);
@@ -147,7 +178,11 @@ function rebuild() {
     b.onclick = () => {budget=parseInt(b.textContent,10); rebuild();};
   }
   picks.replaceChildren();
-  for (const item of shortlist(library,{minutes:budget,...choicesForPage().read(),variant})) {
+  const signals=choicesForPage().read();
+  const adaptive=layout.adaptation==='adaptive' && variant==='adaptive';
+  const fixed=layout.adaptation==='fixed';
+  if(fixed) signals.votes=Object.fromEntries(Object.entries(signals.votes).filter(([,v])=>v==='hide'));
+  for (const item of shortlist(library,{minutes:budget,...signals,variant:adaptive?'adaptive':'stable'})) {
     const row=document.createElement('div');
     row.className='row';
     row.innerHTML='<button><strong></strong><span></span></button><button>More like this</button><button>Hide</button>';
@@ -155,9 +190,10 @@ function rebuild() {
     pick.firstChild.textContent=item.label;
     pick.lastChild.textContent=`${item.minutes} min · ${item.why}`;
     pick.onclick=()=>{
-      choicesForPage().choose(item.topic);
+      if(adaptive) choicesForPage().choose(item.topic);
       message.textContent=`Preview · Selected ${item.label}. Close when you’re done.`;
     };
+    if(fixed) {like.disabled=true;like.textContent='Fixed order';}
     like.onclick=()=>{
       choicesForPage().vote(item.id,'like');
       message.textContent=`More ${item.topic} next time.`;

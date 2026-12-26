@@ -8,7 +8,10 @@ import argparse
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from zlib import crc32
+if __package__:
+    from .mesh_hci import build_surface
+else:
+    from mesh_hci import build_surface
 
 
 SPEC = Path(__file__).resolve().parents[1] / 'web/display/tv-home/profiles.json'
@@ -24,6 +27,7 @@ def build_tv_home(
     invoked: bool = False,
     sections: tuple[str, ...] = ('mirror','gaming'),
     start: str | None = None,
+    visibility=None, adaptation='adaptive', activity=None, occupied=False, admitted=None,
     version: int = 1,
 ) -> dict | None:
     """Return {definition, values}, or None to leave quiet mode off screen.
@@ -36,8 +40,6 @@ def build_tv_home(
     """
     if audience not in AUDIENCES:
         raise ValueError('unknown audience')
-    if profile == 'quiet' and invoked is not True:
-        return None
     spec = json.loads(SPEC.read_text(encoding='utf-8'))
     if profile == 'combine':
         seen = {'stock', 'custom'}
@@ -52,81 +54,10 @@ def build_tv_home(
         spec['profiles']['combine'] = dict(label='My mix',rows=combined,start=combined[0]['items'][0])
     if profile not in spec['profiles']:
         raise ValueError('unknown profile')
-    preset = spec['profiles'][profile]
-    activities = spec['activities']
-    if type(version) is not int or not 0 < version <= 0xFFFFFFFF:
-        raise ValueError('expected a positive uint32 version')
-    if any(type(i) is not int or not 0 < i <= 0xFFFFFFFF for i in action_ids.values()):
-        raise ValueError('expected positive uint32 action IDs')
-    if len(set(action_ids.values())) != len(action_ids):
-        raise ValueError('action IDs must be unique')
-
-    live = live or {}
-    fields = []
-    values = {}
-    actions = []
-    rows = []
-
-    def field(key, value):
-        # Stable across profile changes and privacy filtering. Values never
-        # become receiver templates, even if they contain literal braces.
-        if not isinstance(value, str):
-            raise ValueError('expected text for ' + key)
-        fields.append({'key': key, 'id': crc32(key.encode()), 'type': 'string'})
-        values[key] = value[:80]
-        return '{' + key + '}'
-
-    start = start or preset['start']
-    for row in preset['rows']:
-        cards = []
-        for key in row['items']:
-            item = activities[key]
-            state = live.get(key, {})
-            if audience != 'solo' and (item.get('private') or state.get('private', False) is not False):
-                continue
-            available = state.get('available', True) is True
-            # Keep the escape recognizable even with a custom live label.
-            label = item['label'] if key == 'stock' else state.get('label', item['label'])
-            detail = state.get('detail', '') if available else 'Unavailable'
-            card = {
-                'type': 'text',
-                'label': field(key + '.label', label),
-                'text': field(key + '.detail', detail),
-            }
-            if available and key in action_ids:
-                actions.append({'key': key, 'id': action_ids[key]})
-                card['action_id'] = action_ids[key]
-            else:
-                card['disabled'] = True
-            cards.append(card)
-        if cards:
-            rows.append({'type': 'row', 'name': row['title'], 'children': cards})
-
-    if not any(action['key'] == 'stock' for action in actions):
-        raise ValueError('visible home requires an available stock action')
-    definition = {
-        'id': 'tv-home-' + profile,
-        'version': version,
-        'layout': {'name': preset['label'], 'type': 'column', 'children': rows,
-                   'navigation':'spatial', 'start_action_id':next((a['id'] for a in actions if a['key']==start), actions[0]['id'])},
-        'fields': fields,
-        'actions': actions,
-    }
-    if profile == 'mirror' and invoked is not True:
-        # The ambient page has one local link. No external action on wake.
-        controls = definition['layout']
-        glance = [dict(type='text', label=c['label'], text=c['text'], disabled=True)
-                  for c in rows[0]['children']] if rows[0]['name'] == 'At a glance' else []
-        time = live.get('clock', {})
-        clock = time.get('detail', '') if time.get('private', False) is False else ''
-        ambient = {'name':'Magic Mirror','type':'column','children':[
-            {'type':'text','text':field('clock.detail',clock),'navigate':'controls'},
-            {'type':'row','children':glance}]}
-        definition['layout'] = {**controls, 'start_page':'ambient',
-                                'pages':{'ambient':ambient,'controls':controls}}
-    if len({f['id'] for f in fields}) != len(fields):
-        raise ValueError('duplicate Display field ID')
-    return {'definition': definition, 'values': values}
+    return build_surface(spec,profile,action_ids=action_ids,live=live,version=version,
+                         escape='stock',prefix='tv-home-',audience=audience,invoked=invoked,
+                         start=start,visibility=visibility,adaptation=adaptation,activity=activity,
+                         occupied=occupied,admitted=admitted)
 
 
 class HomeSession:

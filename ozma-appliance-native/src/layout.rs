@@ -413,7 +413,7 @@ impl Model {
     pub fn ambient_home(&self) -> bool {
         self.page.as_deref() == Some("ambient")
             && matches!(&self.event,
-            Event::Display(s) if s.definition["id"] == "tv-home-mirror")
+            Event::Display(s) if s.definition["layout"]["ambient_page"] == "ambient")
     }
     pub fn expire_peaks(&mut self, now: Instant) -> bool {
         let mut dirty = false;

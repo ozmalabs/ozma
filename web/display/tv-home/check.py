@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 HERE = Path(__file__).resolve().parent
 FILES = {'/tv-home/' + name: HERE/name for name in ('index.html','home.css','home.js','demo.js','discovery.js')}
 FILES['/appliance-catalog.js'] = HERE.parent/'appliance-catalog.js'
+FILES['/mesh-hci.js'] = HERE.parent/'mesh-hci.js'
 FILES.update({'/tv-home/'+name:HERE/name for name in ('layout.js','preferences.js','outcomes.js','profiles.json')})
 with sync_playwright() as pw:
     browser = pw.firefox.launch()
@@ -72,7 +73,7 @@ with sync_playwright() as pw:
           const r = b.getBoundingClientRect(); return r.left>0 && r.right<innerWidth && r.bottom<innerHeight;
         })''')
     page.locator('[data-id="custom"]').focus()
-    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowDown','ArrowDown','ArrowDown','Enter']:
+    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*5,'Enter']:
         page.keyboard.press(key)
     expect(page.locator('main button')).to_have_count(6)
     focused('app:youtube')
@@ -105,7 +106,7 @@ with sync_playwright() as pw:
         if mode in ('quiet','mirror'):
             assert page.locator('main').evaluate('el=>el.inert')
             if mode=='quiet': expect(page.locator('main')).to_be_hidden()
-            else: expect(page.locator('time')).to_be_visible()
+            else: expect(page.locator('#ambient time')).to_be_visible()
             page.keyboard.press('Enter')
             focused('weather' if mode=='mirror' else 'app:moonfin')
             expect(page.locator('main output')).to_be_empty()
@@ -140,6 +141,17 @@ with sync_playwright() as pw:
     page.goto(url+'?profile=mixed&audience=guest')
     page.locator('[data-id="discover"]').click()
     expect(page.locator('#picks strong').first).to_have_text('The tide line')
+    page.goto(url+'?profile=tv&visibility=ambient&audience=shared')
+    expect(page.locator('#ambient')).to_be_visible()
+    page.keyboard.press('Enter')
+    focused('live')
+    page.keyboard.press('Escape')
+    expect(page.locator('#ambient')).to_be_visible()
+    for adaptation,focus in [('fixed','hdmi'),('explicit','hdmi'),('context','pc'),('adaptive','pc')]:
+        page.goto(url+f'?profile=gaming&visibility=quiet&activity=computer&adaptation={adaptation}')
+        expect(page.locator('main')).to_be_hidden()
+        page.keyboard.press('Enter')
+        focused(focus)
     assert not errors, errors
     browser.close()
     print('TV Home checks passed')

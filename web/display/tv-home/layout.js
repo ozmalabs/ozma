@@ -1,4 +1,5 @@
-export function resolveLayout(spec,{profile,audience,start,sections}) {
+import {project} from '../mesh-hci.js';
+export function resolveLayout(spec,{profile,audience,start,sections,visibility,adaptation,activity}) {
   if (!['solo','shared','guest'].includes(audience)) throw Error('Unknown audience');
   const mode = profile==='combine' || Object.hasOwn(spec.profiles,profile) ? profile : 'mixed';
   const base = spec.profiles[mode] || {label:'My mix'};
@@ -16,8 +17,12 @@ export function resolveLayout(spec,{profile,audience,start,sections}) {
     }
     source.push({title:'Controls',items:['stock','custom']});
   }
-  const rows=source.map(row=>({...row,items:row.items.filter(allowed)})).filter(row=>row.items.length);
-  const ids=rows.flatMap(row=>row.items);
-  return {mode,rows,room:`${base.label} · Preview`,start:[start,base.start].find(id=>ids.includes(id))||ids[0],
+  const policy=spec.policy;
+  visibility=Object.hasOwn(policy.visibility,visibility)?visibility:policy.defaults[mode]||'home';
+  adaptation=Object.hasOwn(policy.adaptation,adaptation)?adaptation:'adaptive';
+  const surface={...spec,profiles:{[mode]:{...base,rows:source}}};
+  const opts={profile:mode,audience,visibility,adaptation,start,activity};
+  const controls=project(surface,{...opts,invoked:true});
+  return {...controls,mode,visibility,glance:project(surface,opts)?.glance||[],room:`${base.label} · Preview`,
     theme:['mirror','quiet','tv','favourites'].includes(mode)?'plain':['desk','gaming'].includes(mode)?'cool':'dusk'};
 }

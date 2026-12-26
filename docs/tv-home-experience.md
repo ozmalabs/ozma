@@ -1,5 +1,9 @@
 # Ozma TV Home: what did the viewer come here to do?
 
+This is one application of [mesh human–computer interaction](mesh-hci.md).
+The layout editor independently selects role, idle visibility and adaptation.
+Automatic starting focus may use the supplied activity. Explicit focus wins.
+
 **Design objective:** help someone spend their attention as they intended. A successful visit might be a three-hour film, ten minutes exploring, switching straight to the console, checking a timer, or leaving. A good test question afterwards is **“Would you choose to spend that time the same way again?”**
 
 ![Firefox preview: Lounge, Discover, Studio and favourites only](tv-home-preview.jpg)

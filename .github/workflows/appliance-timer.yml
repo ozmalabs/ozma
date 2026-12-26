@@ -6,6 +6,8 @@ on:
       - 'controller/appliance_timer*.py'
       - 'controller/appliance_publish.py'
       - 'controller/tv_home.py'
+      - 'controller/mesh_hci.py'
+      - 'controller/tests/test_mesh_hci.py'
       - 'controller/tests/test_tv_home.py'
       - 'tests/test_appliance_publish.py'
       - 'controller/display_protocol.py'

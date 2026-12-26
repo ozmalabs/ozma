@@ -3,12 +3,15 @@
 <title>Ozma · Lounge preview</title>
 <link rel="stylesheet" href="home.css">
 <main id="home"></main>
+<aside id="ambient" hidden><time></time><div class="row"></div></aside>
 <dialog aria-labelledby="caption"><form method="dialog">
   <h2 id="caption">My home</h2>
   <label>Layout <select name="profile"></select></label>
   <label hidden>First row <select name="first"></select></label>
   <label hidden>Second row <select name="second"></select></label>
   <label>Start on <select name="start"></select></label>
+  <label>When idle <select name="visibility"></select></label>
+  <label>Personalisation <select name="adaptation"></select></label>
   <label><input type="checkbox" name="still"> Reduce motion</label>
   <label><input type="checkbox" name="remember"> Remember discovery choices locally</label>
   <small>↑ ↓ Move · ← → Change · Saved only on this device</small>

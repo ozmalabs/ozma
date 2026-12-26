@@ -170,6 +170,7 @@ independently.
 
 #### Client and presentation checks
 
+[Mesh interaction policy across surfaces](mesh-hci.md),
 [Display authoring](display-platform-execution-plan.md#p1-p4-w2--compare-rendering-and-actions-across-clients),
 [remote UI](remote-ui-ir-plan.md#p1-f3--restore-scenes-and-interaction-independently),
 [spatial calibration](spatial-environment-execution-plan.md#p2-x1--measure-the-entire-calibration-chain),
