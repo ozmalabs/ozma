@@ -1,5 +1,6 @@
 //! Lane 4 standalone app. ABI and deployment assumptions: see VIDAA.md.
 use crate::Key;
+mod egl;
 use std::{
     ffi::{c_char, c_void, CStr},
     fs::{File, OpenOptions},
@@ -145,6 +146,8 @@ impl Drop for Signals {
 
 // Field order releases child interfaces before their parents and dlclose.
 pub struct Window {
+    gpu: Option<egl::Presenter>,
+    require_gpu: bool,
     events: Interface,
     surface: Interface,
     window: NativeWindow,
@@ -201,6 +204,7 @@ impl Window {
                 destroyed: false,
             };
             let w = window.handle.0;
+            check_opacity(w, 0)?;
             let surface = Interface::acquire("GetSurface", |out| method!(w, 10, *mut Ptr)(w, out))?;
             let s = surface.0;
             let (mut width, mut height, mut format) = (0, 0, 0);
@@ -217,7 +221,18 @@ impl Window {
             let events =
                 Interface::acquire("CreateEventBuffer", |out| method!(w, 12, *mut Ptr)(w, out))?;
             check("SetOptions", method!(w, 17, u32)(w, 0))?;
+            let mode = std::env::var("OZMA_PRESENTER").unwrap_or_else(|_| "auto".into());
+            let gpu = match mode.as_str() {
+                "cpu" => None,
+                "egl" => Some(egl::Presenter::open(s)?),
+                "auto" => egl::Presenter::open(s)
+                    .map_err(|e| eprintln!("EGL unavailable: {e}; using DirectFB"))
+                    .ok(),
+                _ => return Err("OZMA_PRESENTER must be cpu, egl or auto".into()),
+            };
             Ok(Self {
+                gpu,
+                require_gpu: mode == "egl",
                 events,
                 surface,
                 window,
@@ -246,10 +261,19 @@ impl Window {
         if self.window.destroyed {
             return Err("window destroyed".into());
         }
+        if let Some(gpu) = self.gpu.as_mut() {
+            match gpu.present(pixels, region) {
+                Ok(()) => return self.show(),
+                Err(e) if self.require_gpu => return Err(e),
+                Err(e) => {
+                    eprintln!("EGL failed: {e}; restoring DirectFB");
+                    self.gpu = None;
+                }
+            }
+        }
         let s = self.surface.0;
         let start = Instant::now();
-        // Back-buffer age is unknown and partial flips did not improve p95.
-        let _ = region;
+        // Back-buffer age is unknown and partial DirectFB flips did not improve p95.
         unsafe {
             let (mut data, mut pitch) = (null_mut(), 0);
             check(
@@ -270,11 +294,20 @@ impl Window {
                     copied.elapsed().as_micros()
                 );
             }
+        }
+        self.show()
+    }
+    fn show(&mut self) -> Result<(), String> {
+        unsafe {
             if !self.visible {
                 let w = self.window.handle.0;
                 check("SetOpacity", method!(w, 22, u8)(w, 255))?;
+                check_opacity(w, 255)?;
                 // APM may retain focus on the launcher. Input does not require this.
-                method!(w, 39,)(w);
+                let focus = method!(w, 39,)(w);
+                if self.profile || focus != 0 {
+                    eprintln!("DirectFB opacity=255 request_focus={focus:#x}");
+                }
                 self.visible = true;
             }
         }
@@ -307,6 +340,21 @@ impl Window {
         }
         Ok(self.remote.poll())
     }
+    pub fn input_age(&self) -> Option<Duration> {
+        self.remote.input_age
+    }
+}
+
+unsafe fn check_opacity(window: Ptr, expected: u8) -> Result<(), String> {
+    let mut opacity = 0;
+    check(
+        "GetOpacity",
+        method!(window, 24, *mut u8)(window, &mut opacity),
+    )?;
+    if opacity != expected {
+        return Err(format!("Unexpected window opacity {opacity}"));
+    }
+    Ok(())
 }
 
 // Caller owns a write lock for HEIGHT rows and a validated 720p source.
@@ -355,6 +403,8 @@ struct Remote {
     devices: Vec<(u32, File)>,
     scanned: Option<Instant>,
     last: Option<(u32, u16, Instant)>,
+    monotonic: u32,
+    input_age: Option<Duration>,
 }
 impl Remote {
     fn wait_input(&self, timeout: Duration, wake_fd: std::os::fd::RawFd) -> Result<(), String> {
@@ -403,12 +453,20 @@ impl Remote {
             }
             let has = |n: usize| bits[n / 8] & (1 << (n % 8)) != 0;
             if has(103) && has(108) && [28, 96, 352, 353].into_iter().any(has) {
+                // EVIOCSCLOCKID applies only to this file description. Never
+                // subtract a wall-clock timestamp from a monotonic timestamp.
+                let clock = libc::CLOCK_MONOTONIC;
+                self.monotonic &= !(1 << id);
+                if unsafe { libc::ioctl(file.as_raw_fd(), 0x400445a0, &clock) } == 0 {
+                    self.monotonic |= 1 << id;
+                }
                 self.devices.push((id, file));
             }
         }
     }
 
     fn poll(&mut self) -> Option<Key> {
+        self.input_age = None;
         if self
             .scanned
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
@@ -450,6 +508,17 @@ impl Remote {
                     continue;
                 }
                 self.last = Some((*id, code, Instant::now()));
+                if self.monotonic & (1 << *id) != 0 {
+                    // Linux input_event has native-word seconds and microseconds.
+                    let mut ts = libc::timespec {
+                        tv_sec: 0,
+                        tv_nsec: 0,
+                    };
+                    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) } == 0 {
+                        let now = Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32);
+                        self.input_age = event_age(&buf[..SIZE - 8], now);
+                    }
+                }
                 result = Some(k);
                 break;
             }
@@ -459,8 +528,28 @@ impl Remote {
     }
 }
 
+fn event_age(bytes: &[u8], now: Duration) -> Option<Duration> {
+    let (s, us) = bytes.split_at_checked(size_of::<usize>())?;
+    let s = usize::from_ne_bytes(s.try_into().ok()?) as u64;
+    let us = usize::from_ne_bytes(us.try_into().ok()?) as u64;
+    if us >= 1_000_000 {
+        return None;
+    }
+    now.checked_sub(Duration::new(s, us as u32 * 1000))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn monotonic_timestamp_validation() {
+        let bytes = [1usize.to_ne_bytes(), 990_000usize.to_ne_bytes()].concat();
+        assert_eq!(
+            event_age(&bytes, Duration::from_secs(2)),
+            Some(Duration::from_millis(10))
+        );
+        assert_eq!(event_age(&bytes, Duration::from_secs(1)), None);
+        assert_eq!(event_age(&[], Duration::ZERO), None);
+    }
     use super::*;
 
     #[test]

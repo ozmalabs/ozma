@@ -35,7 +35,8 @@ Release results in milliseconds (p50 / p95 / p99):
 The virtual display presented 30/30 and 60/60 scheduled changes over one second
 each. `OZMA_UI_STATS=1` emits timing JSON on stderr per submitted frame and a
 summary on normal shutdown. Percentiles cover the latest 4096 samples; counts
-cover the whole run. `input_us` starts after the backend reports a key. The
+cover the whole run. `input_us` starts at the evdev timestamp on VIDAA when
+the monotonic clock is available, otherwise after the backend reports a key. The
 XTest numbers include injection and reporting overhead. `over_60hz_budget`
 counts work taking over 16.666 ms. `coalesced_updates` counts extra changed
 snapshots consumed in a single pass. Neither measures physical dropped frames.

@@ -1,10 +1,36 @@
 # Hardware acceleration qualification plan
 
-No hardware path is qualified here. This plan uses the local backend code,
+The interactive GPU path has been exercised on the 65U7SAU. This plan uses the local backend code,
 [FRAMEBUFFER.md](FRAMEBUFFER.md), [VIDAA.md](VIDAA.md), [KVMA.md](KVMA.md),
 [KVMA-PORTABLE.md](KVMA-PORTABLE.md) and [RESPONSIVENESS.md](RESPONSIVENESS.md).
 Host tests cannot establish driver behavior, vendor ABI compatibility, hardware
 offload or physical input-to-panel latency.
+
+## GPU trial · 27 December 2026
+
+A temporary launcher dropped privileges to UID/GID 311 and hardware groups
+3010, 3013, 3015, 3016, 3037, 3038 before exec. The vendor logged a
+`/dev/user_irq` permission warning; no permissions were changed. `RequestFocus`
+returned success and the window reported opacity 255. The Mali-G57 GLES3 shader
+uses integer coordinates to match the 720p to 1080p software scale. Eight
+sampled first-frame RGBA values matched. The EGL texture persists across
+swaps; only changed regions need uploading. Each draw covers the entire output.
+
+Use `OZMA_PRESENTER=cpu` or `egl` with `--bench-ui examples/pages.json`,
+`OZMA_EGL_VERIFY=1` for first-frame checks, `OZMA_DFB_STATS=1` for per-stage
+times and `OZMA_BENCH_INTERVAL_MS=150` for paced input. The default `auto`
+tries EGL, drops it on reported failure and repaints through the CPU path.
+
+| 150 ms after each submission | Focus p50 / p95 ms | Page p50 / p95 ms | Changes |
+|---|---:|---:|---:|
+| CPU | 37.62 / 75.44 | 60.26 / 77.96 | 38 |
+| EGL | 5.17 / 6.92 | 13.91 / 18.14 | 48 |
+
+Unpaced EGL took 45.07 ms median / 57.30 ms p95 over 100 changes. An earlier
+run showed stalls in upload and draw despite a median swap under 0.2 ms.
+These measurements end at API return and exclude panel scan-out. Do not infer
+60 FPS or visible latency. The remote fixture exited successfully on SIGTERM;
+no physical key events were generated. No trial files remain on the TV.
 
 ## Reference paths
 

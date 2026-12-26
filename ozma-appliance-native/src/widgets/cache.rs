@@ -125,12 +125,11 @@ struct Widget {
     range: Option<(f64, f64)>,
     points: Vec<f64>,
     actionable: bool,
-    focused: bool,
     pressed: bool,
 }
 
 impl Widget {
-    fn new(c: &Card, focused: bool, pressed: bool) -> Self {
+    fn new(c: &Card, pressed: bool) -> Self {
         let a = c.area;
         let t = c.theme;
         Self {
@@ -151,7 +150,6 @@ impl Widget {
             range: c.range,
             points: c.points.iter().map(|p| p.1).collect(),
             actionable: c.action.is_some(),
-            focused,
             pressed,
         }
     }
@@ -160,7 +158,7 @@ impl Widget {
 pub(super) struct Frame {
     screen: Screen,
     colors: [u32; 5],
-    footer: bool,
+    focus: Option<usize>,
     widgets: Vec<Widget>,
 }
 
@@ -177,33 +175,50 @@ impl Frame {
         Self {
             screen,
             colors: [t.background, t.foreground, t.muted, t.accent, t.track],
-            footer: m.focus.is_some(),
+            focus: m.focus,
             widgets: m
                 .cards
                 .iter()
                 .enumerate()
-                .map(|(i, c)| Widget::new(c, m.focus == Some(i), pressed == Some(i)))
+                .map(|(i, c)| Widget::new(c, pressed == Some(i)))
                 .collect(),
         }
     }
 
-    pub fn dirty(&self, old: &Self, m: &Model) -> Option<Area> {
+    pub fn dirty(&self, old: &Self, m: &Model) -> Option<Dirty> {
         if self.screen != old.screen
             || self.colors != old.colors
-            || self.footer != old.footer
+            || self.focus.is_some() != old.focus.is_some()
             || self.widgets.len() != old.widgets.len()
         {
-            return Some(FULL);
+            return Some(Dirty::Region(FULL));
         }
         let mut dirty = None;
         for ((new, prev), c) in self.widgets.iter().zip(&old.widgets).zip(&m.cards) {
             if new.bounds != prev.bounds || new.image != prev.image {
-                return Some(FULL);
+                return Some(Dirty::Region(FULL));
             }
             if new != prev {
                 dirty = Some(dirty.map_or(c.area, |a: Area| a.union(c.area)));
             }
         }
-        dirty
+        if self.focus != old.focus {
+            let cards = [old.focus, self.focus].map(|i| i.and_then(|i| m.cards.get(i)));
+            if let [Some(a), Some(b)] = cards {
+                // Image scaling depends on the focus inset, unlike text and plots.
+                if dirty.is_none() && a.image.is_none() && b.image.is_none() {
+                    return Some(Dirty::Borders([a.area, b.area]));
+                }
+            }
+            for c in cards.into_iter().flatten() {
+                dirty = Some(dirty.map_or(c.area, |a| a.union(c.area)));
+            }
+        }
+        dirty.map(Dirty::Region)
     }
+}
+
+pub(super) enum Dirty {
+    Region(Area),
+    Borders([Area; 2]),
 }

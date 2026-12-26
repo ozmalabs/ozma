@@ -10,6 +10,8 @@ use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 use std::io::{self, Write};
 const W: usize = 1280;
 const H: usize = 720;
+const FOCUS_INSET: usize = 4;
+const PANEL_RADIUS: usize = 8;
 
 pub struct Canvas {
     glyphs: cache::Glyphs,
@@ -104,11 +106,11 @@ impl Canvas {
                 if left >= right {
                     continue;
                 }
-                for (j, row) in mask.alpha.chunks_exact(mask.width).enumerate() {
+                let top = (clip.y as i32 - mask.y).max(0) as usize;
+                let bottom = ((clip.y + clip.h) as i32 - mask.y).max(0) as usize;
+                for j in top..bottom.min(height) {
+                    let row = &mask.alpha[j * mask.width..(j + 1) * mask.width];
                     let v = mask.y + j as i32;
-                    if !(clip.y as i32..(clip.y + clip.h) as i32).contains(&v) {
-                        continue;
-                    }
                     for (i, &a) in row[left..right].iter().enumerate() {
                         let u = mask.x + (left + i) as i32;
                         let p = &mut self.pixels[v as usize * W + u as usize];
@@ -139,14 +141,47 @@ impl Canvas {
         let dirty = self
             .frame
             .as_ref()
-            .map_or(Some(cache::FULL), |old| next.dirty(old, m));
+            .map_or(Some(cache::Dirty::Region(cache::FULL)), |old| {
+                next.dirty(old, m)
+            });
         self.damage = None;
-        let Some(region) = dirty else {
+        let Some(dirty) = dirty else {
             return &self.presented;
         };
         self.frame = Some(next);
         // Preserve the original screen-clipped text even for oversized glyphs.
-        self.clip = if self.overflow { cache::FULL } else { region };
+        self.clip = match dirty {
+            _ if self.overflow => cache::FULL,
+            cache::Dirty::Region(region) => region,
+            cache::Dirty::Borders(cards) => {
+                for a in cards {
+                    // Beyond the focused panel's rounded corners both states
+                    // have identical backing. Replay overlays inside each strip.
+                    let side = card_pad(a) + FOCUS_INSET;
+                    let edge = side + PANEL_RADIUS;
+                    if a.w <= side * 2 || a.h <= edge * 2 {
+                        self.repaint(m, pressed, a);
+                        continue;
+                    }
+                    for y in [a.y, a.y + a.h - edge] {
+                        self.repaint(m, pressed, Area { y, h: edge, ..a });
+                    }
+                    for x in [a.x, a.x + a.w - side] {
+                        self.repaint(
+                            m,
+                            pressed,
+                            Area {
+                                x,
+                                y: a.y + edge,
+                                w: side,
+                                h: a.h - 2 * edge,
+                            },
+                        );
+                    }
+                }
+                return &self.presented;
+            }
+        };
         self.overflow = false;
         self.paint(m, pressed);
         if first_frame {
@@ -158,6 +193,15 @@ impl Canvas {
             self.clip = cache::FULL;
             self.paint(m, pressed);
         }
+        self.publish();
+        &self.presented
+    }
+    fn repaint(&mut self, m: &Model, pressed: Option<usize>, clip: Area) {
+        self.clip = clip;
+        self.paint(m, pressed);
+        self.publish();
+    }
+    fn publish(&mut self) {
         // Images may write beyond the clip in scratch storage. Only publish
         // fully composited rows inside the dirty region, after all overlays.
         let a = self.clip;
@@ -181,7 +225,6 @@ impl Canvas {
                 self.damage = Some(self.damage.map_or(row, |b| b.union(row)));
             }
         }
-        &self.presented
     }
     fn paint(&mut self, m: &Model, pressed: Option<usize>) {
         let t = m.theme;
@@ -210,7 +253,7 @@ impl Canvas {
                     let down = pressed == Some(i) && c.action.is_some();
                     let focus = m.focus == Some(i) || down;
                     let t = c.theme;
-                    let pad = if a.h < 56 { 1 } else { 6 };
+                    let pad = card_pad(a);
                     if c.action.is_some() {
                         self.rect(
                             a.x + pad,
@@ -229,7 +272,7 @@ impl Canvas {
                     }
                     let pad = pad
                         + if focus {
-                            4
+                            FOCUS_INSET
                         } else if c.action.is_some() {
                             1
                         } else {
@@ -240,7 +283,7 @@ impl Canvas {
                         a.y + pad,
                         a.w - pad * 2,
                         a.h - pad * 2,
-                        8,
+                        PANEL_RADIUS,
                         if down { t.track } else { t.panel },
                     );
                     if let Some(name) = &c.image {
@@ -379,6 +422,14 @@ impl Canvas {
     }
 }
 
+fn card_pad(a: Area) -> usize {
+    if a.h < 56 {
+        1
+    } else {
+        6
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,6 +483,41 @@ mod tests {
             m.update(event);
             check(&mut canvas, &m, None);
         }
+    }
+
+    #[test]
+    fn focus_replays_only_edges_and_preserves_overlays() {
+        let mut canvas = Canvas::new();
+        let mut m = Model::default();
+        m.update(Event::Display(crate::load("examples/pages.json").unwrap()));
+        m.key(crate::Key::Ok);
+        m.focus = Some(0);
+        check(&mut canvas, &m, None);
+        // A scratch sentinel verifies that neither card interior is repainted
+        // or copied into the published frame on a pure focus transition.
+        let centers = [0, 1].map(|i| {
+            let a = m.cards[i].area;
+            (a.y + a.h / 2) * W + a.x + a.w / 2
+        });
+        for index in centers {
+            canvas.pixels[index] = 0;
+        }
+        m.focus = Some(1);
+        check(&mut canvas, &m, None);
+        assert!(centers.iter().all(|&i| canvas.pixels[i] == 0));
+
+        // Put the upper card's border underneath the lower card's text.
+        m.cards[1].area.y = m.cards[0].area.y + m.cards[0].area.h / 2;
+        check(&mut canvas, &m, None);
+        m.focus = Some(0);
+        check(&mut canvas, &m, None);
+        m.focus = Some(1);
+        m.cards[0].value = "Updated".into();
+        check(&mut canvas, &m, Some(1));
+        m.focus = Some(0);
+        check(&mut canvas, &m, Some(1));
+        m.focus = None;
+        check(&mut canvas, &m, None);
     }
 
     #[test]

@@ -1,5 +1,46 @@
 use std::{collections::VecDeque, time::Instant};
 
+#[cfg(feature = "vidaa")]
+pub fn remote() -> Result<(), String> {
+    use crate::{view::Canvas, Event, Key, Model, Window};
+    use std::time::Duration;
+    let mut model = Model::default();
+    model.update(Event::Display(crate::Snapshot{generation:1,values:Default::default(),definition:serde_json::json!({
+        "id":"remote-check","version":1,"fields":[],"actions":[{"id":1,"key":"one"},{"id":2,"key":"two"}],
+        "layout":{"name":"Ozma remote test   /   Press Left or Right, then Back","type":"row","children":[
+            {"type":"text","text":"Left","action":"one"},{"type":"text","text":"Right","action":"two"}]}
+    })}));
+    let mut canvas = Canvas::new();
+    let mut window = Window::open()?;
+    window.present(canvas.draw(&model))?;
+    let mut dispatch = Samples::default();
+    let mut evdev = Samples::default();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(30) {
+        window.wait_input(Duration::from_millis(50), -1)?;
+        match window.poll()? {
+            Some(Key::Back | Key::Quit) => break,
+            Some(k @ (Key::Left | Key::Right | Key::Up | Key::Down)) => {
+                let at = Instant::now();
+                let age = window.input_age();
+                let _ = model.key(k);
+                window.present(canvas.draw(&model))?;
+                let elapsed = at.elapsed();
+                dispatch.push(elapsed.as_micros() as u64);
+                if let Some(age) = age {
+                    evdev.push((age + elapsed).as_micros() as u64);
+                }
+            }
+            _ => (),
+        }
+    }
+    println!(
+        "{}",
+        serde_json::json!({"dispatch_to_flip_us":dispatch.summary(),"evdev_to_flip_us":evdev.summary()})
+    );
+    Ok(())
+}
+
 /// Exercise the same layout and presentation path using local model events.
 /// Never inject OS keys, dispatch actions, or contact a controller.
 pub fn benchmark(snapshot: crate::Snapshot, visible: bool) -> Result<(), String> {
@@ -13,6 +54,11 @@ pub fn benchmark(snapshot: crate::Snapshot, visible: bool) -> Result<(), String>
     let mut page = Samples::default();
     let mut focus = Samples::default();
     let begin = Instant::now();
+    let interval = std::env::var("OZMA_BENCH_INTERVAL_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0)
+        .min(1000);
     for i in 0..101 {
         if begin.elapsed().as_secs() >= 8 {
             break;
@@ -43,6 +89,9 @@ pub fn benchmark(snapshot: crate::Snapshot, visible: bool) -> Result<(), String>
             } else {
                 focus.push(us)
             }
+        }
+        if interval > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(interval));
         }
     }
     println!(

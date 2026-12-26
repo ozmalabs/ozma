@@ -127,7 +127,9 @@ fn load(path: &str) -> Result<Snapshot, String> {
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
-        println!("Ozma Display\n  --display WSS_URL DEVICE_ID\n  --connect HTTPS_ORIGIN\n  --preview FILE.json\n  --capabilities\n  --media LOCAL_FILE\n  --kvma --offer FILE --cert FILE (requires a KVMA build)");
+        println!("Ozma Display\n  --display WSS_URL DEVICE_ID\n  --connect HTTPS_ORIGIN\n  --preview FILE.json\n  --bench-render FILE.json\n  --bench-ui FILE.json\n  --capabilities\n  --media LOCAL_FILE\n  --kvma --offer FILE --cert FILE (requires a KVMA build)");
+        #[cfg(feature = "vidaa")]
+        println!("  --check-remote (30-second local navigation trial)");
         return Ok(());
     }
     if args == ["--capabilities"] {
@@ -138,6 +140,10 @@ fn main() -> Result<(), String> {
         return Ok(());
     }
     if let [flag, rest @ ..] = args.as_slice() {
+        #[cfg(feature = "vidaa")]
+        if flag == "--check-remote" && rest.is_empty() {
+            return performance::remote();
+        }
         if flag == "--kvma" {
             return kvma::run(rest, &mut Window::open()?);
         }
@@ -228,6 +234,13 @@ fn main() -> Result<(), String> {
         }
         let key = window.poll()?;
         let input = Instant::now();
+        #[cfg(feature = "vidaa")]
+        let input_start = window
+            .input_age()
+            .and_then(|age| input.checked_sub(age))
+            .unwrap_or(input);
+        #[cfg(not(feature = "vidaa"))]
+        let input_start = input;
         if let Some(k) = key {
             pressed = None;
             match interact(&mut model, k) {
@@ -295,7 +308,7 @@ fn main() -> Result<(), String> {
                     }
                 }
             };
-            stats.record(start, key.map(|_| input), shown, updates);
+            stats.record(start, key.map(|_| input_start), shown, updates);
             dirty = false;
         }
         // A blit can itself pump X events. Check for buffered input before waiting.

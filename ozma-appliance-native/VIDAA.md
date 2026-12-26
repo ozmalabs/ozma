@@ -20,6 +20,14 @@ not verify the vendor ABI.
 
 ## Runtime contract
 
+The [Mali EGL presenter](ACCELERATION.md) is tried first. Use
+`OZMA_PRESENTER=cpu` for synchronized software presentation. Test with
+`--check-remote` to show a local two-button layout for up to 30 seconds.
+Left/Right change focus, Back exits, and no action is transmitted. The
+evdev measurement uses EVIOCSCLOCKID on the app's own descriptors. When
+unavailable, only dispatch latency is reported. On EGL the historical
+`*_to_flip_us` metrics end at swap return. No key codes are logged.
+
 * Run as one foreground standalone app under the existing supervisor (`runAs: ui`),
   with its hardware groups, library search paths and access to Fusion session 0,
   layer 1, graphics buffers and readable remote devices. The installed runtime
