@@ -40,3 +40,4 @@ jobs:
       - run: cargo test --locked --no-default-features --features vidaa,network
       - run: cargo build --locked
       - run: xvfb-run -a -s '-screen 0 1280x720x24' python check_window.py
+      - run: OZMA_BIN=target/debug/ozma-appliance-native xvfb-run -a -s '-screen 0 1280x720x24' python check_latency.py

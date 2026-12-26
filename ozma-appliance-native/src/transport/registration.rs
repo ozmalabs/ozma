@@ -80,7 +80,7 @@ pub(super) fn prepare(
         "type":"register", "device_id":id, "name":"Ozma Native Display",
         "width":1280, "height":720, "protocol":"protobuf", "wire_format":"protobuf",
         "capabilities":["label","text","number","bar","gauge","sparkline","vu_meter","protobuf"],
-        "display":crate::capabilities::offer()
+        "action_receipts":true,"display":crate::capabilities::offer()
     });
     if let Some(value) = token {
         frame["token"] = value.into();

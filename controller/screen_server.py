@@ -230,6 +230,7 @@ class ScreenWebSocketServer:
     async def _handle_client(self, ws: Any, path: str = "") -> None:
         """Handle a WebSocket client connection."""
         device_id = ""
+        receipts = False
         expected_token = screen_token()
         authenticated = not expected_token
         if expected_token:
@@ -252,7 +253,13 @@ class ScreenWebSocketServer:
                     # binary WebSocket messages.  Preserve that path; anything
                     # else is a protobuf Display frame.
                     if not raw.lstrip().startswith(b"{"):
-                        await self._handle_binary_message(device_id, raw)
+                        decoded = await self._handle_binary_message(device_id, raw)
+                        if receipts and decoded:
+                            import display_protocol as protocol
+                            tag, event = decoded
+                            if tag == protocol.TAG_INTERACTION_EVENT and event.WhichOneof('event') == 'action':
+                                await ws.send(json.dumps({'type': 'receipt', 'result': 'received',
+                                                          'key': str(event.action.idempotency_key)}))
                         continue
                     message = raw
 
@@ -267,6 +274,7 @@ class ScreenWebSocketServer:
                 msg_type = msg.get("type", "")
 
                 if msg_type == "register":
+                    receipts = msg.get('action_receipts') is True
                     selection = {}
                     need = self._requirement or {'content_type': DEFINITION_TYPE, 'interactions': []}
                     if 'display' in msg or self._requirement is not None:
@@ -348,7 +356,7 @@ class ScreenWebSocketServer:
                 self._protocols.pop(device_id, None)
                 log.info("Native screen disconnected: %s", device_id)
 
-    async def _handle_binary_message(self, device_id: str, frame: bytes) -> None:
+    async def _handle_binary_message(self, device_id: str, frame: bytes) -> tuple[int, Any] | None:
         """Decode an inbound Display frame from a protobuf client."""
         if not device_id:
             log.debug("Ignoring binary screen frame received before registration")
@@ -362,7 +370,7 @@ class ScreenWebSocketServer:
             log.debug("Ignoring binary frame from JSON client %s", device_id)
             return
         try:
-            await handler(frame)
+            return await handler(frame)
         except Exception as exc:
             log.debug("Rejected malformed display frame from %s: %s", device_id, exc)
 

@@ -21,14 +21,20 @@ use vidaa::Window;
 mod kvma;
 mod layout;
 mod media;
+mod performance;
 #[cfg(feature = "network")]
 mod scene;
 #[cfg(feature = "network")]
 mod transport;
 mod view;
+mod wake;
 use layout::Model;
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::mpsc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Key {
@@ -43,6 +49,8 @@ pub enum Key {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
+    #[cfg(feature = "network")]
+    Tracked(Box<Action>, u64),
     Invoke {
         id: u32,
         generation: u64,
@@ -58,11 +66,21 @@ pub struct Snapshot {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
+    #[cfg(feature = "network")]
+    Receipt(u64),
     Pair(String),
     Status(String),
     Display(Snapshot),
     #[cfg(feature = "network")]
     Scene(scene::Frame),
+}
+
+#[cfg(feature = "network")]
+fn new_key() -> Option<u64> {
+    use ring::rand::{SecureRandom, SystemRandom};
+    let mut bytes = [0; 8];
+    SystemRandom::new().fill(&mut bytes).ok()?;
+    Some(u64::from_le_bytes(bytes).max(1))
 }
 
 fn load(path: &str) -> Result<Snapshot, String> {
@@ -130,6 +148,9 @@ fn main() -> Result<(), String> {
     let mut canvas = view::Canvas::new();
     let mut model = Model::default();
     if let [mode, path] = args.as_slice() {
+        if mode == "--bench-ui" || mode == "--bench-render" {
+            return performance::benchmark(load(path)?, mode == "--bench-ui");
+        }
         if mode == "--preview" {
             model.update(Event::Display(load(path)?));
             return canvas.preview(&model).map_err(|e| e.to_string());
@@ -138,9 +159,11 @@ fn main() -> Result<(), String> {
     if !cfg!(feature = "network") {
         return Err("Display connections require the network feature".into());
     }
-    let (send, actions) = mpsc::sync_channel(1);
-    let (events, receive) = mpsc::sync_channel(2);
+    let (send, actions) = wake::channel(4)?;
+    let (events, receive) = wake::channel(2)?;
     let mut window = Window::open()?;
+    #[cfg(feature = "network")]
+    let track = args[0] == "--display";
     std::thread::spawn(move || {
         let result: Result<(), String> = match args.as_slice() {
             #[cfg(feature = "network")]
@@ -166,33 +189,130 @@ fn main() -> Result<(), String> {
         ));
     });
     let mut dirty = true;
+    let mut pressed: Option<(usize, Instant, Option<u64>, Instant)> = None;
+    let mut connected = true;
+    let mut stats = performance::Stats::new();
+    let mut full = true;
     loop {
-        for event in receive.try_iter().take(2) {
-            if model.event != event {
-                model.update(event);
-                dirty = true;
-            }
+        let start = Instant::now();
+        if connected {
+            receive.drain_wake();
         }
-        dirty |= model.expire_peaks(std::time::Instant::now());
-        if dirty {
-            match &model.event {
+        let mut updates = 0;
+        for _ in 0..2 {
+            match receive.try_recv() {
                 #[cfg(feature = "network")]
-                Event::Scene(frame) => window.present(frame.pixels())?,
-                _ => window.present(canvas.draw(&model))?,
-            }
-            dirty = false;
-        }
-        if let Some(key) = window.poll()? {
-            if let Some(action) = interact(&mut model, key) {
-                let quit = action == Action::Quit;
-                let _ = send.try_send(action);
-                if quit {
+                Ok(Event::Receipt(key)) => {
+                    if let Some((_, end, Some(id), minimum)) = pressed.as_mut() {
+                        if *id == key {
+                            *end = *minimum;
+                        }
+                    }
+                }
+                Ok(event) if model.event != event => {
+                    if !matches!((&model.event,&event),(Event::Display(a),Event::Display(b)) if a.generation==b.generation)
+                    {
+                        pressed = None;
+                    }
+                    model.update(event);
+                    dirty = true;
+                    updates += 1;
+                }
+                Ok(_) => (),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    connected = false;
                     break;
                 }
+                Err(mpsc::TryRecvError::Empty) => break,
+            }
+        }
+        let key = window.poll()?;
+        let input = Instant::now();
+        if let Some(k) = key {
+            pressed = None;
+            match interact(&mut model, k) {
+                Some(Action::Quit) => {
+                    let _ = send.try_send(Action::Quit);
+                    break;
+                }
+                Some(action) => {
+                    #[cfg(feature = "network")]
+                    let (action, token) = if track {
+                        let id = new_key().ok_or("Cannot generate action ID")?;
+                        (Action::Tracked(Box::new(action), id), Some(id))
+                    } else {
+                        (action, None)
+                    };
+                    #[cfg(not(feature = "network"))]
+                    let token: Option<u64> = None;
+                    match send.try_send(action) {
+                        Ok(()) => {
+                            pressed = model.focus.map(|i| {
+                                (
+                                    i,
+                                    input
+                                        + Duration::from_millis(if token.is_some() {
+                                            750
+                                        } else {
+                                            120
+                                        }),
+                                    token,
+                                    input + Duration::from_millis(120),
+                                )
+                            })
+                        }
+                        Err(_) => stats.rejected += 1,
+                    }
+                }
+                None => (),
             }
             dirty = true;
         }
-        std::thread::sleep(Duration::from_millis(16));
+        if pressed.is_some_and(|(_, end, _, _)| end <= input) {
+            pressed = None;
+            dirty = true;
+        }
+        dirty |= model.expire_peaks(input);
+        if dirty {
+            let shown = match &model.event {
+                #[cfg(feature = "network")]
+                Event::Scene(frame) => {
+                    window.present(frame.pixels())?;
+                    full = true;
+                    true
+                }
+                _ => {
+                    canvas.draw_interactive(&model, pressed.map(|(i, ..)| i));
+                    if full {
+                        window.present(canvas.presented())?;
+                        full = false;
+                        true
+                    } else if let Some(region) = canvas.damage() {
+                        window.present_region(canvas.presented(), region)?;
+                        true
+                    } else {
+                        false
+                    }
+                }
+            };
+            stats.record(start, key.map(|_| input), shown, updates);
+            dirty = false;
+        }
+        // A blit can itself pump X events. Check for buffered input before waiting.
+        if key.is_some() || updates > 0 {
+            continue;
+        }
+        let until = model
+            .cards
+            .iter()
+            .filter_map(|c| c.peak.map(|(_, end, ..)| end))
+            .chain(pressed.map(|(_, end, ..)| end))
+            .min();
+        let timeout = until.map_or(Duration::from_millis(250), |end| {
+            end.saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(250))
+        });
+        window.wait_input(timeout, if connected { receive.wake_fd() } else { -1 })?;
     }
     Ok(())
 }
@@ -203,9 +323,7 @@ fn interact(model: &mut Model, key: Key) -> Option<Action> {
             let a = &card.area;
             (a.x..a.x + a.w).contains(&x) && (a.y..a.y + a.h).contains(&y)
         })?;
-        let action = model.cards[i].action.clone()?;
-        model.focus = Some(i);
-        return Some(action);
+        return model.activate(i);
     }
     model.key(key)
 }

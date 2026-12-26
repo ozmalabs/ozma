@@ -85,14 +85,31 @@ pub struct Card {
     pub segments: usize,
     pub peak: Option<(f64, Instant)>,
     hold: std::time::Duration,
-    pub action: Option<Action>,
+    pub action: Option<Target>,
 }
+#[derive(Clone, PartialEq)]
+pub enum Target {
+    Wire(Action),
+    Page(String),
+    Back,
+}
+
+const HISTORY_LIMIT: usize = 16;
+
+fn start_page(layout: &Value) -> Option<&str> {
+    let pages = layout["pages"].as_object()?;
+    let start = layout["start_page"].as_str()?;
+    (!start.is_empty() && pages.get(start)?.is_object()).then_some(start)
+}
+
 pub struct Model {
     pub theme: Theme,
     pub event: Event,
     pub cards: Vec<Card>,
     pub title: String,
     pub focus: Option<usize>,
+    page: Option<String>,
+    history: std::collections::VecDeque<(String, usize)>,
 }
 impl Default for Model {
     fn default() -> Self {
@@ -102,6 +119,8 @@ impl Default for Model {
             cards: vec![],
             title: String::new(),
             focus: None,
+            page: None,
+            history: Default::default(),
         }
     }
 }
@@ -135,15 +154,8 @@ fn text(v: &Value, s: &Snapshot) -> String {
     result.push_str(rest);
     result.chars().take(80).collect()
 }
-fn bind(n: &Value, s: &Snapshot) -> Option<Action> {
-    let name = n["action"].as_str();
-    let id = n["action_id"].as_u64().or_else(|| n["action"].as_u64());
-    let a = s.definition["actions"].as_array()?.iter().find(|a| {
-        (name.is_some() || id.is_some())
-            && name.is_none_or(|k| a["key"] == k)
-            && id.is_none_or(|i| a["id"] == i)
-    })?;
-    if a["requires_confirmation"] == true || n["disabled"] == true || n["enabled"] == false {
+fn bind(n: &Value, s: &Snapshot) -> Option<Target> {
+    if n["disabled"] == true || n["enabled"] == false {
         return None;
     }
     if let Some(rule) = n.get("enabled_when") {
@@ -156,6 +168,30 @@ fn bind(n: &Value, s: &Snapshot) -> Option<Action> {
                 return None;
             }
         }
+    }
+    let layout = &s.definition["layout"];
+    if start_page(layout).is_some() {
+        if let Some(nav) = n.get("navigate") {
+            if n.get("action").is_some() || n.get("action_id").is_some() {
+                return None;
+            }
+            if nav == &json!({"back":true}) {
+                return Some(Target::Back);
+            }
+            let page = nav.as_str()?;
+            return (!page.is_empty() && layout["pages"][page].is_object())
+                .then(|| Target::Page(page.to_owned()));
+        }
+    }
+    let name = n["action"].as_str();
+    let id = n["action_id"].as_u64().or_else(|| n["action"].as_u64());
+    let a = s.definition["actions"].as_array()?.iter().find(|a| {
+        (name.is_some() || id.is_some())
+            && name.is_none_or(|k| a["key"] == k)
+            && id.is_none_or(|i| a["id"] == i)
+    })?;
+    if a["requires_confirmation"] == true {
+        return None;
     }
     let mut params = n
         .get("params")
@@ -172,11 +208,11 @@ fn bind(n: &Value, s: &Snapshot) -> Option<Action> {
             *v = s.values.get(k)?.clone();
         }
     }
-    Some(Action::Invoke {
+    Some(Target::Wire(Action::Invoke {
         id: a["id"].as_u64()?.try_into().ok()?,
         generation: s.generation,
         params,
-    })
+    }))
 }
 
 fn layout(n: &Value, s: &Snapshot, b: Area, out: &mut Vec<Card>, depth: u8, inherited: Theme) {
@@ -385,15 +421,39 @@ impl Model {
         dirty
     }
     pub fn update(&mut self, event: Event) {
-        let prev = self.focus.and_then(|i| self.cards[i].action.clone());
+        let same = matches!((&self.event, &event), (Event::Display(last), Event::Display(s))
+            if last.generation == s.generation && last.definition == s.definition);
+        if !same {
+            self.history.clear();
+            self.page = match &event {
+                Event::Display(s) => start_page(&s.definition["layout"]).map(str::to_owned),
+                _ => None,
+            };
+        }
+        self.event = event;
+        self.rebuild(same, None);
+    }
+
+    fn rebuild(&mut self, same: bool, restore: Option<usize>) {
+        let prev = self
+            .focus
+            .filter(|_| same)
+            .and_then(|i| self.cards.get(i)?.action.clone());
         let old = std::mem::take(&mut self.cards);
         self.theme = Theme::default();
         self.title.clear();
-        if let Event::Display(s) = &event {
-            let raw = &s.definition["layout"];
+        if let Event::Display(s) = &self.event {
+            let shell = &s.definition["layout"];
+            self.theme = self.theme.styled(&s.definition, s);
+            let raw = if let Some(page) = &self.page {
+                self.theme = self.theme.styled(shell, s);
+                &shell["pages"][page]
+            } else {
+                shell
+            };
             let translated = translate(raw);
             let root = translated.as_ref().unwrap_or(raw);
-            self.theme = self.theme.styled(&s.definition, s).styled(root, s);
+            self.theme = self.theme.styled(root, s);
             self.title = text(
                 root.get("name")
                     .or_else(|| root.get("title"))
@@ -413,7 +473,13 @@ impl Model {
                 0,
                 self.theme,
             );
-            let same = matches!(&self.event,Event::Display(last) if last.generation==s.generation && last.definition==s.definition);
+            for card in &mut self.cards {
+                match &card.action {
+                    Some(Target::Page(p)) if self.page.as_ref() == Some(p) => card.action = None,
+                    Some(Target::Back) if self.history.is_empty() => card.action = None,
+                    _ => {}
+                }
+            }
             let now = Instant::now();
             for (i, c) in self
                 .cards
@@ -453,20 +519,53 @@ impl Model {
                 c.points.drain(..c.points.len().saturating_sub(c.limit));
             }
         }
-        self.focus = self
-            .cards
-            .iter()
-            .position(|c| prev.is_some() && c.action == prev)
+        self.focus = restore
+            .or(self.focus.filter(|_| same))
+            .filter(|&i| self.cards.get(i).is_some_and(|c| c.action.is_some()))
+            .or_else(|| {
+                self.cards
+                    .iter()
+                    .position(|c| prev.is_some() && c.action == prev)
+            })
             .or_else(|| self.cards.iter().position(|c| c.action.is_some()));
-        self.event = event;
+    }
+
+    fn back(&mut self) -> Option<Action> {
+        let Some((page, focus)) = self.history.pop_back() else {
+            return Some(Action::Quit);
+        };
+        self.page = Some(page);
+        self.rebuild(false, Some(focus));
+        None
+    }
+
+    pub fn activate(&mut self, index: usize) -> Option<Action> {
+        let target = self.cards.get(index)?.action.clone()?;
+        self.focus = Some(index);
+        match target {
+            Target::Wire(action) => Some(action),
+            Target::Back => self.back(),
+            Target::Page(page) => {
+                let previous = self.page.replace(page)?;
+                if self.history.len() == HISTORY_LIMIT {
+                    self.history.pop_front();
+                }
+                self.history.push_back((previous, index));
+                self.rebuild(false, None);
+                None
+            }
+        }
     }
     pub fn key(&mut self, key: Key) -> Option<Action> {
-        if matches!(key, Key::Quit | Key::Back) {
+        if key == Key::Back {
+            return self.back();
+        }
+        if key == Key::Quit {
             return Some(Action::Quit);
         }
         let i = self.focus?;
         if key == Key::Ok {
-            return self.cards[i].action.clone();
+            return self.activate(i);
         }
         let n = self.cards.len();
         let reverse = matches!(key, Key::Left | Key::Up);
@@ -485,6 +584,81 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pages_share_live_values_and_wire_generation() {
+        let mut m = Model::default();
+        let mut s = crate::load("examples/pages.json").unwrap();
+        s.generation = 42;
+        m.update(Event::Display(s.clone()));
+        assert_eq!(m.focus, Some(1));
+        assert_eq!(m.activate(usize::MAX), None);
+        assert_eq!(m.activate(0), None);
+        assert_eq!(m.key(Key::Ok), None);
+        assert_eq!(m.title, "Audio");
+        s.values.insert("source".into(), json!("Phone"));
+        m.update(Event::Display(s));
+        assert_eq!(m.cards[0].value, "Select Phone");
+        assert_eq!(
+            m.key(Key::Ok),
+            Some(Action::Invoke {
+                id: 7,
+                generation: 42,
+                params: json!({"source":"Phone"})
+            })
+        );
+        assert_eq!(m.key(Key::Right), None);
+        assert_eq!(m.key(Key::Ok), None);
+        assert_eq!(m.cards[0].value, "Now playing: Phone");
+        assert_eq!(m.focus, Some(1));
+        assert_eq!(m.key(Key::Back), Some(Action::Quit));
+    }
+
+    #[test]
+    fn history_is_bounded_and_reset_on_replacement() {
+        let mut m = Model::default();
+        let mut s = crate::load("examples/pages.json").unwrap();
+        s.definition["layout"]["pages"]["audio"]["children"][1]["navigate"] = json!("home");
+        m.update(Event::Display(s.clone()));
+        for _ in 0..HISTORY_LIMIT + 5 {
+            assert_eq!(m.activate(1), None);
+        }
+        assert_eq!(m.history.len(), HISTORY_LIMIT);
+        assert_eq!(m.key(Key::Quit), Some(Action::Quit));
+        assert_eq!(m.key(Key::Back), None);
+        assert_eq!(m.title, "Studio");
+        m.activate(1);
+        s.generation += 1;
+        m.update(Event::Display(s.clone()));
+        assert_eq!(m.title, "Studio");
+        assert_eq!(m.key(Key::Back), Some(Action::Quit));
+        m.activate(1);
+        s.definition["layout"]["pages"]["home"]["name"] = json!("New");
+        m.update(Event::Display(s));
+        assert_eq!(m.title, "New");
+        assert_eq!(m.key(Key::Back), Some(Action::Quit));
+        m.activate(1);
+        m.update(Event::Status("Offline".into()));
+        assert_eq!(m.key(Key::Back), Some(Action::Quit));
+    }
+
+    #[test]
+    fn invalid_or_disabled_links_are_inert() {
+        let mut m = Model::default();
+        let mut s = crate::load("examples/pages.json").unwrap();
+        s.definition["layout"]["pages"]["home"]["children"] = json!([
+            {"navigate":"unknown"}, {"navigate":"home"}, {"navigate":{"back":true}},
+            {"navigate":"audio", "disabled":true}, {"navigate":"audio","action":"select"},
+            {"navigate":"audio", "enabled_when":{"source":"Phone"}}
+        ]);
+        m.update(Event::Display(s.clone()));
+        assert_eq!(m.focus, None);
+        s.values.insert("source".into(), json!("Phone"));
+        m.update(Event::Display(s));
+        assert_eq!(m.focus, Some(5));
+        assert_eq!(m.activate(5), None);
+        assert_eq!(m.title, "Audio");
+    }
+
     #[test]
     fn peak_hold_expires_without_another_sample() {
         let mut m = Model::default();

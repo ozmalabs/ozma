@@ -2,13 +2,17 @@
 mod display;
 mod registration;
 
-use crate::{Action, Event};
+use crate::{
+    wake::{Receiver, Sender},
+    Action, Event,
+};
 use rustls::{pki_types::ServerName, ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::{
-    io::{ErrorKind, Read, Write},
+    io::{self, ErrorKind, Read, Write},
     net::{TcpStream, ToSocketAddrs},
+    os::fd::AsRawFd,
     sync::{
-        mpsc::{Receiver, RecvTimeoutError, SyncSender as Sender, TryRecvError},
+        mpsc::{RecvTimeoutError, TryRecvError},
         Arc,
     },
     time::{Duration, Instant},
@@ -27,8 +31,57 @@ fn paired_registration() -> String {
         "method":"browser-definition", "display":crate::capabilities::offer()})
     .to_string()
 }
-trait Transport: Read + Write {}
-impl<T: Read + Write> Transport for T {}
+// Only reads become nonblocking after the handshake. Keep writes (including
+// rustls flushes and automatic pongs) subject to the TCP write timeout.
+struct Tcp {
+    stream: TcpStream,
+    polling: bool,
+}
+
+impl Read for Tcp {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if !self.polling {
+            return self.stream.read(buf);
+        }
+        // SAFETY: stream owns the fd and buf is writable for its full length.
+        let n = unsafe {
+            libc::recv(
+                self.stream.as_raw_fd(),
+                buf.as_mut_ptr().cast(),
+                buf.len(),
+                libc::MSG_DONTWAIT,
+            )
+        };
+        if n < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(n as usize)
+        }
+    }
+}
+
+impl Write for Tcp {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.stream.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+trait Transport: Read + Write {
+    fn tcp(&mut self) -> &mut Tcp;
+}
+impl Transport for Tcp {
+    fn tcp(&mut self) -> &mut Tcp {
+        self
+    }
+}
+impl Transport for StreamOwned<ClientConnection, Tcp> {
+    fn tcp(&mut self) -> &mut Tcp {
+        self.get_mut()
+    }
+}
 type Socket = WebSocket<Box<dyn Transport>>;
 
 struct Server {
@@ -147,13 +200,17 @@ impl Server {
             .ok_or(())?;
         tcp.set_read_timeout(Some(TIMEOUT)).map_err(|_| ())?;
         tcp.set_write_timeout(Some(TIMEOUT)).map_err(|_| ())?;
-        let control = tcp.try_clone().map_err(|_| ())?;
+        tcp.set_nodelay(true).map_err(|_| ())?;
+        let tcp = Tcp {
+            stream: tcp,
+            polling: false,
+        };
         let stream: Box<dyn Transport> = if secure {
             let name = ServerName::try_from(host.to_owned()).map_err(|_| ())?;
             let tls = ClientConnection::new(self.tls.clone(), name).map_err(|_| ())?;
             Box::new(StreamOwned::new(tls, tcp))
         } else {
-            if !tcp.peer_addr().map_err(|_| ())?.ip().is_loopback() {
+            if !tcp.stream.peer_addr().map_err(|_| ())?.ip().is_loopback() {
                 return Err(());
             }
             Box::new(tcp)
@@ -176,9 +233,7 @@ impl Server {
         socket
             .send(Message::text(registration.to_owned()))
             .map_err(|_| ())?;
-        control
-            .set_read_timeout(Some(Duration::from_millis(60)))
-            .map_err(|_| ())?;
+        socket.get_mut().tcp().polling = true;
         Ok(socket)
     }
 }
@@ -205,6 +260,35 @@ enum End {
     Quit,
 }
 
+fn wait_for_input(
+    tcp: &TcpStream,
+    actions: &Receiver<Action>,
+    deadline: Instant,
+) -> io::Result<()> {
+    let readable = |fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut fds = [readable(tcp.as_raw_fd()), readable(actions.wake_fd())];
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let ms = remaining
+        .as_nanos()
+        .div_ceil(1_000_000)
+        .min(i32::MAX as u128) as i32;
+    // SAFETY: both descriptors are borrowed for the call and fds has two entries.
+    if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, ms) } < 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() != ErrorKind::Interrupted {
+            return Err(error);
+        }
+    } else if fds[1].revents & libc::POLLIN != 0 {
+        // Drain before the next queue check so a concurrent send cannot be lost.
+        actions.drain_wake();
+    }
+    Ok(())
+}
+
 fn channel(
     mut socket: Socket,
     actions: &Receiver<Action>,
@@ -226,7 +310,7 @@ fn channel(
             awaiting_pong = true;
             ping_at = Instant::now() + Duration::from_secs(15);
         }
-        match actions.try_recv() {
+        let handled_action = match actions.try_recv() {
             Ok(Action::Quit) | Err(TryRecvError::Disconnected) => {
                 let _ = socket.close(None);
                 return End::Quit;
@@ -237,9 +321,12 @@ fn channel(
                         return End::Retry;
                     }
                 }
+                true
             }
-            Err(TryRecvError::Empty) => (),
-        }
+            Err(TryRecvError::Empty) => false,
+        };
+        // Alternate actions and reads. Both tungstenite and rustls can hold
+        // complete messages even when the kernel receive queue is empty.
         match socket.read() {
             Ok(Message::Binary(frame)) if scene_mode && frame.first() == Some(&0) => {
                 match display.receive_resource(&frame) {
@@ -278,6 +365,13 @@ fn channel(
             },
             Ok(Message::Text(text)) => {
                 if let Ok(reply) = serde_json::from_str::<serde_json::Value>(&text) {
+                    if reply["type"] == "receipt" && reply["result"] == "received" {
+                        if let Some(key) = reply["key"].as_str().and_then(|s| s.parse().ok()) {
+                            if events.send(Event::Receipt(key)).is_err() {
+                                return End::Quit;
+                            }
+                        }
+                    }
                     if reply["type"] == "registered" && reply.get("method").is_some() {
                         if negotiated || !first {
                             return End::Revoked;
@@ -305,10 +399,12 @@ fn channel(
             }
             Ok(Message::Close(_)) => return End::Retry,
             Ok(_) => (), // tungstenite handles ping/pong; receipts never drive state.
-            Err(tungstenite::Error::Io(e))
-                if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) =>
-            {
-                continue;
+            Err(tungstenite::Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => {
+                if !handled_action
+                    && wait_for_input(&socket.get_mut().tcp().stream, actions, ping_at).is_err()
+                {
+                    return End::Retry;
+                }
             }
             Err(_) => return End::Retry,
         }
@@ -411,8 +507,79 @@ pub fn run_display(
 }
 
 #[test]
+fn loopback_buffered_displays_and_idle_action_burst() {
+    use ozma_display_definition::DisplayDefinitionDocument;
+    use ozma_display_protocol::DisplayMessage;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}/screens", listener.local_addr().unwrap());
+    let (server, frame) = registration::prepare(&url, "test-panel", Some("fixture")).unwrap();
+    let (input, actions) = crate::wake::channel(16).unwrap();
+    let (events, output) = crate::wake::channel(2).unwrap();
+    let peer = std::thread::spawn(move || {
+        let (tcp, _) = listener.accept().unwrap();
+        tcp.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let mut ws = tungstenite::accept(tcp).unwrap();
+        assert!(ws.read().unwrap().is_text());
+        // Flush both definitions together, then leave the network silent.
+        for version in [1, 2] {
+            let document = DisplayDefinitionDocument::parse_str(
+                &serde_json::json!({
+                    "id":"audio", "version":version, "layout":{"type":"row"},
+                    "fields":[], "actions":[{"id":9,"key":"mute"}]
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let bytes = DisplayMessage::Definition(document.to_proto().unwrap())
+                .encode()
+                .unwrap();
+            ws.write(Message::binary(bytes)).unwrap();
+        }
+        ws.flush().unwrap();
+        let receive = |version: u32| {
+            let Event::Display(snapshot) = output.recv_timeout(TIMEOUT).unwrap() else {
+                panic!("expected display")
+            };
+            assert_eq!(snapshot.definition["version"], version);
+            snapshot.generation
+        };
+        receive(1);
+        let generation = receive(2);
+        let start = Instant::now();
+        // Exercise repeated idle wakeups as well as coalesced notifications.
+        for _ in 0..8 {
+            std::thread::sleep(Duration::from_millis(10));
+            for _ in 0..2 {
+                input
+                    .send(Action::Invoke {
+                        id: 9,
+                        generation,
+                        params: serde_json::json!({}),
+                    })
+                    .unwrap();
+            }
+            for _ in 0..2 {
+                assert!(matches!(
+                    DisplayMessage::decode(&ws.read().unwrap().into_data()),
+                    Ok(DisplayMessage::InteractionEvent(_))
+                ));
+            }
+        }
+        // Allow scheduler jitter but catch a read timeout per action.
+        assert!(start.elapsed() < Duration::from_millis(500));
+        input.send(Action::Quit).unwrap();
+        assert!(ws.read().unwrap().is_close());
+    });
+    let mut ws = server.connect(&url, None, &frame).unwrap();
+    assert!(ws.get_mut().tcp().stream.nodelay().unwrap());
+    let end = channel(ws, &actions, &events, &mut Duration::default());
+    peer.join().unwrap();
+    assert!(matches!(end, End::Quit));
+}
+
+#[test]
 fn loopback_registration_and_auth_denial() {
-    use std::{net::TcpListener, sync::mpsc};
+    use std::net::TcpListener;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("ws://{}/screens", listener.local_addr().unwrap());
     let (server, frame) = registration::prepare(&url, "test-panel", Some("fixture")).unwrap();
@@ -433,8 +600,8 @@ fn loopback_registration_and_auth_denial() {
         .unwrap();
     });
     let ws = server.connect(&url, None, &frame).unwrap();
-    let (_input, actions) = mpsc::channel();
-    let (events, _output) = mpsc::sync_channel(2);
+    let (_input, actions) = crate::wake::channel(1).unwrap();
+    let (events, _output) = crate::wake::channel(2).unwrap();
     let mut backoff = Duration::ZERO;
     assert!(matches!(
         channel(ws, &actions, &events, &mut backoff),

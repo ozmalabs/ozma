@@ -8,14 +8,15 @@ publish = false
 
 [features]
 default = ["desktop", "network"]
-desktop = ["dep:minifb"]
+desktop = ["dep:minifb","dep:libc","dep:raw-window-handle"]
 vidaa = ["dep:libc"]
 framebuffer = ["dep:libc"]
 kvma = ["network", "dep:ozma-client", "dep:ozma-decode", "dep:ozma-playback", "dep:tokio"]
 portable-kvma = ["network", "dep:ozma-client-core", "dep:ozma-transport", "dep:tokio", "dep:bytes", "dep:async-trait", "tokio/process", "tokio/io-util", "tokio/net"]
-network = ["dep:prost", "dep:ring", "dep:rustls", "dep:tungstenite", "dep:ureq", "dep:webpki-roots"]
+network = ["dep:libc","dep:prost", "dep:ring", "dep:rustls", "dep:tungstenite", "dep:ureq", "dep:webpki-roots"]
 
 [dependencies]
+raw-window-handle = {version="0.6",optional=true}
 ozma-client-core = {path="../ozma-client-core", optional=true}
 ozma-transport = {path="../ozma-transport", optional=true, default-features=false, features=["quic"]}
 bytes = {version="1", optional=true}

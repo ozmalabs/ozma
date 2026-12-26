@@ -65,6 +65,9 @@ The deployment archive must include `controller/appliance_publish.py` alongside
 
 ## Presentation paths
 
+See [local navigation](NAVIGATION.md) for controller-defined pages and
+[responsiveness](RESPONSIVENESS.md) for measurements and benchmarks.
+
 * **Widgets:** `layout.widget_ir` may contain a validated `WidgetIR` or array;
   the shared translator converts it to a screen layout. Use `examples/rich.json`
   for theme tokens, thresholds, font size and tracking, an arc gauge, a filled

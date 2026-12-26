@@ -140,9 +140,32 @@ impl Screen {
         ((2 * x + 1) * W / (2 * w), (2 * y + 1) * H / (2 * h))
     }
 
-    fn render(&self, pixels: &[u32], y: usize, row: &mut [u8]) {
+    // First physical sample whose logical coordinate is >= edge, inverting
+    // logical()'s pixel-centre rule. Clip before multiplying (also on ARM32).
+    fn bounds(&self, (x, y, w, h): (usize, usize, usize, usize)) -> (usize, usize, usize, usize) {
+        let (dw, dh) = if matches!(self.rotation, 90 | 270) {
+            (self.h, self.w)
+        } else {
+            (self.w, self.h)
+        };
+        let edge = |n: usize, src: usize, dst: usize| {
+            (2 * n.min(src) * dst).saturating_sub(src).div_ceil(2 * src)
+        };
+        let left = edge(x, W, dw);
+        let right = edge(x.saturating_add(w), W, dw);
+        let top = edge(y, H, dh);
+        let bottom = edge(y.saturating_add(h), H, dh);
+        match self.rotation {
+            90 => (dh - bottom, left, dh - top, right),
+            180 => (dw - right, dh - bottom, dw - left, dh - top),
+            270 => (top, dw - right, bottom, dw - left),
+            _ => (left, top, right, bottom),
+        }
+    }
+
+    fn render(&self, pixels: &[u32], left: usize, y: usize, row: &mut [u8]) {
         for (x, dst) in row.chunks_exact_mut(self.bytes).enumerate() {
-            let (u, v) = self.logical(x, y);
+            let (u, v) = self.logical(left + x, y);
             let [a, mut r, g, mut b] = pixels[v * W + u].to_be_bytes();
             if self.bgr {
                 std::mem::swap(&mut r, &mut b);
@@ -322,6 +345,7 @@ pub struct Window {
     original: Vec<u8>,
     row: Vec<u8>,
     dirty: bool,
+    frame_valid: bool,
 }
 impl Window {
     pub fn open() -> Result<Self, String> {
@@ -364,22 +388,79 @@ impl Window {
             original,
             row: vec![0; width],
             dirty: false,
+            frame_valid: false,
         })
     }
 
     pub fn present(&mut self, pixels: &[u32]) -> Result<(), String> {
+        self.present_region(pixels, (0, 0, W, H))
+    }
+
+    /// Complete canvas plus logical (x, y, width, height) damage.
+    pub fn present_region(
+        &mut self,
+        pixels: &[u32],
+        region: (usize, usize, usize, usize),
+    ) -> Result<(), String> {
+        let valid = std::mem::take(&mut self.frame_valid);
         if pixels.len() != W * H {
             return Err("Expected 1280x720 ARGB frame".into());
         }
         if Screen::query(&self.file, self.screen.rotation)? != self.screen {
             return Err("fbdev mode changed".into());
         }
-        self.dirty = true;
-        for y in 0..self.screen.h {
-            self.screen.render(pixels, y, &mut self.row);
-            self.file
-                .write_all_at(&self.row, self.screen.offset(y))
-                .map_err(|e| format!("fbdev write: {e}"))?;
+        self.write_region(pixels, valid.then_some(region))
+    }
+
+    fn write_region(
+        &mut self,
+        pixels: &[u32],
+        region: Option<(usize, usize, usize, usize)>,
+    ) -> Result<(), String> {
+        let s = &self.screen;
+        let (left, top, right, bottom) = if let Some(region) = region {
+            s.bounds(region)
+        } else {
+            (0, 0, s.w, s.h)
+        };
+        if left < right && top < bottom {
+            self.dirty = true;
+            let row = &mut self.row[..(right - left) * s.bytes];
+            for y in top..bottom {
+                s.render(pixels, left, y, row);
+                self.file
+                    .write_all_at(row, s.offset(y) + (left * s.bytes) as u64)
+                    .map_err(|e| format!("fbdev write: {e}"))?;
+            }
+        }
+        self.frame_valid = true;
+        Ok(())
+    }
+
+    pub fn wait_input(
+        &self,
+        timeout: std::time::Duration,
+        wake_fd: std::os::fd::RawFd,
+    ) -> Result<(), String> {
+        // At most one touch and one keypad. The caller drains the wake pipe.
+        let mut fds = [libc::pollfd {
+            fd: wake_fd,
+            events: libc::POLLIN,
+            revents: 0,
+        }; 3];
+        let fds = &mut fds[..=self.inputs.len()];
+        for (fd, input) in fds[1..].iter_mut().zip(&self.inputs) {
+            fd.fd = input.file.as_raw_fd();
+        }
+        let ms = timeout.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
+        // SAFETY: fds is writable for exactly the supplied count.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, ms) } < 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(format!("input poll: {e}"));
+            }
+        } else if fds[0].revents & libc::POLLNVAL != 0 {
+            return Err("invalid wake descriptor".into());
         }
         Ok(())
     }
@@ -454,11 +535,90 @@ mod tests {
         let pixels = vec![0x80123456; W * H];
         for y in 0..2 {
             let start = s.offset(y) as usize;
-            s.render(&pixels, y, &mut storage[start..start + 8]);
+            s.render(&pixels, 0, y, &mut storage[start..start + 8]);
         }
         assert_eq!(&storage[24..28], &0x80123456u32.to_ne_bytes());
         assert_eq!(&storage[32..44], &[0xaa; 12]);
         assert_eq!(&storage[52..], &[0xaa; 8]);
+    }
+
+    #[test]
+    fn damage_matches_sampled_pixels() {
+        for angle in [0, 90, 180, 270] {
+            let (f, v) = mode();
+            let mut s = Screen::new(f, v, angle).unwrap();
+            for (w, h) in [(17, 23), (1601, 13), (11, 1379)] {
+                (s.w, s.h) = (w, h);
+                for region @ (x, y, rw, rh) in [
+                    (0, 0, 1, 1),
+                    (105, 67, 701, 500),
+                    (1, 0, 0, H),
+                    (W - 1, H - 1, usize::MAX, usize::MAX),
+                    (usize::MAX, 0, 1, H),
+                ] {
+                    let (l, t, r, b) = s.bounds(region);
+                    for j in 0..h {
+                        for i in 0..w {
+                            let (u, v) = s.logical(i, j);
+                            assert_eq!(
+                                (l..r).contains(&i) && (t..b).contains(&j),
+                                (x..x.saturating_add(rw)).contains(&u)
+                                    && (y..y.saturating_add(rh)).contains(&v)
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn partial_write_and_input_wait_without_devices() {
+        use std::io::Write;
+        let (f, v) = mode();
+        let (mut wake, mut sender) = io::pipe().unwrap();
+        let (input, mut keys) = io::pipe().unwrap();
+        let mut window = Window {
+            file: tempfile::tempfile().unwrap(),
+            screen: Screen::new(f, v, 90).unwrap(),
+            inputs: vec![Input {
+                file: File::from(std::os::fd::OwnedFd::from(input)),
+                touch: None,
+                keys: true,
+            }],
+            original: vec![],
+            row: vec![0; 8],
+            dirty: false,
+            frame_valid: false,
+        };
+        window.file.write_all_at(&[0xaa; 60], 0).unwrap();
+        let mut pixels = vec![0; W * H];
+        let (u, v) = window.screen.logical(1, 1);
+        pixels[v * W + u] = 0xff123456;
+        window.write_region(&pixels, Some((u, v, 1, 1))).unwrap();
+        let mut actual = [0; 60];
+        window.file.read_exact_at(&mut actual, 0).unwrap();
+        let mut expected = [0xaa; 60];
+        expected[48..52].copy_from_slice(&0xff123456u32.to_ne_bytes());
+        assert_eq!(actual, expected);
+        assert!(window.present_region(&[], (0, 0, 1, 1)).is_err());
+        assert!(!window.frame_valid);
+        let mut byte = [0];
+        sender.write_all(&[1]).unwrap();
+        window
+            .wait_input(std::time::Duration::from_millis(100), wake.as_raw_fd())
+            .unwrap();
+        wake.read_exact(&mut byte).unwrap();
+        keys.write_all(&[2]).unwrap();
+        window
+            .wait_input(std::time::Duration::from_millis(100), wake.as_raw_fd())
+            .unwrap();
+        window.inputs[0].file.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [2]);
+        assert!(window
+            .wait_input(std::time::Duration::ZERO, i32::MAX)
+            .is_err());
     }
 
     #[test]
@@ -490,14 +650,18 @@ mod tests {
                 v.channels.swap(0, 2);
             }
             let mut row = [0; 4];
-            Screen::new(f, v, 0).unwrap().render(&pixels, 0, &mut row);
+            Screen::new(f, v, 0)
+                .unwrap()
+                .render(&pixels, 0, 0, &mut row);
             assert_eq!(&row[..2], &expected.to_ne_bytes());
         }
         let (f, mut v) = mode();
         v.channels.swap(0, 2);
         v.channels[3] = [0; 3];
         let mut row = [0; 8];
-        Screen::new(f, v, 0).unwrap().render(&pixels, 0, &mut row);
+        Screen::new(f, v, 0)
+            .unwrap()
+            .render(&pixels, 0, 0, &mut row);
         assert_eq!(&row[..4], &0x000080ffu32.to_ne_bytes());
     }
 
@@ -531,7 +695,7 @@ mod tests {
             let mut pixels = vec![0; W * H];
             pixels[corner.1 * W + corner.0] = 0xff123456;
             let mut row = vec![0; s.w * 4];
-            s.render(&pixels, 0, &mut row);
+            s.render(&pixels, 0, 0, &mut row);
             assert_eq!(&row[..4], &0xff123456u32.to_ne_bytes());
             assert_eq!(
                 s.logical(s.w - 1, s.h - 1),

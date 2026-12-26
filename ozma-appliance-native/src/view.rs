@@ -1,5 +1,7 @@
 use crate::layout::{Area, Card};
 use crate::{Event, Model};
+#[path = "widgets/cache.rs"]
+mod cache;
 #[path = "widgets/images.rs"]
 mod images;
 #[path = "widgets/plots.rs"]
@@ -10,6 +12,13 @@ const W: usize = 1280;
 const H: usize = 720;
 
 pub struct Canvas {
+    glyphs: cache::Glyphs,
+    frame: Option<cache::Frame>,
+    damage: Option<Area>,
+    clip: Area,
+    card_bounds: Option<Area>,
+    overflow: bool,
+    presented: Vec<u32>,
     image_generation: Option<u64>,
     images: images::Images,
     pixels: Vec<u32>,
@@ -18,6 +27,13 @@ pub struct Canvas {
 impl Canvas {
     pub fn new() -> Self {
         Self {
+            glyphs: Default::default(),
+            frame: None,
+            damage: None,
+            clip: cache::FULL,
+            card_bounds: None,
+            overflow: false,
+            presented: vec![0; W * H],
             image_generation: None,
             images: images::Images::default(),
             pixels: vec![0; W * H],
@@ -25,12 +41,20 @@ impl Canvas {
         }
     }
     fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, r: usize, c: u32) {
+        if let Some(b) = self.card_bounds {
+            self.overflow |= x < b.x || y < b.y || x + w > b.x + b.w || y + h > b.y + b.h;
+        }
         let r = r.min(w / 2).min(h / 2);
-        for i in 0..h {
+        let clip = self.clip;
+        for row in y.max(clip.y)..(y + h).min(clip.y + clip.h) {
+            let i = row - y;
             let dy = r.saturating_sub(i.min(h - 1 - i));
             let dx = r - ((r * r - dy * dy) as f32).sqrt() as usize;
-            let p = (y + i) * W + x;
-            self.pixels[p + dx..p + w - dx].fill(0xff000000 | c);
+            let left = (x + dx).max(clip.x);
+            let right = (x + w - dx).min(clip.x + clip.w);
+            if left < right {
+                self.pixels[row * W + left..row * W + right].fill(0xff000000 | c);
+            }
         }
     }
     fn text(&mut self, s: &str, center: f32, baseline: f32, size: f32, color: u32) {
@@ -63,28 +87,106 @@ impl Canvas {
             let mut g = font.scaled_glyph(ch);
             g.position = point(x, baseline);
             x += font.h_advance(g.id) + tracking * scale;
-            if let Some(out) = font.outline_glyph(g) {
-                let b = out.px_bounds();
-                out.draw(|i, j, a| {
-                    let (u, v) = (b.min.x as i32 + i as i32, b.min.y as i32 + j as i32);
-                    if !(0..W as i32).contains(&u) || !(0..H as i32).contains(&v) {
-                        return;
+            if let Some(mask) = self.glyphs.get(&self.font, g) {
+                if mask.alpha.is_empty() {
+                    continue;
+                }
+                let height = mask.alpha.len() / mask.width;
+                if let Some(b) = self.card_bounds {
+                    self.overflow |= mask.x < b.x as i32
+                        || mask.y < b.y as i32
+                        || mask.x + mask.width as i32 > (b.x + b.w) as i32
+                        || mask.y + height as i32 > (b.y + b.h) as i32;
+                }
+                let clip = self.clip;
+                let left = (clip.x as i32 - mask.x).max(0) as usize;
+                let right = (((clip.x + clip.w) as i32 - mask.x).max(0) as usize).min(mask.width);
+                if left >= right {
+                    continue;
+                }
+                for (j, row) in mask.alpha.chunks_exact(mask.width).enumerate() {
+                    let v = mask.y + j as i32;
+                    if !(clip.y as i32..(clip.y + clip.h) as i32).contains(&v) {
+                        continue;
                     }
-                    let p = &mut self.pixels[v as usize * W + u as usize];
-                    let mix = |shift: u32| {
-                        ((((color >> shift) & 255) as f32 * a
-                            + ((*p >> shift) & 255) as f32 * (1. - a))
-                            as u32)
-                            << shift
-                    };
-                    *p = 0xff000000 | mix(16) | mix(8) | mix(0);
-                });
+                    for (i, &a) in row[left..right].iter().enumerate() {
+                        let u = mask.x + (left + i) as i32;
+                        let p = &mut self.pixels[v as usize * W + u as usize];
+                        let mix = |shift: u32| {
+                            ((((color >> shift) & 255) as f32 * a
+                                + ((*p >> shift) & 255) as f32 * (1. - a))
+                                as u32)
+                                << shift
+                        };
+                        *p = 0xff000000 | mix(16) | mix(8) | mix(0);
+                    }
+                }
             }
         }
     }
     pub fn draw(&mut self, m: &Model) -> &[u32] {
+        self.draw_interactive(m, None)
+    }
+    pub fn damage(&self) -> Option<(usize, usize, usize, usize)> {
+        self.damage.map(|a| (a.x, a.y, a.w, a.h))
+    }
+    pub fn presented(&self) -> &[u32] {
+        &self.presented
+    }
+    pub fn draw_interactive(&mut self, m: &Model, pressed: Option<usize>) -> &[u32] {
+        let next = cache::Frame::new(m, pressed);
+        let first_frame = self.frame.is_none();
+        let dirty = self
+            .frame
+            .as_ref()
+            .map_or(Some(cache::FULL), |old| next.dirty(old, m));
+        self.damage = None;
+        let Some(region) = dirty else {
+            return &self.presented;
+        };
+        self.frame = Some(next);
+        // Preserve the original screen-clipped text even for oversized glyphs.
+        self.clip = if self.overflow { cache::FULL } else { region };
+        self.overflow = false;
+        self.paint(m, pressed);
+        if first_frame {
+            self.presented.copy_from_slice(&self.pixels);
+            self.damage = Some(cache::FULL);
+            return &self.presented;
+        }
+        if self.overflow && (self.clip.w != W || self.clip.h != H) {
+            self.clip = cache::FULL;
+            self.paint(m, pressed);
+        }
+        // Images may write beyond the clip in scratch storage. Only publish
+        // fully composited rows inside the dirty region, after all overlays.
+        let a = self.clip;
+        for y in a.y..a.y + a.h {
+            let start = y * W + a.x;
+            let src = &self.pixels[start..start + a.w];
+            let dst = &mut self.presented[start..start + a.w];
+            if src != dst {
+                let mut pairs = src.iter().zip(dst.iter());
+                let first = pairs.position(|(p, q)| p != q).unwrap();
+                let last = pairs
+                    .rposition(|(p, q)| p != q)
+                    .map_or(first, |i| first + 1 + i);
+                dst[first..=last].copy_from_slice(&src[first..=last]);
+                let row = Area {
+                    x: a.x + first,
+                    y,
+                    w: last - first + 1,
+                    h: 1,
+                };
+                self.damage = Some(self.damage.map_or(row, |b| b.union(row)));
+            }
+        }
+        &self.presented
+    }
+    fn paint(&mut self, m: &Model, pressed: Option<usize>) {
         let t = m.theme;
-        self.pixels.fill(0xff000000 | t.background);
+        let clip = self.clip;
+        self.rect(clip.x, clip.y, clip.w, clip.h, 0, t.background);
         self.rect(70, 50, 32, 32, 16, t.accent);
         self.rect(78, 58, 16, 16, 8, t.background);
         self.text("Ozma", 159., 78., 38., t.foreground);
@@ -101,7 +203,12 @@ impl Canvas {
                 self.text(&m.title, 640., 141., 35., t.foreground);
                 for (i, c) in m.cards.iter().enumerate() {
                     let a = c.area;
-                    let focus = m.focus == Some(i);
+                    if !clip.intersects(a) {
+                        continue;
+                    }
+                    self.card_bounds = Some(a);
+                    let down = pressed == Some(i) && c.action.is_some();
+                    let focus = m.focus == Some(i) || down;
                     let t = c.theme;
                     let pad = if a.h < 56 { 1 } else { 6 };
                     if c.action.is_some() {
@@ -111,7 +218,13 @@ impl Canvas {
                             a.w - pad * 2,
                             a.h - pad * 2,
                             10,
-                            if focus { t.accent } else { t.track },
+                            if down {
+                                t.foreground
+                            } else if focus {
+                                t.accent
+                            } else {
+                                t.track
+                            },
                         );
                     }
                     let pad = pad
@@ -128,7 +241,7 @@ impl Canvas {
                         a.w - pad * 2,
                         a.h - pad * 2,
                         8,
-                        t.panel,
+                        if down { t.track } else { t.panel },
                     );
                     if let Some(name) = &c.image {
                         if self.image(
@@ -217,6 +330,7 @@ impl Canvas {
                         }
                     }
                 }
+                self.card_bounds = None;
                 if m.cards.is_empty() {
                     self.text("No supported widgets", 640., 360., 40., t.muted);
                 }
@@ -254,7 +368,6 @@ impl Canvas {
             24.,
             t.muted,
         );
-        &self.pixels
     }
     pub fn preview(&mut self, m: &Model) -> io::Result<()> {
         let mut out = io::BufWriter::new(io::stdout().lock());
@@ -263,5 +376,89 @@ impl Canvas {
             out.write_all(&px.to_be_bytes()[1..])?;
         }
         out.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(canvas: &mut Canvas, m: &Model, pressed: Option<usize>) {
+        let before = canvas.presented().to_vec();
+        canvas.draw_interactive(m, pressed);
+        let mut fresh = Canvas::new();
+        let expected = fresh.draw_interactive(m, pressed);
+        assert!(canvas.presented() == expected);
+        let mut changed = None;
+        for (i, (old, new)) in before.iter().zip(expected).enumerate() {
+            if old != new {
+                let p = Area {
+                    x: i % W,
+                    y: i / W,
+                    w: 1,
+                    h: 1,
+                };
+                changed = Some(changed.map_or(p, |b: Area| b.union(p)));
+            }
+        }
+        assert_eq!(canvas.damage(), changed.map(|a| (a.x, a.y, a.w, a.h)));
+    }
+
+    #[test]
+    fn incremental_actions_and_screen_changes_match_fresh() {
+        let mut canvas = Canvas::new();
+        let mut m = Model::default();
+        let mut s = crate::load("examples/studio.json").unwrap();
+        m.update(Event::Display(s.clone()));
+        check(&mut canvas, &m, None);
+        assert_eq!(canvas.damage(), Some((0, 0, W, H)));
+        canvas.draw(&m);
+        assert_eq!(canvas.damage(), None);
+        check(&mut canvas, &m, m.focus);
+        let (_, _, w, h) = canvas.damage().unwrap();
+        assert!(w <= m.cards[4].area.w && h <= m.cards[4].area.h);
+        check(&mut canvas, &m, None);
+        m.focus = Some(5);
+        check(&mut canvas, &m, None);
+        s.generation += 1;
+        m.update(Event::Display(s.clone()));
+        check(&mut canvas, &m, None);
+        assert_eq!(canvas.image_generation, Some(s.generation));
+        for event in [
+            Event::Pair("123456".into()),
+            Event::Status("Ready".into()),
+            Event::Display(s),
+        ] {
+            m.update(event);
+            check(&mut canvas, &m, None);
+        }
+    }
+
+    #[test]
+    fn overlapping_cards_and_clipped_glyphs_match_fresh() {
+        let mut canvas = Canvas::new();
+        let mut m = Model::default();
+        m.update(Event::Display(crate::load("examples/rich.json").unwrap()));
+        m.cards[1].area.x -= 80;
+        m.cards[2].area.x -= 160;
+        check(&mut canvas, &m, None);
+        m.cards[0].fraction = Some(0.2);
+        check(&mut canvas, &m, None);
+        m.cards[1].points.push((std::time::Instant::now(), 12.));
+        check(&mut canvas, &m, None);
+        m.cards[4].area = Area {
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 300,
+        };
+        m.cards[4].label.clear();
+        m.cards[4].align = "left".into();
+        m.cards[4].theme.size = Some(160.);
+        check(&mut canvas, &m, None);
+        m.cards[4].value = "j".into();
+        check(&mut canvas, &m, None);
+        m.cards.remove(4);
+        check(&mut canvas, &m, None);
     }
 }

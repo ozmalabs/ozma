@@ -2,7 +2,6 @@
 //! Adapt a Display channel to renderer snapshots and generation-bound input.
 use crate::{Action, Event, Snapshot};
 use ozma_display_protocol::{proto, DisplayEvent, DisplayMessage, DisplaySession};
-use ring::rand::{SecureRandom, SystemRandom};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(test)]
@@ -100,6 +99,10 @@ impl Display {
     }
 
     pub(super) fn invoke(&self, action: Action) -> Option<Vec<u8>> {
+        let (action, key) = match action {
+            Action::Tracked(inner, key) => (*inner, key),
+            other => (other, crate::new_key()?),
+        };
         let Action::Invoke {
             id,
             generation,
@@ -112,11 +115,9 @@ impl Display {
         if generation != self.generation || document.action(id).is_none() {
             return None;
         }
-        let mut random = [0; 8];
-        SystemRandom::new().fill(&mut random).ok()?;
         let invoke = proto::ActionInvoke {
             action_id: id,
-            idempotency_key: u64::from_le_bytes(random).max(1),
+            idempotency_key: key,
             params_json: Some(serde_json::to_vec(&params).ok()?),
             ..Default::default()
         };

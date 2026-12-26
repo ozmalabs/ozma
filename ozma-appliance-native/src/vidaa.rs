@@ -153,6 +153,7 @@ pub struct Window {
     _lib: Library,
     _signals: Signals,
     visible: bool,
+    profile: bool,
     remote: Remote,
 }
 
@@ -225,12 +226,20 @@ impl Window {
                 _lib: lib,
                 _signals: signals,
                 visible: false,
+                profile: std::env::var_os("OZMA_DFB_STATS").is_some(),
                 remote,
             })
         }
     }
 
     pub fn present(&mut self, pixels: &[u32]) -> Result<(), String> {
+        self.present_region(pixels, (0, 0, 1280, 720))
+    }
+    pub fn present_region(
+        &mut self,
+        pixels: &[u32],
+        region: (usize, usize, usize, usize),
+    ) -> Result<(), String> {
         if pixels.len() != 1280 * 720 {
             return Err("expected 1280x720 ARGB frame".into());
         }
@@ -238,16 +247,29 @@ impl Window {
             return Err("window destroyed".into());
         }
         let s = self.surface.0;
+        let start = Instant::now();
+        // Back-buffer age is unknown and partial flips did not improve p95.
+        let _ = region;
         unsafe {
             let (mut data, mut pitch) = (null_mut(), 0);
             check(
                 "Lock",
                 method!(s, 16, u32, *mut Ptr, *mut i32)(s, 2, &mut data, &mut pitch),
             )?;
+            let lock = Instant::now();
             let result = upload(data, pitch, pixels);
             check("Unlock", method!(s, 18,)(s))?;
             result?;
+            let copied = Instant::now();
             check("Flip", method!(s, 19, *const c_void, u32)(s, null(), 5))?;
+            if self.profile {
+                eprintln!(
+                    "DFB {} {} {}",
+                    (lock - start).as_micros(),
+                    (copied - lock).as_micros(),
+                    copied.elapsed().as_micros()
+                );
+            }
             if !self.visible {
                 let w = self.window.handle.0;
                 check("SetOpacity", method!(w, 22, u8)(w, 255))?;
@@ -257,6 +279,13 @@ impl Window {
             }
         }
         Ok(())
+    }
+
+    pub fn wait_input(&self, timeout: Duration, wake_fd: std::os::fd::RawFd) -> Result<(), String> {
+        if STOP.load(Relaxed) || self.window.destroyed {
+            return Ok(());
+        }
+        self.remote.wait_input(timeout, wake_fd)
     }
 
     pub fn poll(&mut self) -> Result<Option<Key>, String> {
@@ -328,6 +357,32 @@ struct Remote {
     last: Option<(u32, u16, Instant)>,
 }
 impl Remote {
+    fn wait_input(&self, timeout: Duration, wake_fd: std::os::fd::RawFd) -> Result<(), String> {
+        // Window events have no pollable descriptor in our ABI subset. Also
+        // bound latency if another thread receives SIGTERM just before poll.
+        let ms = timeout.as_nanos().div_ceil(1_000_000).min(50) as i32;
+        let mut fds = [libc::pollfd {
+            fd: wake_fd,
+            events: libc::POLLIN,
+            revents: 0,
+        }; 33];
+        let fds = &mut fds[..=self.devices.len()];
+        for (fd, (_, file)) in fds[1..].iter_mut().zip(&self.devices) {
+            fd.fd = file.as_raw_fd();
+        }
+        // SAFETY: fds is writable for exactly the supplied count. Leave
+        // disconnect handling to Remote::poll and wake reads to the caller.
+        if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, ms) } < 0 {
+            let e = io::Error::last_os_error();
+            if e.kind() != io::ErrorKind::Interrupted {
+                return Err(format!("input poll: {e}"));
+            }
+        } else if fds[0].revents & libc::POLLNVAL != 0 {
+            return Err("invalid wake descriptor".into());
+        }
+        Ok(())
+    }
+
     fn scan(&mut self) {
         self.scanned = Some(Instant::now());
         for id in 0..32 {
@@ -407,6 +462,28 @@ impl Remote {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wait_leaves_wake_and_input_bytes_for_their_owners() {
+        use std::io::Write;
+        let (mut wake, mut sender) = std::io::pipe().unwrap();
+        let (input, mut remote_sender) = std::io::pipe().unwrap();
+        let mut remote = Remote::default();
+        remote
+            .devices
+            .push((0, File::from(std::os::fd::OwnedFd::from(input))));
+        let mut byte = [0];
+        sender.write_all(&[1]).unwrap();
+        remote.wait_input(Duration::MAX, wake.as_raw_fd()).unwrap();
+        wake.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [1]);
+        remote_sender.write_all(&[2]).unwrap();
+        remote.wait_input(Duration::MAX, wake.as_raw_fd()).unwrap();
+        remote.devices[0].1.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [2]);
+        remote.wait_input(Duration::ZERO, wake.as_raw_fd()).unwrap();
+        assert!(remote.wait_input(Duration::ZERO, i32::MAX).is_err());
+    }
 
     #[test]
     fn navigation_only_repeats() {

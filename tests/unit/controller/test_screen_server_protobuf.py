@@ -240,6 +240,23 @@ async def test_inbound_interaction_frame_reaches_controller_callback():
     assert received.semantic.name == "media.play_pause"
 
 
+async def test_action_receipt_is_opt_in_and_preserves_full_key():
+    for enabled in (False, True):
+        manager = FakeScreenManager()
+        event = action_pb2.InteractionEvent(node_id=21)
+        event.action.action_id = 11
+        event.action.idempotency_key = 2**64 - 1
+        ws = FakeWebSocket([
+            json.dumps({'type': 'register', 'device_id': 'panel', 'protocol': 'protobuf',
+                        'action_receipts': enabled}),
+            dp.encode_frame(dp.TAG_INTERACTION_EVENT, event),
+        ])
+        await ScreenWebSocketServer(manager)._handle_client(ws)
+        assert len(manager.actions) == 1
+        replies = [json.loads(m) for m in ws.sent if isinstance(m, str)]
+        assert [r for r in replies if r['type'] == 'receipt'] == (
+            [{'type': 'receipt', 'result': 'received', 'key': str(2**64 - 1)}] if enabled else [])
+
 async def test_malformed_binary_frame_is_ignored_and_client_unregistered():
     manager = FakeScreenManager()
     ws = FakeWebSocket([
