@@ -23,6 +23,7 @@ run_fixture Video 90s build/video-instrumentation.txt --video
 run_fixture Subtitle 90s build/subtitle-instrumentation.txt --subtitle
 run_fixture Lifecycle 90s build/lifecycle-instrumentation.txt --lifecycle
 run_fixture Audio 90s build/audio-instrumentation.txt --audio
+run_fixture Pcm 90s build/pcm-instrumentation.txt --pcm
 # Keep one installation but use two independent instrumentation processes.
 component="$pkg/$pkg.ColdResumeInstrumentation"
 save_status=0

@@ -14,6 +14,28 @@ COMPLETE = PHONE + WIDE + OK
 
 
 class LibraryInstrumentationTest(unittest.TestCase):
+    def test_decoded_pcm(self):
+        result = b'INSTRUMENTATION_RESULT: pcm=passed\n'
+        evidence = (b'INSTRUMENTATION_RESULT: evidence=rate=48000;channels=1;skip=4800;samples=24000;'
+                    b'eng=3,s16,31,29,440,88,999,0;fra=1,f32,32,29,878,89,0,998;release=ok\n')
+        valid = result + evidence + OK
+
+        def run(data, status=0):
+            return subprocess.run([sys.executable, '-I', '-B', str(CHECK), '--pcm',
+                                   '--exit-code', str(status)], input=data, capture_output=True, timeout=5).returncode
+
+        self.assertEqual(run(valid), 0)
+        self.assertEqual(run(evidence + result + OK), 0)
+        self.assertNotEqual(run(valid, 124), 0)
+        for bad in (COMPLETE, result + OK, evidence + OK, result + valid, valid + OK,
+                    valid.replace(b'fra=1', b'fra=3'), valid.replace(b'440', b'445'),
+                    valid.replace(b'878', b'440'), valid.replace(b'999,0', b'899,0'),
+                    valid.replace(b'0,998', b'11,998'), valid.replace(b',88,', b',0,'),
+                    valid.replace(b'f32', b'u8'), valid.replace(b',31,', b',97,'),
+                    valid.replace(b'24000', b'23999'), valid.replace(b'release=ok', b'release=failed')):
+            with self.subTest(data=bad):
+                self.assertNotEqual(run(bad), 0)
+
     def test_lifecycle_recreation(self):
         result = b'INSTRUMENTATION_RESULT: lifecycle=passed\n'
         evidence = (b'INSTRUMENTATION_RESULT: evidence=before=600,6,249,2,4;pause=650,650,706;'

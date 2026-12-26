@@ -88,8 +88,26 @@ def verify_lifecycle(value: bytes) -> None:
             8300 <= blue[0] <= 11500 and resumed[1] < green[1] < blue[1]):
         raise ValueError('invalid background pause or recreation timeline')
 
+def verify_pcm(value: bytes) -> None:
+    track = rb'(\d{1,9},(?:s16|f32)(?:,\d{1,4}){6})'
+    match = re.fullmatch(rb'rate=48000;channels=1;skip=4800;samples=24000;eng=' + track +
+                         rb';fra=' + track + rb';release=ok', value)
+    if not match:
+        raise ValueError('malformed PCM evidence')
+    indices = set()
+    for expected, sample in zip((440, 880), match.groups()):
+        index, _, *numbers = sample.split(b',')
+        indices.add(int(index))
+        packets, buffers, hz, rms, low, high = map(int, numbers)
+        target, other = (low, high) if expected == 440 else (high, low)
+        if not (1 <= packets <= 96 and 1 <= buffers <= 96 and abs(hz - expected) <= 4
+                and 40 <= rms <= 160 and 900 <= target <= 1000 and other <= 10):
+            raise ValueError('invalid decoded PCM window')
+    if len(indices) != 2:
+        raise ValueError('duplicate PCM track')
+
 def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = False,
-           subtitle: bool = False, lifecycle: bool = False) -> None:
+           subtitle: bool = False, lifecycle: bool = False, pcm: bool = False) -> None:
     """Require a completed producer and exactly the harness's final bundle and code."""
     if exit_code != 0:
         raise ValueError(f"instrumentation command exited with status {exit_code}")
@@ -101,6 +119,8 @@ def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = 
         pending = {b'subtitle', b'evidence'}
     if lifecycle:
         pending = {b'lifecycle', b'evidence'}
+    if pcm:
+        pending = {b'pcm', b'evidence'}
     finished = False
     for number, line in enumerate(output.replace(b"\r\n", b"\n").split(b"\n"), 1):
         if not line:
@@ -121,7 +141,9 @@ def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = 
         if key not in pending:
             raise ValueError(f"duplicate or unknown result at line {number}")
         if key == b'evidence':
-            if lifecycle:
+            if pcm:
+                verify_pcm(value)
+            elif lifecycle:
                 verify_lifecycle(value)
             elif subtitle:
                 verify_subtitle(value)
@@ -147,14 +169,16 @@ def main() -> int:
     mode.add_argument('--audio', action='store_true')
     mode.add_argument('--subtitle', action='store_true')
     mode.add_argument('--lifecycle', action='store_true')
+    mode.add_argument('--pcm', action='store_true')
     args = parser.parse_args()
     try:
         verify(sys.stdin.buffer.read(), args.exit_code, video=args.video, audio=args.audio,
-               subtitle=args.subtitle, lifecycle=args.lifecycle)
+               subtitle=args.subtitle, lifecycle=args.lifecycle, pcm=args.pcm)
     except ValueError as error:
         print(f"LibraryInstrumentation: {error}", file=sys.stderr)
         return 1
-    print('LifecycleInstrumentation: background pause and recreation passed' if args.lifecycle else
+    print('PcmInstrumentation: decoded both AAC tones' if args.pcm else
+          'LifecycleInstrumentation: background pause and recreation passed' if args.lifecycle else
           'SubtitleInstrumentation: visible cues and deselection passed' if args.subtitle else
           'AudioInstrumentation: track selection and seek passed' if args.audio else
           'VideoInstrumentation: decoded frames and controls passed' if args.video else

@@ -31,4 +31,6 @@
         android:targetPackage="labs.ozma.libraryfixture" />
     <instrumentation android:name="labs.ozma.libraryfixture.ColdResumeInstrumentation"
         android:targetPackage="labs.ozma.libraryfixture" />
+    <instrumentation android:name="labs.ozma.libraryfixture.PcmInstrumentation"
+        android:targetPackage="labs.ozma.libraryfixture" />
 </manifest>
