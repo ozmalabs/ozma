@@ -45,6 +45,7 @@ DEFINITION = display.build_definition(
             "remaining": "string",
             "revision": "uint",
             "input": "bool",
+            "definition.version": "uint",
         },
         "actions": {key: {"id": i, "label": LABELS[key]} for i, key in ACTIONS.items()},
         "children": [
@@ -53,7 +54,12 @@ DEFINITION = display.build_definition(
             {
                 "type": "row",
                 "children": [
-                    {"type": "text", "action": key, "text": LABELS[key]}
+                    {
+                        "type": "text", "action": key, "text": LABELS[key],
+                        "params": {"version": "{definition.version}", "revision": "{revision}"},
+                        "enabled_when": {"input": True, "status":
+                            ["Ready", "Cancelled", "Expired"] if key == "start" else ["Running"]},
+                    }
                     for key in ACTIONS.values()
                 ],
             },
@@ -207,6 +213,7 @@ class TimerOwner:
                     "status": status,
                     "remaining": f"{minutes:02}:{seconds:02}",
                     "input": admitted,
+                    "definition.version": self.definition.version,
                 },
                 sequence=sequence,
             ),
