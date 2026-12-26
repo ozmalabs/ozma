@@ -22,6 +22,7 @@ ozma-media-desktop/
     test_login.py         # login helper/TLS/redirect/token-file security
     test_native_process.py
     test_gui_xvfb.py      # Tk end-to-end tests under Xvfb (direct + HLS)
+    test_picker_recovery.py  # display-free Tcl selection and Stop regressions
     test_actual_cli.py    # release native CLI + headless mpv + loopback fake
     test_packaged_service.py # real Tk + release CLI + packaged service + HLS
 ```
@@ -229,7 +230,10 @@ confirmation, `reducer_bound`, shortcut and Tk binding) are preserved under
 - **Library / search / exact edition**: "Browse library" (`media.browse`) and
   "Search" (`media.search`) fill a keyboard-navigable result list. Results show
   title, year, type, work id and edition id. Selecting a result fills Work ID
-  and Exact edition ID; "Select exact edition" (`media.details`, Alt+E or Enter
+  and Exact edition ID. For repeated titles, edition and source appear first.
+  Long edition IDs are shortened in the list; the editable field retains the
+  full value. Editing either ID clears a conflicting row highlight.
+  "Select exact edition" (`media.details`, Alt+E or Enter
   in the list) runs a one-shot exact-edition select and rejects any response
   whose `work_id`/`edition_id` differs from the request. Play always sends the
   exact work and edition to the native owner (`--edition`), which re-selects
@@ -303,7 +307,8 @@ confirmation, `reducer_bound`, shortcut and Tk binding) are preserved under
     `Alt+C` explicit reconnect after owner exit.
   - In the result list: `Up`/`Down`/`Home`/`End` choose a result (fills work
     and edition fields), `Enter` selects that exact edition, double-click also
-    works.
+    works. With several results, choose a row first. With one result and blank
+    ID fields, Enter can select it directly. Use Alt+E to check edited IDs.
   - `Ctrl+Q` or the window close button performs the safe close sequence.
 - Labels and descriptions are visible text; controls are focusable with clear
   focus rings from the theme, and status/error messages are always-visible

@@ -9,6 +9,7 @@ visible playback status is always the status observed from the native owner.
 """
 from __future__ import annotations
 
+from collections import Counter
 import math
 import queue
 import time
@@ -152,6 +153,8 @@ class MediaDesktopApp:
         self._request_counter = 0
 
         self.catalog_items: list[dict[str, Any]] = []
+        self._row_target: tuple[str, str] | None = None
+        self._selection_error = ""
         self.selected_offer: dict[str, Any] | None = None
         self.owner_disconnected = False
         self.reconnecting = False
@@ -1074,10 +1077,23 @@ class MediaDesktopApp:
         if hasattr(self, "audio_entry"):
             self._update_controls()
 
+    def _show_selection_error(self, message: str) -> None:
+        self._selection_error = message
+        self.error_var.set(message)
+
     def _on_selection_text_changed(self, *_args: Any) -> None:
+        if self._selection_error and self.error_var.get() == self._selection_error:
+            self.error_var.set("")
+        self._selection_error = ""
         offer = self.selected_offer
         work = self.work_var.get().strip()
         edition = self.edition_var.get().strip()
+        if self._row_target is not None and self._row_target != (work, edition):
+            self._row_target = None
+            self.results_list.selection_clear(0, tk.END)
+        if self._row_target is None and offer is None:
+            self.offer_var.set("Manual selection. Select the exact edition to check availability.")
+            self.activity_var.set("IDs edited. Choose a row or press Alt+E to check the entered edition.")
         if offer is not None:
             if offer.get("work_id") != work or offer.get("edition_id") != edition:
                 self.selected_offer = None
@@ -1484,7 +1500,7 @@ class MediaDesktopApp:
         )
         return "break"
 
-    def _item_label(self, item: dict[str, Any], index: int) -> str:
+    def _item_label(self, item: dict[str, Any], index: int, duplicate: bool = False) -> str:
         title = str(item.get("title") or "(untitled)")
         year = item.get("release_year")
         year_text = f" ({year})" if year is not None else ""
@@ -1494,6 +1510,14 @@ class MediaDesktopApp:
         work_id = str(identity.get("work_id") or "")
         edition_id = str(identity.get("edition_id") or "")
         provider = str(item.get("provider") or "")
+        if duplicate:
+            # The list has no horizontal scrollbar. Put distinguishing details
+            # before the potentially long shared title. Full IDs remain editable.
+            short_id = edition_id if len(edition_id) <= 32 else f"{edition_id[:12]}…{edition_id[-19:]}"
+            return (
+                f"{index + 1}. Edition {short_id or '?'} · {provider or '?'} — "
+                f"{title}{year_text}{progress} — {media_type} · work {work_id or '?'}"
+            )
         return (
             f"{index + 1}. {title}{year_text}{progress} — {media_type} · work {work_id or '?'} · "
             f"edition {edition_id or '?'} · source {provider or '?'}"
@@ -1509,8 +1533,22 @@ class MediaDesktopApp:
         request = event.get("request") if isinstance(event.get("request"), dict) else {}
         if action == "select":
             self.resolving_edition = False
+            requested_work = str(request.get("work_id", ""))
+            requested_edition = str(request.get("edition_id", ""))
+            target = (self.work_var.get().strip(), self.edition_var.get().strip())
+            if (requested_work, requested_edition) != target:
+                # Neither an old success nor an old failure describes this row.
+                # Preserve its retry requirement as well as its visible identity.
+                self._set_catalog_busy(False)
+                if not self.closing:
+                    if self._row_target is None:
+                        self._invalidate_tracks("Select the current exact edition to load tracks.")
+                    if not self.error_var.get() or self.error_var.get() == self._selection_error:
+                        self._show_selection_error("Stale select result discarded: the selection changed during lookup.")
+                    self.activity_var.set("Press Alt+E to check the current edition.")
+                return
             # A failed explicit lookup requires a retry or a different target.
-            self.failed_edition = (str(request.get("work_id", "")), str(request.get("edition_id", "")))
+            self.failed_edition = (requested_work, requested_edition)
         self._set_catalog_busy(False)
         if self.closing:
             return
@@ -1519,7 +1557,9 @@ class MediaDesktopApp:
                 self.selected_offer = None
                 self.offer_var.set("Exact edition unavailable. Retry selection or choose another edition.")
                 self._invalidate_tracks("Exact edition select failed; no tracks are loaded.")
-            self.error_var.set(f"{action} failed: {event.get('message')}")
+                self._show_selection_error(f"select failed: {event.get('message')}")
+            else:
+                self.error_var.set(f"{action} failed: {event.get('message')}")
             self.activity_var.set(f"Catalog {action} failed; previous results are unchanged.")
             return
         data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -1543,21 +1583,23 @@ class MediaDesktopApp:
             # Only a validated replacement retires the previous Play target.
             # The observed playback session and its transport remain independent.
             self.selected_offer = None
+            self._row_target = None
             self._invalidate_tracks("Select an exact edition to load tracks.")
             self.work_var.set("")
             self.edition_var.set("")
             self.offer_var.set("Choose a result or enter a work ID and exact edition ID to play.")
             self.catalog_items = normalized
             self.results_list.delete(0, tk.END)
+            titles = Counter(str(item.get("title") or "").strip().casefold() for item in normalized)
             for index, item in enumerate(normalized):
-                self.results_list.insert(tk.END, self._item_label(item, index))
+                duplicate = titles[str(item.get("title") or "").strip().casefold()] > 1
+                self.results_list.insert(tk.END, self._item_label(item, index, duplicate))
             if normalized:
                 self.activity_var.set(
                     f"{len(normalized)} catalog item(s) returned for {action}; "
-                    "choose one with Up/Down and press Enter to fill work and exact edition."
+                    "choose one with Up/Down and press Enter to check that edition."
                 )
-                # Keep keyboard flow moving into the result list; no result is
-                # auto-selected, so an accidental Enter cannot pick an edition.
+                # Enter alone is unambiguous only for a single result.
                 self.results_list.focus_set()
             else:
                 self.activity_var.set("No unfinished titles to continue." if action == "continue-watching"
@@ -1566,35 +1608,17 @@ class MediaDesktopApp:
             self.error_var.set("")
         elif action == "select":
             offer = data.get("offer") if isinstance(data.get("offer"), dict) else None
-            requested_work = str(request.get("work_id", ""))
-            requested_edition = str(request.get("edition_id", ""))
-            if (
-                self.work_var.get().strip() != requested_work
-                or self.edition_var.get().strip() != requested_edition
-            ):
-                self.selected_offer = None
-                self.offer_var.set("Selection changed. Select the new exact edition to load tracks.")
-                self._invalidate_tracks(
-                    "Select result discarded because the exact edition selection changed."
-                )
-                self.error_var.set(
-                    "Stale select result discarded: the work/edition selection changed while the request was in flight."
-                )
-                self.activity_var.set(
-                    "Stale exact-edition result ignored; no offer or tracks were applied."
-                )
-                return
             if offer is None:
                 self.selected_offer = None
                 self._invalidate_tracks("No offer was returned; no tracks are loaded.")
                 self.offer_var.set("No offer was returned for the selected edition.")
-                self.error_var.set("select returned no offer.")
+                self._show_selection_error("select returned no offer.")
                 return
             if offer.get("work_id") != requested_work or offer.get("edition_id") != requested_edition:
                 self.selected_offer = None
                 self._invalidate_tracks("Exact edition mismatch rejected; no tracks are loaded.")
                 self.offer_var.set("Offer rejected: controller returned a different work or edition.")
-                self.error_var.set(
+                self._show_selection_error(
                     "Exact edition mismatch: requested "
                     f"{requested_work}/{requested_edition}, received "
                     f"{offer.get('work_id')}/{offer.get('edition_id')}."
@@ -1667,8 +1691,10 @@ class MediaDesktopApp:
         work_id = str(identity.get("work_id") or "")
         edition_id = str(identity.get("edition_id") or "")
         self.selected_offer = None
+        self._row_target = None
         self.work_var.set(work_id)
         self.edition_var.set(edition_id)
+        self._row_target = (work_id.strip(), edition_id.strip())
         self._invalidate_tracks(
             "Catalog item selected; press Select exact edition to load tracks for its offer."
         )
@@ -1688,15 +1714,15 @@ class MediaDesktopApp:
         selection = self.results_list.curselection()
         if selection:
             index = int(selection[0])
+        elif self.results_list.size() == 1 and not (self.work_var.get().strip() or self.edition_var.get().strip()):
+            index = 0
+            self._select_result_index(index)
         else:
-            active = self.results_list.index(tk.ACTIVE) if self.results_list.size() else -1
-            if active is None or active < 0:
-                active = 0 if self.results_list.size() else -1
-            if active >= 0:
-                self._select_result_index(active)
-                index = active
-            else:
-                index = -1
+            self._show_selection_error(
+                "Choose a result with Up/Down before pressing Enter." if self.catalog_items
+                else "No catalog result is selected."
+            )
+            return "break"
         if 0 <= index < len(self.catalog_items):
             self._do_select()
         else:
@@ -1717,11 +1743,11 @@ class MediaDesktopApp:
             elif self.command_busy is not None:
                 self.error_var.set(f"Please wait: {self.command_busy} is still awaiting a reply.")
             elif task_id == "media.play" and self.resolving_edition:
-                self.error_var.set("Wait for the exact edition lookup to finish.")
+                self._show_selection_error("Wait for the exact edition lookup to finish.")
             elif task_id == "media.play" and self.failed_edition == (
                 self.work_var.get().strip(), self.edition_var.get().strip()
             ):
-                self.error_var.set("Retry Select exact edition or choose a different edition before Play.")
+                self._show_selection_error("Retry Select exact edition or choose a different edition before Play.")
             elif task_id == "media.play":
                 self.error_var.set("Select a work and exact edition before Play.")
             elif task_id == "media.pause":
