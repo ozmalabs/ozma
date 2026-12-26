@@ -130,14 +130,7 @@ jobs:
             sleep 3
             adb shell pidof labs.ozma.android.foss
 
-            if [ -n "${E2E_LLM_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; then
-              cd tests/e2e-mobile
-              export E2E_ANDROID_DEVICE=emulator-5554
-              export OZMA_ANDROID_APK=../../android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
-              npm run test:android
-            else
-              echo "Skipping live LLM e2e run: E2E_LLM_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY is unset."
-            fi
+            sh tests/e2e-mobile/run-android-e2e.sh
         env:
           E2E_LLM_API_KEY: ${{ secrets.E2E_LLM_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
