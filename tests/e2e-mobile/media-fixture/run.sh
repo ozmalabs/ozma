@@ -23,4 +23,19 @@ run_fixture Video 90s build/video-instrumentation.txt --video
 run_fixture Subtitle 90s build/subtitle-instrumentation.txt --subtitle
 run_fixture Lifecycle 90s build/lifecycle-instrumentation.txt --lifecycle
 run_fixture Audio 90s build/audio-instrumentation.txt --audio
+# Keep one installation but use two independent instrumentation processes.
+component="$pkg/$pkg.ColdResumeInstrumentation"
+save_status=0
+timeout 90s "${device[@]}" shell am instrument -w -r -e phase save "$component" >build/cold-save.txt || save_status=$?
+cat build/cold-save.txt
+if (( save_status != 0 )) || ! grep -Eq '^INSTRUMENTATION_RESULT: cold=save-passed[[:space:]]*$' build/cold-save.txt ||
+   ! grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' build/cold-save.txt; then
+    echo 'Cold resume save failed' >&2
+    exit 1
+fi
+resume_status=0
+timeout 90s "${device[@]}" shell am instrument -w -r -e phase resume "$component" >build/cold-resume.txt || resume_status=$?
+cat build/cold-resume.txt
+python3 -I -B ../../../scripts/check_cold_resume.py --save build/cold-save.txt --save-status "$save_status" \
+    --resume build/cold-resume.txt --resume-status "$resume_status" --asset src/main/assets/ozma-timing.mp4
 exit "$failed"

@@ -6,6 +6,8 @@
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="@string/fixture_label"
         android:testOnly="true" android:allowBackup="false" android:usesCleartextTraffic="false">
         <activity android:name=".LibraryFixtureActivity" android:exported="false" />
+        <activity android:name=".ColdPlaybackActivity" android:exported="false"
+            android:hardwareAccelerated="true" />
         <activity android:name=".LifecyclePlaybackActivity" android:exported="false"
             android:hardwareAccelerated="true" />
         <activity android:name=".LifecycleCoverActivity" android:exported="false"
@@ -26,5 +28,7 @@
     <instrumentation android:name="labs.ozma.libraryfixture.SubtitleInstrumentation"
         android:targetPackage="labs.ozma.libraryfixture" />
     <instrumentation android:name="labs.ozma.libraryfixture.LifecycleInstrumentation"
+        android:targetPackage="labs.ozma.libraryfixture" />
+    <instrumentation android:name="labs.ozma.libraryfixture.ColdResumeInstrumentation"
         android:targetPackage="labs.ozma.libraryfixture" />
 </manifest>
