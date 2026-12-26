@@ -315,6 +315,7 @@ class MediaDesktopApp:
         results_scroll.grid(row=0, column=1, sticky="ns")
         self.results_list.configure(yscrollcommand=results_scroll.set)
         self.results_list.bind("<<ListboxSelect>>", self._on_result_selected)
+        self.results_list.bind("<Configure>", self._reveal_selected_result)
         self.results_list.bind("<Return>", self._on_result_activate)
         self.results_list.bind("<KP_Enter>", self._on_result_activate)
         self.results_list.bind("<Double-Button-1>", self._on_result_activate)
@@ -357,13 +358,16 @@ class MediaDesktopApp:
         transport = ttk.LabelFrame(outer, text="Observed playback and transport", padding=8)
         transport.grid(row=2, column=0, sticky="ew", pady=(0, 4))
         transport.columnconfigure(0, weight=1)
+        status_row = ttk.Frame(transport)
+        status_row.grid(row=0, column=0, sticky="ew")
+        status_row.columnconfigure(0, weight=1)
         self.playback_state_label = ttk.Label(
-            transport, textvariable=self.playback_state_var, style="Status.TLabel"
+            status_row, textvariable=self.playback_state_var, style="Status.TLabel"
         )
         self.playback_state_label.grid(row=0, column=0, sticky="w")
+        ttk.Label(status_row, textvariable=self.position_var).grid(row=0, column=1, sticky="e")
         self.progress = ttk.Progressbar(transport, orient="horizontal", mode="determinate", maximum=1000)
         self.progress.grid(row=1, column=0, sticky="ew", pady=(4, 2))
-        ttk.Label(transport, textvariable=self.position_var).grid(row=2, column=0, sticky="w")
         self.detail_label = ttk.Label(
             transport, textvariable=self.detail_var, justify="left", wraplength=1000
         )
@@ -1500,6 +1504,10 @@ class MediaDesktopApp:
         )
         return "break"
 
+    @staticmethod
+    def _edition_summary(edition_id: str) -> str:
+        return edition_id if len(edition_id) <= 32 else f"{edition_id[:12]}…{edition_id[-19:]}"
+
     def _item_label(self, item: dict[str, Any], index: int, duplicate: bool = False) -> str:
         title = str(item.get("title") or "(untitled)")
         year = item.get("release_year")
@@ -1513,7 +1521,7 @@ class MediaDesktopApp:
         if duplicate:
             # The list has no horizontal scrollbar. Put distinguishing details
             # before the potentially long shared title. Full IDs remain editable.
-            short_id = edition_id if len(edition_id) <= 32 else f"{edition_id[:12]}…{edition_id[-19:]}"
+            short_id = self._edition_summary(edition_id)
             return (
                 f"{index + 1}. Edition {short_id or '?'} · {provider or '?'} — "
                 f"{title}{year_text}{progress} — {media_type} · work {work_id or '?'}"
@@ -1636,12 +1644,7 @@ class MediaDesktopApp:
                 f"{offer.get('width', '?')}x{offer.get('height', '?')} {offer.get('video_codec') or ''}"
             )
             self._request_tracks(offer, preserve_selection=False)
-            control = self.control_by_task.get("media.details")
-            self.activity_var.set(
-                f"Exact edition selected via {control.task_id if control else 'media.details'}: "
-                f"{requested_work} / {requested_edition} → offer {offer.get('offer_id')}; "
-                "loading tracks asynchronously."
-            )
+            self.activity_var.set("Exact edition selected. Loading tracks. Press Play when ready.")
             self.error_var.set("")
             play_button = self.task_buttons.get("media.play")
             if play_button is not None and self.connected:
@@ -1655,6 +1658,13 @@ class MediaDesktopApp:
         if index < 0 or index >= len(self.catalog_items):
             return
         self._apply_result_index(index)
+
+    def _reveal_selected_result(self, _event: Any) -> None:
+        # Wrapping feedback or resizing the window can shrink the viewport
+        # after the keyboard handler has already scrolled to the selected row.
+        selection = self.results_list.curselection()
+        if selection:
+            self.results_list.see(selection[0])
 
     def _select_result_index(self, index: int) -> None:
         if index < 0 or index >= self.results_list.size():
@@ -1698,10 +1708,13 @@ class MediaDesktopApp:
         self._invalidate_tracks(
             "Catalog item selected; press Select exact edition to load tracks for its offer."
         )
-        self.offer_var.set(
-            f"Catalog item selected: {item.get('title', '(untitled)')} — work {work_id or '?'} · "
-            f"edition {edition_id or '?'}. Press Select exact edition to resolve the offer."
-        )
+        # Bound the summary so long titles cannot collapse the list. The
+        # full title stays in the list and both exact IDs remain editable.
+        edition = self._edition_summary(edition_id)
+        title = ' '.join(str(item.get('title') or '(untitled)').split())
+        if len(title) > 32:
+            title = title[:31] + '…'
+        self.offer_var.set(f"Result {index + 1}: {title} · edition {edition or '?'}")
         self.activity_var.set(
             "Catalog item selected; work and exact edition fields filled. "
             "Activate Select exact edition (Alt+E or Enter in the list)."
