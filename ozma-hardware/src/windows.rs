@@ -783,12 +783,12 @@ fn parse_smart_json(data: &Value) -> Option<SmartData> {
         recognized = true;
     }
 
-    if let Some(current) = data.pointer("/temperature/current").and_then(Value::as_f64) {
-        if current.is_finite() {
-            smart.temperature_c = current as f32;
-            recognized = true;
-        }
+    let temperature = crate::SmartTemperatureReading::from_smartctl(data);
+    if let Some(value_c) = temperature.value_c {
+        smart.temperature_c = value_c;
+        recognized = true;
     }
+    smart.temperature_reading = Some(temperature);
 
     if let Some(result) = data
         .pointer("/ata_smart_data/self_test/status/string")
@@ -1584,6 +1584,52 @@ mod tests {
         assert_eq!(nvme.percentage_used, 3);
         assert_eq!(nvme.power_on_hours, 500);
         assert_eq!(nvme.critical_warning, 0);
+    }
+
+    #[test]
+    fn smart_json_distinguishes_measured_zero_from_unavailable_temperature() {
+        use serde_json::json;
+
+        let zero = parse_smart_json(&json!({"temperature": {"current": 0}}))
+            .expect("zero is a valid measurement");
+        assert_eq!(zero.temperature_c, 0.0);
+        let reading = zero.temperature_reading.expect("temperature evidence");
+        assert_eq!(reading.value_c, Some(0.0));
+        assert_eq!(
+            reading.source,
+            crate::SmartTemperatureSource::SmartctlTemperatureCurrent
+        );
+
+        for report in [
+            json!({}),
+            json!({"temperature": {"current": "unknown"}}),
+            json!({"temperature": {"current": 1e100_f64}}),
+        ] {
+            assert!(parse_smart_json(&report).is_none());
+            let mut with_status = report;
+            with_status["smart_status"] = json!({"passed": false});
+            let smart = parse_smart_json(&with_status).expect("valid health status");
+            assert_eq!(smart.overall_status, "FAILED");
+            assert_eq!(smart.temperature_c, 0.0);
+            assert_eq!(smart.temperature_reading.unwrap().value_c, None);
+        }
+    }
+
+    #[test]
+    fn smart_json_keeps_current_temperature_for_nvme_snapshots() {
+        let report = serde_json::json!({
+            "temperature": {"current": 37.5},
+            "nvme_smart_health_information_log": {"temperature": 42}
+        });
+        let smart = parse_smart_json(&report).expect("NVMe health");
+        assert_eq!(smart.temperature_c, 37.5);
+        assert_eq!(smart.nvme.unwrap().temperature_c, 37.5);
+        let reading = smart.temperature_reading.expect("temperature evidence");
+        assert_eq!(reading.value_c, Some(37.5));
+        assert_eq!(
+            reading.source,
+            crate::SmartTemperatureSource::SmartctlTemperatureCurrent
+        );
     }
 
     #[test]
