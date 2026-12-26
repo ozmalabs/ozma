@@ -47,6 +47,9 @@ def check(page):
         const module = await import(url);
         window.composePQ = module.composePQ;
         window.composePicturePlan = module.composePicturePlan;
+        window.createPicturePipeline = module.createPicturePipeline;
+        window.createPQPipeline = module.createPQPipeline;
+        window.schedulePictureFrames = module.schedulePictureFrames;
         URL.revokeObjectURL(url);
     }''', (DISPLAY / 'picture-gpu.js').read_text())
     for name, layers, white, peak in cases():
@@ -57,6 +60,8 @@ def check(page):
                          linear_compositor=True, layer_formats=['sdr'], bits_per_channel=10,
                          pq_output=True, bt2020=True, hdr_signalling=True))
             actual = page.evaluate('args => composePicturePlan(...args)', [route, layers])
+            if name == 'offset overlay':
+                check_stream(page, route, layers, options)
             route['output']['composition']['output'] = 'sdr'
             assert page.evaluate('''args => {
                 try { composePicturePlan(...args); return false; }
@@ -73,6 +78,66 @@ def check(page):
                         raise AssertionError(f'{name} at {x},{y}: {rgb} vs {target}')
                     worst = max(worst, abs(code - wanted))
         print(f'{name}: max PQ code error {worst}')
+        preview = page.evaluate('''([layers, options]) => {
+            const canvas = document.createElement('canvas');
+            const pipeline = createPQPipeline(layers, options, canvas);
+            const {gl, width, height} = pipeline.render();
+            const data = new Uint8Array(width * height * 4);
+            gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+            pipeline.dispose();
+            return Array.from({length:height}, (_, y) => Array.from({length:width}, (_, x) => {
+                const i = 4 * ((height - y - 1) * width + x);
+                return Array.from(data.subarray(i, i + 3));
+            }));
+        }''', [layers, options])
+        reference = compose(layers, output='sdr', tone_map='shoulder', **options)
+        error = max(abs(a-b) for row, ref in zip(preview, reference, strict=True)
+                    for rgb, target in zip(row, ref, strict=True) for a, b in zip(rgb, target, strict=True))
+        assert error <= 1, (name, error)
+        print(f'{name}: max SDR preview code error {error}')
+
+
+def check_stream(page, route, layers, options):
+    result = page.evaluate('''([plan, layers]) => {
+        const pipeline = createPicturePipeline(plan, layers);
+        const first = pipeline.render();
+        if (pipeline.render() !== first) throw Error('target changed');
+        let tick = null, frames = 0;
+        const clock = {
+            requestAnimationFrame(fn) { if (tick) throw Error('double scheduling'); tick = fn; return 0; },
+            cancelAnimationFrame() { tick = null; },
+        };
+        const stream = schedulePictureFrames(pipeline, (out, t) => {
+            if (out !== first || t !== frames || !out.gl.isTexture(out.texture)) throw Error('bad frame');
+            frames++;
+        }, clock);
+        const pixels = new Uint16Array(first.width * first.height * 4);
+        for (let i = 0; i < 60; i++) {
+            stream.submit(0, pixels);
+            stream.submit(0, new Uint16Array(pixels.length).fill(500 + i));
+            const fire = tick;
+            tick = null;
+            fire(i);
+        }
+        const stats = stream.stats();
+        const codes = pipeline.readCodes();
+        for (const data of [new Uint16Array(1), new Uint16Array(pixels.length).fill(1024)]) {
+            try { pipeline.update(0, data); throw Error('invalid data accepted'); }
+            catch (e) { if (!(e instanceof RangeError)) throw e; }
+        }
+        stream.submit(0, pixels);
+        stream.stop();
+        stream.stop();
+        if (tick || frames !== 60) throw Error('incorrect lifecycle');
+        try { pipeline.render(); throw Error('rendered after dispose'); }
+        catch (e) { if (!e.message.includes('Inactive')) throw e; }
+        return {stats, codes};
+    }''', [route, layers])
+    assert result['stats'] == dict(draws=61, uploads=62, readbacks=0, replaced=60, pending=0)
+    video = dict(layers[0], pixels=[[(559,)*4]*4 for _ in range(3)])
+    expected = compose([video, layers[1]], output='hdr10', **options)
+    assert result['codes'] == [[list(pixel) for pixel in row] for row in expected]
+    print('Persistent stream:', result['stats'])
 
 
 if __name__ == '__main__':

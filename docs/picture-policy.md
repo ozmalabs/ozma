@@ -89,9 +89,30 @@ look or temporal adaptation. Never pass already mapped PQ for a second mapping.
 
 `web/display/picture-gpu.js` exports `composePicturePlan(plan, layers)` for
 v1 mixed PQ plans and `composePQ(layers, {sdr_white_nits, peak_nits})` for
-direct tests. The shader uses an integer texture array and RGBA16UI target,
-then reads back rows of RGB10 codes. It allocates a context per call and is
-intended for fixture comparison, without a persistent video swap chain.
+direct tests. These one-shot wrappers read back rows of RGB10 codes.
+For streams, retain one pipeline per fixed layout and plan:
+
+```js
+import {createPicturePipeline, schedulePictureFrames} from './picture-gpu.js';
+const pipeline = createPicturePipeline(plan, layers, optionalSdrCanvas);
+const stream = schedulePictureFrames(pipeline, ({gl, texture}, timestamp) => {
+  // The RGBA16UI texture is valid on this context until disposal.
+  // Consume it here; restore GL state after any custom drawing.
+});
+stream.submit(0, packedVideoFrame); // Uint16Array, straight RGBA, four codes per pixel
+// On teardown: stream.stop();
+```
+
+Rows are top first. Keep submitted arrays immutable until the frame callback.
+The scheduler retains only the newest pending update per layer. Unchanged
+layers remain on the GPU. `render()` reuses the output texture; `readCodes()`
+is an explicit diagnostic synchronization point. Optional preview requires a
+fresh dedicated canvas and renders the SDR shoulder directly from the inputs
+in a second pass. It does not present the PQ texture as HDR. Recreate the
+pipeline and canvas on context loss or a change of format, dimensions,
+offsets, opacity or calibration. CPU validation and uploads are still required
+for changed layers. A synthetic 60-tick run coalesced 120 updates into 60
+uploads plus the two initial layers, with zero readbacks before verification.
 The limits are 16 layers, 8192 pixels per axis and 16,777,216 total pixels
 counted at canvas size per layer. Use `python3 web/display/fixtures/check_gpu.py`
 with Playwright Chromium installed. SwiftShader runs offline; five cases
