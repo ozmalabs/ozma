@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,10 +29,13 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /** Dedicated test-only activity, independent of the Android app manifest and navigation. */
 class LibraryFixtureActivity : ComponentActivity() {
+    internal val firstLayout = CountDownLatch(1)
     internal val fixture = LibraryFixture()
     private var screen by mutableStateOf(fixture.state)
 
@@ -48,7 +52,11 @@ class LibraryFixtureActivity : ComponentActivity() {
                         MediaLibraryScreen(screen, { action ->
                             fixture.dispatch(action)
                             screen = fixture.state
-                        }, Modifier.requiredSize(width.dp, 900.dp))
+                        }, Modifier.requiredSize(width.dp, 900.dp).onGloballyPositioned { coordinates ->
+                            if (coordinates.isAttached && coordinates.size.width > 0 && coordinates.size.height > 0) {
+                                firstLayout.countDown()
+                            }
+                        })
                     }
                 }
             }
@@ -133,10 +141,19 @@ class LibraryInstrumentation : Instrumentation() {
             }
         }
 
-        await("missing viewer with no actionable controls") { nodes ->
-            nodes.any { it.hasText("Viewer access required") } &&
-                nodes.any { it.hasText("Media library") && SemanticsProperties.Heading in it.config } &&
-                nodes.none { SemanticsActions.OnClick in it.config }
+        // Activity launch can return before the first Compose layout on a cold emulator.
+        check(activity.firstLayout.await(8, TimeUnit.SECONDS)) { "$width dp: first library layout unavailable" }
+        var initial = "no settled semantics tree"
+        try {
+            await("missing viewer with no actionable controls") { nodes ->
+                val required = nodes.any { it.hasText("Viewer access required") }
+                val heading = nodes.any { it.hasText("Media library") && SemanticsProperties.Heading in it.config }
+                val actions = nodes.count { SemanticsActions.OnClick in it.config }
+                initial = "required=$required heading=$heading actions=$actions"
+                required && heading && actions == 0
+            }
+        } catch (failure: IllegalStateException) {
+            throw IllegalStateException("${failure.message}; $initial", failure)
         }
         main { activity.startFixture() }
         await("empty movies and disabled blank search") { nodes ->
