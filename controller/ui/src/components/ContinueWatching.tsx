@@ -42,6 +42,11 @@ function progressLabel(item: ContinueWatchingItem): string {
   return `${Math.round(fraction * 100)}% watched · Last position ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+function savedLabel(updatedAt: string): string {
+  const saved = new Date(updatedAt)
+  return Number.isFinite(saved.getTime()) ? `Progress saved ${saved.toLocaleString()}` : ''
+}
+
 export default function ContinueWatching({
   refreshOnReturn,
   onSelect,
@@ -155,11 +160,8 @@ export default function ContinueWatching({
                   <div className="text-xs text-oz-muted">
                     Choice {index + 1} · {item.media_type} · {item.provider} · {progressLabel(item)}
                   </div>
+                  <div className="text-xs text-oz-muted">{savedLabel(item.updated_at)}</div>
                 </div>
-                <details className="text-xs text-oz-muted">
-                  <summary>Details</summary>
-                  Work: {item.work_id} · Edition: {item.edition_id}
-                </details>
               </div>
               <button
                 type="button" disabled={disabled} onClick={() => onSelect(item)}

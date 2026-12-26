@@ -1823,6 +1823,28 @@ def qualify_direct_ticket_renewal(
             browser.close()
 
 
+def check_resume_labels(section, items) -> None:
+    """Check visible and accessible choices against the actual shelf response."""
+    from playwright.sync_api import expect
+
+    rows = section.get_by_role('listitem')
+    expect(rows).to_have_count(len(items))
+    for index, item in enumerate(items):
+        row = rows.nth(index)
+        resume = row.get_by_role('button', name='Resume', exact=True)
+        saved = row.evaluate('(_, value) => new Date(value).toLocaleString()', item['updated_at'])
+        expect(row).to_contain_text(f'Choice {index + 1} ·')
+        # textContent includes closed disclosures too.
+        text = row.text_content()
+        for key in ('work_id', 'edition_id'):
+            assert item[key] not in text, f'Continue Watching exposed {key}'
+        expect(row).to_contain_text(f'Progress saved {saved}')
+        description = resume.evaluate('''button => document.getElementById(
+            button.getAttribute('aria-describedby'))?.innerText''')
+        assert description and item['title'] in description and f'Choice {index + 1} ·' in description
+        assert saved in description
+
+
 def qualify_continue_watching_resume(
     playwright, browser_candidates, origin: str, viewer_token: str, offer,
     *, dedicated_media: bool, saved_position_ms: int,
@@ -2025,7 +2047,9 @@ def household(playwright, candidates, origin, index_path):
                 page.bring_to_front()
             response = read.value
             if response.ok:
-                shelves[name].append(response.json()['items'][0]['position_ms'])
+                items = response.json()['items']
+                check_resume_labels(shelf(page), items)
+                shelves[name].append(items[0]['position_ms'])
                 print(name, 'shelf_GET_ms', shelves[name][-1], 'db_ms', db())
         else:
             page.bring_to_front()
