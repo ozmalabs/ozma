@@ -1,0 +1,55 @@
+# Ozma on Hisense MTK9655 (Lane 4 standalone)
+
+The `vidaa` backend uses Rust 2021 and `libc`. It needs no C shim, vendor SDK,
+link-time DirectFB library or browser. Build from this crate:
+
+```sh
+cargo test --no-default-features --features vidaa
+CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc \
+  cargo build --release --target armv7-unknown-linux-gnueabihf --no-default-features --features vidaa
+readelf -l -d -V target/armv7-unknown-linux-gnueabihf/release/ozma-appliance-native
+```
+
+The generic GCC link above requires `GLIBC_2.34`, too new for the observed
+65U7SAU (`/lib/ld-linux-armhf.so.3` → `ld-2.31.so`). Use `package.sh` with
+Zig on PATH or set `ZIG` to its absolute path. `arm-link.sh` targets glibc
+2.31 and the package checks the final ELF version requirements. The observed
+SystemUI library is `/basic/lib/directfb/libdirectfb-1.4.so.0.2.0`; verify the
+supervisor supplies this search directory and matching SONAME. Host tests do
+not verify the vendor ABI.
+
+## Runtime contract
+
+* Run as one foreground standalone app under the existing supervisor (`runAs: ui`),
+  with its hardware groups, library search paths and access to Fusion session 0,
+  layer 1, graphics buffers and readable remote devices. The installed runtime
+  must resolve `libdirectfb-1.4.so.0` and its dependencies and implement the
+  documented ARM32 interface slots. A different ABI can crash the process.
+* DirectFB joins as a slave with `no-init-layer` and `no-sighandler`. Initialization
+  fails if any required option fails. Only DirectFB manages Fusion. The backend
+  creates a 1920×1080 ARGB window at the origin, checks the returned surface,
+  expands exactly 1280×720 native `0xFFRRGGBB` words by nearest neighbor with
+  pitch-aware writes, and flips with sync. Present once before polling. Focus
+  request is best effort. Full-frame CPU uploads and sync can limit frame rate.
+* MTK9655 can leave key delivery with the launcher. Input uses nonblocking,
+  read-only `/dev/input/event0` through `event31` without grabbing. At least one
+  device advertising Up, Down and Enter/KPEnter/OK/Select must exist at open.
+  Rescans run every two seconds. Arrows repeat; confirmation, Back/Esc/Backspace
+  and Home/Homepage/Exit act on press. Identical codes from different devices
+  within 80 ms are suppressed. System services can still see keys, including the
+  supervisor's double-Home shortcut. No keys are logged or persisted.
+* Poll regularly and drop the window promptly on Quit or error. Window close,
+  destruction, focus loss, Home/Exit and SIGTERM/SIGINT request Quit; Back returns
+  `Key::Back` for the caller to handle. Signals set a flag; a blocked native call
+  can delay exit. One window owns the process signal handlers and restores them
+  on drop. Normal teardown releases child interfaces, hides and destroys the
+  app window if still present, and releases the layer and connection. No launcher
+  replacement, service changes, input grabs or direct Fusion device access.
+
+## ABI references
+
+Consulted alvidaa revision `e7da0d098f9789177bde8f95681639ee9e98e1ab`, under
+`backends/directfb-launcher/`: `dfb_abi/include/directfb.h` for slot indices,
+60-byte window description and 84-byte event union; `examples/native-app-starter/`
+README and `main.c` for the 100U7SAU input limitation, window geometry and
+standalone lifecycle. This backend implements the subset directly in Rust.

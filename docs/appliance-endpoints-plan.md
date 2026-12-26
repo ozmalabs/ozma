@@ -8,6 +8,12 @@ the parent work-package IDs in PRs and reports.
 
 ## Execution evidence
 
+**TV implementation decision:** use the [native Rust appliance client](../ozma-appliance-native/README.md)
+for the Hisense. Keep the browser as the virtual touch peer and a protocol
+reference. The existing VIDAA Browser tile cannot load a native executable.
+Qualify native packaging, ABI, graphics, input, exit and recovery independently
+before changing the launcher. The first native surface is the room timer.
+
 At `8d879ae9d` with SDK `549db9b`, 56 appliance Python tests passed locally,
 including Firefox HTTPS/WSS pairing, expiry and revocation. The 21 browser
 adapter JS tests and [synthetic catalogue](../web/display/appliance-catalog-demo/README.md)
@@ -171,7 +177,7 @@ additional models. A successful demo cannot promote an entire package.
   each named device. With the Pi absent verify boot, remote, audio, app return,
   direct media access and all claimed voice paths. Then remove the controller
   and verify stock controls, inputs and independently hosted apps still work.
-  Keep a standalone app as the initial deployment. Gate native
+  Keep a standalone native app as the initial TV target. Gate native
   launcher replacement, overlays, game streaming and alternate renderers on
   separate [scene and input](remote-scene-integration.md) evidence. Repeat
   affected checks after firmware changes.

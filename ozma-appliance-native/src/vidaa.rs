@@ -1,0 +1,433 @@
+//! Lane 4 standalone app. ABI and deployment assumptions: see VIDAA.md.
+use crate::Key;
+use std::{
+    ffi::{c_char, c_void, CStr},
+    fs::{File, OpenOptions},
+    io::{self, Read},
+    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    ptr::{null, null_mut},
+    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    time::{Duration, Instant},
+};
+
+const WIDTH: usize = 1920;
+const HEIGHT: usize = 1080;
+const ARGB: u32 = 0x00418c04;
+type Ptr = *mut c_void;
+type Status = u32;
+
+fn check(op: &str, status: Status) -> Result<(), String> {
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(format!("DirectFB {op}: {status:#x}"))
+    }
+}
+
+// The ARM interfaces contain inline method pointers (not a pointer to a table).
+// Use only the documented slots and require an explicit C signature at each call.
+macro_rules! method {
+    ($obj:expr, $slot:literal, $($ty:ty),*) => {{
+        let addr = $obj.cast::<Ptr>().add($slot).read();
+        std::mem::transmute::<Ptr, unsafe extern "C" fn(Ptr, $($ty),*) -> Status>(addr)
+    }};
+}
+
+struct Interface(Ptr);
+impl Interface {
+    fn acquire(name: &str, call: impl FnOnce(*mut Ptr) -> Status) -> Result<Self, String> {
+        let mut p = null_mut();
+        check(name, call(&mut p))?;
+        if p.is_null() {
+            return Err(format!("{name}: null interface"));
+        }
+        Ok(Self(p))
+    }
+}
+impl Drop for Interface {
+    fn drop(&mut self) {
+        unsafe {
+            method!(self.0, 4,)(self.0);
+        }
+    }
+}
+
+struct NativeWindow {
+    handle: Interface,
+    destroyed: bool,
+}
+impl Drop for NativeWindow {
+    fn drop(&mut self) {
+        if !self.destroyed {
+            let w = self.handle.0;
+            unsafe {
+                method!(w, 22, u8)(w, 0);
+                method!(w, 9,)(w);
+            }
+        }
+    }
+}
+
+struct Library(Ptr);
+impl Drop for Library {
+    fn drop(&mut self) {
+        unsafe {
+            libc::dlclose(self.0);
+        }
+    }
+}
+impl Library {
+    unsafe fn symbol(&self, name: &CStr) -> Result<Ptr, String> {
+        let p = libc::dlsym(self.0, name.as_ptr());
+        if p.is_null() {
+            return Err(format!("missing DirectFB symbol {name:?}"));
+        }
+        Ok(p)
+    }
+
+    unsafe fn connect(&self) -> Result<Interface, String> {
+        let init: unsafe extern "C" fn(*mut i32, *mut *mut *mut c_char) -> Status =
+            std::mem::transmute(self.symbol(c"DirectFBInit")?);
+        let option: unsafe extern "C" fn(*const c_char, *const c_char) -> Status =
+            std::mem::transmute(self.symbol(c"DirectFBSetOption")?);
+        let create: unsafe extern "C" fn(*mut Ptr) -> Status =
+            std::mem::transmute(self.symbol(c"DirectFBCreate")?);
+        let mut name = *b"ozma\0";
+        let mut args = [name.as_mut_ptr().cast(), null_mut()];
+        check("Init", init(&mut 1, &mut args.as_mut_ptr()))?;
+        check("session", option(c"session".as_ptr(), c"0".as_ptr()))?;
+        for key in [c"force-slave", c"no-init-layer", c"no-sighandler"] {
+            check(key.to_str().unwrap(), option(key.as_ptr(), null()))?;
+        }
+        Interface::acquire("Create", |out| create(out))
+    }
+}
+
+static STOP: AtomicBool = AtomicBool::new(false);
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+extern "C" fn stop(_: i32) {
+    STOP.store(true, Relaxed);
+}
+
+struct Signals(Vec<(i32, libc::sigaction)>);
+impl Signals {
+    fn install() -> Result<Self, String> {
+        if ACTIVE.swap(true, Relaxed) {
+            return Err("VIDAA window already active".into());
+        }
+        let mut saved = Self(Vec::new());
+        STOP.store(false, Relaxed);
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = stop as *const () as usize;
+            libc::sigemptyset(&mut action.sa_mask);
+            for sig in [libc::SIGTERM, libc::SIGINT] {
+                let mut old = std::mem::zeroed();
+                if libc::sigaction(sig, &action, &mut old) != 0 {
+                    return Err(io::Error::last_os_error().to_string());
+                }
+                saved.0.push((sig, old));
+            }
+        }
+        Ok(saved)
+    }
+}
+impl Drop for Signals {
+    fn drop(&mut self) {
+        for (sig, old) in &self.0 {
+            unsafe {
+                libc::sigaction(*sig, old, null_mut());
+            }
+        }
+        ACTIVE.store(false, Relaxed);
+    }
+}
+
+// Field order releases child interfaces before their parents and dlclose.
+pub struct Window {
+    events: Interface,
+    surface: Interface,
+    window: NativeWindow,
+    _layer: Interface,
+    _dfb: Interface,
+    _lib: Library,
+    _signals: Signals,
+    visible: bool,
+    remote: Remote,
+}
+
+impl Window {
+    pub fn open() -> Result<Self, String> {
+        if !cfg!(all(
+            target_arch = "arm",
+            target_os = "linux",
+            target_endian = "little",
+            target_pointer_width = "32"
+        )) {
+            return Err("VIDAA requires ARMv7 little-endian Linux".into());
+        }
+        let signals = Signals::install()?;
+        let mut remote = Remote::default();
+        remote.scan();
+        if remote.devices.is_empty() {
+            return Err("no readable evdev remote with arrows and OK".into());
+        }
+        unsafe {
+            let handle = libc::dlopen(
+                c"/basic/lib/directfb/libdirectfb-1.4.so.0".as_ptr(),
+                libc::RTLD_NOW | libc::RTLD_LOCAL,
+            );
+            if handle.is_null() {
+                return Err("cannot load libdirectfb-1.4.so.0 or a dependency".into());
+            }
+            let lib = Library(handle);
+            let dfb = lib.connect()?;
+            let layer = Interface::acquire("GetDisplayLayer", |out| {
+                method!(dfb.0, 14, u32, *mut Ptr)(dfb.0, 1, out)
+            })?;
+            // 60-byte window description: geometry at origin, format, ghost until drawn.
+            let mut desc = [0u32; 15];
+            desc[0] = 0x13e;
+            desc[2] = WIDTH as u32;
+            desc[3] = HEIGHT as u32;
+            desc[4] = ARGB;
+            desc[9] = 0x1000;
+            let handle = Interface::acquire("CreateWindow", |out| {
+                method!(layer.0, 33, *const u32, *mut Ptr)(layer.0, desc.as_ptr(), out)
+            })?;
+            let window = NativeWindow {
+                handle,
+                destroyed: false,
+            };
+            let w = window.handle.0;
+            let surface = Interface::acquire("GetSurface", |out| method!(w, 10, *mut Ptr)(w, out))?;
+            let s = surface.0;
+            let (mut width, mut height, mut format) = (0, 0, 0);
+            check(
+                "GetSize",
+                method!(s, 7, *mut i32, *mut i32)(s, &mut width, &mut height),
+            )?;
+            check("GetPixelFormat", method!(s, 9, *mut u32)(s, &mut format))?;
+            if (width, height, format) != (1920, 1080, ARGB) {
+                return Err(format!(
+                    "unexpected surface {width}x{height}, format {format:#x}"
+                ));
+            }
+            let events =
+                Interface::acquire("CreateEventBuffer", |out| method!(w, 12, *mut Ptr)(w, out))?;
+            check("SetOptions", method!(w, 17, u32)(w, 0))?;
+            Ok(Self {
+                events,
+                surface,
+                window,
+                _layer: layer,
+                _dfb: dfb,
+                _lib: lib,
+                _signals: signals,
+                visible: false,
+                remote,
+            })
+        }
+    }
+
+    pub fn present(&mut self, pixels: &[u32]) -> Result<(), String> {
+        if pixels.len() != 1280 * 720 {
+            return Err("expected 1280x720 ARGB frame".into());
+        }
+        if self.window.destroyed {
+            return Err("window destroyed".into());
+        }
+        let s = self.surface.0;
+        unsafe {
+            let (mut data, mut pitch) = (null_mut(), 0);
+            check(
+                "Lock",
+                method!(s, 16, u32, *mut Ptr, *mut i32)(s, 2, &mut data, &mut pitch),
+            )?;
+            let result = upload(data, pitch, pixels);
+            check("Unlock", method!(s, 18,)(s))?;
+            result?;
+            check("Flip", method!(s, 19, *const c_void, u32)(s, null(), 5))?;
+            if !self.visible {
+                let w = self.window.handle.0;
+                check("SetOpacity", method!(w, 22, u8)(w, 255))?;
+                // APM may retain focus on the launcher. Input does not require this.
+                method!(w, 39,)(w);
+                self.visible = true;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn poll(&mut self) -> Result<Option<Key>, String> {
+        if STOP.load(Relaxed) || self.window.destroyed {
+            return Ok(Some(Key::Quit));
+        }
+        let e = self.events.0;
+        for _ in 0..64 {
+            let mut event = [0u32; 21];
+            let status = unsafe { method!(e, 8, *mut u32)(e, event.as_mut_ptr()) };
+            if status == 0x192fa3b5 {
+                break;
+            } // DFB_BUFFEREMPTY
+            check("GetEvent", status)?;
+            if event[0] == 2 && matches!(event[1], 4 | 8 | 0x20) {
+                self.window.destroyed = event[1] == 8;
+                return Ok(Some(Key::Quit));
+            }
+        }
+        Ok(self.remote.poll())
+    }
+}
+
+// Caller owns a write lock for HEIGHT rows and a validated 720p source.
+unsafe fn upload(dst: Ptr, pitch: i32, pixels: &[u32]) -> Result<(), String> {
+    if dst.is_null() || pitch < (WIDTH * 4) as i32 || pitch as usize > isize::MAX as usize / HEIGHT
+    {
+        return Err(format!("invalid locked surface (pitch {pitch})"));
+    }
+    let mut row = [0u32; WIDTH];
+    for y in 0..720 {
+        let src = &pixels[y * 1280..(y + 1) * 1280];
+        for (pair, triple) in src.as_chunks::<2>().0.iter().zip(row.as_chunks_mut::<3>().0) {
+            triple.copy_from_slice(&[pair[0], pair[0], pair[1]]);
+        }
+        for out in (3 * y).div_ceil(2)..(3 * (y + 1)).div_ceil(2) {
+            std::ptr::copy_nonoverlapping(
+                row.as_ptr().cast::<u8>(),
+                dst.cast::<u8>().add(out * pitch as usize),
+                WIDTH * 4,
+            );
+        }
+    }
+    Ok(())
+}
+
+fn key(code: u16, value: i32) -> Option<Key> {
+    match (code, value) {
+        (103, 1 | 2) => Some(Key::Up),
+        (108, 1 | 2) => Some(Key::Down),
+        (105, 1 | 2) => Some(Key::Left),
+        (106, 1 | 2) => Some(Key::Right),
+        (28 | 96 | 352 | 353, 1) => Some(Key::Ok),
+        (1 | 14 | 158, 1) => Some(Key::Back),
+        (102 | 172 | 174, 1) => Some(Key::Quit),
+        _ => None,
+    }
+}
+
+#[derive(Default)]
+struct Remote {
+    devices: Vec<(u32, File)>,
+    scanned: Option<Instant>,
+    last: Option<(u32, u16, Instant)>,
+}
+impl Remote {
+    fn scan(&mut self) {
+        self.scanned = Some(Instant::now());
+        for id in 0..32 {
+            if self.devices.iter().any(|(open, _)| *open == id) {
+                continue;
+            }
+            let Ok(file) = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+                .open(format!("/dev/input/event{id}"))
+            else {
+                continue;
+            };
+            let mut bits = [0u8; 96];
+            // EVIOCGBIT(EV_KEY, 96), Linux ARM EABI. Never request EVIOCGRAB.
+            if unsafe { libc::ioctl(file.as_raw_fd(), 0x80604521, bits.as_mut_ptr()) } < 0 {
+                continue;
+            }
+            let has = |n: usize| bits[n / 8] & (1 << (n % 8)) != 0;
+            if has(103) && has(108) && [28, 96, 352, 353].into_iter().any(has) {
+                self.devices.push((id, file));
+            }
+        }
+    }
+
+    fn poll(&mut self) -> Option<Key> {
+        if self
+            .scanned
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
+        {
+            self.scan();
+        }
+        let mut result = None;
+        self.devices.retain_mut(|(id, file)| {
+            if result.is_some() {
+                return true;
+            }
+            const SIZE: usize = std::mem::size_of::<libc::input_event>();
+            let mut buf = [0u8; SIZE];
+            for _ in 0..32 {
+                match file.read(&mut buf) {
+                    Ok(SIZE) => (),
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                        ) =>
+                    {
+                        break
+                    }
+                    _ => return false, // disconnected; next scan will reopen
+                }
+                let b = &buf[SIZE - 8..];
+                if u16::from_ne_bytes([b[0], b[1]]) != 1 {
+                    continue;
+                }
+                let code = u16::from_ne_bytes([b[2], b[3]]);
+                let value = i32::from_ne_bytes([b[4], b[5], b[6], b[7]]);
+                let Some(k) = key(code, value) else {
+                    continue;
+                };
+                if self.last.is_some_and(|(other, prev, when)| {
+                    other != *id && prev == code && when.elapsed() < Duration::from_millis(80)
+                }) {
+                    continue;
+                }
+                self.last = Some((*id, code, Instant::now()));
+                result = Some(k);
+                break;
+            }
+            true
+        });
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_only_repeats() {
+        assert!(matches!(key(105, 2), Some(Key::Left)));
+        assert!(matches!(key(352, 1), Some(Key::Ok)));
+        assert!(matches!(key(158, 1), Some(Key::Back)));
+        assert!(matches!(key(172, 1), Some(Key::Quit)));
+        assert!(key(28, 2).is_none());
+        assert!(key(105, 0).is_none());
+        assert!(key(115, 1).is_none());
+    }
+
+    #[test]
+    fn scale_preserves_padding_and_edges() {
+        let src: Vec<u32> = (0..1280 * 720).map(|n| 0xff000000 | n).collect();
+        let stride = WIDTH + 3;
+        let mut dst = vec![0u32; stride * HEIGHT];
+        unsafe {
+            assert!(upload(dst.as_mut_ptr().cast(), 1, &src).is_err());
+            upload(dst.as_mut_ptr().cast(), (stride * 4) as i32, &src).unwrap();
+        }
+        for (y, row) in dst.chunks_exact(stride).enumerate() {
+            for x in [0, 1, 2, 3, 1918, 1919] {
+                assert_eq!(row[x], src[y * 2 / 3 * 1280 + x * 2 / 3]);
+            }
+            assert_eq!(&row[WIDTH..], &[0; 3]);
+        }
+    }
+}
