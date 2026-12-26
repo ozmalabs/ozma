@@ -2,6 +2,8 @@
 import os
 from pathlib import Path
 import sys
+import struct
+import subprocess
 
 from playwright.sync_api import sync_playwright
 
@@ -50,8 +52,10 @@ def check(page):
         window.createPicturePipeline = module.createPicturePipeline;
         window.createPQPipeline = module.createPQPipeline;
         window.schedulePictureFrames = module.schedulePictureFrames;
+        window.scheduleVideoFrames = module.scheduleVideoFrames;
         URL.revokeObjectURL(url);
     }''', (DISPLAY / 'picture-gpu.js').read_text())
+    check_decoder(page)
     for name, layers, white, peak in cases():
         options = dict(sdr_white_nits=white, peak_nits=peak)
         expected = compose(layers, output='hdr10', **options)
@@ -95,6 +99,78 @@ def check(page):
                     for rgb, target in zip(row, ref, strict=True) for a, b in zip(rgb, target, strict=True))
         assert error <= 1, (name, error)
         print(f'{name}: max SDR preview code error {error}')
+
+
+def check_decoder(page):
+    width, height = 64, 32
+    size = width * height
+    patches = [(573, 512, 512), (724, 512, 512), (500, 600, 400)]
+    raw = b''.join(struct.pack('<H', value) * count for patch in patches
+                   for value, count in zip(patch, (size, size//4, size//4)))
+    ivf = subprocess.check_output([
+        'ffmpeg', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p10le', '-s', '64x32',
+        '-i', 'pipe:0', '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
+        '-color_range', 'tv', '-c:v', 'libaom-av1', '-threads', '1', '-cpu-used', '8', '-g', '1',
+        '-crf', '0', '-f', 'ivf', 'pipe:1'], input=raw)
+    packets = []
+    offset = 32
+    while offset < len(ivf):
+        length = struct.unpack_from('<I', ivf, offset)[0]
+        packets.append(list(ivf[offset+12:offset+12+length]))
+        offset += length + 12
+    assert len(packets) == len(patches)
+    route = plan({'dynamic_range':'hdr10'}, dict(owns_pixels=True, tone_mapped=False,
+                 linear_compositor=True, layer_formats=['sdr'], bits_per_channel=10,
+                 pq_output=True, bt2020=True, hdr_signalling=True))
+    result = page.evaluate('''async ([plan, packets]) => {
+        const pipeline = createPicturePipeline(plan, [
+            {format:'hdr10', video:'I420P10', width:64, height:32},
+            {format:'sdr', pixels:[[[255,255,255]]]}
+        ]);
+        let failure;
+        const frames = [];
+        const decoder = new VideoDecoder({output: frame => frames.push(frame), error: e => failure=e});
+        const rows = [];
+        let resolveFrame, rejectFrame;
+        const stream = scheduleVideoFrames(pipeline, (_, timestamp) => resolveFrame(timestamp),
+            error => rejectFrame(error));
+        try {
+            decoder.configure({codec:'av01.0.00M.10', hardwareAcceleration:'prefer-software'});
+            for (const [i, packet] of packets.entries()) {
+                decoder.decode(new EncodedVideoChunk({type:'key', timestamp:i*40000, data:new Uint8Array(packet)}));
+                await decoder.flush();
+                if (failure) throw failure;
+                const frame = frames[0];
+                if (frame.timestamp !== i*40000) throw Error('timestamp mismatch');
+                if (!i) {
+                    const invalid = new VideoFrame(new Uint16Array(64*32*3/2), {
+                        format:'I420P10', codedWidth:64, codedHeight:32, timestamp:0,
+                        colorSpace:{primaries:'bt2020', transfer:'hlg', matrix:'bt2020-ncl', fullRange:false}
+                    });
+                    try { await pipeline.updateVideo(invalid); throw Error('accepted HLG as PQ'); }
+                    catch (e) { if (!(e instanceof RangeError)) throw e; }
+                    finally { invalid.close(); }
+                }
+                const shown = new Promise((resolve,reject) => {resolveFrame=resolve; rejectFrame=reject;});
+                stream.submit(frames.shift());
+                if (await shown !== i*40000 || frame.format !== null) throw Error('frame lifecycle');
+                rows.push(pipeline.readCodes()[0].slice(0,2));
+            }
+            return {rows, stats:pipeline.stats()};
+        } finally {
+            frames.forEach(frame => frame.close());
+            if (decoder.state !== 'closed') decoder.close();
+            stream.stop();
+        }
+    }''', [route, packets])
+    for (y, u, v), (overlay, rgb) in zip(patches, result['rows'], strict=True):
+        assert overlay == [594]*3
+        y, u, v = (y-64)/876, (u-512)/896, (v-512)/896
+        # Output is capped at the plan's 1000-nit peak (PQ code 769).
+        expected = [min(769, round(1023*c)) for c in (y+1.4746*v, y-.164553*u-.571353*v, y+1.8814*u)]
+        assert rgb == expected, (rgb, expected)
+    assert result['stats'] == dict(draws=3, uploads=4, readbacks=3)
+    print('AV1 decoder:', result)
 
 
 def check_stream(page, route, layers, options):
@@ -150,6 +226,9 @@ if __name__ == '__main__':
             executable_path=os.environ.get('CHROMIUM_EXECUTABLE', newest),
             args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-networking'])
         try:
-            check(browser.new_page(offline=True, service_workers='block'))
+            page = browser.new_page(offline=True, service_workers='block')
+            page.route('**/*', lambda route: route.fulfill(content_type='text/html', body='<!doctype html>'))
+            page.goto('https://fixture.invalid/')  # WebCodecs requires a secure context.
+            check(page)
         finally:
             browser.close()

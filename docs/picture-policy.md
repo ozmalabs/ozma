@@ -119,6 +119,41 @@ with Playwright Chromium installed. SwiftShader runs offline; five cases
 matched the Python compositor exactly here. No physical GPU throughput,
 browser HDR signalling or sustained frame rate was measured.
 
+### WebCodecs video input
+
+For decoded AV1 or another decoder producing the same signal, use a video
+descriptor as layer zero and ordinary overlays above it. The caller must
+qualify the source as plain HDR10 and provide a mixed PQ plan. WebCodecs
+requires a secure context and browser support for the decoded pixel format.
+
+```js
+import {createPicturePipeline, scheduleVideoFrames} from './picture-gpu.js';
+const pipeline = createPicturePipeline(plan, [
+  {format: 'hdr10', video: 'I420P10', width: 1920, height: 1080},
+  {format: 'sdr', pixels: [[[255, 255, 255]]]}
+]);
+const video = scheduleVideoFrames(pipeline, consumeTexture, reportError);
+// At the presentation deadline determined by the player's media clock:
+video.submit(frame); // transfers ownership, including on replacement or failure
+// On seek or shutdown: video.stop(); recreate before resuming.
+```
+
+The callback receives the texture descriptor and media timestamp in
+microseconds. The scheduler accepts frames already due, with one copy in
+flight and one pending frame. It does not demux, pace a file or synchronize
+audio. For manual scheduling `await pipeline.updateVideo(frame)` borrows the
+frame; the caller closes it and calls `render()`.
+
+Input must be even-sized, unrotated, square-pixel, limited-range BT.2020
+non-constant luminance PQ. `copyTo` fills one reusable planar buffer. Three
+R16UI uploads transfer 3 bytes per pixel instead of 8 for packed RGBA16.
+This still copies through CPU memory. WebGL reconstructs chroma by nearest
+neighbour and converts Y′CbCr to nonlinear RGB before PQ decoding. HLG, NV12,
+P010 and ambiguous signals need separate paths. The fixture uses FFmpeg
+with libaom to generate three 64×32 AV1 frames, then runs Chromium VideoDecoder,
+the scheduler and shader offline. It verifies pixel codes, timestamps, frame
+release, HLG rejection and a stable reference-white overlay.
+
 ## Profiles and calibration
 
 `plan` returns advisory `recommendation` separately from `settings`. Film

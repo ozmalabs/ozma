@@ -5,10 +5,18 @@ void main() {
     gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
-const fragment = (count, preview = false) => `#version 300 es
+const fragment = (count, preview = false, video = false) => `#version 300 es
 precision highp float;
 precision highp int;
 uniform highp usampler2DArray rasters;
+${video ? `uniform highp usampler2D planeY, planeU, planeV;
+vec4 pqVideo(ivec2 xy) {
+    float y = (float(texelFetch(planeY, xy, 0).r) - 64.0) / 876.0;
+    float u = (float(texelFetch(planeU, xy / 2, 0).r) - 512.0) / 896.0;
+    float v = (float(texelFetch(planeV, xy / 2, 0).r) - 512.0) / 896.0;
+    vec3 rgb = vec3(y + 1.4746*v, y - 0.164553*u - 0.571353*v, y + 1.8814*u);
+    return vec4(clamp(rgb, 0.0, 1.0), 1.0);
+}` : ''}
 uniform vec2 layer[${count}]; // maximum code, opacity
 uniform float white, peak;
 out highp ${preview ? 'vec4' : 'uvec4'} codes;
@@ -33,7 +41,8 @@ void main() {
     for (int i = 0; i < ${count}; ++i) {
         ivec2 xy = ivec2(gl_FragCoord.xy);
         ${preview ? 'xy.y = textureSize(rasters, 0).y - 1 - xy.y;' : ''}
-        vec4 src = vec4(texelFetch(rasters, ivec3(xy, i), 0)) / layer[i].x;
+        vec4 src = ${video ? 'i == 0 ? pqVideo(xy) :' : ''}
+            vec4(texelFetch(rasters, ivec3(xy, ${video ? 'i - 1' : 'i'}), 0)) / layer[i].x;
         float alpha = src.a * layer[i].y;
         if (alpha == 0.0) continue;
         if (layer[i].x == 1023.0 || alpha == 1.0) hdrVisible = layer[i].x == 1023.0;
@@ -142,18 +151,70 @@ export function schedulePictureFrames(pipeline, present, clock = globalThis) {
     return {submit, stop, stats: () => ({...pipeline.stats(), replaced, pending: pending.size})};
 }
 
+/** Takes ownership of frames already due for presentation. One copy plus one pending frame. */
+export function scheduleVideoFrames(pipeline, present, onError, clock = globalThis) {
+    let pending = null, tick = null, copying = false, stopped = false, replaced = 0;
+    function schedule() {
+        if (!stopped && pending && !copying && tick === null) tick = clock.requestAnimationFrame(flush);
+    }
+    async function flush() {
+        tick = null;
+        if (stopped) return;
+        const frame = pending;
+        pending = null;
+        copying = true;
+        try {
+            await pipeline.updateVideo(frame);
+            if (!stopped) present(pipeline.render(), frame.timestamp);
+        } catch (error) {
+            if (!stopped) {
+                stop();
+                onError(error);
+            }
+        } finally {
+            frame.close();
+            copying = false;
+            schedule();
+        }
+    }
+    function submit(frame) {
+        if (stopped) return frame.close();
+        if (pending) {
+            pending.close();
+            replaced++;
+        }
+        pending = frame;
+        schedule();
+    }
+    function stop() {
+        if (stopped) return;
+        stopped = true;
+        if (tick !== null) clock.cancelAnimationFrame(tick);
+        pending?.close();
+        pending = null;
+        pipeline.dispose();
+    }
+    return {submit, stop, stats: () => ({...pipeline.stats(), replaced, copying, pending: !!pending})};
+}
+
 /** Fixed geometry, back to front. Subsequent updates take packed straight RGBA16. */
 export function createPQPipeline(layers, {sdr_white_nits: white, peak_nits: peak}, previewCanvas = null) {
     if (![white, peak].every(Number.isFinite) || !(0 < white && white <= peak && peak <= 10000)) {
         throw new RangeError('Require 0 < sdr_white_nits <= peak_nits <= 10000');
     }
     if (!Array.isArray(layers) || !layers.length) throw new TypeError('Expected layers');
-    const width = layers[0].pixels?.[0]?.length, height = layers[0].pixels?.length;
+    const video = layers[0].video === 'I420P10';
+    const width = video ? layers[0].width : layers[0].pixels?.[0]?.length;
+    const height = video ? layers[0].height : layers[0].pixels?.length;
+    if (video && (layers[0].format !== 'hdr10' || width <= 0 || height <= 0 || width % 2 || height % 2 ||
+        Object.keys(layers[0]).some(k => !['video','format','width','height'].includes(k)))) {
+        throw new RangeError('Expected even, uncropped HDR10 video geometry');
+    }
     if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || !width || !height ||
         width > 8192 || height > 8192 || layers.length > 16 || width * height * layers.length > 16777216) {
         throw new RangeError('Raster exceeds offline composition limits');
     }
-    const inputs = layers.map(layer => prepare(layer, width, height));
+    const inputs = layers.map((layer, i) => video && !i ? {limit:1023, opacity:1} : prepare(layer, width, height));
     const canvas = previewCanvas ?? new OffscreenCanvas(1, 1);
     if (previewCanvas) {
         canvas.width = width;
@@ -182,7 +243,7 @@ export function createPQPipeline(layers, {sdr_white_nits: white, peak_nits: peak
     }
     function compile(preview) {
         const program = own(gl.createProgram(), gl.deleteProgram);
-        for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment(inputs.length, preview)]]) {
+        for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment(inputs.length, preview, video)]]) {
             const shader = own(gl.createShader(type), gl.deleteShader);
             gl.shaderSource(shader, source);
             gl.compileShader(shader);
@@ -194,6 +255,8 @@ export function createPQPipeline(layers, {sdr_white_nits: white, peak_nits: peak
         gl.useProgram(program);
         gl.uniform1f(gl.getUniformLocation(program, 'white'), white);
         gl.uniform1f(gl.getUniformLocation(program, 'peak'), peak);
+        if (video) ['planeY', 'planeU', 'planeV'].forEach((name, i) =>
+            gl.uniform1i(gl.getUniformLocation(program, name), i + 1));
         gl.uniform2fv(gl.getUniformLocation(program, 'layer[0]'), inputs.flatMap(l => [l.limit, l.opacity]));
         return program;
     }
@@ -208,19 +271,30 @@ export function createPQPipeline(layers, {sdr_white_nits: white, peak_nits: peak
         gl.bindTexture(target, rasters);
         gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texStorage3D(target, 1, gl.RGBA16UI, width, height, inputs.length);
+        gl.texStorage3D(target, 1, gl.RGBA16UI, width, height, Math.max(1, inputs.length - Number(video)));
         function upload(i, data) {
             const {x, y, w, h} = inputs[i];
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(target, rasters);
-            gl.texSubImage3D(target, 0, x, y, i, w, h, 1, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
+            gl.texSubImage3D(target, 0, x, y, i - Number(video), w, h, 1, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, data);
             dirty = true;
             uploads++;
         }
         inputs.forEach((input, i) => {
+            if (video && !i) return;
             upload(i, input.data);
             input.data = null;
         });
+        const planes = video ? [1, 2, 2].map((scale, i) => {
+            const tex = own(gl.createTexture(), gl.deleteTexture);
+            gl.activeTexture(gl.TEXTURE1 + i);
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16UI, width / scale, height / scale);
+            return tex;
+        }) : [];
+        gl.activeTexture(gl.TEXTURE0);
         const framebuffer = own(gl.createFramebuffer(), gl.deleteFramebuffer);
         const texture = own(gl.createTexture(), gl.deleteTexture);
         gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -234,6 +308,41 @@ export function createPQPipeline(layers, {sdr_white_nits: white, peak_nits: peak
         }
         check();
         const output = Object.freeze({gl, texture, width, height});
+        const samples = video ? new Uint16Array(width * height * 3 / 2) : null;
+        let copying = false, ready = !video;
+        // Caller owns the VideoFrame and must keep it alive until this resolves.
+        async function updateVideo(frame) {
+            check();
+            if (copying) throw new Error('Video upload already in progress');
+            const c = frame.colorSpace;
+            if (!video || frame.format !== 'I420P10' || frame.visibleRect?.width !== width ||
+                frame.visibleRect.height !== height || frame.displayWidth !== width || frame.displayHeight !== height ||
+                frame.rotation || frame.flip || c?.matrix !== 'bt2020-ncl' || c.primaries !== 'bt2020' ||
+                c.transfer !== 'pq' || c.fullRange !== false) throw new RangeError('Unsupported video signal');
+            const size = width * height;
+            const layout = [{offset:0, stride:width * 2}, {offset:size * 2, stride:width},
+                            {offset:size * 5 / 2, stride:width}];
+            copying = true;
+            try {
+                await frame.copyTo(samples, {layout});
+                check();
+                ready = false;
+                gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+                planes.forEach((tex, i) => {
+                    gl.activeTexture(gl.TEXTURE1 + i);
+                    gl.bindTexture(gl.TEXTURE_2D, tex);
+                    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, i ? width/2 : width, i ? height/2 : height,
+                                     gl.RED_INTEGER, gl.UNSIGNED_SHORT, samples, layout[i].offset / 2);
+                });
+                gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+                gl.activeTexture(gl.TEXTURE0);
+                check();
+                uploads++;
+                dirty = ready = true;
+            } finally {
+                copying = false;
+            }
+        }
         function update(index, data) {
             check();
             const input = Number.isInteger(index) && inputs[index];
@@ -248,9 +357,14 @@ export function createPQPipeline(layers, {sdr_white_nits: white, peak_nits: peak
         }
         function render() {
             check();
+            if (!ready) throw new Error('Missing decoded video frame');
             if (dirty) {
                 gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
                 gl.useProgram(program);
+                planes.forEach((tex, i) => {
+                    gl.activeTexture(gl.TEXTURE1 + i);
+                    gl.bindTexture(gl.TEXTURE_2D, tex);
+                });
                 gl.activeTexture(gl.TEXTURE0);
                 gl.bindTexture(target, rasters);
                 gl.viewport(0, 0, width, height);
@@ -278,7 +392,7 @@ export function createPQPipeline(layers, {sdr_white_nits: white, peak_nits: peak
                 return [result[i], result[i + 1], result[i + 2]];
             }));
         }
-        return {layerCount: inputs.length, update, render, readCodes, dispose,
+        return {layerCount: inputs.length, update, updateVideo, render, readCodes, dispose,
                 stats: () => ({draws, uploads, readbacks})};
     } catch (error) {
         dispose();
