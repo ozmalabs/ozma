@@ -13,8 +13,11 @@ root = Path.cwd()
 assert not sys.flags.optimize and re.fullmatch(r'ozma-post-\d+-\d+', root.name)
 assert root.stat().st_uid == os.getuid() and root.stat().st_mode & 0o077 == 0
 phase = (root / 'private/owner').read_text()
+stall = False
 if phase == 'supervised':
-    assert (root / 'private/orphan').read_text() in ('before', 'after', 'missing')
+    point = (root / 'private/orphan').read_text()
+    assert point in ('before', 'after', 'missing', 'stall-before', 'stall-after', 'stall-missing')
+    stall = point.startswith('stall-')
     phase = 'drain'
 assert phase in ('python-before', 'python-after', 'drain')
 os.umask(0o077)
@@ -51,6 +54,8 @@ class BarrierConnection(sqlite3.Connection):
             with socket.socket(socket.AF_UNIX) as gate:
                 gate.settimeout(15)
                 gate.connect(str(root / 'private/python.sock'))
+                if stall:
+                    gate.sendall((self.pending + '\n').encode())
                 gate.sendall(b'before')
                 assert gate.recv(1) == b'C'
                 result = super().__exit__(*exc)

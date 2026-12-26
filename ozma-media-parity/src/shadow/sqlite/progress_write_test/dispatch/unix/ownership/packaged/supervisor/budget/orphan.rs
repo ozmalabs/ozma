@@ -95,11 +95,28 @@ impl Drop for Backend {
     }
 }
 
-async fn staged(root: &Path, session: &mut Session, pid: i32, committed: bool) -> UnixStream {
+async fn staged(
+    root: &Path,
+    session: &mut Session,
+    pid: i32,
+    committed: bool,
+    stall: bool,
+) -> (UnixStream, String) {
     let listener = UnixListener::bind(control(root).join("python.sock")).unwrap();
     session.begin(json!({"turn":"save"})).await;
     let (mut gate, _) = timeout(LIMIT, listener.accept()).await.unwrap().unwrap();
     assert_eq!(gate.peer_cred().unwrap().pid(), Some(pid));
+    let mut stamp = String::new();
+    if stall {
+        while stamp.len() < 64 {
+            let b = byte(&mut gate).await;
+            if b == b'\n' {
+                break;
+            }
+            stamp.push(char::from(b));
+        }
+        chrono::DateTime::parse_from_rfc3339(&stamp).unwrap();
+    }
     let mut signal = [0; 6];
     gate.read_exact(&mut signal).await.unwrap();
     assert_eq!(&signal, b"before");
@@ -107,7 +124,7 @@ async fn staged(root: &Path, session: &mut Session, pid: i32, committed: bool) -
         commit(&mut gate).await;
     }
     proxy::visible(root, true, committed);
-    gate
+    (gate, stamp)
 }
 
 async fn commit(gate: &mut UnixStream) {
@@ -138,6 +155,8 @@ pub(super) async fn recover(
 ) -> (Value, bool) {
     let point = fs::read_to_string(control(root).join("orphan")).unwrap();
     let inflight = point != "python";
+    let stall = point.starts_with("stall-");
+    let committed = !point.ends_with("before");
     let addr = session.addr;
     let mut claim = Claim::start(root, addr, listener).await;
     let supervisor = claim.child.id().unwrap();
@@ -161,10 +180,11 @@ pub(super) async fn recover(
     let mut state = session.request(json!({"turn":"first"})).await;
     denied(root, addr, listener, b'B').await;
     let gate = if inflight {
-        Some(staged(root, session, backend.pid, point != "before").await)
+        Some(staged(root, session, backend.pid, committed, stall).await)
     } else {
         None
     };
+    let started = tokio::time::Instant::now();
     claim.child.start_kill().unwrap();
     assert_eq!(
         claim.child.wait().await.unwrap().signal(),
@@ -176,6 +196,82 @@ pub(super) async fn recover(
     assert_eq!(front.control(notification).await, usize::from(inflight));
     assert_eq!(front.control("open").await, false);
     backend.check_parent(std::process::id());
+    if stall {
+        let (gate, stamp) = gate.unwrap();
+        refused(front, &state).await;
+        assert_eq!(front.control("pending").await, 1);
+        let reply = tokio::time::timeout_at(started + Duration::from_secs(3), session.reply())
+            .await
+            .unwrap();
+        assert_eq!(reply, "uncertain");
+        assert!(started.elapsed() >= Duration::from_secs(1));
+        assert_eq!(front.control("idle").await, 0);
+        assert_eq!(front.control("snapshot").await["expired"], true);
+        assert_eq!(front.control("confirmed").await, false);
+        assert_eq!(front.control("open").await, false);
+        // A local timeout completes the frontend request, never the owner's transaction.
+        backend.check_parent(std::process::id());
+        locked(root).await;
+        denied(root, addr, listener, b'X').await;
+        refused(front, &state).await;
+        proxy::visible(root, true, committed);
+        assert_eq!(Ledger::lock(root).unwrap().count().unwrap(), 1);
+        timeout(
+            Duration::from_secs(3),
+            session.request(json!({"turn":"gap"})),
+        )
+        .await
+        .unwrap();
+        // Manual intervention by the launch witness. Keep the barrier connected
+        // until the exact adopted child has been killed and reaped.
+        assert_eq!(backend.signal(libc::SIGKILL), 0);
+        drop(
+            timeout(LIMIT, backend.fd.readable())
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+        let status = backend.wait();
+        assert!(libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == libc::SIGKILL);
+        drop(gate);
+        session.closed().await;
+        denied(root, addr, listener, b'X').await;
+        refused(front, &state).await;
+        assert_eq!(front.control("confirmed").await, false);
+        let ledger = Ledger::lock(root).unwrap();
+        let _owner = acquire(root).unwrap();
+        assert_eq!(ledger.count().unwrap(), 1);
+        assert!(!control(root).join("storage-leases.json").exists());
+        assert!(fs::read(root.join("dispatches")).unwrap().is_empty());
+        if point == "stall-missing" {
+            fs::rename(
+                control(root).join("python-attempts"),
+                control(root).join("withheld-attempts"),
+            )
+            .unwrap();
+        }
+        let reconciled = reconcile(root, &mut state, &stamp).unwrap_or(false);
+        if point == "stall-missing" {
+            assert!(!reconciled);
+            // Restore for the independent final audit only. Never retry retirement.
+            fs::rename(
+                control(root).join("withheld-attempts"),
+                control(root).join("python-attempts"),
+            )
+            .unwrap();
+        }
+        if !reconciled {
+            assert_eq!(front.control("seal").await, true);
+            return (state, false);
+        }
+        assert_eq!(
+            state["expected"]["position_ms"],
+            if committed { 875 } else { 899 }
+        );
+        ledger.publish(2, || {}).unwrap();
+        assert_eq!(front.control("reconciled").await, true);
+        return (state, true);
+    }
     assert_eq!(Ledger::lock(root).unwrap().count().unwrap(), 1);
     assert!(matches!(
         File::open(root).unwrap().try_lock(),
@@ -183,7 +279,7 @@ pub(super) async fn recover(
     ));
     locked(root).await;
     denied(root, addr, listener, b'X').await;
-    if let Some(mut gate) = gate {
+    if let Some((mut gate, _)) = gate {
         proxy::visible(root, true, point != "before");
         refused(front, &state).await;
         if point == "before" {
@@ -255,6 +351,47 @@ pub(super) async fn recover(
     (state, true)
 }
 
+fn reconcile(root: &Path, state: &mut Value, stamp: &str) -> rusqlite::Result<bool> {
+    if fs::read(control(root).join("python-attempts"))
+        .as_deref()
+        .ok()
+        != Some(b"899\n875\n")
+    {
+        return Ok(false);
+    }
+    let db = stores::read(&root.join("index/native.sqlite"))?;
+    let seed = &state["seed"];
+    let (position, duration, watched, at): (i64, i64, bool, String) = db.query_row(
+        "SELECT position_ms,duration_ms,watched,updated_at FROM media_playback_progress
+         WHERE principal_scope=? AND work_id=? AND edition_id=?",
+        [
+            seed["principal_scope"].as_str().unwrap(),
+            seed["work_id"].as_str().unwrap(),
+            seed["edition_id"].as_str().unwrap(),
+        ],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    if duration != 1000 || watched {
+        return Ok(false);
+    }
+    let committed = match position {
+        875 if at == stamp => true,
+        899 if seed["updated_at"] == at => false,
+        _ => return Ok(false),
+    };
+    let audit = db
+        .prepare("SELECT operation, position FROM owner_audit ORDER BY rowid")?
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let expected = [("INSERT".to_owned(), 899), ("UPDATE".to_owned(), 875)];
+    if audit != expected[..1 + usize::from(committed)] {
+        return Ok(false);
+    }
+    state["expected"]["position_ms"] = json!(position);
+    state["expected"]["updated_at"] = json!(at);
+    Ok(true)
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn packaged_python_orphan_recovery() {
     isolated(&["python"]).await;
@@ -263,6 +400,11 @@ async fn packaged_python_orphan_recovery() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn packaged_python_orphan_inflight_recovery() {
     isolated(&["before", "after", "missing"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn packaged_python_orphan_drain_deadline() {
+    isolated(&["stall-before", "stall-after", "stall-missing"]).await;
 }
 
 async fn isolated(points: &[&'static str]) {

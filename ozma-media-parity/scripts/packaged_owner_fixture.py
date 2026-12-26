@@ -25,8 +25,9 @@ supervised = phase in ('supervised', 'unproven')
 orphan = (root / 'private/orphan').is_file()
 assert not orphan or phase == 'supervised'
 orphan_point = (root / 'private/orphan').read_text() if orphan else None
-inflight = orphan_point in ('before', 'after', 'missing')
-unresolved = orphan_point == 'missing'
+stall = orphan_point in ('stall-before', 'stall-after', 'stall-missing')
+inflight = stall or orphan_point in ('before', 'after', 'missing')
+unresolved = orphan_point in ('missing', 'stall-missing')
 assert supervised or phase in ('packaged', 'before', 'after', 'python-before', 'python-after', 'drain')
 python_crash = phase.startswith('python-')
 os.umask(0o077)
@@ -93,7 +94,7 @@ def audit():
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
     with database(index) as db:
         writes = [('INSERT', 899)]
-        if phase == 'drain' or inflight:
+        if phase == 'drain' or (inflight and orphan_point != 'stall-before'):
             writes.append(('UPDATE', 875))
         if not unresolved and phase not in ('before', 'python-before') and front_fault not in ('rollback', 'both-before'):
             writes.append(('UPDATE', 1000))
@@ -278,9 +279,14 @@ def session_client():
             elif turn == 'save':
                 response = client.post('/api/v1/media/progress', json=dict(session_id=session, position_ms=875,
                                                                           duration_ms=1000))
-                assert response.status_code == 200
-                result = response.json()['progress']
-                assert result == dict(state['seed'], position_ms=875, updated_at=result['updated_at'])
+                if stall:
+                    assert response.status_code == 504 and response.content == b'outcome unknown'
+                    assert response.headers['cache-control'] == 'no-store' and 'retry-after' not in response.headers
+                    result = 'uncertain'
+                else:
+                    assert response.status_code == 200
+                    result = response.json()['progress']
+                    assert result == dict(state['seed'], position_ms=875, updated_at=result['updated_at'])
             elif turn == 'ambiguous':
                 previous = stream
                 assert previous is not None

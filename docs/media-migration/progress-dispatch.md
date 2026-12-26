@@ -582,6 +582,7 @@ child subreaper support, `pidfd_open` (including Python `os.pidfd_open`) and
 ```sh
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_orphan_recovery
 CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_orphan_inflight_recovery
+CARGO_BUILD_JOBS=2 cargo test --locked --offline --lib packaged_python_orphan_drain_deadline
 ```
 
 In the first test an isolated driver becomes a child subreaper. A separate supervisor
@@ -653,13 +654,48 @@ once each. The frontend may additionally forward exactly one 900 ms Rust
 update on successful recovery. SQLite must contain only the corresponding
 899, 875 and, on recovery, 1000 ms audit entries.
 
+**Bounded drain when Python stalls.** The third test holds the same 875 ms
+POST at either transaction barrier without releasing it. Only these cases
+arm a one-second deadline on the frontend's pending upstream request when
+the supervisor pidfd signals exit. A separate POST gets a local 503 during
+the drain. On expiry the frontend cancels its upstream wait and returns
+`504 outcome unknown` with `Cache-Control: no-store` and no `Retry-After`.
+The driver allows three seconds from supervisor kill to observe this reply.
+The original connection stays usable for local refusals. Neither side retries.
+
+Python still holds the root lock. The frontend rejects confirmation and
+reopening even with zero active requests. A rival supervisor must refuse
+record 1 both before and after the driver intervenes. The trusted launch
+witness keeps the barrier connected, sends SIGKILL through the adopted
+owner's pidfd, checks the exact child's wait status and verifies listener
+closure. Under the budget and owner locks it checks the outstanding launch,
+absence of a Rust grant or dispatch, and Python's attempt log (`899`, `875`).
+It reads the viewer, work and edition's row and ordered audit independently.
+
+| Stall | Evidence required for manual retirement |
+| --- | --- |
+| Before commit | Rollback to 899 ms with the seed timestamp and only the original insert. |
+| After commit, before reply | 875 ms with the timestamp witnessed on the PID-checked barrier socket, one insert and one update. |
+| After commit, attempt log withheld | Admission stays sealed and record 1 stays outstanding. No successor runs. Restoring the log for the final audit does not retry retirement. |
+
+Both accepted rows must be unwatched with a 1000 ms duration. Only a verified
+outcome permits the driver to publish record 2 and explicitly clear the
+deadline interlock. Normal successor ownership checks still precede reopening.
+The original client reads the reconciled row through Rust before the distinct
+900 ms write, then verifies the watched 1000 ms row through returning Python.
+Forwarding counts, Python attempts, Rust dispatches and the SQLite audit
+check for replay, including a repeated attempt that would leave the same row.
+
 **Limits.** This procedure requires the original trusted witness, process
-handles, frontend and local storage to survive. The tests check refusals after pidfd notification, not atomic
+handles, frontend and local storage to survive. The tests check refusals
+after pidfd notification, not atomic
 closure at the instant of death. The orphan remains directly reachable on
 private loopback until shutdown; the admission gate protects frontend traffic
 only. No recovery is inferred from a PID file, an available lock or a timeout.
-Loss of the witness, a hung backend, an orphan that fails to reply, machine restart
-and automatic retirement of an unknown process remain outside this test.
+The deadline bounds the frontend wait only. Forced termination and reconciliation
+are manual test steps for a killable process at a known barrier. Loss of the
+witness, an unkillable process, machine restart and automatic retirement of
+an unknown process remain outside these tests.
 
 ### Independently admitted Hosts (`c8737cdbc`, DAG W)
 

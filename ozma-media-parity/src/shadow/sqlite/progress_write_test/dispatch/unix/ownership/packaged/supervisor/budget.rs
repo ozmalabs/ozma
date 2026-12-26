@@ -50,6 +50,9 @@ impl Ledger {
         let ledger = Self::lock(root).unwrap();
         create(&ledger.dir.join("budget"), &ledger.record(0)).unwrap();
         ledger.lock.sync_all().unwrap();
+        // Parallel test launches can inherit the open file description until
+        // exec. End provisioning explicitly before the first nonblocking claim.
+        ledger.lock.unlock().unwrap();
     }
 
     fn record(&self, n: usize) -> String {
@@ -290,7 +293,7 @@ async fn run_case(fixture: &Fixture, case: Case) {
     let (scratch, _trace) = workspace(fixture);
     let orphan = matches!(case, Case::Orphan(_));
     let inflight = orphan && case != Case::Orphan("python");
-    let unresolved = case == Case::Orphan("missing");
+    let unresolved = matches!(case, Case::Orphan("missing" | "stall-missing"));
     let root = &scratch.0.canonicalize().unwrap();
     fs::write(
         root.join("private/owner"),
@@ -451,7 +454,9 @@ async fn run_case(fixture: &Fixture, case: Case) {
     if !unresolved {
         writes.push(900);
     }
-    let refusals = if inflight {
+    let refusals = if matches!(case, Case::Orphan(point) if point.starts_with("stall-")) {
+        9
+    } else if inflight {
         8
     } else if orphan {
         6
