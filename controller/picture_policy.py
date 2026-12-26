@@ -7,9 +7,11 @@ from math import isfinite
 if __package__:
     from .picture_analysis import describe
     from .picture_display import display_output
+    from .picture_profiles import CONTEXT, recommend, resolve_display
 else:
     from picture_analysis import describe
     from picture_display import display_output
+    from picture_profiles import CONTEXT, recommend, resolve_display
 
 
 DEPENDENCIES = {
@@ -18,12 +20,12 @@ DEPENDENCIES = {
     'output': ('content', 'display', 'intent'),
     'settings': ('output', 'display', 'intent'),
     'timeline': ('output', 'content'),
-    'plan': ('settings', 'timeline'),
+    'recommendation': ('content', 'display', 'intent'),
+    'plan': ('settings', 'timeline', 'recommendation'),
 }
 ORDER = tuple(TopologicalSorter(DEPENDENCIES).static_order())
 PREFERENCES = ('reference', 'adaptive', 'cinema', 'night', 'high_visibility', 'personalised', 'unprocessed')
 HDR = ('hdr10', 'hdr10plus', 'hlg', 'dolby_vision')
-CONTEXT = ('device', 'firmware', 'source', 'dynamic_range', 'mode')
 CONTROLS = ('motion_interpolation', 'noise_reduction', 'sharpness', 'local_dimming',
             'backlight', 'adaptive_contrast', 'overscan', 'game_mode')
 
@@ -81,6 +83,12 @@ def _output(content, display, intent):
             return dict(output, reason='already_tone_mapped')
         if dr in display.get('native_ranges', ()):
             return dict(output, reason='preserve_native_metadata')
+        if (dr == 'hdr10' and display.get('tone_mapped') is False
+                and display.get('owns_pixels') is True and display.get('linear_compositor') is True):
+            options = display_output([dr], display)
+            if options['output'] == 'sdr':
+                return dict(output, owner='compositor', effect='tone_map', reason='pq_to_sdr',
+                            composition=options)
         return dict(output, reason='hdr_path_unverified', requires='qualified_hdr_route')
     if dr != 'sdr':
         return dict(output, reason='unknown_transfer')
@@ -146,13 +154,15 @@ def plan(metadata, display=None, *, preference='reference', lux=None, analysis=N
         if step == 'content':
             content = describe(metadata)
             if analysis is not None:
-                for key in ('dynamic_range','dynamic_range_basis','fps','width','height','codec','bitrate','max_cll','max_fall',
+                for key in ('dynamic_range','dynamic_range_basis','fps','width','height','codec','bitrate','bit_depth','duration_s','max_cll','max_fall',
                             'mastering_peak_nits','size_bytes','mtime_ns'):
                     if key in analysis:
                         content[key] = analysis[key]
             nodes[step] = content
         elif step == 'display':
-            nodes[step] = display or {}
+            active = dict(display or {})
+            catalog = active.pop('profile_catalog', None)
+            nodes[step] = resolve_display(active, catalog) if catalog is not None else active
         elif step == 'viewing':
             nodes[step] = _viewing(preference, lux)
         elif step == 'intent':
@@ -163,8 +173,13 @@ def plan(metadata, display=None, *, preference='reference', lux=None, analysis=N
             nodes[step], reason = _settings(nodes['display'],content,nodes['intent'],nodes['output'])
         elif step == 'timeline':
             nodes[step] = _timeline((analysis or {}).get('scenes', []),nodes['output'])
+        elif step == 'recommendation':
+            nodes[step] = recommend(content, nodes['display'], nodes['intent'])
         elif step == 'plan':
-            context = nodes.pop('display').get('context', {})
+            active = nodes.pop('display')
+            context = active.get('context', {})
+            if catalog is not None:
+                nodes['calibration'] = active['calibration']
             return dict(nodes, version=1, context={k:context[k] for k in CONTEXT if k in context},
                         settings_reason=reason, stages=list(ORDER))
     raise RuntimeError('Incomplete picture DAG')

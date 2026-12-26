@@ -70,11 +70,83 @@ display changes and corrupt AVIF fallback. This cannot verify physical HDR.
 `controller.picture_display.composite(layers, display)` runs the offline
 reference compositor. Use full-range straight-alpha RGB(A), 8-bit sRGB or
 10-bit BT.2020 PQ. Blend in absolute linear light with 203-nit SDR white by
-default. Only encode after composition. The SDR reference path hard-clips
-highlights; it is not a production film tone mapper. Dolby Vision, HDR10+
+default. Only encode after composition. `composite` selects a smooth shoulder
+for PQ on SDR. The lower-level `compose` retains its default `clip` for
+compatibility. Dolby Vision, HDR10+
 metadata and HLG require separate qualified paths. No live 10-bit compositor
 or hardware HDR signalling is implied by the offline output. Browser display
 selection is separate from these explicit decoded-layer capabilities.
+
+### Highlight mapping and WebGL2
+
+For visible PQ on SDR, the brightest linear sRGB channel sets a shared gain.
+In diffuse-white units, the curve is identity through 0.5 then `1 - 0.25/x`.
+This preserves RGB ratios before gamut clipping. With 203-nit white the SDR
+codes for 203, 400, 600 and 1000 nits are 225, 240, 245 and 249. Opaque SDR
+UI stays unchanged; a blended boundary with even a small HDR contribution
+uses the shoulder. This is a simple global curve, without a mastering-specific
+look or temporal adaptation. Never pass already mapped PQ for a second mapping.
+
+`web/display/picture-gpu.js` exports `composePicturePlan(plan, layers)` for
+v1 mixed PQ plans and `composePQ(layers, {sdr_white_nits, peak_nits})` for
+direct tests. The shader uses an integer texture array and RGBA16UI target,
+then reads back rows of RGB10 codes. It allocates a context per call and is
+intended for fixture comparison, without a persistent video swap chain.
+The limits are 16 layers, 8192 pixels per axis and 16,777,216 total pixels
+counted at canvas size per layer. Use `python3 web/display/fixtures/check_gpu.py`
+with Playwright Chromium installed. SwiftShader runs offline; five cases
+matched the Python compositor exactly here. No physical GPU throughput,
+browser HDR signalling or sustained frame rate was measured.
+
+## Profiles and calibration
+
+`plan` returns advisory `recommendation` separately from `settings`. Film
+preserves grain, animation preserves edges, sport prioritizes motion detail,
+games prioritize latency, desktop requests pixel accuracy and dashboards
+and music favour stable white. Film and sport only suggest advertised integer
+cadence multiples within 100 ppm. No refresh change is issued. Bypass leaves
+the mode unchanged. Only a separately qualified profile and a runtime grant
+can change a display setting.
+
+Example trusted display JSON for synthetic testing (no Hisense measurements):
+
+```json
+{
+  "context":{"device":"fixture","firmware":"1","source":"HDMI1","mode":"film","dynamic_range":"hdr10"},
+  "profile_catalog":{"version":1,"records":[{
+    "context":{"device":"fixture","firmware":"1","source":"HDMI1","mode":"film","dynamic_range":"hdr10"},
+    "measured_on":"2026-01-01","expires_on":"2027-01-01",
+    "samples":[[0,0.01],[0.58,190],[1,820]],"white_code":0.58,
+    "capabilities":{"native_ranges":["hdr10"],"refresh_hz":[24,60,119.88],
+      "bits_per_channel":10,"bt2020":true,"pq_output":true,"hdr_signalling":true}
+  }]}
+}
+```
+
+Record normalized patch codes and meter readings in cd/m² in increasing
+code order under identical viewing conditions. Include black, diffuse white
+and peak. `resolve_display` rejects duplicate identities or invalid curves,
+ignores expired or mismatched records and intersects advertised capabilities
+with live restrictions. The measured endpoints guide composition; the
+intermediate readings validate monotonicity. This does not fit a colour LUT,
+write panel calibration or authorize any actuator. Keep the catalog outside
+media metadata. Pixel ownership, previous mapping and compositor availability
+are independent runtime facts.
+
+## Moonfin observation
+
+For offline replay feed a Jellyfin Sessions array or `{"snapshots":[... ]}`
+to `python3 -m controller.picture_moonfin --device-id fixture --preference adaptive`.
+Optionally pass `--display-json FILE` with trusted display evidence. For a
+configured controller, create `MoonfinObserver(device_id, display, preference='adaptive')`
+and call `await observer.observe(router)` once per requested sample. This uses
+the router's existing Jellyfin GET client. Nothing polls on startup. Keep
+the observer per device and feed complete responses in order. A failed read
+raises without resetting the previous item. A missing or ambiguous session
+ends the advisory. Only explicit DirectPlay uses source range evidence;
+transcodes, remuxes and unknown paths keep genre but withhold signal details.
+Events omit titles, device IDs, playback URLs, settings and raw server data.
+The integration was exercised with synthetic snapshots and a mocked provider.
 
 ## Local SDR playback
 

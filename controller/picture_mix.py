@@ -13,8 +13,8 @@ layer sets the canvas over opaque black; other layers must fit at integer
 [[(520, 520, 520), (594, 594, 594)]]
 
 No YCbCr/range conversion, scaling, metadata processing or dithering. HDR
-clips each output channel to peak_nits. SDR uses one hard clip in linear
-sRGB at diffuse white, sacrificing highlights and out-of-gamut detail.
+clips each output channel to peak_nits. SDR defaults to clipping at diffuse
+white. The optional shoulder compresses highlights before gamut clipping.
 """
 
 from collections.abc import Mapping
@@ -72,8 +72,26 @@ def _size(rows):
     return len(rows[0]), len(rows)
 
 
-def compose(layers, *, output, sdr_white_nits=203, peak_nits=1000):
-    """Blend in absolute linear BT.2020, then encode once to 'hdr10' or 'sdr'."""
+def _shoulder(rgb, white):
+    # In units of diffuse white, y = 1 - 0.25/x joins the identity at
+    # x = 0.5 with unit slope. A shared gain preserves linear RGB ratios.
+    brightest = max(rgb)
+    if brightest <= white * 0.5:
+        return rgb
+    ratio = white / brightest
+    gain = ratio * (1 - 0.25 * ratio)
+    return tuple(c * gain for c in rgb)
+
+
+def compose(layers, *, output, sdr_white_nits=203, peak_nits=1000, tone_map='clip'):
+    """Blend in absolute linear BT.2020, then encode once to 'hdr10' or 'sdr'.
+
+    For SDR, tone_map='shoulder' rolls off pixels with a visible HDR contribution
+    above half diffuse white in linear sRGB. SDR-only pixels retain the default
+    'clip' behavior. HDR10 output ignores the tone map.
+    """
+    if tone_map not in ('clip', 'shoulder'):
+        raise ValueError('unsupported tone_map: expected clip or shoulder')
     if output not in _MAX_CODE:
         raise ValueError('unsupported output: expected sdr or hdr10')
     if not (_number(sdr_white_nits) and _number(peak_nits)
@@ -81,6 +99,7 @@ def compose(layers, *, output, sdr_white_nits=203, peak_nits=1000):
         raise ValueError('require 0 < sdr_white_nits <= peak_nits <= 10000')
 
     canvas = None
+    hdr_visible = None
     for layer in layers:
         if not isinstance(layer, Mapping) or layer.get('format') not in _MAX_CODE:
             raise ValueError('unsupported layer format: expected sdr or hdr10')
@@ -96,6 +115,8 @@ def compose(layers, *, output, sdr_white_nits=203, peak_nits=1000):
             raise ValueError('opacity must be in [0, 1]')
         if canvas is None:
             canvas = [[(0., 0., 0.)] * w for _ in range(h)]
+            if output == 'sdr' and tone_map == 'shoulder':
+                hdr_visible = [bytearray(w) for _ in range(h)]
         if not (type(x) is type(y) is int and 0 <= x <= len(canvas[0]) - w
                 and 0 <= y <= len(canvas) - h):
             raise ValueError('layer must fit canvas at integer offsets')
@@ -108,6 +129,8 @@ def compose(layers, *, output, sdr_white_nits=203, peak_nits=1000):
                 alpha = opacity * (pixel[3] / limit if len(pixel) == 4 else 1)
                 if alpha == 0:
                     continue
+                if hdr_visible is not None and (hdr or alpha == 1):
+                    hdr_visible[j][i] = hdr
                 if hdr:
                     src = tuple(_pq_nits(c) for c in pixel[:3])
                 else:
@@ -119,9 +142,13 @@ def compose(layers, *, output, sdr_white_nits=203, peak_nits=1000):
     if canvas is None:
         raise ValueError('at least one layer is required')
 
-    def encode(rgb):
+    def encode(rgb, apply_shoulder):
         if output == 'hdr10':
             return tuple(_pq_code(min(c, peak_nits)) for c in rgb)
-        return tuple(_srgb_code(c / sdr_white_nits) for c in _transform(_TO_SRGB, rgb))
+        rgb = _transform(_TO_SRGB, rgb)
+        if apply_shoulder:
+            rgb = _shoulder(rgb, sdr_white_nits)
+        return tuple(_srgb_code(c / sdr_white_nits) for c in rgb)
 
-    return [[encode(pixel) for pixel in row] for row in canvas]
+    return [[encode(pixel, hdr_visible is not None and hdr_visible[j][i])
+             for i, pixel in enumerate(row)] for j, row in enumerate(canvas)]

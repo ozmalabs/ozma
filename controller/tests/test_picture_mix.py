@@ -35,6 +35,33 @@ class PictureMixTests(unittest.TestCase):
         self.assertEqual(compose([layer], output='hdr10'), [[PQ100]])
         self.assertEqual(compose([layer], output='sdr'), [[(186,) * 3]])
 
+    def test_shoulder_highlight_gradation(self):
+        # Nearest PQ codes for 203, 400, 600 and 1000 cd/m².
+        ramp = [[(code,) * 3 for code in (594, 668, 712, 769)]]
+        layer = {'format': 'hdr10', 'pixels': ramp}
+        self.assertEqual(compose([layer], output='sdr', tone_map='shoulder'),
+                         [[(code,) * 3 for code in (225, 240, 245, 249)]])
+        self.assertEqual(compose([layer], output='sdr', tone_map='clip'), [[WHITE] * 4])
+        self.assertEqual(compose([layer], output='hdr10', tone_map='shoulder'), ramp)
+        with self.assertRaises(ValueError):
+            compose([layer], output='sdr', tone_map='unknown')
+
+    def test_shoulder_shared_gain_after_blending(self):
+        video = {'format': 'hdr10', 'pixels': [[(769, 700, 650), (1023,) * 3]]}
+        overlay = {'format': 'sdr', 'pixels': [[BLACK]], 'x': 1, 'opacity': 0.99}
+        # The second pixel blends down to 100 nits, below the knee.
+        self.assertEqual(compose([video, overlay], output='sdr', tone_map='shoulder'),
+                         [[(251, 160, 131), (186,) * 3]])
+
+    def test_shoulder_leaves_sdr_only_pixels_unchanged(self):
+        pixels = [[(i, 255 - i, i) for i in range(256)]]
+        desktop = {'format': 'sdr', 'pixels': pixels}
+        self.assertEqual(compose([desktop], output='sdr', tone_map='shoulder'), pixels)
+        video = {'format': 'hdr10', 'pixels': [[(*PQ100, 0), PQ100]], 'x': 1}
+        ui = {'format': 'sdr', 'pixels': [[pixels[0][2]]], 'x': 2}
+        self.assertEqual(compose([desktop, video, ui], output='sdr', tone_map='shoulder'),
+                         pixels)
+
     def test_srgb_transfer_and_white(self):
         layer = {'format': 'sdr', 'pixels': [[WHITE, (128,) * 3]]}
         self.assertEqual(compose([layer], output='hdr10'), [[(594,) * 3, (438,) * 3]])

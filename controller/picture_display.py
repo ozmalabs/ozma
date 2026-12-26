@@ -17,7 +17,12 @@ def display_output(formats, display):
     peak = display.get('peak_nits',1000)
     if not all(type(v) in (int,float) for v in (white,peak)) or not 0 < white <= peak <= 10000:
         raise ValueError('Invalid reference white or peak')
-    return {'output':'hdr10' if hdr else 'sdr','sdr_white_nits':white,'peak_nits':peak}
+    options = {'output':'hdr10' if hdr else 'sdr','sdr_white_nits':white,'peak_nits':peak}
+    if 'hdr10' in kinds and not hdr:
+        if display.get('tone_mapped') is True:
+            raise ValueError('Refusing a second HDR to SDR mapping')
+        options['tone_map'] = 'shoulder'
+    return options
 
 
 def composite(layers, display):

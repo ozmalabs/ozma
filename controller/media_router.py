@@ -483,6 +483,18 @@ class MediaRouter:
             raise MediaRouterError(f"Jellyfin HTTP {r.status_code}: {r.text[:200]}")
         return r.json()
 
+    async def moonfin_sessions(self, device_id: str) -> list[dict]:
+        """Internal input to the advisory observer. Never publish raw sessions."""
+        if not isinstance(device_id, str) or not device_id.strip():
+            raise ValueError('Missing Moonfin device')
+        try:
+            rows = await self._jellyfin('/Sessions', {'DeviceId': device_id})
+        except (MediaRouterError, ValueError):
+            raise MediaRouterError('Moonfin session read unavailable') from None
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise MediaRouterError('Invalid Moonfin session response')
+        return [row for row in rows if row.get('DeviceId') == device_id]
+
     async def search_jellyfin(
         self, query: str, kind: str = "auto", limit: int = 10, *, descriptions: bool = False
     ) -> list[MediaItem]:
