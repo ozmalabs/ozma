@@ -154,6 +154,34 @@ with libaom to generate three 64×32 AV1 frames, then runs Chromium VideoDecoder
 the scheduler and shader offline. It verifies pixel codes, timestamps, frame
 release, HLG rejection and a stable reference-white overlay.
 
+### Local IVF files and media clock
+
+`web/display/picture-playback.js` accepts a local `File` or `Blob`. Use an
+AV01 IVF version 0 file with a keyframe first, one displayed frame per packet,
+strictly increasing timestamps and the PQ format above. The caller supplies
+the matching codec configuration. IVF contains no audio. For a separate
+audio element aligned to video time zero, pass `clock: audioClock(audio)`;
+the caller owns audio playback, pause and teardown. With no audio, use:
+
+```js
+import {openIvf, playIvf} from './picture-playback.js';
+import {createPicturePipeline} from './picture-gpu.js';
+const source = await openIvf(file);
+const videoLayer = {format:'hdr10', video:'I420P10', width:source.width, height:source.height};
+const pipeline = createPicturePipeline(plan, [videoLayer, overlay], previewCanvas);
+const player = playIvf(source, pipeline, {codec:'av01.0.00M.10'});
+player.clock.play(); // pause() freezes time; play() resumes
+const counters = await player.done;
+```
+
+The player reads packet slices on demand and normalizes 64-bit timestamps
+to integer microseconds. It limits decode lead, holds future frames and drops
+obsolete frames at each animation tick. `maxLateUs` measures time at dequeue,
+before GPU upload. `stop()` and end of stream dispose the pipeline. Recreate
+for seeks. The test uses a 24-frame fixture, controlled timestamps and a
+separate muted WAV clock with pause/resume. This does not cover MP4, Matroska,
+interleaved audio, hardware decoding or physical lip sync.
+
 ## Profiles and calibration
 
 `plan` returns advisory `recommendation` separately from `settings`. Film

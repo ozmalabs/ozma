@@ -4,6 +4,8 @@ from pathlib import Path
 import sys
 import struct
 import subprocess
+import io
+import wave
 
 from playwright.sync_api import sync_playwright
 
@@ -171,6 +173,76 @@ def check_decoder(page):
         assert rgb == expected, (rgb, expected)
     assert result['stats'] == dict(draws=3, uploads=4, readbacks=3)
     print('AV1 decoder:', result)
+    # Test browser demux and playback over multiple refill cycles, with a
+    # controlled audio playhead so CI scheduling cannot change frame order.
+    movie = bytearray(ivf[:32])
+    count = 24
+    struct.pack_into('<I', movie, 24, count)
+    for i in range(count):
+        packet = bytes(packets[i % len(packets)])
+        movie.extend(struct.pack('<IQ', len(packet), i) + packet)
+    stats = page.evaluate('''async ([source, plan, bytes]) => {
+        const url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
+        const {openIvf, playIvf, audioClock} = await import(url);
+        URL.revokeObjectURL(url);
+        const file = await openIvf(new File([new Uint8Array(bytes)], 'test.ivf'));
+        const pipeline = createPicturePipeline(plan, [
+            {format:'hdr10', video:'I420P10', width:file.width, height:file.height},
+            {format:'sdr', pixels:[[[255,255,255]]]}
+        ]);
+        const audio = {currentTime:0, paused:false};
+        let seen = 0;
+        const player = playIvf(file, pipeline, {codec:'av01.0.00M.10', hardwareAcceleration:'prefer-software',
+            clock:audioClock(audio), present(out, timestamp) {
+                if (timestamp !== seen * 40000) throw Error('unexpected IVF presentation timestamp');
+                audio.currentTime = ++seen / 25;
+            }});
+        return await Promise.race([player.done, new Promise((_, reject) => setTimeout(() => {
+            reject(Error('IVF timeout: '+JSON.stringify(player.stats()))); player.stop();
+        }, 8000))]);
+    }''', [(DISPLAY / 'picture-playback.js').read_text(), route, list(movie)])
+    assert stats['presented'] == stats['submitted'] == count and not stats['readbacks']
+    print('IVF playback:', stats)
+    silence = io.BytesIO()
+    with wave.open(silence, 'wb') as wav:
+        wav.setparams((1, 1, 8000, 0, 'NONE', 'not compressed'))
+        wav.writeframes(bytes([128]) * 16000)
+    report = page.evaluate('''async ([source, plan, movie, silence]) => {
+        const mod = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
+        const {openIvf, playIvf, audioClock} = await import(mod);
+        URL.revokeObjectURL(mod);
+        const file = await openIvf(new Blob([new Uint8Array(movie)]));
+        const audio = new Audio(URL.createObjectURL(new Blob([new Uint8Array(silence)], {type:'audio/wav'})));
+        audio.muted = true;
+        const pipeline = createPicturePipeline(plan, [
+            {format:'hdr10', video:'I420P10', width:file.width, height:file.height},
+            {format:'sdr', pixels:[[[255,255,255]]]}
+        ]);
+        const clock = audioClock(audio);
+        let last = -1, paused = false, timeout;
+        const player = playIvf(file, pipeline, {codec:'av01.0.00M.10', hardwareAcceleration:'prefer-software',
+            clock, present(out, pts) {
+                if (pts <= last || pts > clock.time() || clock.paused()) throw Error('clock violation');
+                last = pts;
+                if (!paused && pts >= 200000) {
+                    paused = true;
+                    audio.pause();
+                    setTimeout(() => audio.play(), 100);
+                }
+            }});
+        try {
+            await audio.play();
+            const stats = await Promise.race([player.done, new Promise((_, reject) => {
+                timeout = setTimeout(() => reject(Error('Audio clock timeout')), 6000);
+            })]);
+            return {stats, last, paused};
+        } finally {
+            clearTimeout(timeout);
+            player.stop(); audio.pause(); URL.revokeObjectURL(audio.src);
+        }
+    }''', [(DISPLAY / 'picture-playback.js').read_text(), route, list(movie), list(silence.getvalue())])
+    assert report['paused'] and report['last'] == 920000 and report['stats']['presented'] > 1
+    print('Silent audio clock:', report)
 
 
 def check_stream(page, route, layers, options):
