@@ -13,7 +13,7 @@ export default {
         platform: "android",
       }),
       app: {
-        bundleId: "labs.ozma.android",
+        bundleId: "labs.ozma.android.foss",
         appPath: apkPath,
       },
     },

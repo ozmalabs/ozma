@@ -112,9 +112,9 @@ jobs:
           script: |
             adb wait-for-device
             adb install -r android/app/build/outputs/apk/foss/debug/app-foss-debug.apk
-            adb shell am start -W -n labs.ozma.android/.MainActivity
+            adb shell am start -W -n labs.ozma.android.foss/labs.ozma.android.MainActivity
             sleep 3
-            adb shell pidof labs.ozma.android
+            adb shell pidof labs.ozma.android.foss
 
             if [ -n "${E2E_LLM_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ] || [ -n "${ANTHROPIC_API_KEY:-}" ]; then
               cd tests/e2e-mobile
