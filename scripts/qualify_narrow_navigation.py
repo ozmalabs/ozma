@@ -18,6 +18,72 @@ def settle(page):
     page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
 
 
+def touch_sidebar(page):
+    """Use coordinates only: locator actions can scroll clipped links into view."""
+    session = page.context.new_cdp_session(page)
+    session.send('Emulation.setTouchEmulationEnabled', {'enabled': True})
+
+    def swipe(start, end):
+        for i in range(13):
+            point = {axis: round(a + (b-a)*i/12) for axis, a, b in zip(('x', 'y'), start, end)}
+            session.send('Input.dispatchTouchEvent', {
+                'type': 'touchMove' if i else 'touchStart', 'touchPoints': [point]})
+        session.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        page.evaluate('''async () => {
+          const nav = document.querySelector('nav');
+          let last, stable = 0;
+          for (let i=0; i<120; i++) {
+            await new Promise(requestAnimationFrame);
+            const pos = `${nav.scrollLeft}:${nav.scrollTop}:${scrollY}`;
+            stable = pos === last ? stable + 1 : 0;
+            if (stable >= 8) return;
+            last = pos;
+          }
+          throw Error('Navigation scroll did not settle');
+        }''')
+
+    def target(title):
+        return page.evaluate('''title => {
+          const a = [...document.querySelectorAll('nav a')].find(a => a.textContent === title);
+          const r = a.getBoundingClientRect(), x = r.x+r.width/2, y = r.y+r.height/2;
+          return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+            a.contains(document.elementFromPoint(x,y)) ? {x, y} : null;
+        }''', title)
+
+    def tap(title, route):
+        point = target(title)
+        assert point, f'{page.viewport_size}: {title} not reachable by touch'
+        for event in ('touchStart', 'touchEnd'):
+            session.send('Input.dispatchTouchEvent', {
+                'type': event, 'touchPoints': [point] if event == 'touchStart' else []})
+        page.wait_for_url('**/ui/' + route)
+        settle(page)
+        assert target(title), f'{title} clipped after navigation'
+
+    try:
+        for width, height in [(800, 360), (360, 800), (1440, 1024)]:
+            page.set_viewport_size({'width': width, 'height': height})
+            settle(page)
+            assert target('Media'), f'{width}: active route clipped on resize'
+            if width != 1440:
+                start, end = ((100, 315), (100, 45)) if width == 800 else ((300, 25), (30, 25))
+                for _ in range(3):
+                    swipe(start, end)
+                    assert page.evaluate('scrollY === 0 && document.querySelector("main").scrollTop === 0'), width
+            tap('Settings', 'settings')
+            page.get_by_role('heading', name='Settings', exact=True).first.wait_for()
+            if width == 360:
+                for _ in range(5):
+                    if target('Media'):
+                        break
+                    swipe((40, 25), (190, 25))
+            tap('Media', 'media')
+            page.locator('#media-query').wait_for()
+    finally:
+        session.send('Emulation.setTouchEmulationEnabled', {'enabled': False})
+        session.detach()
+
+
 def inspect(page, counts):
     issues = []
     rows = []
@@ -78,6 +144,7 @@ def inspect(page, counts):
             }''')
             check(ok, f'{width} reverse focus: {original[i][0]}')
 
+    touch_sidebar(page)
     for width, height in SIZES:
         page.set_viewport_size({'width': width, 'height': height})
         page.keyboard.press('Tab')

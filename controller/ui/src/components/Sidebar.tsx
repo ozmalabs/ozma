@@ -37,13 +37,19 @@ export default function Sidebar({ className = '', narrow = false }: SidebarProps
     const nav = ref.current;
     if (!nav || !narrow) return;
     const reveal = (event?: Event) => {
-      if (nav.scrollWidth <= nav.clientWidth) return;
+      if (nav.scrollWidth <= nav.clientWidth && nav.scrollHeight <= nav.clientHeight) return;
       // Repositioning a pointer-focused link before mouseup can redirect the
       // release to its neighbour. Only keyboard focus needs an immediate reveal.
       const focused = nav.querySelector('a:focus-visible');
       if (event?.type === 'focusin' && !focused) return;
       const link = focused ?? nav.querySelector('a[aria-current="page"]');
-      link?.scrollIntoView({ inline: 'center', block: 'nearest' });
+      if (!link) return;
+      if (nav.scrollHeight > nav.clientHeight) {
+        // Reveal inside the short sidebar without moving the shell or content pane.
+        const r = link.getBoundingClientRect(), box = nav.getBoundingClientRect();
+        if (r.top < box.top + 5) nav.scrollTop += r.top - box.top - 5;
+        else if (r.bottom > box.bottom - 5) nav.scrollTop += r.bottom - box.bottom + 5;
+      } else link.scrollIntoView({ inline: 'center', block: 'nearest' });
     };
     const leave = (event: FocusEvent) => {
       // Back may leave keyboard focus on the previous route. Restore the
@@ -65,7 +71,7 @@ export default function Sidebar({ className = '', narrow = false }: SidebarProps
   return (
     <nav
       ref={ref}
-      className={`flex flex-col w-56 bg-zinc-900 border-r border-zinc-800 py-6 px-3 gap-1 ${className} ${narrow ? 'max-md:w-full max-md:flex-row max-md:shrink-0 max-md:overflow-x-auto max-md:whitespace-nowrap max-md:py-2 max-md:[&>div]:hidden' : ''}`}
+      className={`flex flex-col w-56 bg-zinc-900 border-r border-zinc-800 py-6 px-3 gap-1 ${className} ${narrow ? 'md:overflow-y-auto md:overscroll-y-contain max-md:w-full max-md:flex-row max-md:shrink-0 max-md:overflow-x-auto max-md:whitespace-nowrap max-md:py-2 max-md:[&>div]:hidden' : ''}`}
     >
       <div className="px-3 mb-6">
         <span className="text-emerald-400 font-bold text-lg tracking-tight">ozma</span>
