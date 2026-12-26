@@ -81,9 +81,26 @@ escape stream inspection. Exclude dynamic HDR, Dolby Vision and HLG sources.
 
 FFmpeg needs `zscale` for full-range planar 10-bit G/B/R conversion. Rust
 uses lookup tables for PQ decoding and sRGB encoding, transforms linear
-BT.2020 to linear sRGB and applies the shared RGB shoulder once. This is a
-CPU conversion on the existing 1280×720, 30 fps playback path. The window
-still receives opaque 8-bit SDR pixels. No native HDR signalling is attempted.
+BT.2020 to linear sRGB and applies the shared RGB shoulder once. VIDAA's
+GLES3 presenter can instead upload the three planes into a persistent R16UI
+texture array and perform the same transform in the fragment shader. It
+restores the UI program before swapping. GPU failure falls back to the CPU
+and DirectFB unless GPU use is required. FFmpeg still decodes, scales and
+converts YUV on the existing 1280×720, 30 fps playback path. The window
+receives opaque 8-bit SDR pixels. No native HDR signalling is attempted.
+
+Test the actual GLES program offscreen on x86-64 Linux with Mesa installed:
+
+```sh
+__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=1 cargo test --no-default-features \
+  --features vidaa offscreen_pq -- --ignored --nocapture
+```
+
+Check the renderer line. The test compares two 1920×1080 pbuffer readbacks
+against the CPU path and verifies the transition back to UI drawing. Both
+llvmpipe and a GTX 1660 SUPER differed by at most one 8-bit code in local
+tests. The Mali path needs a separate physical trial.
 
 After a debug build, run `xvfb-run -a -s '-screen 0 1280x720x24' python3 -B check_pq.py`
 from this directory with ImageMagick, libaom and libx264 available. This checks

@@ -247,6 +247,26 @@ impl Window {
         }
     }
 
+    pub fn present_pq(&mut self, bytes: &[u8]) -> Result<bool, String> {
+        if self.window.destroyed {
+            return Err("window destroyed".into());
+        }
+        if let Some(gpu) = self.gpu.as_mut() {
+            match gpu.present_pq(bytes) {
+                Ok(()) => {
+                    self.show()?;
+                    return Ok(true);
+                }
+                Err(e) if self.require_gpu => return Err(e),
+                Err(e) => {
+                    eprintln!("EGL PQ failed: {e}; restoring CPU preview");
+                    self.gpu = None;
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub fn present(&mut self, pixels: &[u32]) -> Result<(), String> {
         self.present_region(pixels, (0, 0, 1280, 720))
     }

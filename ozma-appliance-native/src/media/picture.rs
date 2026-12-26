@@ -205,7 +205,7 @@ pub(super) fn convert(bytes: &[u8], pixels: &mut [u32], gain: f64) {
 }
 
 // Full-range planar G,B,R PQ from zscale. Match the controller's SDR shoulder.
-pub(super) fn preview(bytes: &[u8], pixels: &mut [u32]) {
+pub(crate) fn preview(bytes: &[u8], pixels: &mut [u32]) {
     use std::sync::LazyLock;
     static PQ: LazyLock<[f32; 1024]> = LazyLock::new(|| {
         std::array::from_fn(|i| {

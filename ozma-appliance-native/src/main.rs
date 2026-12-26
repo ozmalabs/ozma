@@ -127,7 +127,7 @@ fn load(path: &str) -> Result<Snapshot, String> {
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
-        println!("Ozma Display\n  --display WSS_URL DEVICE_ID\n  --connect HTTPS_ORIGIN\n  --preview FILE.json\n  --bench-render FILE.json\n  --bench-ui FILE.json\n  --capabilities\n  --media LOCAL_FILE\n  --kvma --offer FILE --cert FILE (requires a KVMA build)");
+        println!("Ozma Display\n  --display WSS_URL DEVICE_ID\n  --connect HTTPS_ORIGIN\n  --preview FILE.json\n  --bench-render FILE.json\n  --bench-ui FILE.json\n  --capabilities\n  --media LOCAL_FILE [--picture PLAN.json]\n  --kvma --offer FILE --cert FILE (requires a KVMA build)");
         #[cfg(feature = "vidaa")]
         println!("  --check-remote (30-second local navigation trial)");
         return Ok(());

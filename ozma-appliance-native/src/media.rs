@@ -11,7 +11,7 @@ use std::{
 };
 
 #[path = "media/picture.rs"]
-mod picture;
+pub(crate) mod picture;
 
 const PIXELS: usize = 1280 * 720;
 
@@ -195,6 +195,10 @@ fn play_local(path: &str, plan_path: Option<&str>, window: &mut Window) -> Resul
         let frame = latest.lock().unwrap().take();
         if let Some((bytes, gain)) = frame {
             if pq {
+                #[cfg(feature = "vidaa")]
+                if window.present_pq(&bytes)? {
+                    return Ok(());
+                }
                 picture::preview(&bytes, &mut pixels);
             } else if let Some(gain) = gain {
                 picture::convert(&bytes, &mut pixels, gain);
