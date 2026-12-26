@@ -77,6 +77,24 @@ sleep/wake, revocation and restart on the devices. Verify stock Back/Home,
 visible focus, held keys and text scaling. Treat missing TLS, secure cookies,
 ES modules, BigInt or WSS support as blockers; do not downgrade to HTTP.
 
+## Browser diagnostics (A2/A7)
+
+From the paired timer choose **Browser diagnostics** with touch or arrows and
+Enter/OK. All approved roles can open `/diagnostics`, including `display`.
+The self-selected HTTP fixture does not serve this page. Use **Return to room
+timer** to reconnect; the owner keeps time while the page is open. Revocation
+blocks subsequent loads. An already open report contains only local results.
+
+Record the screen and viewport in CSS pixels, pointer classification and secure
+context separately from physical resolution and remote behavior. WSS reports
+API presence only; check the timer's live state separately. The page uses
+`canPlayType` and file `MediaCapabilities.decodingInfo` queries with a two-second
+limit per profile. Missing APIs, rejected queries and timeouts leave support
+unknown. No clip is loaded and no report is saved or sent. CSS dynamic range,
+10-bit decode and Dolby Vision codec reports cannot verify HDR output. A7 still
+requires authorised playback, receiver observation and independent panel
+indication for SDR, HDR10 and Dolby Vision Profile 5.
+
 ## Replay
 
 ```sh

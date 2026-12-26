@@ -11,6 +11,7 @@ let generation = 0;
 const screen = document.querySelector('#screen');
 const connection = document.querySelector('#connection');
 const renew = document.querySelector('#renew');
+const diagnostics = document.querySelector('#diagnostics');
 let socket, retry, watchdog, definition, revision, sequence, admitted;
 const buttons = () => [...screen.querySelectorAll('[role=button]')];
 const enabled = () => buttons().filter(b => b.getAttribute('aria-disabled') === 'false');
@@ -98,7 +99,7 @@ async function connect() {
     screen.hidden = false;
     renew.hidden = admitted || source === 'display';
     connection.textContent = admitted ? 'Connected' : 'View only';
-    if (source === 'remote' && !enabled().includes(document.activeElement)) {
+    if (source === 'remote' && document.activeElement !== diagnostics && !enabled().includes(document.activeElement)) {
       (admitted ? enabled()[0] : renew)?.focus();
     }
   };
@@ -129,12 +130,16 @@ document.addEventListener('keydown', event => {
     event.stopPropagation();
     event.preventDefault();
     if (!event.repeat) {
-      if (event.target === renew) renew.click();
+      if (event.target === diagnostics) diagnostics.click();
+      else if (event.target === renew) renew.click();
       else activate(event.target);
     }
-  } else if (key.startsWith('Arrow') && enabled().length) {
-    event.preventDefault();
+  } else if (key.startsWith('Arrow')) {
     const items = enabled();
+    if (!renew.hidden) items.push(renew);
+    if (!diagnostics.hidden) items.push(diagnostics);
+    if (!items.length) return;
+    event.preventDefault();
     const step = ['ArrowLeft', 'ArrowUp'].includes(key) ? -1 : 1;
     items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
   }

@@ -14,17 +14,20 @@
   [aria-disabled=true] { background: #34435a; color: #c8d0dd; cursor: default; }
   :focus { outline: .25rem solid #ffdb62; outline-offset: .25rem; }
   #connection { font-size: 1rem; color: #c8d0dd; }
+  a { color: #71ecd1; }
 </style>
 <main>
   <h1>Room timer</h1>
   <div id="screen" hidden></div>
   <p id="connection" role="status">Connecting…</p>
   <button hidden id="renew">Enable input</button>
+  <p><a hidden id="diagnostics" href="/diagnostics">Browser diagnostics</a></p>
 </main>
 <!-- Diagnostic elements used by the shared browser renderer. -->
 <div hidden>
   <span id="empty-state"></span><span id="definition-meta"></span><span id="stats"></span>
   <span id="fields-empty"></span><table id="fields-table"><tbody id="fields-body"></tbody></table>
 </div>
+<script src="diagnostics-link.js"></script>
 <script type="module" src="timer.js"></script>
 </html>

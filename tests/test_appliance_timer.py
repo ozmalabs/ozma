@@ -221,6 +221,87 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(WSServerHandshakeError):
             await self.register(client, "display")
 
+    async def test_diagnostics_access(self):
+        client = self.client()
+
+        async def check(status):
+            for path in ("/diagnostics", "/diagnostics.js"):
+                async with client.get(path, ssl=self.trust) as response:
+                    self.assertEqual(response.status, status)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+        await check(401)
+        code = await self.pair(client)
+        await check(401)
+        self.operator.grant(code, "display", 60)
+        await check(200)
+        self.operator.revoke("display")
+        await check(401)
+        self.operator.grant(await self.pair(client), "remote", 60)
+        self.clock.now += 60
+        await check(401)
+
+    async def test_browser_diagnostics(self):
+        from playwright.async_api import async_playwright, expect
+
+        pw = await async_playwright().start()
+        self.addAsyncCleanup(pw.stop)
+        browser = await pw.firefox.launch()
+        self.addAsyncCleanup(browser.close)
+        page = await browser.new_page(ignore_https_errors=True)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error))
+        await page.goto(self.origin)
+        await page.get_by_role("button", name="Request pairing").click()
+        await expect(page.locator("output")).not_to_be_empty()
+        self.operator.grant(await page.locator("output").inner_text(), "remote", 60)
+        await expect(page.get_by_role("button", name="Start 1 minute")).to_be_focused()
+        await page.keyboard.press("ArrowDown")
+        await expect(page.get_by_role("link", name="Browser diagnostics")).to_be_focused()
+        requests = []
+        page.on("request", lambda req: requests.append((req.method, req.url)))
+        page.on("websocket", lambda ws: requests.append(("WS", ws.url)))
+        await page.keyboard.press("Enter")
+        await expect(page.locator("#progress")).to_have_text("Checks complete.")
+        await expect(page.locator("#display")).to_contain_text("CSS pixels")
+        await expect(page.locator("#display")).to_contain_text("WebSocket API present")
+        await expect(page.locator("#codecs")).to_contain_text("Dolby Vision Profile 5")
+        await expect(page.locator("main")).to_contain_text("HDR output: unverified")
+        self.assertNotIn(await page.evaluate("navigator.userAgent"), await page.inner_text("body"))
+        self.assertEqual(requests, [("GET", self.origin + path) for path in ("/diagnostics", "/diagnostics.js")])
+        await expect(page.locator("#back")).to_be_focused()
+        await page.keyboard.press("Enter")
+        await expect(page.locator("#screen")).to_contain_text("Ready")
+
+        await page.add_init_script("""if (location.pathname === '/diagnostics') {
+          window.WebSocket = window.matchMedia = HTMLMediaElement.prototype.canPlayType = undefined;
+          Object.defineProperty(navigator, 'mediaCapabilities', {value: undefined, configurable: true});
+        }""")
+        await page.get_by_role("link", name="Browser diagnostics").click()
+        await expect(page.locator("#progress")).to_have_text("Checks complete.")
+        await expect(page.locator("#codecs dd").first).to_have_text(
+            "canPlayType: unavailable · MediaCapabilities: unavailable"
+        )
+        await expect(page.locator("#display dt", has_text="WSS").locator("+ dd")).to_have_text("unavailable")
+        await page.evaluate("""() => {
+          let count = 0;
+          Object.defineProperty(navigator, 'mediaCapabilities', {value: {decodingInfo() {
+            if (++count === 1) return new Promise(() => {});
+            if (count === 2) return Promise.reject(new Error('private detail'));
+            if (count === 3) throw new Error('private detail');
+            return Promise.resolve({supported: false});
+          }}});
+          const script = document.createElement('script');
+          script.src = '/diagnostics.js';
+          document.body.appendChild(script);
+        }""")
+        await expect(page.locator("#codecs")).to_contain_text("timed out")
+        for result in ("query rejected", "error", "unsupported"):
+            await expect(page.locator("#codecs")).to_contain_text("MediaCapabilities: " + result)
+        self.assertNotIn("private detail", await page.inner_text("body"))
+        self.assertFalse(errors)
+        self.assertEqual(self.owner.state()[0], 0)
+
     async def test_browser_pair_revoke(self):
         from playwright.async_api import async_playwright, expect
 

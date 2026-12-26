@@ -228,9 +228,14 @@ def create_app(
     assets = {
         "": "appliances/index.html",
         "timer.js": "appliances/timer.js",
+        "diagnostics-link.js": "appliances/diagnostics-link.js",
         "client.js": "client.js",
         "protocol.js": "protocol.js",
     }
+
+    if access is not None:
+        assets["diagnostics"] = "appliances/diagnostics.html"
+        assets["diagnostics.js"] = "appliances/diagnostics.js"
 
     async def asset(request):
         name = request.match_info["name"]
@@ -374,6 +379,11 @@ def create_app(
             "base-uri 'none'; object-src 'none'; connect-src 'self' "
             + (origin.replace("https:", "wss:") if origin else "ws://127.0.0.1:*")
         )
+        if request.path == "/diagnostics":
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            )
 
     app.cleanup_ctx.append(lifecycle)
     app.on_response_prepare.append(protect)
