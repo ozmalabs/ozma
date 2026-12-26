@@ -76,9 +76,40 @@ Run `python -m unittest controller.tests.test_mesh_activity` for the synthetic
 workshop handoff, failed preparation, expiry, private transitions, occupied
 screen routing and stale input checks. These run inside the review DAG.
 The coordinator has no network listener or device operations. The host must
-authenticate inputs, enforce replay protection, persist occurrence decisions
-where required, and establish a new transport epoch on restart. Distributed
-ownership, partition recovery and actual notification delivery remain open.
+authenticate inputs, enforce replay protection and establish a new transport
+epoch on restart. Distributed ownership, partition recovery and actual
+notification delivery remain open.
+
+### Provider updates and local restart policy
+
+Pass `journal=ActivityJournal(path)` from `controller.mesh_activity_store`
+to `MeshActivities` for one local SQLite authority. Use a private directory,
+one journal per controller lifetime, stable opaque owner/activity/occurrence
+keys and a reliable system clock. Close the journal on shutdown. Opening a
+replacement increments the authority epoch; stale instances fail on the next
+checked operation. Host dispatch must still validate its transport epoch.
+The database retains revision watermarks (including ended activities), the
+last issued Display version and up to 1024 occurrence IDs with wall-clock
+expiry. It never persists display text, remote sessions, interaction grants,
+offers, subscriptions or pending deliveries. Rebind and request fresh owner
+observations after restart. A host must not replay cached provider snapshots.
+
+Call `take_notice(occurrence, destination)` once immediately before sending.
+Rebinding, dismissal, replacement, privacy changes and expiry cancel pending
+delivery. After a crash even an unsent reservation stays suppressed until its
+original deadline. This favours avoiding repeated interruptions over guaranteed
+delivery. Never reuse an occurrence ID with a later deadline. Wall-clock jumps
+can change the retention interval. No multi-host locking or durable scheduling
+is provided.
+
+`controller.mesh_activity_providers.observe_job` accepts explicit owner job
+events, never scans processes. Signal a new instance with `replaced=True`.
+`MoonfinActivity` requires a dedicated `read_only` key. Feed current Sessions
+arrays to `update`, or explicitly await `sample(router)` from a trusted host.
+Successful unchanged observations renew expiry. Provider errors propagate
+without extending freshness. Only generic private play/pause state reaches the
+registry. Neither provider starts a background loop. Tests use synthetic
+observations and temporary databases (`controller.tests.test_mesh_recovery`).
 For each new modality, test the same intent with a second endpoint, a private
 field, an unavailable action, a busy foreground and a safe exit. Speech,
 physical controls and nonvisual feedback require their own delivery adapters.

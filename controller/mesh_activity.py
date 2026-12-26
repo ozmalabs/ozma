@@ -43,12 +43,17 @@ class MeshActivities:
     Every change fences older projections. Fail closed after a restart: rebuild
     from trusted owner state and start a new transport generation.
     """
-    def __init__(self, spec, owners, *, clock=monotonic):
+    def __init__(self, spec, owners, *, clock=monotonic, journal=None, read_only=()):
         if not owners.keys() <= spec['activities'].keys():
             raise ValueError('Unknown activity')
         self.spec, self.owners, self.clock = spec, dict(owners), clock
         self.endpoints, self.activities, self.revisions = {}, {}, {}
+        self.journal = journal
+        self.read_only = frozenset(read_only)
+        if journal is not None:
+            self.revisions = journal.watermarks(self.owners)
         self.offers, self.notices, self._shown = {}, {}, {}
+        self._pending_notices = set()
         self._versions = {}
         self.generation = 1
 
@@ -58,6 +63,8 @@ class MeshActivities:
         self.generation += 1
 
     def _expire(self):
+        if self.journal is not None:
+            self.journal.check()
         now = self.clock()
         for key, activity in list(self.activities.items()):
             if activity.expires <= now:
@@ -66,8 +73,17 @@ class MeshActivities:
             for token, entry in list(table.items()):
                 if entry.expires <= now:
                     del table[token]
+                    if table is self.notices:
+                        self._pending_notices.discard(token)
+
+    def _cancel_pending(self, *, key=None, name=None):
+        for token in tuple(self._pending_notices):
+            notice = self.notices[token]
+            if notice.key == key or notice.target == name:
+                self._pending_notices.discard(token)
 
     def _remove(self, key):
+        self._cancel_pending(key=key)
         self.activities.pop(key, None)
         self.offers.pop(key, None)
         self._advance()
@@ -77,6 +93,7 @@ class MeshActivities:
         if endpoint.role not in self.spec['profiles'] or not endpoint.control <= endpoint.read:
             raise ValueError('Invalid endpoint')
         project(self.spec, endpoint.role, audience=endpoint.audience, visibility=endpoint.visibility)
+        self._cancel_pending(name=name)
         self.endpoints[name] = replace(endpoint, **{k:frozenset(getattr(endpoint,k))
             for k in ('read','control','inputs','notify')})
         for key, item in list(self.activities.items()):
@@ -87,24 +104,28 @@ class MeshActivities:
                 del self.offers[key]
         self._advance()
 
-    def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False):
+    def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False, replaced=False):
         self._expire()
         if key not in self.owners or self.owners[key] != owner:
             raise PermissionError('Wrong activity owner')
         if type(revision) is not int or revision <= self.revisions.get(key,0):
             raise ValueError('Stale activity revision')
         if (type(ttl) not in (int,float) or not 0 < ttl <= 3600 or type(private) is not bool
-                or type(ended) is not bool or not isinstance(detail,str)):
+                or type(ended) is not bool or type(replaced) is not bool or not isinstance(detail,str)):
             raise ValueError('Invalid activity update')
+        if self.journal is not None:
+            self.journal.observe(owner,key,revision)
         self.revisions[key] = revision
         previous = self.activities.get(key)
         if ended:
-            self._remove(key)
+            if previous:
+                self._remove(key)
             return
         private = private or self.spec['activities'][key].get('private',False) is not False
-        holder = previous.holder if previous and private == previous.private else None
+        holder = previous.holder if previous and private == previous.private and not replaced else None
         self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder)
-        if not previous or private != previous.private:
+        if replaced or not previous or private != previous.private:
+            self._cancel_pending(key=key)
             self.offers.pop(key,None)
             self._advance()
 
@@ -118,7 +139,7 @@ class MeshActivities:
         rows = self.spec['profiles'][endpoint.role]['rows']
         if not any(key in row['items'] for row in rows):
             return False
-        return not control or (key in endpoint.control and bool(endpoint.inputs))
+        return not control or (key not in self.read_only and key in endpoint.control and bool(endpoint.inputs))
 
     def surface(self, name, *, invoked=False, activity=None, adaptation='fixed'):
         self._expire()
@@ -129,6 +150,8 @@ class MeshActivities:
         ids = {key:i for i,key in enumerate(self.owners,1) if interactive and self._can(name,key,True)
                and self.activities[key].holder == name}
         self.generation += 1
+        if self.journal is not None:
+            self.generation = self.journal.version(self.generation)
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
                              audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
                              occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)
@@ -138,6 +161,7 @@ class MeshActivities:
 
     def dismiss(self, name):
         """Stop accepting view input without terminating the activity."""
+        self._cancel_pending(name=name)
         self._shown.pop(name,None)
         self._versions.pop(name,None)
         for key, item in list(self.activities.items()):
@@ -188,6 +212,24 @@ class MeshActivities:
             return self.owners[key],key
         return None
 
+    def _eligible(self, name, key):
+        if not self._can(name,key):
+            return False
+        endpoint = self.endpoints[name]
+        return (endpoint.occupied is False and key in endpoint.notify and endpoint.visibility != 'quiet'
+                and (endpoint.visibility != 'ambient' or key in self.spec['policy'].get('ambient',[])))
+
+    def take_notice(self, occurrence, name):
+        """One-shot final check immediately before host delivery. Never retries."""
+        self._expire()
+        if occurrence not in self._pending_notices:
+            return None
+        notice = self.notices[occurrence]
+        if notice.target != name:
+            return None
+        self._pending_notices.remove(occurrence)
+        return notice.key if self._eligible(name,notice.key) else None
+
     def route(self, occurrence, key, candidates, *, deadline):
         """Reserve at most one non-interrupting visual destination per occurrence."""
         self._expire()
@@ -197,13 +239,12 @@ class MeshActivities:
                 or len(self.notices)>=1024):
             return None
         for name in candidates:
-            if not self._can(name,key):
+            if not self._eligible(name,key):
                 continue
-            endpoint = self.endpoints[name]
-            if endpoint.occupied is not False or key not in endpoint.notify or endpoint.visibility=='quiet':
-                continue
-            if endpoint.visibility=='ambient' and key not in self.spec['policy'].get('ambient',[]):
-                continue
+            remaining = deadline - self.clock()
+            if remaining <= 0 or (self.journal is not None and not self.journal.reserve(occurrence,remaining)):
+                return None
             self.notices[occurrence] = Offer(key,self.owners[key],name,deadline)
+            self._pending_notices.add(occurrence)
             return name
         return None
