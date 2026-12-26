@@ -6,7 +6,7 @@ target=armv7-unknown-linux-gnueabihf
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=${CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER:-$PWD/arm-link.sh}
 export CARGO_TARGET_DIR="$PWD/target"
 export CC_armv7_unknown_linux_gnueabihf=${CC_armv7_unknown_linux_gnueabihf:-arm-linux-gnueabihf-gcc}
-origin=${1:?provide the paired HTTPS origin}
+origin=${1:?provide WSS display URL and device ID, or paired HTTPS origin}
 cargo build --locked --release --target "$target" --no-default-features --features vidaa,network
 stage=$(mktemp -d "$CARGO_TARGET_DIR/pkg.XXXXXXXX")
 install -Dm755 "target/$target/release/ozma-appliance-native" "$stage/bin/ozma"
@@ -19,16 +19,22 @@ if '/lib/ld-linux-armhf.so.3' not in elf or not versions or max(versions) > (2,3
 print('Highest required GLIBC version:', '.'.join(map(str,max(versions))))
 PY
 install -m644 assets/copyright "$stage/Lato-license.txt"
-python3 - "$stage" "$origin" <<'PY'
+python3 - "$stage" "$origin" "${2:-}" <<'PY'
 from pathlib import Path
 from urllib.parse import urlsplit
 import json, sys
-root, origin = Path(sys.argv[1]), sys.argv[2]
+root, origin, device = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 u = urlsplit(origin)
-if not u.hostname or u.username is not None or origin != 'https://' + u.netloc:
-    raise SystemExit('Provide a bare HTTPS origin without credentials or path')
-manifest = dict(schema=1, id='ozma', name='Ozma', exec='bin/ozma',
-                args=['--connect',origin], runAs='ui', homeKey='sigterm')
+if not u.hostname or u.username is not None or u.query or u.fragment:
+    raise SystemExit('Invalid endpoint')
+if u.scheme=='wss' and device:
+    args=['--display', origin, device]
+elif origin=='https://'+u.netloc and not device:
+    args=['--connect',origin]
+else:
+    raise SystemExit('Expected WSS endpoint and device ID or bare HTTPS origin')
+manifest = dict(schema=1, id='ozma', name='Ozma Display', exec='bin/ozma',
+                args=args, runAs='ui', homeKey='sigterm')
 (root/'app.json').write_text(json.dumps(manifest, indent=2)+'\n')
 PY
 if [[ -n "${ALVIDAA_DIR:-}" ]]; then

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 mod display;
+mod registration;
 
 use crate::{Action, Event};
 use rustls::{pki_types::ServerName, ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use std::{
-    io::ErrorKind,
+    io::{ErrorKind, Read, Write},
     net::{TcpStream, ToSocketAddrs},
     sync::{
         mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError},
@@ -22,7 +23,9 @@ use tungstenite::{
 const TIMEOUT: Duration = Duration::from_secs(4);
 const COOKIE: &str = "__Host-ozma-timer=";
 const REGISTER: &str = r#"{"type":"register","device_id":"remote","protocol":"protobuf","method":"browser-definition"}"#;
-type Socket = WebSocket<StreamOwned<ClientConnection, TcpStream>>;
+trait Transport: Read + Write {}
+impl<T: Read + Write> Transport for T {}
+type Socket = WebSocket<Box<dyn Transport>>;
 
 struct Server {
     origin: String,
@@ -126,9 +129,13 @@ impl Server {
         }
     }
 
-    fn connect(&self, cookie: &str) -> Result<Socket, ()> {
+    fn connect(&self, url: &str, cookie: Option<&str>, registration: &str) -> Result<Socket, ()> {
         let host = self.authority.host().trim_matches(['[', ']']);
-        let port = self.authority.port_u16().unwrap_or(443);
+        let secure = url.starts_with("wss://");
+        let port = self
+            .authority
+            .port_u16()
+            .unwrap_or(if secure { 443 } else { 80 });
         let addresses = (host, port).to_socket_addrs().map_err(|_| ())?;
         let tcp = addresses
             .into_iter()
@@ -136,28 +143,36 @@ impl Server {
             .ok_or(())?;
         tcp.set_read_timeout(Some(TIMEOUT)).map_err(|_| ())?;
         tcp.set_write_timeout(Some(TIMEOUT)).map_err(|_| ())?;
-        let name = ServerName::try_from(host.to_owned()).map_err(|_| ())?;
-        let tls = ClientConnection::new(self.tls.clone(), name).map_err(|_| ())?;
-        let mut request = format!("wss://{}/ws", self.authority)
-            .into_client_request()
-            .map_err(|_| ())?;
-        request
-            .headers_mut()
-            .insert("origin", self.origin.parse().map_err(|_| ())?);
-        request
-            .headers_mut()
-            .insert("cookie", cookie.parse().map_err(|_| ())?);
+        let control = tcp.try_clone().map_err(|_| ())?;
+        let stream: Box<dyn Transport> = if secure {
+            let name = ServerName::try_from(host.to_owned()).map_err(|_| ())?;
+            let tls = ClientConnection::new(self.tls.clone(), name).map_err(|_| ())?;
+            Box::new(StreamOwned::new(tls, tcp))
+        } else {
+            if !tcp.peer_addr().map_err(|_| ())?.ip().is_loopback() {
+                return Err(());
+            }
+            Box::new(tcp)
+        };
+        let mut request = url.into_client_request().map_err(|_| ())?;
+        if let Some(cookie) = cookie {
+            request
+                .headers_mut()
+                .insert("origin", self.origin.parse().map_err(|_| ())?);
+            request
+                .headers_mut()
+                .insert("cookie", cookie.parse().map_err(|_| ())?);
+        }
         let config = WebSocketConfig::default()
             .read_buffer_size(8192)
             .write_buffer_size(4096)
-            .max_message_size(Some(65536))
-            .max_frame_size(Some(65536));
-        let (mut socket, _) = client_with_config(request, StreamOwned::new(tls, tcp), Some(config))
-            .map_err(|_| ())?;
-        socket.send(Message::text(REGISTER)).map_err(|_| ())?;
+            .max_message_size(Some(1024 * 1024))
+            .max_frame_size(Some(1024 * 1024));
+        let (mut socket, _) = client_with_config(request, stream, Some(config)).map_err(|_| ())?;
         socket
-            .get_mut()
-            .sock
+            .send(Message::text(registration.to_owned()))
+            .map_err(|_| ())?;
+        control
             .set_read_timeout(Some(Duration::from_millis(60)))
             .map_err(|_| ())?;
         Ok(socket)
@@ -194,8 +209,17 @@ fn channel(
 ) -> End {
     let mut display = display::Display::default();
     let mut first = true;
-    let mut deadline = Instant::now() + TIMEOUT;
-    while Instant::now() < deadline {
+    // Layouts can be static. Check the socket independently of display updates.
+    let mut ping_at = Instant::now() + Duration::from_secs(15);
+    let mut awaiting_pong = false;
+    loop {
+        if Instant::now() >= ping_at {
+            if awaiting_pong || socket.send(Message::Ping(Default::default())).is_err() {
+                return End::Retry;
+            }
+            awaiting_pong = true;
+            ping_at = Instant::now() + Duration::from_secs(15);
+        }
         match actions.try_recv() {
             Ok(Action::Quit) | Err(TryRecvError::Disconnected) => {
                 let _ = socket.close(None);
@@ -220,7 +244,6 @@ fn channel(
                         first = false;
                         *backoff = Duration::from_secs(1);
                     }
-                    deadline = Instant::now() + Duration::from_secs(3);
                     if events.send(event).is_err() {
                         return End::Quit;
                     }
@@ -228,7 +251,12 @@ fn channel(
                 Ok(None) => (),
                 Err(()) => return End::Retry,
             },
-            Ok(Message::Close(Some(c))) if c.code == CloseCode::Policy => return End::Revoked,
+            Ok(Message::Pong(_)) => awaiting_pong = false,
+            Ok(Message::Close(Some(c)))
+                if c.code == CloseCode::Policy || u16::from(c.code) == 4001 =>
+            {
+                return End::Revoked
+            }
             Ok(Message::Close(_)) => return End::Retry,
             Ok(_) => (), // tungstenite handles ping/pong; receipts never drive state.
             Err(tungstenite::Error::Io(e))
@@ -239,10 +267,9 @@ fn channel(
             Err(_) => return End::Retry,
         }
     }
-    End::Retry
 }
 
-// Drop inputs while there is no observed timer. Never replay them after reconnect.
+// Drop inputs without a display. Never replay them after reconnect.
 fn quit_during(actions: &Receiver<Action>, delay: Duration) -> bool {
     let deadline = Instant::now() + delay;
     loop {
@@ -271,7 +298,11 @@ pub fn run(origin: String, actions: Receiver<Action>, events: Sender<Event>) -> 
                     Event::Status("Pairing expired or revoked".into())
                 }
                 Ok(Role::Remote) => match server
-                    .connect(cookie)
+                    .connect(
+                        &format!("wss://{}/ws", server.authority),
+                        Some(cookie),
+                        REGISTER,
+                    )
                     .map(|ws| channel(ws, &actions, &events, &mut backoff))
                 {
                     Ok(End::Quit) => return Ok(()),
@@ -281,7 +312,7 @@ pub fn run(origin: String, actions: Receiver<Action>, events: Sender<Event>) -> 
                     }
                     _ => Event::Status("Disconnected; reconnecting".into()),
                 },
-                Err(()) => Event::Status("Cannot check timer access; retrying".into()),
+                Err(()) => Event::Status("Cannot check access; retrying".into()),
             }
         } else if let Ok((cookie, code)) = server.pair() {
             session = Some((cookie, code.clone()));
@@ -301,6 +332,69 @@ pub fn run(origin: String, actions: Receiver<Action>, events: Sender<Event>) -> 
         }
     }
     Ok(())
+}
+
+pub fn run_display(
+    url: String,
+    device_id: String,
+    actions: Receiver<Action>,
+    events: Sender<Event>,
+) -> Result<(), String> {
+    let token = registration::token()?;
+    let (server, frame) = registration::prepare(&url, &device_id, token.as_deref())?;
+    let mut delay = Duration::ZERO;
+    let mut backoff = Duration::from_secs(1);
+    while !quit_during(&actions, delay) {
+        if let Ok(ws) = server.connect(&url, None, &frame) {
+            match channel(ws, &actions, &events, &mut backoff) {
+                End::Quit => return Ok(()),
+                End::Revoked => return Err("Display access denied; check screen token".into()),
+                End::Retry => (),
+            }
+        }
+        if events
+            .send(Event::Status("Display disconnected; retrying".into()))
+            .is_err()
+        {
+            break;
+        }
+        delay = backoff;
+        backoff = (backoff * 2).min(Duration::from_secs(8));
+    }
+    Ok(())
+}
+
+#[test]
+fn loopback_registration_and_auth_denial() {
+    use std::{net::TcpListener, sync::mpsc};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}/screens", listener.local_addr().unwrap());
+    let (server, frame) = registration::prepare(&url, "test-panel", Some("fixture")).unwrap();
+    let peer = std::thread::spawn(move || {
+        let (tcp, _) = listener.accept().unwrap();
+        tcp.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let mut ws = tungstenite::accept(tcp).unwrap();
+        let registration = ws.read().unwrap().into_text().unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&registration).unwrap();
+        assert_eq!(payload["type"], "register");
+        assert_eq!(payload["device_id"], "test-panel");
+        assert_eq!(payload["protocol"], "protobuf");
+        assert_eq!(payload["token"], "fixture");
+        ws.close(Some(tungstenite::protocol::CloseFrame {
+            code: CloseCode::from(4001),
+            reason: "Authentication required".into(),
+        }))
+        .unwrap();
+    });
+    let ws = server.connect(&url, None, &frame).unwrap();
+    let (_input, actions) = mpsc::channel();
+    let (events, _output) = mpsc::channel();
+    let mut backoff = Duration::ZERO;
+    assert!(matches!(
+        channel(ws, &actions, &events, &mut backoff),
+        End::Revoked
+    ));
+    peer.join().unwrap();
 }
 
 #[test]

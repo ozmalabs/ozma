@@ -12,7 +12,11 @@ the parent work-package IDs in PRs and reports.
 for the Hisense. Keep the browser as the virtual touch peer and a protocol
 reference. The existing VIDAA Browser tile cannot load a native executable.
 Qualify native packaging, ABI, graphics, input, exit and recovery independently
-before changing the launcher. The first native surface is the room timer.
+before changing the launcher. The generic receiver uses the existing Display
+session, definition and screen registration contracts. The timer is one
+application provider. An isolated X11 run switched from the controller's
+`panel-status` to a library layout and returned a bound interaction without
+restarting. Physical VIDAA qualification is still pending.
 
 At `8d879ae9d` with SDK `549db9b`, 56 appliance Python tests passed locally,
 including Firefox HTTPS/WSS pairing, expiry and revocation. The 21 browser

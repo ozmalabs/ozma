@@ -1,37 +1,64 @@
-# Native room timer transport
+# Native Display transport
 
-The default desktop and packaged VIDAA builds include the `network` feature.
-Run `transport::run(origin, actions, events)` on a worker thread. It takes a `String`,
-`std::sync::mpsc::Receiver<Action>` and `Sender<Event>` and returns `Result<(), String>`.
-Use the server's exact `https://host[:port]` origin, without a trailing slash.
-Both HTTPS and WSS validate the server name and chain against bundled WebPKI roots.
-The device needs a correct clock. There is no insecure mode, private CA override,
-redirect following, persistent cookie jar or proxy configuration. The ARMv7 build
-uses ring (requires a target C compiler; no post-quantum key exchange).
+Desktop and VIDAA builds with `network` run one transport worker per display.
 
-* Show `Pair(code)` only on the intended device. The operator grants **remote**
-  with the existing `controller.appliance_timer_access` CLI. The worker checks
-  `/role` once a second while pending. A different assigned role is a fatal error.
-* Clear old controls and timer state on `Status`, `Pair` or worker exit. Show
-  `Timer {status, seconds, admitted}` directly. Only a validated Display update
-  changes the timer. Text receipts never change it. When `admitted` is false,
-  show view-only mode. The four-action API has no explicit lease renewal;
-  the worker never renews on its own. A fresh grant can follow revocation or expiry.
-* Send one `Start`, `Extend` or `Cancel` per activation. The worker checks the
-  latest admission and running state and sends one InteractionEvent with the
-  observed version/revision and random nonzero 64-bit idempotency key. No replay
-  after ambiguous delivery. An input carries no revision of its own, so avoid
-  queuing key repeats. `Quit` or dropping the action sender stops the worker;
-  synchronous DNS, connection attempts and handshakes can delay shutdown.
+## Controller screen socket
 
-On gaps, patches, malformed updates, disconnects or missing updates (4 seconds
-initially, then 3 seconds), the worker discards its Display state, rechecks the
-role and reconnects for a full definition. Retry delay grows from 1 to 8 seconds.
-HTTP 401 on `/role` or WSS close 1008 clears the in-memory session and starts
-pairing again. Restarting loses the cookie; an operator may have to revoke an
-existing remote assignment before granting the replacement.
+`--display URL DEVICE_ID` calls `transport::run_display(url, device_id, actions, events)`.
+Use a stable unique ID (1–128 ASCII letters, digits or `_.:-`). Example:
 
-The prost structs project the timer subset of `sdk/spec/proto/ozma/v1/data.proto`
-and `action.proto`. This client expects full snapshots from `TimerOwner.update`,
-not generic incremental Display updates. Run `cargo test transport` for offline
-origin, Python wire fixture, admission, interaction and stream validation tests.
+```sh
+OZMA_SCREEN_TOKEN_FILE=/run/secrets/ozma-screen cargo run -- --display wss://screens.example.org/ws living-room
+```
+
+Use the full WebSocket endpoint of the controller's screen server, including
+any reverse proxy path. The default `controller/screen_server.py` listener is
+plain WebSocket on loopback port 7391. For remote use, put a TLS reverse proxy
+in front of it, enable WebSocket upgrades and configure `OZMA_SCREEN_TOKEN`
+on the controller. The receiver requires WSS and a token off loopback.
+URLs cannot contain credentials, query strings or fragments.
+
+Set either `OZMA_SCREEN_TOKEN` or `OZMA_SCREEN_TOKEN_FILE` on the receiver.
+The file must be regular and private (Unix mode 0400 or 0600). Use one ASCII
+token, up to 4096 bytes including whitespace. Outer whitespace is stripped.
+Restart after rotation. For a local fixture, unset both variables and use
+`ws://127.0.0.1:7391/`; `localhost` and `[::1]` are also supported.
+
+The first text frame is `register` JSON with `device_id`, name, logical
+1280×720 dimensions, capabilities, `protocol` and `wire_format` both set to
+`protobuf`, and the optional `token`. Keep registration frames out of logs.
+The controller can send a binary DisplayDefinition before its `registered`
+JSON acknowledgement. Text receipts never alter the display. Binary frames
+use the Display tag byte followed by protobuf. A policy close (1008) or
+authentication failure (4001) ends the worker with an error.
+
+## Queen pairing compatibility
+
+`--connect https://HOST[:PORT]` calls `transport::run(origin, actions, events)`.
+Use an exact HTTPS origin without a trailing slash. The worker POSTs `/pair`,
+keeps the cookie in memory and emits `Pair(code)`. Grant **remote** using
+`controller.appliance_timer_access`. The worker checks `/role` every second
+while pending, then opens `/ws` with the cookie and the legacy `remote` /
+`browser-definition` registration. An incorrect role is fatal. HTTP 401 on
+`/role` or a policy close clears the session and starts pairing again.
+
+## Shared behavior and verification
+
+TLS uses bundled WebPKI roots and hostname validation. Set the device clock
+correctly. There is no redirect following or insecure TLS switch. WebSocket
+messages are capped at 1 MiB. The receiver pings every 15 seconds and retries
+if the next interval passes without a pong. A static display needs no updates.
+Reconnects use 1–8 seconds of backoff and a fresh Display session.
+
+Render `Event::Display(snapshot)` and clear controls on `Status`, `Pair` or
+worker exit. Send `Action::Invoke { id, generation, params }` using the current
+snapshot generation. The adapter sends a tagged InteractionEvent with a nested
+ActionInvoke. Disconnected inputs are discarded. `Quit` or dropping the input
+sender stops the worker; DNS and connection attempts can delay shutdown.
+
+Run `cargo test --offline --locked transport` from this crate. The loopback
+test checks registration and rejection without a running controller. For an
+end-to-end fixture, accept the registration, send a tagged DisplayDefinition,
+then `registered` and a DataUpdate. Check that a selected control produces
+one InteractionEvent and that a stale generation produces none. Leave the
+layout idle for 30 seconds with WebSocket pong enabled to check liveness.

@@ -289,7 +289,12 @@ unsafe fn upload(dst: Ptr, pitch: i32, pixels: &[u32]) -> Result<(), String> {
     let mut row = [0u32; WIDTH];
     for y in 0..720 {
         let src = &pixels[y * 1280..(y + 1) * 1280];
-        for (pair, triple) in src.as_chunks::<2>().0.iter().zip(row.as_chunks_mut::<3>().0) {
+        for (pair, triple) in src
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(row.as_chunks_mut::<3>().0)
+        {
             triple.copy_from_slice(&[pair[0], pair[0], pair[1]]);
         }
         for out in (3 * y).div_ceil(2)..(3 * (y + 1)).div_ceil(2) {

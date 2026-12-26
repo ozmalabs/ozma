@@ -68,26 +68,86 @@ impl Canvas {
         self.rect(70, 50, 32, 32, 16, MINT);
         self.rect(78, 58, 16, 16, 8, DARK);
         self.text("Ozma", 159., 78., 38., WHITE);
-        let tag = if m.demo { "LOCAL DEMO" } else { "ROOM DISPLAY" };
+        let tag = "DISPLAY";
         self.text(tag, 1122., 75., 22., SUB);
         self.rect(70, 115, 1140, 1, 0, 0x30434a);
         match &m.event {
-            Event::Timer {
-                status,
-                seconds,
-                admitted,
-            } => {
-                self.text("Room timer", 640., 199., 46., WHITE);
-                self.text(
-                    &format!("{:02}:{:02}", seconds / 60, seconds % 60),
-                    640.,
-                    375.,
-                    205.,
-                    WHITE,
-                );
-                self.text(status, 640., 440., 35., MINT);
-                if !admitted {
-                    self.text("View only", 640., 552., 30., SUB);
+            Event::Display(_) => {
+                self.text(&m.title, 640., 141., 35., WHITE);
+                for (i, c) in m.cards.iter().enumerate() {
+                    let a = c.area;
+                    let focus = m.focus == Some(i);
+                    if a.h < 56 {
+                        let line = format!("{} {}", c.label, c.value);
+                        let sz = (a.h as f32 * 0.92)
+                            .min(26.)
+                            .min((a.w - 8) as f32 / line.chars().count().max(1) as f32);
+                        self.text(
+                            &line,
+                            (a.x + a.w / 2) as f32,
+                            (a.y + a.h / 2) as f32 + sz * 0.3,
+                            sz,
+                            if focus { MINT } else { WHITE },
+                        );
+                        if let Some(f) = c.fraction {
+                            self.rect(a.x, a.y + a.h - 2, (a.w as f64 * f) as usize, 2, 0, MINT);
+                        }
+                        continue;
+                    }
+                    self.rect(
+                        a.x + 6,
+                        a.y + 6,
+                        a.w - 12,
+                        a.h - 12,
+                        8,
+                        if focus {
+                            MINT
+                        } else if c.action.is_some() {
+                            0x284752
+                        } else {
+                            0x172a34
+                        },
+                    );
+                    let fg = if focus { DARK } else { WHITE };
+                    let x = (a.x + a.w / 2) as f32;
+                    let y = (a.y + a.h / 2) as f32;
+                    let fit = |t: &str, sz: f32| {
+                        sz.min((a.w - 24) as f32 / t.chars().count().max(1) as f32)
+                    };
+                    let both = !c.label.is_empty() && !c.value.is_empty() && a.h >= 80;
+                    if both {
+                        self.text(
+                            &c.label,
+                            x,
+                            y - a.h as f32 * 0.20,
+                            fit(&c.label, 23.),
+                            if focus { DARK } else { SUB },
+                        );
+                    }
+                    let line = if c.value.is_empty() {
+                        &c.label
+                    } else {
+                        &c.value
+                    };
+                    let size = fit(line, (a.h as f32 * 0.35).min(84.));
+                    self.text(line, x, y + size * if both { 0.52 } else { 0.31 }, size, fg);
+                    if let Some(f) = c.fraction {
+                        if a.h >= 90 {
+                            let width = a.w - 36;
+                            self.rect(a.x + 18, a.y + a.h - 23, width, 6, 0, 0x405561);
+                            self.rect(
+                                a.x + 18,
+                                a.y + a.h - 23,
+                                (width as f64 * f) as usize,
+                                6,
+                                0,
+                                if focus { DARK } else { MINT },
+                            );
+                        }
+                    }
+                }
+                if m.cards.is_empty() {
+                    self.text("No supported widgets", 640., 360., 40., SUB);
                 }
             }
             Event::Pair(code) => {
@@ -105,21 +165,8 @@ impl Canvas {
                 );
             }
         }
-        let buttons = m.actions();
-        for (i, (_, caption)) in buttons.iter().enumerate() {
-            let x = 640 + 302 * i + 11 - 151 * buttons.len();
-            let focus = m.focus == i;
-            self.rect(x, 505, 280, 78, 19, if focus { MINT } else { 0x213640 });
-            self.text(
-                caption,
-                (x + 140) as f32,
-                555.,
-                31.,
-                if focus { DARK } else { WHITE },
-            );
-        }
         self.text(
-            if buttons.is_empty() {
+            if m.focus.is_none() {
                 "Back   ·   Exit"
             } else {
                 "Arrows   ·   Select          OK   ·   Confirm          Back   ·   Exit"

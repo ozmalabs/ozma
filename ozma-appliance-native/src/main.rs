@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 #[cfg(all(feature = "desktop", not(feature = "vidaa")))]
 mod desktop;
-#[cfg(feature = "network")]
-mod transport;
-#[cfg(feature = "vidaa")]
-mod vidaa;
-mod view;
 #[cfg(all(feature = "desktop", not(feature = "vidaa")))]
 use desktop::Window;
 #[cfg(feature = "vidaa")]
+mod vidaa;
+#[cfg(feature = "vidaa")]
 use vidaa::Window;
-
-use std::{
-    sync::mpsc,
-    time::{Duration, Instant},
-};
+mod layout;
+#[cfg(feature = "network")]
+mod transport;
+mod view;
+use layout::Model;
+use serde_json::Value;
+use std::{collections::BTreeMap, sync::mpsc, time::Duration};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Key {
@@ -26,146 +25,103 @@ pub enum Key {
     Back,
     Quit,
 }
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    Start,
-    Extend,
-    Cancel,
+    Invoke {
+        id: u32,
+        generation: u64,
+        params: Value,
+    },
     Quit,
 }
-#[derive(PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub definition: Value,
+    pub values: BTreeMap<String, Value>,
+    pub generation: u64,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Pair(String),
     Status(String),
-    Timer {
-        status: String,
-        seconds: u32,
-        admitted: bool,
-    },
+    Display(Snapshot),
 }
 
-struct Model {
-    event: Event,
-    focus: usize,
-    demo: bool,
-}
-impl Model {
-    fn running(&self) -> bool {
-        matches!(&self.event, Event::Timer{status,..} if status == "Running")
-    }
-    fn actions(&self) -> &'static [(Action, &'static str)] {
-        match &self.event {
-            Event::Timer { admitted: true, .. } if self.running() => &[
-                (Action::Extend, "Add 1 minute"),
-                (Action::Cancel, "Cancel timer"),
-            ],
-            Event::Timer {
-                admitted: true,
-                status,
-                ..
-            } if matches!(status.as_str(), "Ready" | "Expired" | "Cancelled") => {
-                &[(Action::Start, "Start 1 minute")]
-            }
-            _ => &[],
+fn load(path: &str) -> Result<Snapshot, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let data: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let doc = ozma_display_definition::DisplayDefinitionDocument::parse_str(
+        &data["definition"].to_string(),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut session = ozma_display_protocol::DisplaySession::default();
+    use ozma_display_protocol::{proto, DisplayMessage};
+    session
+        .apply(DisplayMessage::Definition(
+            doc.to_proto().map_err(|e| e.to_string())?,
+        ))
+        .map_err(|e| e.to_string())?;
+    let mut update = proto::DataUpdate {
+        definition_version: doc.version(),
+        ..Default::default()
+    };
+    for field in doc.fields() {
+        if let Some(v) = data["values"].get(&field.key) {
+            update.values.push(
+                doc.encode_field_value(field.id, v)
+                    .map_err(|e| e.to_string())?,
+            );
         }
     }
-    fn update(&mut self, event: Event) {
-        let was_running = self.running();
-        self.event = event;
-        if was_running != self.running() || self.focus >= self.actions().len() {
-            self.focus = 0;
-        }
-    }
-    fn key(&mut self, key: Key) -> Option<Action> {
-        let n = self.actions().len();
-        match key {
-            Key::Back | Key::Quit => return Some(Action::Quit),
-            Key::Left | Key::Up if n > 0 => self.focus = (self.focus + n - 1) % n,
-            Key::Right | Key::Down if n > 0 => self.focus = (self.focus + 1) % n,
-            Key::Ok => return self.actions().get(self.focus).map(|a| a.0),
-            _ => (),
-        }
-        None
-    }
-}
-
-fn demo(actions: mpsc::Receiver<Action>, events: mpsc::Sender<Event>) {
-    let mut end = None::<Instant>;
-    let mut status = "Ready";
-    loop {
-        let left = end.map_or(0, |t| {
-            t.saturating_duration_since(Instant::now())
-                .as_secs_f64()
-                .ceil() as u32
-        });
-        if left == 0 && end.take().is_some() {
-            status = "Expired";
-        }
-        if events
-            .send(Event::Timer {
-                status: status.into(),
-                seconds: left,
-                admitted: true,
-            })
-            .is_err()
-        {
-            break;
-        }
-        match actions.recv_timeout(Duration::from_millis(250)) {
-            Ok(Action::Start) if end.is_none() => {
-                end = Some(Instant::now() + Duration::from_secs(60));
-                status = "Running";
-            }
-            Ok(Action::Extend) => {
-                if let Some(t) = &mut end {
-                    *t += Duration::from_secs(60)
-                }
-            }
-            Ok(Action::Cancel) => {
-                end = None;
-                status = "Cancelled";
-            }
-            Ok(Action::Quit) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            _ => (),
-        }
-    }
+    session
+        .apply(DisplayMessage::DataUpdate(update))
+        .map_err(|e| e.to_string())?;
+    let values = doc
+        .fields()
+        .iter()
+        .filter_map(|f| Some((f.key.clone(), session.field_value(f.id)?.clone())))
+        .collect();
+    Ok(Snapshot {
+        definition: doc.raw_document().clone(),
+        values,
+        generation: 1,
+    })
 }
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let mut canvas = view::Canvas::new();
-    let mut model = Model {
-        event: Event::Status("Connecting…".into()),
-        focus: 0,
-        demo: false,
-    };
-    if args == ["--preview"] {
-        model.demo = true;
-        model.update(Event::Timer {
-            status: "Running".into(),
-            seconds: 84,
-            admitted: true,
-        });
-        return canvas.preview(&model).map_err(|e| e.to_string());
+    let mut model = Model::default();
+    if let [mode, path] = args.as_slice() {
+        if mode == "--preview" {
+            model.update(Event::Display(load(path)?));
+            return canvas.preview(&model).map_err(|e| e.to_string());
+        }
     }
-    let mut window = Window::open()?;
     let (send, actions) = mpsc::sync_channel(1);
     let (events, receive) = mpsc::channel();
-    match args.as_slice() {
-        [flag] if flag == "--demo" => {
-            model.demo = true;
-            std::thread::spawn(move || demo(actions, events));
-        }
-        #[cfg(feature = "network")]
-        [flag, url] if flag == "--connect" && url.starts_with("https://") => {
-            let url = url.clone();
-            std::thread::spawn(move || {
-                let _ = transport::run(url, actions, events.clone());
-                let _ = events.send(Event::Status("Disconnected".into()));
-            });
-        }
-        _ => return Err("Use --demo, --preview or --connect https://HOST (network build)".into()),
-    }
+    let mut window = Window::open()?;
+    std::thread::spawn(move || {
+        let result = match args.as_slice() {
+            #[cfg(feature = "network")]
+            [flag, url] if flag == "--connect" => {
+                transport::run(url.clone(), actions, events.clone())
+            }
+            #[cfg(feature = "network")]
+            [flag, url, device] if flag == "--display" => {
+                transport::run_display(url.clone(), device.clone(), actions, events.clone())
+            }
+            _ => Err("Use --display URL DEVICE, --connect ORIGIN or --preview FILE".to_string()),
+        };
+        let _ = events.send(Event::Status(
+            if result.is_err() {
+                "Connection unavailable"
+            } else {
+                "Disconnected"
+            }
+            .into(),
+        ));
+    });
     let mut dirty = true;
     loop {
         for event in receive.try_iter() {
@@ -180,8 +136,9 @@ fn main() -> Result<(), String> {
         }
         if let Some(key) = window.poll()? {
             if let Some(action) = model.key(key) {
+                let quit = action == Action::Quit;
                 let _ = send.try_send(action);
-                if action == Action::Quit {
+                if quit {
                     break;
                 }
             }
@@ -190,34 +147,4 @@ fn main() -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(16));
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn focus_and_withdrawal() {
-        let mut m = Model {
-            event: Event::Pair("EXAMPLE".into()),
-            focus: 0,
-            demo: false,
-        };
-        assert_eq!(m.key(Key::Ok), None);
-        let running = |admitted| Event::Timer {
-            status: "Running".into(),
-            seconds: 40,
-            admitted,
-        };
-        m.update(running(true));
-        assert_eq!(m.key(Key::Ok), Some(Action::Extend));
-        m.key(Key::Left);
-        assert_eq!(m.key(Key::Ok), Some(Action::Cancel));
-        m.update(running(false));
-        assert_eq!(m.key(Key::Ok), None);
-        m.update(running(true));
-        assert_eq!(m.key(Key::Ok), Some(Action::Extend));
-        m.update(Event::Status("Offline".into()));
-        assert_eq!(m.key(Key::Ok), None);
-        assert_eq!(m.key(Key::Back), Some(Action::Quit));
-    }
 }

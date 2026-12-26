@@ -4,7 +4,7 @@ use minifb::{Key as K, KeyRepeat};
 pub struct Window(minifb::Window);
 impl Window {
     pub fn open() -> Result<Self, String> {
-        minifb::Window::new("Ozma · Room timer", 1280, 720, Default::default())
+        minifb::Window::new("Ozma · Display", 1280, 720, Default::default())
             .map(Self)
             .map_err(|e| e.to_string())
     }

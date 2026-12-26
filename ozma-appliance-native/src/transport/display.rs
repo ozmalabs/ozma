@@ -1,204 +1,106 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-//! Timer projection of sdk/spec/proto/ozma/v1/{data,action}.proto.
-use crate::{Action, Event};
-use prost::Message;
+//! Adapt a Display channel to renderer snapshots and generation-bound input.
+use crate::{Action, Event, Snapshot};
+use ozma_display_protocol::{proto, DisplayEvent, DisplayMessage, DisplaySession};
 use ring::rand::{SecureRandom, SystemRandom};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Message)]
-struct Definition {
-    #[prost(string, tag = "1")]
-    id: String,
-    #[prost(uint32, tag = "2")]
-    version: u32,
-    #[prost(message, repeated, tag = "6")]
-    fields: Vec<Entry>,
-    #[prost(message, repeated, tag = "7")]
-    actions: Vec<Entry>,
-}
-
-// FieldDef and ActionDef share these first two fields.
-#[derive(Clone, Message)]
-struct Entry {
-    #[prost(uint32, tag = "1")]
-    id: u32,
-    #[prost(string, tag = "2")]
-    key: String,
-}
-
-fn lookup(table: &[Entry], key: &str) -> Option<u32> {
-    let mut entries = table.iter().filter(|e| e.key == key);
-    let id = entries.next()?.id;
-    (id != 0 && entries.next().is_none() && table.iter().filter(|e| e.id == id).count() == 1)
-        .then_some(id)
-}
-
-#[derive(Clone, Message)]
-struct Update {
-    #[prost(uint32, tag = "1")]
-    version: u32,
-    #[prost(message, repeated, tag = "2")]
-    values: Vec<Field>,
-    #[prost(uint64, tag = "3")]
-    sequence: u64,
-}
-
-#[derive(Clone, Message)]
-struct Field {
-    #[prost(uint32, tag = "1")]
-    id: u32,
-    #[prost(oneof = "Value", tags = "3,5,6")]
-    value: Option<Value>,
-}
-
-#[derive(Clone, prost::Oneof)]
-enum Value {
-    #[prost(uint64, tag = "3")]
-    Unsigned(u64),
-    #[prost(bool, tag = "5")]
-    Flag(bool),
-    #[prost(string, tag = "6")]
-    Text(String),
-}
-
-#[derive(Clone, Message)]
-struct Interaction {
-    #[prost(uint64, tag = "1")]
-    node_id: u64,
-    #[prost(string, tag = "2")]
-    target_id: String,
-    #[prost(message, optional, tag = "7")]
-    action: Option<Invoke>,
-}
-
-#[derive(Clone, Message)]
-struct Invoke {
-    #[prost(uint32, tag = "1")]
-    action_id: u32,
-    #[prost(uint64, tag = "3")]
-    idempotency_key: u64,
-    #[prost(bytes, tag = "4")]
-    params_json: Vec<u8>,
-}
-
-fn remaining(text: &str) -> Option<u32> {
-    let (m, s) = text.split_once(':')?;
-    if m.len() < 2 || s.len() != 2 || !m.bytes().chain(s.bytes()).all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let seconds = s.parse::<u32>().ok()?;
-    if seconds >= 60 {
-        return None;
-    }
-    m.parse::<u32>().ok()?.checked_mul(60)?.checked_add(seconds)
-}
+// Input can outlive the connection that produced its snapshot.
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Default)]
 pub(super) struct Display {
-    definition: Option<Definition>,
-    sequence: u64,
-    revision: u64,
-    running: bool,
-    admitted: bool,
+    session: DisplaySession,
+    generation: u64,
+    before_patch: Option<u64>,
 }
 
 impl Display {
     // Err means discard this connection and obtain a fresh definition.
     pub(super) fn receive(&mut self, frame: &[u8]) -> Result<Option<Event>, ()> {
-        match frame {
-            [1, data @ ..] if self.definition.is_none() => {
-                let def = Definition::decode(data).map_err(|_| ())?;
-                if def.id != "room-timer" || def.version == 0 {
-                    return Err(());
-                }
-                for key in ["start", "extend", "cancel"] {
-                    lookup(&def.actions, key).ok_or(())?;
-                }
-                self.definition = Some(def);
-                Ok(None)
+        let message = DisplayMessage::decode(frame).map_err(|_| ())?;
+        let last = self.session.last_data_sequence();
+        if let DisplayMessage::DataUpdate(update) = &message {
+            // Sequence is optional. Once numbering starts, require continuity.
+            // A patch may restart at one or continue the Python sender's counter.
+            let previous = last.or(self.before_patch);
+            let valid = match update.sequence {
+                None => previous.is_none(),
+                Some(1) if last.is_none() => true,
+                Some(n) => previous.and_then(|p| p.checked_add(1)) == Some(n),
+            };
+            if !valid {
+                return Err(());
             }
-            [5, data @ ..] => {
-                let def = self.definition.as_ref().ok_or(())?;
-                let update = Update::decode(data).map_err(|_| ())?;
-                if update.version != def.version
-                    || Some(update.sequence) != self.sequence.checked_add(1)
-                {
-                    return Err(());
-                }
-                let get = |key| {
-                    let id = lookup(&def.fields, key)?;
-                    let mut matches = update.values.iter().filter(|v| v.id == id);
-                    let value = matches.next()?.value.as_ref()?;
-                    matches.next().is_none().then_some(value)
-                };
-                let (
-                    Some(Value::Unsigned(revision)),
-                    Some(Value::Flag(admitted)),
-                    Some(Value::Text(status)),
-                    Some(Value::Text(time)),
-                ) = (
-                    get("revision"),
-                    get("input"),
-                    get("status"),
-                    get("remaining"),
-                )
-                else {
-                    return Err(());
-                };
-                let seconds = remaining(time).ok_or(())?;
-                if *revision < self.revision
-                    || !matches!(
-                        status.as_str(),
-                        "Ready" | "Running" | "Cancelled" | "Expired"
-                    )
-                {
-                    return Err(());
-                }
-                self.sequence = update.sequence;
-                self.revision = *revision;
-                self.running = status == "Running";
-                self.admitted = *admitted;
-                Ok(Some(Event::Timer {
-                    status: status.clone(),
-                    seconds,
-                    admitted: *admitted,
-                }))
-            }
-            _ => Err(()),
         }
+
+        let event = self.session.apply(message).map_err(|_| ())?;
+        match event {
+            DisplayEvent::DefinitionApplied { .. } | DisplayEvent::DefinitionPatched { .. } => {
+                if matches!(event, DisplayEvent::DefinitionPatched { .. }) {
+                    self.before_patch = last.or(self.before_patch);
+                } else {
+                    self.before_patch = None;
+                }
+                self.generation = NEXT_GENERATION
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                    .map_err(|_| ())?;
+            }
+            DisplayEvent::DefinitionCacheHit { .. } => return Ok(None),
+            DisplayEvent::DataUpdated { .. } => self.before_patch = None,
+            // A cache miss, rejected definition or unsupported channel message
+            // requires resynchronization before accepting further deltas.
+            _ => return Err(()),
+        }
+
+        let document = self.session.definition().ok_or(())?;
+        let values = self.session.field_values();
+        let snapshot = Snapshot {
+            definition: document.raw_document().clone(),
+            values: document
+                .fields()
+                .iter()
+                .filter_map(|field| {
+                    let value = values.get(&field.id)?;
+                    Some((field.key.clone(), value.clone()))
+                })
+                .collect(),
+            generation: self.generation,
+        };
+        Ok(Some(Event::Display(snapshot)))
     }
 
     pub(super) fn invoke(&self, action: Action) -> Option<Vec<u8>> {
-        let def = self.definition.as_ref()?;
-        if !self.admitted {
+        let Action::Invoke {
+            id,
+            generation,
+            params,
+        } = action
+        else {
+            return None;
+        };
+        let document = self.session.definition()?;
+        if generation != self.generation || document.action(id).is_none() {
             return None;
         }
-        let key = match action {
-            Action::Start if !self.running => "start",
-            Action::Extend if self.running => "extend",
-            Action::Cancel if self.running => "cancel",
-            _ => return None,
-        };
-        let action_id = lookup(&def.actions, key)?;
         let mut random = [0; 8];
         SystemRandom::new().fill(&mut random).ok()?;
-        let invoke = Invoke {
-            action_id,
+        let invoke = proto::ActionInvoke {
+            action_id: id,
             idempotency_key: u64::from_le_bytes(random).max(1),
-            params_json: serde_json::json!({"version":def.version,"revision":self.revision})
-                .to_string()
-                .into_bytes(),
+            params_json: Some(serde_json::to_vec(&params).ok()?),
+            ..Default::default()
         };
-        let mut frame = vec![7];
-        Interaction {
-            node_id: action_id.into(),
-            target_id: def.id.clone(),
-            action: Some(invoke),
-        }
-        .encode(&mut frame)
-        .ok()?;
-        Some(frame)
+        DisplayMessage::InteractionEvent(proto::InteractionEvent {
+            node_id: id.into(),
+            target_id: Some(document.id().to_owned()),
+            event: Some(proto::interaction_event::Event::Action(invoke)),
+            ..Default::default()
+        })
+        .encode()
+        .ok()
     }
 }
