@@ -41,6 +41,8 @@ class SubtitleFixtureActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // KEEP_SCREEN_ON alone cannot wake a sleeping emulator display.
+        if (android.os.Build.VERSION.SDK_INT >= 27) setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         video = TextureView(this)
         caption = TextView(this).apply {
@@ -62,6 +64,9 @@ class SubtitleFixtureActivity : Activity() {
     }
 
     internal fun ready() = video.isAvailable && hasWindowFocus() && caption.width >= 320
+
+    internal fun windowState() = "surface=${video.isAvailable} focus=${hasWindowFocus()} " +
+        "width=${caption.width} display=${video.display?.state} shown=${caption.isShown}"
 
     internal fun prepare() {
         val surface = Surface(requireNotNull(video.surfaceTexture))
@@ -237,7 +242,7 @@ class SubtitleInstrumentation : Instrumentation() {
                 main { a.healthy(); poll() }?.let { return it }
                 SystemClock.sleep(40)
             }
-            error("Timeout: $stage")
+            error("Timeout: $stage; ${main { a.windowState() }}")
         }
         fun sample(text: String, selected: Int, range: IntRange): CaptionShot {
             await("caption $range") { a.position(text, selected, range) }
