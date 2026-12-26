@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { episodeLabels } from '../media/episodeLabels'
 import type Hls from 'hls.js'
 import { apiFetch } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
@@ -285,6 +286,7 @@ export default function MediaPage() {
   const [tmdbId, setTmdbId] = useState('')
   const [watchTitle, setWatchTitle] = useState('')
   const [items, setItems] = useState<CatalogItem[]>([])
+  const labels = useMemo(() => episodeLabels(items), [items])
   // null before a successful page, empty string for Browse, otherwise the submitted prefix.
   const [catalogQuery, setCatalogQuery] = useState<string | null>(null)
   const [catalogCursor, setCatalogCursor] = useState<string | null>(null)
@@ -2022,12 +2024,15 @@ export default function MediaPage() {
 
       {items.length > 0 && (
         <ul ref={catalogResults} tabIndex={-1} aria-label="Catalog results" className="scroll-mt-4 divide-y divide-zinc-800 rounded-md border border-zinc-800">
-          {items.map(item => (
+          {items.map((item, index) => (
             <li key={`${item.provider}:${item.provider_item_id}`} className="flex flex-col justify-between gap-4 p-3 lg:flex-row lg:items-center">
               <div className="min-w-0">
                 <MigratedArtwork entityType="item" entityId={item.provider_item_id}
                   alt={`${item.title} artwork`} className="mb-2 h-28 w-20 rounded object-cover" />
                 <div className="truncate font-medium text-oz-text">{item.title}{item.release_year ? ` (${item.release_year})` : ''}</div>
+                {labels[index] && (
+                  <div className="text-sm text-oz-text wrap-anywhere"><bdi>{labels[index]}</bdi></div>
+                )}
                 <div className="text-xs text-oz-muted">{item.media_type} · {item.provider} · {item.freshness}</div>
                 {item.media_identity && watchlist.some(entry => entry.work_id === item.media_identity?.work_id) && (
                   <div className="text-xs text-emerald-300">Saved work found in this catalog</div>
