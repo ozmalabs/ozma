@@ -55,6 +55,7 @@ jobs:
           python3 -B -m unittest discover -s tests/unit -p test_library_instrumentation.py
           python3 -B -m unittest discover -s tests/unit -p test_cold_resume.py
           python3 -B -m unittest discover -s tests/unit -p test_range_playback.py
+          python3 -B -m unittest discover -s tests/unit -p test_filter_focus.py
           if ! command -v ffmpeg || ! command -v ffprobe; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends ffmpeg

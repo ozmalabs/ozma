@@ -20,7 +20,11 @@ run_fixture() {
 }
 run_fixture Library 180s build/instrumentation.txt
 run_fixture Video 90s build/video-instrumentation.txt --video
-run_fixture Subtitle 90s build/subtitle-instrumentation.txt --subtitle
+# Sample window readiness during the existing subtitle run. Never log raw failures.
+if ! python3 -I -B ../../../scripts/filter_focus.py --hosted; then
+    echo 'SubtitleInstrumentation failed' >&2
+    failed=1
+fi
 run_fixture Lifecycle 90s build/lifecycle-instrumentation.txt --lifecycle
 range_status=0
 timeout 90s "${device[@]}" shell am instrument -w -r "$pkg/$pkg.RangeInstrumentation" >build/range-instrumentation.txt || range_status=$?

@@ -38,6 +38,14 @@ class SubtitleFixtureActivity : Activity() {
     private var prepared = false
     private var metadata = false
     private var error: String? = null
+    private var top: Boolean? = null
+
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        top = isTopResumedActivity
+    }
+
+    internal fun observeFocus(probe: FocusProbe, elapsed: Long) = probe.observe(this, video, caption, top, elapsed)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -201,9 +209,12 @@ class SubtitleFixtureActivity : Activity() {
 
 class SubtitleInstrumentation : Instrumentation() {
     private val ui = Handler(Looper.getMainLooper())
+    private var diagnoseFocus = false
+    private var focusReport: String? = null
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        diagnoseFocus = android.os.Build.VERSION.SDK_INT == 35 && arguments?.getString("focusEvidence") == "1"
         start()
     }
 
@@ -228,7 +239,8 @@ class SubtitleInstrumentation : Instrumentation() {
             result.putString("evidence", "$report;stop=ok;release=ok")
         } catch (failure: Throwable) {
             result.putString("subtitle", "failed")
-            result.putString("failure", failure.stackTraceToString().take(3000))
+            result.putString("failure", if (diagnoseFocus) focusReport ?: "diagnostic_run_failed"
+                else failure.stackTraceToString().take(3000))
             finish(Activity.RESULT_CANCELED, result)
             return
         }
@@ -237,12 +249,30 @@ class SubtitleInstrumentation : Instrumentation() {
 
     private fun exercise(a: SubtitleFixtureActivity): String {
         fun <T : Any> await(stage: String, poll: () -> T?): T {
+            val probe = if (diagnoseFocus && stage == "window") FocusProbe() else null
             val deadline = SystemClock.elapsedRealtime() + 8000
-            while (SystemClock.elapsedRealtime() < deadline) {
-                main { a.healthy(); poll() }?.let { return it }
-                SystemClock.sleep(40)
+            try {
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    main {
+                        a.healthy()
+                        val value = poll()
+                        if (probe != null) {
+                            if (value == null) a.observeFocus(probe, SystemClock.elapsedRealtime() - (deadline - 8000))
+                            else probe.finish()
+                        }
+                        value
+                    }?.let { return it }
+                    SystemClock.sleep(40)
+                }
+                val state = main {
+                    if (probe != null) focusReport = "window_timeout focusEvidence=${probe.finish()}"
+                    a.windowState()
+                }
+                error("Timeout: $stage; $state")
+            } catch (failure: Throwable) {
+                if (probe != null && focusReport == null) probe.cancel()
+                throw failure
             }
-            error("Timeout: $stage; ${main { a.windowState() }}")
         }
         fun sample(text: String, selected: Int, range: IntRange): CaptionShot {
             await("caption $range") { a.position(text, selected, range) }
