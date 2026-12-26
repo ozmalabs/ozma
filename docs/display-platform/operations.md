@@ -254,7 +254,7 @@ hashes, rotate signing keys if needed, and publish a replacement version.
 Yanking hides a version from automatic resolution but is not a substitute for
 removing illegal or malicious objects.
 
-See the [execution plan](../display-platform-execution-plan.md) §7 (M1/M2/M7)
+See the [original task ledger](../archive/plans/display-platform-execution-plan.md) §7 (M1/M2/M7)
 and §8 for the storage/API contract, and the
 [research document](../display-widget-library-research.md) for the repository
 design and sync precedent.

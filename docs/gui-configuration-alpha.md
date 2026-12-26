@@ -77,7 +77,7 @@ included in the alpha build.
    supported choices later. The most recently saved or loaded profile is
    selected automatically next time this browser opens Setup. A saved profile
    does not request access or start a session.
-6. **Request this access** first checks that the target exposes a native
+6. **Accept plan and request access** first checks that the target exposes a native
    session connection. If it is unavailable, no consent request is created and
    Setup explains that the target must be made ready. Otherwise, the node
    evaluates the selected session permissions and video quality ceilings, then
@@ -94,7 +94,9 @@ included in the alpha build.
    the session lifecycle transition; it does not by itself confirm that
    picture, audio, or input has connected.
 9. When finished, choose **End session** on the setup page. A new control
-   session requires a new target approval.
+   session requires a new target approval. Confirm release on the target. If a
+   reply is missing, inspect the target before submitting another request.
+   Closing the browser alone cannot establish that control ended.
 
 To control this computer from a different Ozma endpoint, start the setup from
 that source endpoint and select this computer as the target. The target user

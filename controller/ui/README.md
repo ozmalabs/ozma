@@ -1,63 +1,36 @@
 # Ozma UI
 
-React + Vite frontend for the Ozma Controller.
-
-## Prerequisites
-
-- Node.js 18+ and npm
-
-## Installation
-
-```bash
-cd controller/ui
-npm install
-```
+For the controller and its bundled interface follow the [root setup](../../README.md#run-the-controller-locally).
+For frontend development, prepare the pinned SDK and run the controller on
+loopback first. Use a separate terminal with Node.js 22, npm, Cargo, rustup and
+the `wasm32-unknown-unknown` target. Both `predev` and `prebuild` call the
+[Media builder](../../ozma-media-intent/build-web.sh) in this source tree.
 
 ## Development
 
-```bash
+From the repository root, in a clean development checkout:
+
+```sh
+cd controller/ui
+npm ci
+npm run fetch:intent-model
 npm run dev
 ```
 
-The UI will be available at `http://localhost:5173` with proxy to `http://localhost:7380`.
+The model fetch needs network access. Open `/ui/` at the origin printed by Vite
+(normally `http://localhost:5173/ui/`). [Vite](vite.config.ts) forwards `/api`,
+`/graphql` and `/ws` to `http://localhost:7380`; `/ws` supports WebSockets.
+If the page loads without data, check the controller and its port separately.
+Ctrl+C stops the development server in this terminal only.
 
-## Build
+## Build and check
 
-```bash
-npm run build
-```
+From `controller/ui/`, run `npm run typecheck`, `npm test` and `npm run build`.
+The build verifies intent assets and runs TypeScript before Vite clears and
+writes `../static/ui/`. Keep local work out of that generated directory.
+Open the controller’s own `/ui/` to check the bundled result.
 
-Output will be in the `dist` directory.
+## Project structure
 
-## Project Structure
-
-```
-controller/ui/
-├── src/
-│   ├── layouts/
-│   │   └── Layout.tsx      # Main layout with sidebar and topbar
-│   ├── pages/
-│   │   └── NodesPage.tsx   # Nodes list page
-│   ├── store/
-│   │   └── useNodesStore.ts # Zustand store for node state
-│   ├── App.tsx             # Root app with routing
-│   ├── main.tsx            # Entry point
-│   └── index.css           # Global styles with Tailwind
-├── vite.config.ts          # Vite configuration with API proxy
-├── package.json
-└── tailwind.config.js
-```
-
-## Tech Stack
-
-- React 18
-- TypeScript
-- Vite
-- TailwindCSS
-- React Router DOM
-- Zustand
-
-## API Integration
-
-The UI proxies `/api` requests to `http://localhost:7380` and uses REST fetch calls for data.
-WebSocket connections are used for live updates.
+Start at [the route table](src/App.tsx) and [application layout](src/layouts/AppLayout.tsx).
+The [package scripts](package.json) define the build and test commands.

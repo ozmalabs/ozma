@@ -2,7 +2,7 @@
 
 Status: 2026-12-03. Companion to
 [`transport-quic-turn-acceptance.md`](./transport-quic-turn-acceptance.md) and
-spec [`transport.quic-turn.md`](./transport.quic-turn.md) §5 Q4/Q5, §6.
+spec [`transport.quic-turn.md`](../sdk/spec/prose/transport.quic-turn.md) §5 Q4/Q5, §6.
 
 `scripts/transport-live-matrix.sh` is the runnable live gate for native QUIC,
 TURN relaying (UDP, TCP and TLS), NAT traversal, mesh failover, relay quotas and

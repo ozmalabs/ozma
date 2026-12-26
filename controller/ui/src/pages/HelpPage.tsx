@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { CheckOriginalComputer } from './SetupRecovery'
 
 const sections = [
   {
@@ -37,6 +38,14 @@ export default function HelpPage() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section aria-labelledby="recovery-heading" className="space-y-3 rounded-xl border border-oz-border bg-oz-surface p-5 text-sm leading-relaxed text-oz-muted sm:p-6">
+        <h2 id="recovery-heading" className="text-xl font-semibold text-oz-text">If Setup loses the reply</h2>
+        <p>A request may already exist. An unavailable plan (409) cannot tell you whether an earlier request arrived. Do not send a new request. “Retry same plan” can submit the request if it never arrived.</p>
+        <p>Wait for the original preview to expire and all requests to finish. Preview expiry does not cancel a request.</p>
+        <CheckOriginalComputer />
+        <p>Clear the warning in Setup only after verifying the request is resolved. Clearing it does not send or cancel a request.</p>
       </section>
 
       <section aria-labelledby="detail-heading" className="rounded-xl border border-oz-border bg-oz-surface p-5 sm:p-6">

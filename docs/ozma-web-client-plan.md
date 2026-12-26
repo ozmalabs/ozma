@@ -1,5 +1,7 @@
 # ozma-web-client: local application and web content plan
 
+**Which client is available?** For the normal dashboard use the [React controller UI](../controller/ui/README.md). The [Rust WebAssembly session demo](../web/README.md) handles a different task. This checkout does not contain the proposed W2 `ozma-web-client` entry point or `web/controller/` application. Keep W0–W5 as acceptance requirements. For B0–B3, consult `apps/ozma-browser/plan/README.md` on the OzmaOS Browser research branch. Linux host measurements and companion guest boot leave physical 8 GB and managed desktop qualification open.
+
 2026-12-16 · proposed delivery track · first consumer: controller node and focus management
 
 **Two primary deliverables, developed in parallel:** an everyday OzmaOS browser

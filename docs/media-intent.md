@@ -1,5 +1,7 @@
 # Media intent: local playback design
 
+[Browser and native scope](#scope) · [Desktop controls](../ozma-media-desktop/README.md) · [Provider qualification](media-fulfilment-plan.md). A title in the catalogue does not establish playback rights or decoder support. Check the viewer, edition and selected output. When changing clients, stop explicitly and verify the saved position before resuming. Treat progress, completion and track selection as separate observations.
+
 ## Scope
 
 The default deployment uses one authenticated Python controller process. It

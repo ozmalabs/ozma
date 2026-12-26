@@ -318,7 +318,7 @@ This architecture directly addresses the surveillance network problem:
   only. It does not transit Connect. The relay architecture (WireGuard L3 forwarder)
   means even if remote viewing is enabled, Connect sees only encrypted packets.
 
-See [Privacy Architecture](privacy.md) for the full data handling commitments.
+See [Privacy Architecture](privacy.md) for proposed data-handling boundaries and their limits.
 
 ---
 

@@ -1051,8 +1051,8 @@ class CatalogWorker:
 
     def _run_request(self, request: dict[str, Any]) -> None:
         action = request.get("action")
-        if action == "browse":
-            tail = ["browse", "--json"]
+        if action in ("browse", "continue-watching"):
+            tail = [action, "--json"]
         elif action == "search":
             query = str(request.get("query", "")).strip()
             if not query:

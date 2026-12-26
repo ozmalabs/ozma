@@ -4,8 +4,7 @@
 and is frozen (bug fixes only). Desktop seats are moving to
 `ozma-node --profile desktop`; see
 [`docs/desktop-profile.md`](../docs/desktop-profile.md) and
-[`docs/rust-reconciliation-plan.md`](../docs/rust-reconciliation-plan.md) §3
-Phase 3.
+[`docs/rust-reconciliation-plan.md`](../docs/rust-reconciliation-plan.md) for operation-specific cutover checks.
 
 The current `capture.rs` still only logs a tick and `mesh.rs` is a TODO. The
 binary keeps its five tasks (API, capture, metrics, mesh, registration) alive so

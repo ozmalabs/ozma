@@ -22,6 +22,26 @@ class SetupPlan:
     browser: bool
     expected_input_owner: str | None = None
 
+    def confirmed_session_id(self, payload: object) -> str | None:
+        """Match the native feedback without deriving one opaque ID from another."""
+        if not isinstance(payload, dict):
+            return None
+        session = payload.get("session")
+        setup = payload.get("setup")
+        if not isinstance(session, dict) or not isinstance(setup, dict):
+            return None
+        feedback = setup.get("feedback")
+        session_id, state = session.get("id"), session.get("state")
+        if not isinstance(session_id, str) or not isinstance(state, str) or not state:
+            return None
+        expected = {
+            "request_id": self.plan["request_id"], "plan_id": self.plan["plan_id"],
+            "alternative_id": ALTERNATIVE, "session_id": session_id, "session_state": state,
+        }
+        if not isinstance(feedback, dict) or any(feedback.get(k) != v for k, v in expected.items()):
+            return None
+        return session_id
+
     @classmethod
     def from_binding(cls, principal, client_id, node_id, api_url, binding, choices):
         observation = binding["observation"]

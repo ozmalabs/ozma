@@ -91,11 +91,26 @@ Constraints from the crossover:
 
 ## Coordination with the SDK and OzmaOS
 
-Source: `../ozmadev/docs/ozma-reconciliation.md` (2026-12-15). That document
-owns the cross-repo process; this section records the controller side and the
-conflicts found.
-
 ### Pins and inputs
+
+For this checkout, record the controller revision and `git ls-tree HEAD sdk`.
+The runtime SDK gitlink is `549db9b`. The [capability manifest](../ozma-capability/Cargo.toml)
+uses a **separate development snapshot** for the broker, peer credentials and
+suite crates. The [snapshot provenance](../vendor/ozma-sdk-candidate/README.md)
+pins SDK `7d965693da470a75a5b1d917247410177eeb4d53`. No adjacent `sdk-a5`
+worktree is required. Keep both inputs unchanged for reproduction. A build
+against this snapshot does not close provenance review or consumer acceptance.
+
+For the remaining state transfer, compare the [C6.1 inventory](../ozma-controller/gate/C6.1-NODE-HTTP-INVENTORY.md)
+with the [replay requirements](controller-migration/core-replay/README.md).
+Verify ownership, lifecycle replay and rollback before changing any default.
+The [Media checklist](../capabilities/media/SIGNOFF.md) still needs a separate decision.
+
+#### December 15 reconciliation inputs
+
+The following inventory and branch descriptions reproduce the earlier
+`ozma-reconciliation.md` comparison. Its HEADs, live work and placeholder
+directory describe that comparison only.
 
 | Input | Revision | Status |
 |---|---|---|
@@ -104,8 +119,7 @@ conflicts found.
 | ozma-sdk `origin/main` | `cb78be1` | Diverges from the pin by 4 / 79 commits. It accepts only text lease scopes where the pin allows qualified `{mesh, id}` scopes, and it lacks schemas the pin has. `rust/` there is a placeholder. |
 | OzmaOS | `ozmadev/ozmaos` at `f286171` | Authoritative tree. A5 copied from `projects/ozmaos` at `8fbc3f4`, an ancestor; the copied `contracts/broker` and `platform/unix-peer-credentials` are byte-identical at `f286171`. Provenance is being corrected to `f286171`. |
 
-All controller-migration SDK work is on branches from `549db9b` and is a
-**candidate**, not a release:
+Original candidate branches from `549db9b` and their companion work:
 
 | Branch | Commit | Content |
 |---|---|---|
@@ -123,18 +137,17 @@ SHAs, fixture digest, consumer revision, command, result, limitations), old
 and new readers run against both fixture sets, a reviewed SDK release, then
 separate consumer PRs. Neither consumer is repointed to floating `main`.
 
-Conflicts to resolve during promotion:
+Promotion checks from that comparison:
 
 1. **Lease scopes.** The capability contract inherits qualified lease scopes
    from `service-dispatch/1` at `549db9b`. `cb78be1` accepts only text. Dispatch
    is resolved first; the controller keeps full session and principal identity
    and rejects ambiguous text before effects.
 2. **MIT Rust crates.** The SDK rule is that Rust codecs and verifiers enter
-   only after provenance review and two-consumer validation. A5 and A6 crates
-   stay on the candidate branch; no ozma or OzmaOS crate depends on them until
-   that review passes. B1 builds against them by path for development only.
-3. **`rust/` placeholder** on `cb78be1` will conflict with the A5 workspace on
-   rebase.
+   only after provenance review and two-consumer validation. The development path dependencies above do not establish
+   that either consumer has adopted a reviewed SDK release.
+3. **Workspace reconciliation.** `cb78be1` had a placeholder. Compare the actual
+   SDK `rust/Cargo.toml`, vendor revision and consumer lockfiles before promotion.
 4. **Broker envelope as public protocol.** The plan adopts the shape of the
    OzmaOS broker envelope. The OS broker is not a public protocol: its
    `Operation` enum is closed and OS-specific. The capability wire is an SDK
@@ -1251,19 +1264,17 @@ graph LR
 
 ### Critical path and parallelism
 
-The longest chain is
-`A4 → B1 → B3 → C2 → C3 → C6 → G-core → R-x.cut`. Work off that chain:
+The original dependency chain was
+`A4 → B1 → B3 → C2 → C3 → C6 → G-core → R-x.cut`.
+Use the recorded gate results above before assigning work. C6 evidence alone
+does not permit a capability cutover. The original parallel work split was:
 
-- A1, A2, A4 and A5 start on day one, in parallel.
-- B2 runs alongside B1; B4 and B5 run alongside B3.
-- All `K-x` start once A1, A2 and A4 pass, one per person or team.
-- All `R-x.impl` start once their `K-x` and B1 pass, which is before any core
-  state moves. With the 23 capabilities in the map, up to 23 port streams can
-  run while lane C is in progress; the contract dependency table limits only
-  which mocks each one needs.
-- Lane O starts after B4 and runs independently.
-- Shortening the critical path means staffing lane C first: C1, C2 and C4 in
-  parallel after B3.
+- A1, A2, A4 and A5 could start together; B2 accompanied B1 and B4/B5 accompanied B3.
+- Each contract needed A1, A2 and A4. Its isolated port also needed B1 and
+  mocks for the declared dependencies. Check the [capability inventory](../capabilities/README.md)
+  for the actual set instead of scheduling the original count of ports.
+- Lane O depended on B4. C1, C2 and C4 could progress independently after B3.
+  Reconcile outstanding state and ownership checks before `G-core`.
 
 ## Risks
 

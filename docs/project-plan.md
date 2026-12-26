@@ -1,5 +1,7 @@
 # Ozma project plan
 
+**Using this plan:** work-package identifiers below remain the scheduling reference. The dated release and integration rows describe different source trees. Read the SDK gitlink at the revision being built, then use the [alpha checklist](alpha-integration-review.md) and [execution record](plan-execution-status.md). The Python controller remains the normal entry point. The [controller migration](controller-capability-migration-plan.md) has separate acceptance criteria.
+
 **Planning baseline: 2026-12-08.** This is the active implementation roadmap for
 Ozma. Use the [work packages](#work-packages) to choose and sequence work, the
 [SDK adoption map](#sdk-adoption-map) to find contracts that still lack a runtime

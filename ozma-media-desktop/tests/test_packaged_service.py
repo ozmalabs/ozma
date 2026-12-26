@@ -11,6 +11,7 @@ stopped in ``finally``. No live providers or external URLs are used.
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace
 import io
 import json
 import os
@@ -137,7 +138,7 @@ def _generate_multitrack_clip(media_dir: Path) -> Path:
             "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000",
             "-i", str(subtitles),
             "-map", "0:v:0", "-map", "1:a:0", "-map", "2:a:0", "-map", "3:s:0",
-            "-t", "6",
+            "-t", "24",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
             "-color_primaries", "bt709", "-color_trc", "bt709",
             "-colorspace", "bt709", "-color_range", "tv",
@@ -199,6 +200,10 @@ class PackagedServiceTest(unittest.TestCase):
             setup = self._run_service(python, ["setup", "--port", str(port)], service_root)
             self.assertTrue(Path(setup["env_file"]).is_file())
             clip = _generate_multitrack_clip(service_root / "media")
+            subprocess.run([
+                "ffmpeg", "-loglevel", "error", "-i", str(clip), "-t", "18", "-map", "0",
+                "-c", "copy", str(clip.with_name("Other Title.mp4")),
+            ], check=True, timeout=30)
             scan = self._run_service(python, ["scan"], service_root)
             self.assertGreaterEqual(scan["scanned"], 1)
             self.assertGreaterEqual(scan["offers_published"], 1)
@@ -283,13 +288,27 @@ class PackagedServiceTest(unittest.TestCase):
 
             def wait(predicate, timeout=20.0, message="condition"):
                 wait_until(predicate, timeout=timeout, pump=pump, message=message)
+                if os.environ.get("OZMA_DESKTOP_TRACE") == "1":
+                    print(f"{message}: {app.status.state} {app.status.position_ms} ms", flush=True)
 
             wait(lambda: app.connected and app.status.state == "idle", message="release native REPL idle")
 
+            app.continue_button.invoke()
+            wait(lambda: not app.catalog_busy, message="empty Continue Watching")
+            self.assertIn("No unfinished", app.activity_var.get())
+
             # Browse the synthetic library, select the exact edition.
             app._do_browse()
-            wait(lambda: not app.catalog_busy and app.results_list.size() == 1, message="packaged browse result")
-            self.assertIn("Demo Clip", app.results_list.get(0))
+            wait(lambda: not app.catalog_busy and app.results_list.size() == 2, message="packaged browse result")
+            self.assertIn("Demo Clip", " ".join(app.results_list.get(0, tk.END)))
+            app.search_var.set("No matching title")
+            app.search_button.invoke()
+            wait(lambda: not app.catalog_busy, message="packaged empty search")
+            self.assertEqual(app.results_list.size(), 0)
+            app.search_var.set("Demo")
+            app.search_button.invoke()
+            wait(lambda: not app.catalog_busy and app.results_list.size() == 1, message="packaged search")
+            self.assertFalse(app.error_var.get(), app.error_var.get())
             app._select_result_index(0)
             app._do_select()
             wait(lambda: not app.catalog_busy and app.selected_offer is not None, message="packaged exact edition")
@@ -340,14 +359,103 @@ class PackagedServiceTest(unittest.TestCase):
                  message="direct playback position advances")
             app._activate_task("media.pause")
             wait(lambda: app.status.state == "paused" and app.pending_task_id is None, message="direct paused")
+            app.seek_var.set("bad time")
+            app.seek_apply_button.invoke()
+            self.assertTrue(app.error_var.get())
+            self.assertIsNone(app.command_busy)
+            app.seek_var.set("00:08")
+            app.seek_apply_button.invoke()
+            wait(lambda: app.status.state == "paused" and app.pending_task_id is None
+                 and abs(app.status.position_ms - 8000) < 500, message="corrected paused seek")
+            self.assertFalse(app.error_var.get(), app.error_var.get())
+            app.task_buttons["media.resume"].invoke()
+            wait(lambda: app.status.state == "playing" and app.status.position_ms > 8200
+                 and app.pending_task_id is None, message="direct resume advances after seek")
             app._activate_task("media.stop")
             wait(lambda: app.status.state == "closed" and app.pending_task_id is None and app.command_busy is None,
                  timeout=20.0, message="direct stopped")
+
+            # A real catalog outage must leave the window usable and allow retry.
+            app.search_var.set("Other Title")
+            app.search_button.invoke()
+            wait(lambda: not app.catalog_busy and app.results_list.size() == 1, message="Other Title only")
+            app._on_result_activate()
+            wait(lambda: not app.catalog_busy and app.selected_offer and app.tracks,
+                 message="Other Title resolved")
+            other = (app.work_var.get(), app.edition_var.get())
+            self.assertNotEqual(other[0], work_id)
+            self.assertNotEqual(other[1], edition_id)
+            self._run_service(python, ["stop"], service_root)
+            app.continue_button.invoke()
+            wait(lambda: not app.catalog_busy, message="catalog outage")
+            self.assertIn("continue-watching failed", app.error_var.get())
+            self.assertIn("Other Title", app.results_list.get(0))
+            self.assertEqual((app.work_var.get(), app.edition_var.get()), other)
+            self.assertTrue(app.task_buttons["media.play"].instate(["!disabled"]))
+            self.assertTrue(app.continue_button.instate(["!disabled"]))
+            self.assertEqual(app.results_list.size(), 1)
+            self.assertEqual(app.status.state, "closed")
+            self._run_service(python, ["start"], service_root)
+            self._run_service(python, ["health"], service_root)
+            app.continue_button.invoke()
+            wait(lambda: not app.catalog_busy, message="retry after service restart")
+            self.assertFalse(app.error_var.get(), app.error_var.get())
+            self.assertIn("Resume at", app.results_list.get(0))
+            self.assertIn("Demo Clip", app.results_list.get(0))
+            self.assertFalse(app.results_list.curselection())
+            self.assertEqual((app.work_var.get(), app.edition_var.get()), ("", ""))
+            self.assertIsNone(app.selected_offer)
+            self.assertIsNone(app.tracks)
+            self.assertTrue(app.task_buttons["media.play"].instate(["disabled"]))
+            with mock.patch.object(backend, "submit_control") as send:
+                app.task_buttons["media.play"].invoke()
+                app._activate_task("media.play")
+                send.assert_not_called()
+            app._on_result_activate()
+            wait(lambda: not app.catalog_busy and app.selected_offer and app.tracks,
+                 message="retry cleared old target; explicit Demo Clip selection")
+            self.assertEqual((app.work_var.get(), app.edition_var.get()), (work_id, edition_id))
+            self.assertEqual(app.status.state, "closed")
+
+            # Reopen with an empty local state directory to prove controller resume.
+            app.request_close()
+            wait(lambda: app.closed, message="first desktop shutdown")
+            self.assertTrue(app.closed_cleanly and backend.wait_shutdown(10.0))
+            backend = NativeBackend(replace(config, state_dir=str(workdir / "fresh-state")))
+            root_tk = tk.Tk()
+            app = MediaDesktopApp(root_tk, declarations, document["widgets"], backend,
+                                  controller_label=config.base_url)
+            backend.start()
+            wait(lambda: app.connected and app.status.state == "idle", message="restarted owner")
+            app.continue_button.invoke()
+            wait(lambda: not app.catalog_busy, message="saved Continue Watching list")
+            self.assertFalse(app.error_var.get(), app.error_var.get())
+            self.assertEqual(app.results_list.size(), 1)
+            self.assertIn("Demo Clip · Resume at", app.results_list.get(0))
+            saved = app.catalog_items[0]["position_ms"]
+            if os.environ.get("OZMA_DESKTOP_TRACE") == "1":
+                print(f"Continue Watching saved {saved} ms", flush=True)
+            self.assertGreaterEqual(saved, 8000)
+            app._on_result_activate()
+            wait(lambda: not app.catalog_busy and app.selected_offer and app.tracks and not app.tracks_busy,
+                 message="Continue Watching exact selection")
+            self.assertEqual(app.work_var.get(), work_id)
+            self.assertEqual(app.edition_var.get(), edition_id)
+            self.assertEqual(app.status.state, "idle")
+            app.task_buttons["media.play"].invoke()
+            wait(lambda: app.status.state == "playing" and app.pending_task_id is None,
+                 message="resumed direct playback")
+            self.assertLess(abs(app.status.position_ms - saved), 2000)
+            wait(lambda: app.status.position_ms > saved + 500, message="resumed position advances")
+            app.task_buttons["media.stop"].invoke()
+            wait(lambda: app.status.state == "closed" and app.pending_task_id is None,
+                 message="resumed direct stopped")
 
             # HLS playback with declared audio/subtitle stream indices passed
             # to the native CLI as --hls --audio 2 --subtitle 3. The packaged
             # service selects track index 2 and burns subtitle stream index 3.
             app.hls_var.set(True)
+            app.start_over_var.set(True)
             pump()
             self.assertFalse(app._widget_disabled(app.audio_entry))
             self.assertFalse(app._widget_disabled(app.subtitle_entry))
@@ -373,6 +481,7 @@ class PackagedServiceTest(unittest.TestCase):
             self.assertEqual(app.status.destination_id, "local")
             self.assertGreater(app.status.mpv_pid, 0)
             hls_start = app.status.position_ms
+            self.assertLess(hls_start, 3000, "Start from beginning overrides saved progress")
             wait(lambda: app.status.position_ms > hls_start + 100, timeout=15.0,
                  message="HLS playback position advances")
             app._activate_task("media.pause")

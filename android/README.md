@@ -1,6 +1,12 @@
 # Ozma Mobile Console (Android)
 
-Ozma Mobile Console is the official Android companion for Ozma fleet controllers, providing WireGuard mesh onboarding, hardware-decoded H.264/H.265 KVM streaming, fleet power/RPA control, Display IR dashboards, `ozma-agent` approvals, and USB OTG hardware inspection.
+This is the Android client development tree. Its intended scope includes mesh
+onboarding, streaming, approvals, dashboards and hardware inspection. The build
+variants below describe packaging targets. To qualify a device, follow the
+[mobile session plan](../docs/android-app-plan.md): verify enrolment and a
+read-only session through rotation, suspension and a network change. Check
+fresh authorization before control. Record camera and microphone results
+separately. Store listing and device availability need independent confirmation.
 
 ## Distribution Flavors (`foss` vs `play`)
 

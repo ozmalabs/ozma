@@ -1,5 +1,7 @@
 # Ozma Dev Harness
 
+For the two-guest demonstration, run `make demo` **from the repository root**. See [VM demonstration](../docs/getting-started.md#vm-demonstration). The commands below run from `dev/` and concern the separate RISC-V and USB/IP harness.
+
 QEMU-based development environment that emulates the full hardware stack: a RISC-V node VM with real USB gadget modules, target VMs (vm1, vm2), and the USB/IP chain connecting them.
 
 ## Architecture

@@ -150,7 +150,7 @@ fails closed before any window is created.
 
 ### Mapping to the native CLI
 
-- Catalog/tracks: one-shot `ozma-media-native ... --json browse`,
+- Catalog/tracks: one-shot `ozma-media-native ... --json browse`, `--json continue-watching`,
   `--json search <query> --mode substring`,
   `--json select <work_id> --edition <edition_id>`, and
   `--json tracks <offer_id>`. Tracks queries run concurrently on their own
@@ -234,6 +234,18 @@ confirmation, `reducer_bound`, shortcut and Tk binding) are preserved under
   whose `work_id`/`edition_id` differs from the request. Play always sends the
   exact work and edition to the native owner (`--edition`), which re-selects
   and verifies that exact edition.
+- **Continue Watching**: Tab to the button beside Browse library and press Space
+  to load the signed-in viewer's unfinished titles and saved times. Press it
+  again to refresh. Choose a row and press Enter to resolve the exact edition,
+  then Play to resume. Play checks current progress through the native owner;
+  the row shows the last fetched time. Check Start from beginning to override.
+  Rebuild the native client alongside Tk for this one-shot command.
+- **Changing results**: a successful Browse, Search or Continue Watching replaces
+  the list and clears the previous Play target and track choices, even when the
+  new list is empty. Choose a row or enter both exact IDs to play. Failed list
+  requests leave the previous list and target intact. During an exact-edition
+  lookup Play waits for the result; after failure retry the selection or choose
+  another edition. Pause, Resume, Seek and Stop still control the current player.
 - **Transport**: generated buttons Play, Pause, Resume, Seek, Stop. Play uses
   native resume-from-progress unless "Start from beginning" is checked
   (`--no-resume`). Pause requires observed playing; Resume requires observed
@@ -252,15 +264,19 @@ confirmation, `reducer_bound`, shortcut and Tk binding) are preserved under
   work/edition, offer, or selection clears the old tracks and both selected
   stream indices so no stale index can be sent. Unsupported subtitle burn-in
   tracks are visible with their `hls_burn_in_reason` but selecting or typing
-  them is rejected before any owner command. Check "Use HLS (transcode)
-  [--hls]" (or `Alt+H`) to add `--hls` to the native `play` command; the
+  them is rejected before any owner command. Check "Use HLS" (or `Alt+H`)
+  to add `--hls` to the native `play` command; the
   pickers are enabled with HLS. Selected indices are validated against the
   loaded tracks for the current exact offer and forwarded as `--audio N` /
   `--subtitle N`. With HLS off the pickers are disabled and retained text is
   not sent. Observed status shows the HLS `encoder_id` and `hls_session_id`.
   `Refresh tracks` (`Alt+T`) or `Refresh` (`Alt+R`) explicitly re-runs tracks
-  for the current offer while preserving a valid selection; this never
-  replays playback.
+  for the current offer while preserving a valid selection. Choosing Default
+  audio or Off while the refresh is pending overrides that track's previous
+  choice. Refresh never replays playback. Stop keeps the current edition and
+  picker choices in this window. A new selection or desktop restart clears
+  the track choices; Continue Watching restores position only. For alternate
+  audio or burned-in subtitles, enable HLS and choose the tracks before Play.
 - **Observed status**: large state label (`Idle`, `Playing`, `Paused`,
   `Stopped (closed)`, `Disconnected`, …), observed position/duration text and
   progress bar, and detail lines for intent reducer state/generation/sequence,
@@ -388,7 +404,7 @@ python3 -m unittest discover -s tests -t . -v          # unit/backend; Tk tests 
 xvfb-run -a python3 -m unittest discover -s tests -t . -v
 ```
 
-Coverage (45 tests at the time of writing):
+Coverage:
 
 - `test_declarations.py` (8): real declarations match the on-disk spec;
   generated Widget IR validates against the real `ir-v1` schema; projection
@@ -410,7 +426,7 @@ Coverage (45 tests at the time of writing):
   payloads); backend REPL play, pause, failed command, tracks worker and
   shutdown; explicit reconnect after owner exit refused while connected and
   successful without replay after exit.
-- `test_gui_xvfb.py` (11): full keyboard flow under Xvfb with the temporary fake
+- `test_gui_xvfb.py`: track picker fit at minimum width, full keyboard flow under Xvfb with the temporary fake
   CLI — enabled-control Tab/Shift+Tab traversal, search, Down to the extended
   edition, Enter exact-edition select, Alt+1 Play / Alt+2 Pause / Alt+3
   Resume / Alt+4 Seek / Alt+Right/Left / Alt+5 Stop / Ctrl+Q close; Space
@@ -438,7 +454,9 @@ Coverage (45 tests at the time of writing):
   CLI login helper against the service (new 0600 token, no overwrite, no secret
   output), browse, exact-edition select, real `tracks --json` picker
   population (two audio tracks, burn-in-supported subtitle), direct
-  playback/pause/stop, then picker-selected HLS playback with `--hls --audio 2
+  playback/pause/seek/resume/stop, service outage, restart of both service and
+  desktop with fresh local state, Continue Watching and resumed playback,
+  then picker-selected HLS playback from the beginning with `--hls --audio 2
   --subtitle 3` (observed HLS session/encoder and
   advancing position), progress persistence, secret hygiene, safe close, and
   always stops the service in `finally`.

@@ -2335,6 +2335,19 @@ def test_usb_media_controls_preserve_typed_errors(fake_node, tmp_path, path, sta
     assert TOKEN not in response.text
 
 
+def _setup_reply(record, session_id):
+    admission = record["body"]["admission"]
+    plan = admission["plan"]
+    return 201, {
+        "session": {"id": session_id, "state": "pending_consent"},
+        "setup": {"feedback": {
+            "request_id": plan["request_id"], "plan_id": plan["plan_id"],
+            "alternative_id": admission["alternative_id"], "session_id": session_id,
+            "session_state": "pending_consent",
+        }},
+    }, "application/json"
+
+
 def test_setup_plan_is_server_owned_and_bound_to_registered_target(fake_node, tmp_path):
     from datetime import datetime, timezone
 
@@ -2349,7 +2362,7 @@ def test_setup_plan_is_server_owned_and_bound_to_registered_target(fake_node, tm
     def respond(method, _record):
         if method == "GET":
             return 200, binding, "application/json"
-        return 201, {"session": {"id": "first", "state": "pending_consent"}}, "application/json"
+        return _setup_reply(_record, "first")
 
     fake_node.responder = respond
     app, state = _build_app(fake_node.server_port, tmp_path, node_token=TOKEN)
@@ -2398,7 +2411,9 @@ def test_setup_replacement_binds_owned_source_and_never_proxies_local_action(fak
 
     def respond(method, request):
         if method == "POST":
-            return 201, {"session": {"id": "replacement"}}, "application/json"
+            if sum(r["method"] == "POST" for r in fake_node.requests) == 1:
+                return 504, {}, "application/json"
+            return _setup_reply(request, "replacement")
         return 200, owner if request["path"].endswith("/original") else binding, "application/json"
 
     fake_node.responder = respond
@@ -2419,9 +2434,12 @@ def test_setup_replacement_binds_owned_source_and_never_proxies_local_action(fak
     assert preview.status_code == 200, preview.text
     accept = f"{base}/setup-plans/{preview.json()['plan']['plan_id']}/accept"
     assert client.post(accept, json={"alternative_id": "direct-native", "expected_input_owner": "different"}).status_code == 400
+    lost = client.post(accept, json={"alternative_id": "direct-native"})
+    assert lost.status_code == 504 and "same plan" in lost.text
     for _ in range(2):
         assert client.post(accept, json={"alternative_id": "direct-native"}).status_code == 201
-    assert fake_node.requests[-1] == fake_node.requests[-2]
+    assert fake_node.requests[-1] == fake_node.requests[-2] == fake_node.requests[-3]
+    assert fake_node.requests[-1]["body"]["admission"]["plan"]["required_grants"] == ["view", "control"]
     assert fake_node.requests[-1]["body"]["admission"]["expected_input_owner"] == "original"
     assert client.post(f"{base}/sessions/replacement/handoff", json={}).status_code in {404, 405}
     assert all("/local/" not in request["path"] for request in fake_node.requests)

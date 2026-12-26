@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type Hls from 'hls.js'
 import { apiFetch } from '../api/client'
+import { useAuth } from '../auth/AuthContext'
 import { getToken } from '../auth/tokenStorage'
 import ContinueWatching from '../components/ContinueWatching'
 import ManagedKodiReceiver from '../components/ManagedKodiReceiver'
@@ -24,6 +25,7 @@ import {
   type SinkableVideoLike,
 } from '../media/audioOutputMonitor'
 import { hlsFailureMessage } from '../media/hlsFailure'
+import { supportsAvcFile, supportsHlsOutput } from '../media/receiverFormats'
 import { validateDirectContentUrl, validateHlsSessionUrl } from '../media/playbackUrls'
 import {
   isHlsJobAbortError,
@@ -147,6 +149,46 @@ interface PlaybackProgress {
   watched: boolean
 }
 
+interface ProgressBinding {
+  token: string | null
+  title: string
+  workId: string
+  editionId: string
+  latest?: string
+  scope?: string
+  sample?: number
+}
+
+// The controller emits Python UTC isoformat(), with zero or six fractional
+// digits. Validate the calendar and preserve microseconds when ordering rows.
+function checkpointTime(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{6}))?\+00:00$/.exec(value)
+  if (!match || match[1].startsWith('0000')) return null
+  const date = new Date(`${match[1]}Z`)
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 19) !== match[1]) return null
+  return `${match[1]}.${match[2] ?? '000000'}`
+}
+
+// The controller normalizes a checkpoint at or beyond 90% to watched.
+// A successful HTTP status alone cannot confirm which checkpoint was saved.
+function matchingReceipt(
+  result: unknown, binding: ProgressBinding, positionMs: number, durationMs: number,
+) {
+  if (!result || typeof result !== 'object' || !('progress' in result)) return null
+  const row = result.progress
+  if (!row || typeof row !== 'object') return null
+  const checkpoint = row as Record<string, unknown>
+  const watched = positionMs >= durationMs * 0.9
+  const time = checkpointTime(checkpoint.updated_at)
+  const scope = checkpoint.principal_scope
+  if (!time || typeof scope !== 'string' || !scope.trim() || (binding.scope && binding.scope !== scope)
+    || positionMs > durationMs || checkpoint.work_id !== binding.workId
+    || checkpoint.edition_id !== binding.editionId || checkpoint.duration_ms !== durationMs
+    || checkpoint.watched !== watched || checkpoint.position_ms !== (watched ? durationMs : positionMs)) return null
+  return { time, scope, watched }
+}
+
 const EMPTY_PLAYBACK_SNAPSHOT: PlaybackOwnerSnapshot = {
   state: 0,
   binding: null,
@@ -229,13 +271,14 @@ function MigratedArtwork(props: {
   }, [props.entityId, props.entityType])
 
   return (
-    <div ref={containerRef} className={props.className}>
+    <div ref={containerRef} className={url ? props.className : 'h-px'}>
       {url && <img src={url} alt={props.alt} className="h-full max-h-full w-full max-w-full rounded object-cover" />}
     </div>
   )
 }
 
 export default function MediaPage() {
+  const { user } = useAuth()
   const [query, setQuery] = useState('')
   const [tmdbId, setTmdbId] = useState('')
   const [watchTitle, setWatchTitle] = useState('')
@@ -251,10 +294,29 @@ export default function MediaPage() {
   const [metadataEditor, setMetadataEditor] = useState<MetadataEditorState | null>(null)
   const [identityCandidates, setIdentityCandidates] = useState<IdentityCandidateResponse | null>(null)
   const [identityCandidateKey, setIdentityCandidateKey] = useState<string | null>(null)
-  const [message, setMessage] = useState('Search your indexed media catalog to find playable items.')
+  const [message, publishMessage] = useState('Search your indexed media catalog to find playable items.')
+  // Even identical text can belong to a newer playback failure.
+  const messageRevision = useRef(0)
+  function setMessage(text: string) {
+    const revision = ++messageRevision.current
+    publishMessage(text)
+    return () => messageRevision.current === revision
+  }
   const [session, setSession] = useState<HlsSessionResponse | null>(null)
   const [directPlaybackOffer, setDirectPlaybackOffer] = useState<SelectionResponse['offer'] | null>(null)
   const [pendingOffer, setPendingOffer] = useState<SelectionResponse['offer'] | null>(null)
+  const [pendingTitle, setPendingTitle] = useState('')
+  const [directError, setDirectError] = useState('')
+  const errorNotice = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (directError) errorNotice.current?.scrollIntoView({ block: 'center' })
+  }, [directError])
+  const selectionHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!pendingOffer) return
+    selectionHeading.current?.focus({ preventScroll: true })
+    selectionHeading.current?.scrollIntoView({ block: 'center' })
+  }, [pendingOffer])
   const [kodiReceiverBound, setKodiReceiverBound] = useState(false)
   const [directPlaybackEligible, setDirectPlaybackEligible] = useState(false)
   const [directPlaybackMimeType, setDirectPlaybackMimeType] = useState('video/mp4')
@@ -264,12 +326,50 @@ export default function MediaPage() {
   const [selectedSubtitleStreamIndex, setSelectedSubtitleStreamIndex] = useState<number | null>(null)
   const [resumePositionMs, setResumePositionMs] = useState(0)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const revealPlayer = useRef(false)
+  const catalogResults = useRef<HTMLUListElement>(null)
+  const hasResults = items.length > 0
+  useEffect(() => {
+    if (!hasResults) return
+    catalogResults.current?.focus({ preventScroll: true })
+    catalogResults.current?.scrollIntoView({ block: 'start' })
+  }, [hasResults])
   const hlsRef = useRef<Hls | null>(null)
   const hlsSessionIdRef = useRef<string | null>(null)
   const directOfferRef = useRef<SelectionResponse['offer'] | null>(null)
   const lastProgressWriteAtRef = useRef(0)
-  const progressWriteInFlightRef = useRef(false)
-  const lastAcknowledgedProgressRef = useRef<string | null>(null)
+  const progressWrite = useRef<Promise<void> | null>(null)
+  const progressBinding = useRef<ProgressBinding | null>(null)
+  // Keep the existing 2xx duplicate suppression even if the receipt is unusable.
+  const lastProgressResponse = useRef<{ key: string; receipt: ReturnType<typeof matchingReceipt> } | null>(null)
+  const [saveNotice, setSaveNotice] = useState('')
+  const [waitingForSave, setWaitingForSave] = useState(false)
+  const cancelWaitingStart = useRef<(() => void) | null>(null)
+  const [cancelledSaveWait, setCancelledSaveWait] = useState<Promise<void> | null>(null)
+  const [pendingSave, setPendingSave] = useState<Promise<void> | null>(null)
+  const [slowSave, setSlowSave] = useState<Promise<void> | null>(null)
+  useEffect(() => {
+    if (!pendingSave) return
+    const timeout = window.setTimeout(() => {
+      if (progressWrite.current !== pendingSave) return
+      setSlowSave(pendingSave)
+      cancelWaitingStart.current?.()
+    }, 3000)
+    return () => window.clearTimeout(timeout)
+  }, [pendingSave])
+  const completionRead = useRef<AbortController | null>(null)
+  useEffect(() => {
+    setSaveNotice('')
+    setCancelledSaveWait(null)
+    setPendingSave(null)
+    setSlowSave(null)
+    setWaitingForSave(false)
+    return () => {
+      cancelWaitingStart.current?.()
+      completionRead.current?.abort()
+      completionRead.current = null
+    }
+  }, [user?.id, user?.username])
   const ownerRef = useRef<BrowserPlaybackOwner | null>(null)
   const playbackStatusRef = useRef<HTMLDivElement>(null)
   const playbackStopButtonRef = useRef<HTMLButtonElement>(null)
@@ -288,6 +388,9 @@ export default function MediaPage() {
   const [destinations, setDestinations] = useState<AudioDestination[]>([])
   const [destinationSupported, setDestinationSupported] = useState(false)
   const [selectedDestinationId, setSelectedDestinationId] = useState('default')
+  useEffect(() => {
+    cancelWaitingStart.current?.()
+  }, [pendingOffer, kodiReceiverBound, selectedDestinationId, selectedAudioStreamIndex, selectedSubtitleStreamIndex])
   const [playbackPosition, setPlaybackPosition] = useState(0)
   const [playbackDuration, setPlaybackDuration] = useState(0)
   const [seekPosition, setSeekPosition] = useState<number | null>(null)
@@ -300,6 +403,7 @@ export default function MediaPage() {
   }
 
   useEffect(() => () => {
+    progressBinding.current = null
     clearDirectTicketRenewal()
     hlsJobAbortRef.current?.abort()
     hlsJobAbortRef.current = null
@@ -545,7 +649,7 @@ export default function MediaPage() {
   ): Promise<boolean> {
     clearDirectTicketRenewal()
     const previousHlsSessionId = hlsSessionIdRef.current ?? session?.session_id ?? null
-    void saveProgress(true, options.keepalive === true)
+    const finalSave = saveProgress(true, options.keepalive === true)
     const owner = ownerRef.current
     const leaseClose = owner
       ? owner.closeActive(options.releaseReason ?? 'closed', { keepalive: options.keepalive === true })
@@ -557,6 +661,7 @@ export default function MediaPage() {
     setSession(null)
     if (!options.keepSelection) setPendingOffer(null)
     if (!options.keepSelection) {
+      setDirectError('')
       setDirectPlaybackEligible(false)
       setDirectPlaybackMimeType('video/mp4')
     }
@@ -573,6 +678,8 @@ export default function MediaPage() {
     let cleanupOk = true
     if (previousHlsSessionId) {
       try {
+        // The progress endpoint still needs the session for a queued final save.
+        await finalSave
         await closeHlsSession(previousHlsSessionId, options.keepalive === true)
       } catch {
         cleanupOk = false
@@ -700,7 +807,8 @@ export default function MediaPage() {
         + (priorPlaybackCleaned ? '' : ' Previous playback storage will expire automatically.'),
       )
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Catalog search failed.')
+      const detail = error instanceof Error ? ` (${error.message})` : ''
+      setMessage(`Catalog search failed${detail}. Try Search catalog again.`)
     } finally {
       setBusy(false)
     }
@@ -972,6 +1080,24 @@ export default function MediaPage() {
     setCoreLoadAttempt(attempt => attempt + 1)
   }
 
+  async function readResumePosition(offer: SelectionResponse['offer'], binding?: ProgressBinding) {
+    const response = await apiFetch(
+      `/api/v1/media/progress?work_id=${encodeURIComponent(offer.work_id)}&edition_id=${encodeURIComponent(offer.edition_id)}&provider_item_id=${encodeURIComponent(offer.provider_item_id)}`,
+      { cache: 'no-store' },
+    )
+    if (!response.ok) throw await responseError(response)
+    const result = await response.json() as {
+      progress: (PlaybackProgress & { updated_at: string; principal_scope: string }) | null
+      provider_progress: PlaybackProgress | null
+    }
+    if (binding && result.progress) {
+      binding.latest = checkpointTime(result.progress.updated_at) ?? undefined
+      binding.scope = result.progress.principal_scope
+    }
+    const progress = result.progress ?? result.provider_progress
+    return progress && !progress.watched ? progress.position_ms : 0
+  }
+
   async function play(item: CatalogItem) {
     const unavailable = playbackCoreUnavailable()
     if (unavailable) {
@@ -1010,7 +1136,11 @@ export default function MediaPage() {
       const directMimeType = av1DirectProfile && directCodecParts.length > 0
         ? `video/mp4; codecs="${directCodecParts.join(',')}"`
         : 'video/mp4'
-      const browserSupportsDirectMime = document.createElement('video').canPlayType(directMimeType) !== ''
+      const probe = document.createElement('video')
+      const supports = (type: string) => probe.canPlayType(type) !== ''
+      const browserSupportsDirectMime = trackResult.video_codec === 'h264'
+        ? supportsAvcFile(supports, choices[0]?.codec_string ?? null)
+        : supports(directMimeType)
       const directEligible = (trackResult.container ?? '').split(',').some(value => value.trim() === 'mp4')
         && (trackResult.video_codec === 'h264' || av1DirectProfile)
         && choices.length <= 1 && choices.every(track => track.codec === 'aac')
@@ -1018,18 +1148,10 @@ export default function MediaPage() {
         && browserSupportsDirectMime
       setDirectPlaybackEligible(directEligible)
       setDirectPlaybackMimeType(directMimeType)
-      const progressResponse = await apiFetch(
-        `/api/v1/media/progress?work_id=${encodeURIComponent(selection.offer.work_id)}&edition_id=${encodeURIComponent(selection.offer.edition_id)}&provider_item_id=${encodeURIComponent(selection.offer.provider_item_id)}`,
-      )
-      if (!progressResponse.ok) throw await responseError(progressResponse)
-      const progressResult = await progressResponse.json() as {
-        progress: PlaybackProgress | null; provider_progress: PlaybackProgress | null
-      }
-      const resumeProgress = progressResult.progress ?? progressResult.provider_progress
+      const resumeMs = await readResumePosition(selection.offer)
+      setPendingTitle(item.title)
       setPendingOffer(selection.offer)
-      setResumePositionMs(
-        resumeProgress && !resumeProgress.watched ? resumeProgress.position_ms : 0,
-      )
+      setResumePositionMs(resumeMs)
       setAudioTracks(choices)
       setSelectedAudioStreamIndex(choices.find(track => track.default)?.stream_index ?? choices[0]?.stream_index ?? null)
       setSubtitleTracks(subtitleChoices)
@@ -1038,9 +1160,7 @@ export default function MediaPage() {
         ?? subtitleChoices.find(track => track.hls_burn_in_supported && track.role === 'main')?.stream_index
         ?? null,
       )
-      const resume = progressResult.progress && !progressResult.progress.watched
-        ? ` Resume from ${Math.floor(progressResult.progress.position_ms / 1000)} seconds.`
-        : ''
+      const resume = resumeMs > 0 ? ` Resume from ${formatPlaybackTime(resumeMs / 1000)}.` : ''
       setMessage(
         `Ready to play ${item.title}; choose audio and optional subtitles.${resume}`
         + (priorPlaybackCleaned ? '' : ' The previous playback session will expire automatically.'),
@@ -1073,6 +1193,7 @@ export default function MediaPage() {
     }
     if (startInFlightRef.current) return
     startInFlightRef.current = true
+    setDirectError('')
     setBusy(true)
     let leaseOpened = false
     let createdHlsSessionId: string | null = null
@@ -1082,11 +1203,44 @@ export default function MediaPage() {
       if (!video) throw new Error('Video element is unavailable.')
       if (!owner) throw new Error(playbackCoreUnavailable() ?? 'The playback owner is unavailable; retry loading the playback core.')
       const replacingPlayback = Boolean(session || directPlaybackOffer || owner.hasActiveLease())
+      const startToken = getToken()
+      const saveBinding: ProgressBinding = { token: startToken, title: pendingTitle, workId: offer.work_id, editionId: offer.edition_id }
+      const stillCurrent = () => ownerRef.current === owner && getToken() === startToken
+      let startPosition = resumePositionMs
+      if (!replacingPlayback) {
+        // An explicit start may follow a Stop whose final write is queued.
+        const write = progressWrite.current
+        if (write) {
+          if (write === slowSave || write === cancelledSaveWait) return
+          setPendingSave(write)
+          setWaitingForSave(true)
+          // Only cancel the Start request. The ordered save queue still owns
+          // the write and teardown still needs it before closing the session.
+          const cancelled = new Promise<false>(resolve => {
+            cancelWaitingStart.current = () => resolve(false)
+          })
+          try {
+            const saved = await Promise.race([write.then(() => true), cancelled])
+            if (!saved || progressWrite.current) return
+          } finally {
+            cancelWaitingStart.current = null
+            setWaitingForSave(false)
+          }
+        }
+        if (!stillCurrent()) return
+        if (options.startAtMs === undefined) {
+          // Another profile can advance or rewind while this selection is open.
+          startPosition = await readResumePosition(offer, saveBinding)
+          if (!stillCurrent()) return
+          setResumePositionMs(startPosition)
+        }
+      }
+      revealPlayer.current = !replacingPlayback
       const initialPositionMs = options.startAtMs !== undefined
         ? Math.max(0, Math.round(options.startAtMs))
         : replacingPlayback && Number.isFinite(video.currentTime)
           ? Math.max(0, Math.round(video.currentTime * 1000))
-          : Math.max(0, Math.round(resumePositionMs))
+          : Math.max(0, Math.round(startPosition))
       const playbackPositionSeconds = initialPositionMs / 1000
       let priorCleanupOk = true
       if (replacingPlayback) {
@@ -1094,9 +1248,12 @@ export default function MediaPage() {
         priorCleanupOk = await stopCurrentPlayback({ keepSelection: true })
       }
       await applyAudioDestination(video, destinationId)
+      if (!stillCurrent()) return
       const nativeMp4Playback = directPlaybackEligible && selectedSubtitleStreamIndex === null
         && selectedAudioStreamIndex === (audioTracks[0]?.stream_index ?? null)
-        && video.canPlayType(directPlaybackMimeType) !== ''
+        && (offer.video_codec === 'h264'
+          ? supportsAvcFile(type => video.canPlayType(type) !== '', audioTracks[0]?.codec_string ?? null)
+          : video.canPlayType(directPlaybackMimeType) !== '')
       if (nativeMp4Playback) {
         setMessage('Opening the original file for direct playback…')
         // Conservative issue time: capture immediately before the first
@@ -1126,6 +1283,9 @@ export default function MediaPage() {
         hlsRef.current = null
         setSession(null)
         setDirectPlaybackOffer(offer)
+        progressBinding.current = saveBinding
+        setSaveNotice('')
+        lastProgressResponse.current = null
         directOfferRef.current = offer
         const bindingAtOpen = owner.getSnapshot().binding
         if (!bindingAtOpen) throw new Error('The direct playback lease binding is unavailable.')
@@ -1155,7 +1315,15 @@ export default function MediaPage() {
               directTicketCleanupRef.current = null
             }
             cleanupTicketRenewal()
-            setMessage(`Playback stopped: ${reason}`)
+            // Capture the same position as the teardown save, before load() clears it.
+            if (video.readyState >= 2 && Number.isFinite(video.currentTime)) {
+              setResumePositionMs(Math.floor(video.currentTime * 1000))
+            }
+            setMessage('Playback stopped.')
+            const detail = reason.startsWith('Direct media ticket renewal failed.')
+              ? 'The controller could not be reached for ticket renewal.'
+              : reason
+            setDirectError(`Playback stopped: ${detail} Check your connection and access, then try Start playback again.`)
             void stopCurrentPlayback({ keepSelection: true }).catch(() => {})
           },
         })
@@ -1177,7 +1345,7 @@ export default function MediaPage() {
           }
           const onError = () => {
             cleanup()
-            reject(new Error('The browser could not open this direct media format.'))
+            reject(new Error('This media is unavailable or the browser could not open it.'))
           }
           timer = window.setTimeout(() => {
             cleanup()
@@ -1197,6 +1365,12 @@ export default function MediaPage() {
             )
             await stopCurrentPlayback({ keepSelection: true })
             leaseOpened = false
+            if (!ticketRenewalFailed) {
+              const detail = error instanceof Error ? error.message : 'This media is unavailable.'
+              setMessage('Playback stopped.')
+              setDirectError(`${detail} Check the source, then try Start playback again or choose another title.`)
+            }
+            return
           }
           throw error
         }
@@ -1224,8 +1398,14 @@ export default function MediaPage() {
       }
       setMessage('Preparing the selected tracks and HLS ladder…')
       const HlsRuntime = (await import('hls.js')).default
-      if (!HlsRuntime.isSupported()) {
-        throw new Error('This browser does not support Media Source Extensions required for HLS playback.')
+      const mediaSource = HlsRuntime.getMediaSource()
+      if (!HlsRuntime.isSupported() || !mediaSource
+          || !supportsHlsOutput(type => mediaSource.isTypeSupported(type), audioTracks.length > 0)) {
+        const codecs = audioTracks.length ? 'H.264 video and AAC audio' : 'H.264 video'
+        const guidance = `This browser cannot play the converted stream. Try a browser that supports ${codecs} through Media Source Extensions.`
+        setDirectError(guidance)
+        setMessage(guidance)
+        return
       }
       const jobAbort = new AbortController()
       hlsJobAbortRef.current?.abort()
@@ -1253,6 +1433,14 @@ export default function MediaPage() {
           }
           return
         }
+      } catch (error) {
+        if (!jobAbort.signal.aborted && !isHlsJobAbortError(error)) {
+          const detail = error instanceof Error ? error.message : 'HLS preparation failed.'
+          setDirectError(detail.includes('HLS package could not be safely prepared')
+            ? 'The controller could not convert this video. Try a directly playable title or ask the administrator to check the transcoder.'
+            : detail)
+        }
+        throw error
       } finally {
         if (hlsJobAbortRef.current === jobAbort) hlsJobAbortRef.current = null
       }
@@ -1298,6 +1486,9 @@ export default function MediaPage() {
         throw error
       }
       setResumePositionMs(initialPositionMs)
+      progressBinding.current = saveBinding
+      setSaveNotice('')
+      lastProgressResponse.current = null
       hlsSessionIdRef.current = created.session_id
       setSession(created)
       setDirectPlaybackOffer(null)
@@ -1344,9 +1535,9 @@ export default function MediaPage() {
         hlsRef.current = null
         hls.destroy()
         owner.observeFailure(failureMessage)
-        setMessage(failureMessage)
+        const stillShowingFailure = setMessage(failureMessage)
         void stopCurrentPlayback({ keepSelection: true }).then(cleanupOk => {
-          if (!cleanupOk) {
+          if (!cleanupOk && hlsRef.current === null && stillShowingFailure()) {
             setMessage(`${failureMessage} The playback session could not be closed and will expire automatically.`)
           }
         })
@@ -1390,38 +1581,95 @@ export default function MediaPage() {
     }
   }
 
-  async function saveProgress(force: boolean, keepalive = false) {
+  function saveProgress(force: boolean, keepalive = false) {
     const video = videoRef.current
     const directOffer = directOfferRef.current
     const hlsSessionId = hlsSessionIdRef.current
+    const binding = progressBinding.current
+    const previous = progressWrite.current
     if ((!hlsSessionId && !directOffer) || !video || !Number.isFinite(video.duration) || video.duration <= 0
-        || !Number.isFinite(video.currentTime) || progressWriteInFlightRef.current) return
+        || !Number.isFinite(video.currentTime) || !binding || binding.token !== getToken()) return previous
     const now = Date.now()
-    if (!force && now - lastProgressWriteAtRef.current < 15_000) return
+    if (!force && (previous || now - lastProgressWriteAtRef.current < 15_000)) return previous
     const positionMs = Math.max(0, Math.floor(video.currentTime * 1000))
     const durationMs = Math.max(1_000, Math.floor(video.duration * 1000))
     const progressKey = `${hlsSessionId ?? directOffer?.offer_id}:${positionMs}:${durationMs}`
-    if (force && progressKey === lastAcknowledgedProgressRef.current) return
+    const sample = (binding.sample ?? 0) + 1
+    binding.sample = sample
     lastProgressWriteAtRef.current = now
-    progressWriteInFlightRef.current = true
-    try {
-      const response = await apiFetch('/api/v1/media/progress', {
-        method: 'POST',
-        keepalive,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...(hlsSessionId ? { session_id: hlsSessionId } : { offer_id: directOffer?.offer_id }),
-          position_ms: positionMs,
-          duration_ms: durationMs,
-        }),
-      })
-      if (response.ok) lastAcknowledgedProgressRef.current = progressKey
-    } catch {
-      // Progress is best-effort during teardown; the next playback can resume
-      // from the last acknowledged checkpoint.
-    } finally {
-      progressWriteInFlightRef.current = false
+    const body = JSON.stringify({
+      ...(hlsSessionId ? { session_id: hlsSessionId } : { offer_id: directOffer?.offer_id }),
+      position_ms: positionMs,
+      duration_ms: durationMs,
+    })
+    // Snapshot before teardown. Serialize forced samples in capture order, not
+    // position order: an intentional rewind can be the latest checkpoint.
+    const send = async () => {
+      if (progressBinding.current !== binding || binding.token !== getToken()) return
+      if (progressKey === lastProgressResponse.current?.key) return
+      try {
+        const response = await apiFetch('/api/v1/media/progress', {
+          method: 'POST', keepalive, headers: { 'Content-Type': 'application/json' }, body,
+        })
+        if (!response.ok) return
+        const result: unknown = await response.json().catch(() => null)
+        if (progressBinding.current !== binding || binding.token !== getToken()) return
+        const receipt = response.status === 200 ? matchingReceipt(result, binding, positionMs, durationMs) : null
+        if (receipt && (!binding.latest || receipt.time > binding.latest)) {
+          binding.latest = receipt.time
+          binding.scope = receipt.scope
+          lastProgressResponse.current = { key: progressKey, receipt }
+        } else {
+          lastProgressResponse.current = { key: progressKey, receipt: null }
+        }
+      } catch {
+        // A failed earlier save must not suppress the final Stop sample.
+      }
     }
+    const position = formatPlaybackTime(positionMs / 1000)
+    if (force) setSaveNotice(`Saving progress at ${position}. Leaving this page now may lose progress. Title: ${binding.title}`)
+    const write = previous ? previous.then(send) : send()
+    progressWrite.current = write
+    setPendingSave(force ? write : null)
+    void write.finally(async () => {
+      // An older Pause acknowledgement cannot confirm the queued Stop sample.
+      if (progressWrite.current !== write) return
+      progressWrite.current = null
+      setCancelledSaveWait(null)
+      setPendingSave(null)
+      setSlowSave(null)
+      const current = () => progressBinding.current === binding && binding.token === getToken() && binding.sample === sample
+      if (!current()) return
+      const last = lastProgressResponse.current
+      const receipt = last?.key === progressKey ? last.receipt : null
+      let confirmed = Boolean(receipt)
+      // Multiple positions map to the same completion. Check the current native
+      // row, never a provider fallback. This read does not hold the write queue.
+      if (force && receipt?.watched) {
+        confirmed = false
+        completionRead.current?.abort()
+        const controller = new AbortController()
+        completionRead.current = controller
+        try {
+          const response = await apiFetch(
+            `/api/v1/media/progress?work_id=${encodeURIComponent(binding.workId)}&edition_id=${encodeURIComponent(binding.editionId)}`,
+            { cache: 'no-store', signal: controller.signal },
+          )
+          const row = response.status === 200 ? matchingReceipt(await response.json(), binding, positionMs, durationMs) : null
+          confirmed = row?.time === receipt.time
+        } catch { /* A missing readback cannot confirm completion. */ }
+        if (completionRead.current !== controller) return
+        completionRead.current = null
+        if (!current()) return
+      }
+      if (confirmed) {
+        const message = receipt?.watched ? 'Marked as watched.' : `Progress saved at ${position}.`
+        setSaveNotice(force ? `${message} Title: ${binding.title}` : '')
+      } else {
+        setSaveNotice(`Could not confirm progress at ${position}. Playback may resume from an earlier point. Title: ${binding.title}`)
+      }
+    })
+    return write
   }
 
   function syncPlaybackClock() {
@@ -1571,6 +1819,9 @@ export default function MediaPage() {
     : Math.max(playbackPosition, 1)
   const displayedSeek = Math.min(seekPosition ?? playbackPosition, seekMax)
   const destinationOptions = destinations.filter(destination => destination.id !== 'default')
+  const saveStalled = pendingSave !== null && slowSave === pendingSave
+  const retryAfterSave = !localPlaybackActive && (saveStalled || (pendingSave !== null && cancelledSaveWait === pendingSave))
+  const startDisabled = busy || retryAfterSave || coreStatus !== 'ready' || selectedDestinationId === '' || kodiReceiverBound
   const selectedDestinationMissing = selectedDestinationId !== ''
     && selectedDestinationId !== 'default'
     && !destinations.some(destination => destination.id === selectedDestinationId)
@@ -1584,14 +1835,14 @@ export default function MediaPage() {
         </p>
       </header>
 
-      <form onSubmit={search} className="flex gap-3">
+      <form onSubmit={search} className="flex flex-col gap-3 lg:flex-row">
         <label htmlFor="media-query" className="sr-only">Search media</label>
         <input
           id="media-query" value={query} onChange={event => setQuery(event.target.value)}
           maxLength={200} placeholder="Search title prefix"
           className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-oz-text"
         />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy} onClick={() => void browseCatalog()} className="rounded-md border border-zinc-700 px-4 py-2 font-medium text-zinc-200 disabled:opacity-50">
             Browse catalog
           </button>
@@ -1608,6 +1859,8 @@ export default function MediaPage() {
       <p role="status" aria-live="polite" className="text-sm text-oz-muted">{message}</p>
 
       <ContinueWatching
+        key={user?.id || user?.username}
+        refreshOnReturn={!busy && !pendingOffer && !localPlaybackActive && !kodiReceiverBound}
         disabled={busy}
         onSelect={item => void play({
           title: item.title,
@@ -1716,9 +1969,9 @@ export default function MediaPage() {
       )}
 
       {items.length > 0 && (
-        <ul className="divide-y divide-zinc-800 rounded-md border border-zinc-800">
+        <ul ref={catalogResults} tabIndex={-1} aria-label="Catalog results" className="scroll-mt-4 divide-y divide-zinc-800 rounded-md border border-zinc-800">
           {items.map(item => (
-            <li key={`${item.provider}:${item.provider_item_id}`} className="flex items-center justify-between gap-4 p-3">
+            <li key={`${item.provider}:${item.provider_item_id}`} className="flex flex-col justify-between gap-4 p-3 lg:flex-row lg:items-center">
               <div className="min-w-0">
                 <MigratedArtwork entityType="item" entityId={item.provider_item_id}
                   alt={`${item.title} artwork`} className="mb-2 h-28 w-20 rounded object-cover" />
@@ -1728,7 +1981,7 @@ export default function MediaPage() {
                   <div className="text-xs text-emerald-300">Saved work found in this catalog</div>
                 )}
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex shrink-0 flex-wrap gap-2">
                 {item.media_identity && (
                   <button
                     type="button" disabled={busy || watchlist.some(entry => entry.work_id === item.media_identity?.work_id)}
@@ -1941,7 +2194,18 @@ export default function MediaPage() {
       )}
 
       {pendingOffer && (
-        <div className="flex flex-wrap items-end gap-3 rounded-md border border-zinc-800 p-4">
+        <section aria-labelledby="media-selection" className="flex flex-wrap items-end gap-3 rounded-md border border-zinc-800 p-4">
+          <h2 id="media-selection" ref={selectionHeading} tabIndex={-1} className="w-full break-words font-medium text-oz-text">
+            {pendingTitle}
+          </h2>
+          {directError && (
+            <p ref={errorNotice} role="alert" className="w-full rounded-md border border-red-800 bg-red-950/30 p-3 text-sm text-red-200">
+              {directError}
+            </p>
+          )}
+          {!localPlaybackActive && !waitingForSave && resumePositionMs > 0 && (
+            <p className="w-full text-sm text-oz-muted">Start playback resumes at {formatPlaybackTime(resumePositionMs / 1000)}.</p>
+          )}
           <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm text-oz-muted">
             Audio track
             <select
@@ -1979,12 +2243,18 @@ export default function MediaPage() {
               ))}
             </select>
           </label>
-          <button type="button" disabled={busy || coreStatus !== 'ready' || selectedDestinationId === '' || kodiReceiverBound} onClick={() => void startPlayback()} className="rounded-md bg-emerald-500 px-4 py-2 font-medium text-zinc-950 disabled:opacity-50">
+          <button type="button" disabled={startDisabled} onClick={() => void startPlayback()} className="rounded-md bg-emerald-500 px-4 py-2 font-medium text-zinc-950 disabled:opacity-50">
             {activeLease && (session || directPlaybackOffer)
               ? 'Apply track changes'
               : binding ? 'Replay with new lease' : 'Start playback'}
           </button>
-        </div>
+          {!localPlaybackActive && resumePositionMs > 0 && (
+            <button type="button" disabled={startDisabled} onClick={() => void startPlayback({ startAtMs: 0 })}
+              className="rounded-md border border-zinc-700 px-4 py-2 text-zinc-200 disabled:opacity-50">
+              Start over
+            </button>
+          )}
+        </section>
       )}
 
       <ManagedKodiReceiver
@@ -1994,6 +2264,19 @@ export default function MediaPage() {
       />
 
       <section aria-labelledby="media-playback-owner-heading" className="space-y-3 rounded-md border border-zinc-800 p-4">
+        <div role="status" aria-live="polite" aria-atomic="true" aria-label="Progress save" className="text-sm text-oz-text empty:sr-only">
+          {waitingForSave ? 'Start is waiting for progress to save. Leaving this page now may lose progress. Cancelling Start keeps the save in progress.' : saveNotice}
+          {saveStalled && ' Saving is taking longer than usual. Keep this page open until the save finishes or a warning appears.'}
+          {retryAfterSave && pendingOffer && ' Playback will not start automatically. Please try Start playback again once saving finishes.'}
+        </div>
+        {waitingForSave && (
+          <button type="button" onClick={() => {
+            cancelWaitingStart.current?.()
+            setCancelledSaveWait(pendingSave)
+          }} className="rounded-md border border-zinc-700 px-4 py-2 text-sm text-zinc-200">
+            Cancel Start
+          </button>
+        )}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id="media-playback-owner-heading" className="font-medium text-oz-text">Playback owner</h2>
@@ -2116,6 +2399,11 @@ export default function MediaPage() {
       <div className="overflow-hidden rounded-lg border border-zinc-800 bg-black">
         <video
           ref={videoRef} playsInline className="aspect-video w-full" aria-label="Media playback"
+          onPlaying={event => {
+            if (!revealPlayer.current) return
+            revealPlayer.current = false
+            event.currentTarget.scrollIntoView({ block: 'nearest' })
+          }}
           onTimeUpdate={onVideoTimeUpdate}
           onLoadedMetadata={syncPlaybackClock}
           onDurationChange={syncPlaybackClock}

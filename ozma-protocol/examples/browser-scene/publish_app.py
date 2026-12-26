@@ -75,7 +75,10 @@ def main():
             return json.load(response) if response.status != 204 else None
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=args.headless)
+        browser = playwright.chromium.launch(
+            headless=args.headless, executable_path=os.environ.get("C4_CHROMIUM"),
+            args=["--disable-gpu", "--ozone-platform=x11"] if args.kiosk else [],
+        )
         context = browser.new_context(no_viewport=args.kiosk)
         page = context.new_page()
         page.add_init_script("""window.ozmaAppObservation = {};

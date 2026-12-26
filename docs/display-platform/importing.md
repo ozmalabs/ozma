@@ -115,7 +115,7 @@ in the font report.
 - [ ] The import is private and not queued for publication.
 - [ ] AIDA64/Rainmeter material is not redistributed.
 
-See the [execution plan](../display-platform-execution-plan.md) §7 (M6) for the
+See the [original task ledger](../archive/plans/display-platform-execution-plan.md) §7 (M6) for the
 importer backlog and the
 [research document](../display-widget-library-research.md) for the licensing
 analysis of source ecosystems.

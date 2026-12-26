@@ -4,10 +4,10 @@ FastAPI daemon that manages the node inventory, routes HID input to the active n
 
 ## Running
 
-```bash
-uv pip install -r requirements.txt
-python -m uvicorn main:app --host 0.0.0.0 --port 7380 --reload
-```
+Use the [repository setup](../README.md#run-the-controller-locally) from the
+repository root. It prepares the pinned SDK and UI and starts the controller
+on loopback with test input. Open `/ui/`. A network listener requires a separate
+deployment and access-control decision.
 
 ## API
 

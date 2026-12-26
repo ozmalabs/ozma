@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom'
 import { AuthProvider, RequireAuth } from './auth/AuthContext'
 import LoginPage from './auth/LoginPage'
 import AppLayout from './layouts/AppLayout'
@@ -48,6 +48,13 @@ export default function App() {
               <Route path="streaming" element={<Streaming />} />
               <Route path="media" element={<Media />} />
               <Route path="controls" element={<Controls />} />
+              <Route path="routing-graph" element={
+                <section className="text-oz-text">
+                  <h1>Routing Graph is unavailable</h1>
+                  <p>This version of the controller does not include a routing graph.</p>
+                  <Link to="/help" className="underline">Help and setup guide</Link>
+                </section>
+              } />
               <Route path="rgb" element={<RGB />} />
               <Route path="streams" element={<Streams />} />
               <Route path="setup" element={<Setup />} />

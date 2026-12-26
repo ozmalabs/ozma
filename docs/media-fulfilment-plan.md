@@ -67,8 +67,8 @@ delivery and processing. Delegated delivery can ship using the provider's
 negotiation and observed receiver outcomes.
 
 **Interface-intent I5 media-owner fixture (open; handoff 3b832d0):** Track the
-media work package in the [interface-intent delivery plan](../../ozmadev/ozma-sdk-coherence/docs/interface-intent-plan.md)
-and its [draft profile](../../ozmadev/ozma-sdk-coherence/spec/prose/profiles/interface-intent.md).
+media work package in the [interface-intent delivery plan](https://github.com/ozmalabs/ozma-sdk/blob/d4d96e3d52e7582a63d59f60fb29a8f584e0d2be/docs/interface-intent-plan.md)
+and its [draft profile](https://github.com/ozmalabs/ozma-sdk/blob/d4d96e3d52e7582a63d59f60fb29a8f584e0d2be/spec/prose/profiles/interface-intent.md).
 I5 depends on I2 and a media-owner fixture; it is an additional qualification
 track and does not change or satisfy the existing A4.9 / ABI 1.6, K-media,
 B1, G-core, Rust parity, or cutover gates.
@@ -7986,7 +7986,7 @@ remains open.
 
 ## 11. First implementation slice
 
-Extend the existing [Jellyfin and Seerr workflow](home-assistant-mesh-coverage.md#request-a-missing-movie-through-seerr),
+Extend the existing [Jellyfin and Seerr workflow](archive/plans/home-assistant-mesh-coverage.md#request-a-missing-movie-through-seerr),
 including its effect graph and recoverable availability watches, into the
 provider-backed release gate. Start with movie requests, optional Radarr queue
 evidence, and Kodi on the target LAN display for playback observation. Keep
@@ -9944,11 +9944,11 @@ and should be preserved when those changes merge.
 - [Transform plugin contracts](routing/plugins.md)
 - [Graph primitives](routing/graph-primitives.md)
 - [System architecture](architecture.md)
-- [Jellyfin and Seerr workflow evidence](home-assistant-mesh-coverage.md#jellyfin-playback-on-an-ozma-virtual-display)
+- [Jellyfin and Seerr workflow evidence](archive/plans/home-assistant-mesh-coverage.md#jellyfin-playback-on-an-ozma-virtual-display)
 - [Media provider contract inventory](media-provider-contract-inventory.md)
 - [Media migration and recovery runbook](media-migration-operations.md)
 - [SDK media continuity profile](../sdk/spec/prose/profiles/media-continuity.md)
-- [SDK Media IR draft](../sdk/spec/prose/profiles/media-ir.md)
+- [SDK Media IR draft](https://github.com/ozmalabs/ozma-sdk/blob/cb78be13565a06178239a2aeb1fd95b9e2354758/spec/prose/profiles/media-ir.md)
 - [SDK object storage and indexed search profile](../sdk/spec/prose/profiles/object-storage.md)
 - [SDK shared media library fixture](../sdk/conformance/golden/shared-media-library.json)
 

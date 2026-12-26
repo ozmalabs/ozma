@@ -6,9 +6,13 @@ revision 4, ABI 1.0 and 1.1, SDK `sdk-a44` at `3a38e61`; from revision 5 only
 exact receipt digests (v2) and the 1024-character number limit):
 the core's capability host and the capability end for Rust capabilities.
 
-Status: development (plan node B1). Depends on candidate SDK crates
-(`ozma-broker-contracts`, `ozma-peer-credentials`, `ozma-crypto-suite` from
-`sdk-a5` at `92d81b1`) by path, pending the SDK provenance review.
+Status: development. The draft references above describe the original B1
+scope. For the build, [Cargo.toml](Cargo.toml) selects `ozma-broker-contracts`,
+`ozma-peer-credentials` and `ozma-crypto-suite` by path from the
+[vendored SDK candidate](../vendor/ozma-sdk-candidate/README.md) at `7d96569`.
+Keep provenance review open. The runtime `sdk/` gitlink and the verifier's
+SDK checkout have separate roles in the
+[migration plan](../docs/controller-capability-migration-plan.md).
 
 ## Writing a capability
 

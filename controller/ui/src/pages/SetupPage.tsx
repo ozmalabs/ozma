@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiFetch } from '../api/client'
 import { semanticIntentPreview } from '../intent/localSemanticPreview'
 import SetupViewer from './SetupViewer'
+import { readRecovery, recoveryKey, SetupRecovery } from './SetupRecovery'
 
 type GraphDevice = {
   id: string
@@ -56,8 +57,8 @@ type SessionEnvelope = {
   setup?: {
     owns_input?: boolean
     previous_owns_input?: boolean
-    feedback: { request_id: string; plan_id: string; alternative_id: string }
-    residuals: Array<{ requirement: string; reason: string; recourse: string }>
+    feedback: { request_id: string; plan_id: string; alternative_id: string; session_id: string; session_state: string }
+    residuals?: Array<{ requirement: string; reason: string; recourse: string }>
   }
   aperture?: ApertureReceipt | null
   quality?: {
@@ -71,6 +72,7 @@ type SessionEnvelope = {
 type SetupPlan = {
   plan: {
     plan_id: string
+    request_id: string
     scope: string
     expires_at: string
     required_grants: string[]
@@ -280,6 +282,23 @@ function sessionEnvelope(data: unknown): SessionEnvelope {
   return value.session ? value : { session: data as SessionEnvelope['session'] }
 }
 
+function matchesSession(data: SessionEnvelope, id: string): boolean {
+  const state = data.session?.state
+  const feedback = data.setup?.feedback
+  return data.session?.id === id && typeof state === 'string' && state.length > 0 &&
+    (!feedback || (feedback.session_id === id && feedback.session_state === state))
+}
+
+function terminalSession(data: SessionEnvelope, id: string): boolean {
+  return matchesSession(data, id) && ['ended', 'rejected', 'timed_out', 'failed'].includes(data.session?.state?.toLowerCase() ?? '')
+}
+
+function checkedSession(data: unknown, id: string): SessionEnvelope {
+  const result = sessionEnvelope(data)
+  if (!matchesSession(result, id)) throw new Error('The target did not confirm the state of this request. Check the original computer.')
+  return result
+}
+
 function permissionNames(value: unknown): string[] | null {
   if (!value || typeof value !== 'object') return null
   const permissions = (value as { permissions?: unknown }).permissions
@@ -375,6 +394,11 @@ export default function SetupPage() {
   const [loading, setLoading] = useState(true)
   const [checking, setChecking] = useState(false)
   const [requesting, setRequesting] = useState(false)
+  const [requestTarget, setRequestTarget] = useState('')
+  const accepting = useRef(false)
+  const [recovery, setRecovery] = useState(readRecovery)
+  const [expiredAt, setExpiredAt] = useState<number>()
+  const [focusResult, setFocusResult] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -491,6 +515,30 @@ export default function SetupPage() {
   const planChoices = JSON.stringify(choices)
   const planKey = `${targetNodeId}:${planChoices}`
   const candidate = reviewed?.key === planKey ? reviewed.candidate : null
+  const expires = recovery?.expires ?? (reviewed ? Date.parse(reviewed.candidate.plan.expires_at) : undefined)
+  const expired = expires !== undefined && (expires === expiredAt || !(expires > Date.now()))
+  useEffect(() => {
+    if (expires === undefined || !Number.isFinite(expires)) return
+    const deadline = expires
+    let timer: number
+    function update() {
+      const left = deadline - Date.now()
+      window.clearTimeout(timer)
+      if (left > 0) timer = window.setTimeout(update, Math.min(left, 120000))
+      else {
+        const focused = document.activeElement?.id
+        if (focused === 'setup-retry') setFocusResult('setup-recovery')
+        if (focused === 'setup-accept') setFocusResult('setup-expired')
+        setExpiredAt(deadline)
+      }
+    }
+    update()
+    document.addEventListener('visibilitychange', update)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [expires])
   const requestedPermissions: PermissionName[] = [
     'view',
     ...(control ? ['control' as const] : []),
@@ -506,7 +554,7 @@ export default function SetupPage() {
     : null
 
   const sessionState = session?.session?.state?.toLowerCase() ?? ''
-  const sessionTerminal = ['ended', 'rejected', 'timed_out', 'failed'].includes(sessionState)
+  const sessionTerminal = !!session?.session?.id && terminalSession(session, session.session.id)
   const sessionOpen = Boolean(session?.session?.id) && !sessionTerminal
   const canStartApprovedSession = sessionState === 'preparing' || (sessionState === 'ready' && !viewer)
   const sessionId = session?.session?.id
@@ -514,6 +562,33 @@ export default function SetupPage() {
   const canPrepareReplacement = Boolean(sessionId && sessionOpen && sessionOwnsInput && viewer && !previous && sessionTarget === targetNodeId)
   const canAccept = Boolean(candidate && !previous && (candidate.expected_input_owner
     ? canPrepareReplacement && candidate.expected_input_owner === sessionId : !sessionOpen))
+
+  // Disabled or removed buttons drop keyboard focus. Announce the result on a
+  // non-actionable element; don't interrupt someone who tabbed elsewhere.
+  useEffect(() => {
+    if (!focusResult) return
+    setFocusResult('')
+    if (document.activeElement !== document.body && !document.activeElement?.matches(':disabled')) return
+    const element = document.getElementById(focusResult)
+    element?.focus({ preventScroll: true })
+    // A long warning can exceed the pane. Keep the original target at its top.
+    const pane = element?.closest('main')
+    if (element && pane) {
+      const inset = focusResult === 'machines-heading' ? 8 : Math.max(8, (pane.clientHeight - element.offsetHeight) / 2)
+      pane.scrollBy({ top: element.getBoundingClientRect().top - pane.getBoundingClientRect().top - inset })
+    }
+  }, [focusResult])
+
+  // The open session lives only in this page. Keep its warning across reloads
+  // until a matching terminal receipt, including a rejection on refresh.
+  useEffect(() => {
+    if (!sessionTerminal || requesting || recovery || previous) return
+    try {
+      sessionStorage.removeItem(recoveryKey)
+    } catch {
+      setError('Could not clear the request warning. Check browser storage settings.')
+    }
+  }, [sessionTerminal, requesting, recovery, previous])
 
   useEffect(() => {
     if (!sessionTarget || !sessionId || !viewer?.control || !sessionOpen) return
@@ -537,7 +612,7 @@ export default function SetupPage() {
       if (abort.signal.aborted) return
       setSession(current => {
         if (!current || current.session?.id !== sessionId) return current
-        if (data?.session?.id === sessionId) return data
+        if (data && sessionId && matchesSession(data, sessionId)) return data
         return current.setup ? { ...current, setup: { ...current.setup, owns_input: false, previous_owns_input: false } } : current
       })
     }
@@ -570,6 +645,7 @@ export default function SetupPage() {
   }
 
   async function checkSetup() {
+    if (recovery || accepting.current || sessionOpen || previous) return
     if (!source || !destination) {
       setError('Choose the Ozma devices this setup should connect.')
       return
@@ -588,15 +664,17 @@ export default function SetupPage() {
       const data = await response.json().catch(() => ({})) as SetupPlan
       if (!response.ok) throw new Error(responseError(data, `Ozma could not check this setup (${response.status}).`))
       setReviewed({ key: planKey, candidate: data })
+      setFocusResult('setup-preview')
     } catch (checkError) {
       setError(checkError instanceof Error ? checkError.message : 'Ozma could not check this setup.')
+      setFocusResult('setup-error')
     } finally {
       setChecking(false)
     }
   }
 
   async function checkReplacement() {
-    if (!canPrepareReplacement || !sessionId) return
+    if (recovery || accepting.current || !canPrepareReplacement || !sessionId) return
     setChecking(true)
     setReviewed(null)
     setError(null)
@@ -699,14 +777,45 @@ export default function SetupPage() {
     }
   }
 
-  async function requestAccess() {
+  function resolveRecovery() {
+    if (!recovery || accepting.current || !(Date.now() >= recovery.expires)) return
+    try {
+      if (!sessionOpen) sessionStorage.removeItem(recoveryKey)
+      setRecovery(null)
+      setReviewed(null)
+      setFocusResult('machines-heading')
+    } catch {
+      setError('Could not clear the request warning. Check browser storage settings.')
+    }
+  }
+
+  async function requestAccess(retry = false) {
+    if (accepting.current || checking || requesting) return
+    if (retry ? !recovery?.retry : recovery !== null) return
     if (!targetNodeId || !candidate || !canAccept) {
       setError('Check and review the native route before requesting access.')
       return
     }
+    const deadline = Date.parse(candidate.plan.expires_at)
+    if (expired || !(deadline > Date.now())) {
+      setExpiredAt(deadline)
+      setFocusResult(recovery ? 'setup-recovery' : 'setup-expired')
+      return
+    }
+    const warning = { target: targetNodeId, expires: deadline }
+    try {
+      sessionStorage.setItem(recoveryKey, JSON.stringify(warning))
+    } catch {
+      setError('Could not save a recovery warning in this tab. Check browser storage settings. No request was sent.')
+      return
+    }
+    accepting.current = true
+    setRequestTarget(targetNodeId)
     setRequesting(true)
     setError(null)
     setSessionMessage(null)
+    let retryable = true
+    let reason: string | undefined
     try {
       const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(targetNodeId)}/setup-plans/${encodeURIComponent(candidate.plan.plan_id)}/accept`, {
         method: 'POST',
@@ -714,9 +823,27 @@ export default function SetupPage() {
         body: JSON.stringify({ alternative_id: candidate.plan.alternatives[0].id }),
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(responseError(data, `Ozma could not request this access (${response.status}).`))
+      if (!response.ok) {
+        const residual = data?.details?.residuals?.[0]
+        retryable = (response.status >= 500 || response.status === 408) && (!residual || residual.requirement === 'target')
+        const message = residual?.reason ?? data?.error ?? data?.detail
+        reason = typeof message === 'string' ? message : `The controller returned status ${response.status}.`
+        // The controller also forwards specific node refusals under "plan".
+        // Only replace its generic plan lookup miss, which implies prior approval.
+        if (response.status === 409 && residual?.requirement === 'plan' &&
+            reason.startsWith('This plan is unavailable, expired or does not match the approved request.')) {
+          reason = 'This plan is unavailable. The controller may have restarted or a different process may have handled this request. The plan could also have expired or changed. This response does not confirm approval or rule out an earlier request.'
+        }
+        throw new Error(reason)
+      }
       const envelope = sessionEnvelope(data)
-      if (!envelope.session?.id) throw new Error('The node did not return a session ID.')
+      const feedback = envelope.setup?.feedback
+      if (!envelope.session?.id || typeof envelope.session.id !== 'string' || !envelope.session.state ||
+          typeof envelope.session.state !== 'string' || !feedback || !candidate.plan.request_id ||
+          feedback.request_id !== candidate.plan.request_id || feedback.plan_id !== candidate.plan.plan_id ||
+          feedback.alternative_id !== candidate.plan.alternatives[0].id || feedback.session_id !== envelope.session.id ||
+          feedback.session_state !== envelope.session.state) throw new Error('Unconfirmed Setup response')
+      retryable = false
       const reportedFps = envelope.quality?.requested?.max_fps
       const effectiveFps = envelope.quality?.effective?.max_fps
       const reportedBitrate = envelope.quality?.requested?.max_bitrate_kbps
@@ -731,15 +858,23 @@ export default function SetupPage() {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({}),
             })
-            requestEnded = endResponse.ok
+            requestEnded = endResponse.ok && terminalSession(sessionEnvelope(await endResponse.json()), envelope.session.id)
           } catch {
             requestEnded = false
           }
         }
-        throw new Error(requestEnded
-          ? 'The target computer did not confirm the requested video-quality settings. Ozma ended this request; update the target node before requesting access again.'
-          : 'The target computer did not confirm the requested video-quality settings, and Ozma could not confirm that the request ended. If it remains pending, deny it from the target tray, then update the target node before trying again.')
+        if (!requestEnded) {
+          reason = 'The target did not confirm the video-quality settings or that the request ended. Update the target before trying again.'
+          throw new Error(reason)
+        }
+        if (!sessionOpen) sessionStorage.removeItem(recoveryKey)
+        setRecovery(null)
+        setReviewed(null)
+        setError('The target computer did not confirm the requested video-quality settings. Ozma ended this request; update the target node before requesting access again.')
+        return
       }
+      setRecovery(null)
+      setReviewed(null)
       if (candidate.expected_input_owner && session && viewer && sessionId) {
         setPrevious({ session, viewer, id: sessionId })
         setViewer(null)
@@ -748,9 +883,12 @@ export default function SetupPage() {
       setSession(envelope)
       setSessionTarget(targetNodeId)
       setSessionBrowser(candidate.browser)
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : 'Ozma could not request this access.')
+      setFocusResult('setup-request-state')
+    } catch {
+      setRecovery({ ...warning, reason, retry: retryable && !retry })
+      setFocusResult('setup-recovery')
     } finally {
+      accepting.current = false
       setRequesting(false)
     }
   }
@@ -765,7 +903,7 @@ export default function SetupPage() {
       const response = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(id)}`)
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(responseError(data, `Could not refresh this request (${response.status}).`))
-      setSession(sessionEnvelope(data))
+      setSession(checkedSession(data, id))
       setSessionMessage('Latest session state received from the target computer.')
     } catch (refreshError) {
       setError(refreshError instanceof Error ? refreshError.message : 'Could not refresh the session request.')
@@ -789,10 +927,10 @@ export default function SetupPage() {
       const data = await response.json().catch(() => ({}))
       if (!response.ok) {
         const current = await apiFetch(`/api/v1/nodes/${encodeURIComponent(sessionTarget)}/sessions/${encodeURIComponent(id)}`)
-        if (current.ok) setSession(sessionEnvelope(await current.json()))
+        if (current.ok) setSession(checkedSession(await current.json(), id))
         throw new Error(responseError(data, `Could not start this session (${response.status}).`))
       }
-      const updated = sessionEnvelope(data)
+      const updated = checkedSession(data, id)
       setSession(updated)
       const state = updated.session?.state
       if (updated.offer && updated.browser_certificate) {
@@ -827,7 +965,9 @@ export default function SetupPage() {
       }
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(responseError(data, `Could not end this session (${response.status}).`))
-      setSession(sessionEnvelope(data))
+      const result = sessionEnvelope(data)
+      if (!terminalSession(result, id)) throw new Error(`The target did not confirm that the session on ${sessionTarget} ended. Check the original computer before trying again.`)
+      setSession(result)
       setViewer(null)
       if (failure) setError(failure)
       setSessionMessage('The session was ended on the target computer.')
@@ -849,7 +989,7 @@ export default function SetupPage() {
       // Re-read focus before retiring the original or cancelling a replacement.
       const current = await apiFetch(`${base}/${encodeURIComponent(sessionId)}`)
       if (!current.ok) throw new Error('Could not confirm current target focus.')
-      const reported = sessionEnvelope(await current.json())
+      const reported = checkedSession(await current.json(), sessionId)
       setSession(reported)
       if (retirePrevious ? reported.setup?.owns_input !== true : reported.setup?.owns_input !== false) {
         throw new Error('Target focus changed. Review the session status before continuing.')
@@ -859,7 +999,7 @@ export default function SetupPage() {
       })
       if (response.status === 409) response = await apiFetch(url)
       const data = sessionEnvelope(await response.json().catch(() => ({})))
-      if (!response.ok || !['ended', 'rejected', 'timed_out', 'failed'].includes(data.session?.state ?? '')) {
+      if (!response.ok || !terminalSession(data, ending)) {
         throw new Error('The target did not confirm that the session ended.')
       }
       if (!retirePrevious) {
@@ -888,7 +1028,7 @@ export default function SetupPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 pb-12">
+    <div className="mx-auto max-w-4xl space-y-8 pb-12 [overflow-wrap:anywhere] [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-emerald-300">
       <header className="space-y-2">
         <p className="text-sm font-medium uppercase tracking-[0.18em] text-oz-primary">Set up Ozma</p>
         <h1 className="text-3xl font-semibold text-oz-text">What would you like to do?</h1>
@@ -919,7 +1059,7 @@ export default function SetupPage() {
       </section>
 
       {error && (
-        <div role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200">
+        <div id="setup-error" tabIndex={-1} role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200">
           {error}
         </div>
       )}
@@ -1030,7 +1170,7 @@ export default function SetupPage() {
 
       <section aria-labelledby="machines-heading" className="rounded-2xl border border-oz-border bg-oz-surface p-5 sm:p-6">
         <div className="mb-5">
-          <h2 id="machines-heading" className="text-lg font-medium text-oz-text">Which computer do you want to use?</h2>
+          <h2 id="machines-heading" tabIndex={-1} className="text-lg font-medium text-oz-text">Which computer do you want to use?</h2>
           <p className="mt-1 text-sm text-oz-muted">Choose the computer Ozma should connect to. Availability checks start from {routeCheckSourceLabel}.</p>
           {source !== 'controller' && !routeCheckSource && <p role="status" className="mt-2 text-sm text-amber-100">This saved starting computer is unavailable. Open Expert to choose another starting point before checking availability.</p>}
         </div>
@@ -1055,12 +1195,12 @@ export default function SetupPage() {
           <button
             type="button"
             onClick={() => void checkSetup()}
-            disabled={loading || checking || requesting || !targetNodeId || !source}
+            disabled={loading || checking || requesting || !!recovery || sessionOpen || !!previous || !targetNodeId || !source}
             className="rounded-lg bg-oz-primary px-4 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {checking ? 'Checking…' : 'Check if Ozma can do this'}
           </button>
-          <span className="text-xs text-oz-muted">Ozma checks whether your goal is available for this computer. You can request access after reviewing the setup.</span>
+          <span className="text-xs text-oz-muted">{recovery || sessionOpen || previous ? <a href="#review-heading" className="underline">Resolve the earlier access request in Permission review</a> : 'Ozma checks whether your goal is available for this computer. You can request access after reviewing the setup.'}</span>
         </div>
         {detailLevel === 'expert' && (
           <details className="mt-4 rounded-xl border border-oz-border bg-oz-bg p-4">
@@ -1185,13 +1325,16 @@ export default function SetupPage() {
             <p className="mt-2 max-w-2xl text-sm text-oz-muted">{goal.description}</p>
           </div>
         </div>
-        <div className="mt-4 space-y-2 text-sm text-oz-muted" aria-live="polite">
-          {candidate ? <>
+        <div id="setup-preview" tabIndex={-1} role="region" aria-label="Setup preview" className="mt-4 space-y-2 text-sm text-oz-muted" aria-live="polite">
+          {(recovery || sessionOpen || previous) && !candidate ? <p>Resolve the earlier access request below before checking a new plan.</p> : candidate ? <>
             <p>Selected route: {candidate.browser ? 'Browser WebTransport' : 'Native QUIC (separate Ozma client)'} · {candidate.capture_name}</p>
-            <p>Target: <code>{candidate.plan.alternatives[0].target.resource_id}</code> · Scope: <code>{candidate.plan.scope}</code></p>
+            <p id="setup-target">Target: <code>{candidate.plan.alternatives[0].target.resource_id}</code> · Scope: <code>{candidate.plan.scope}</code></p>
             <p>Required: {candidate.plan.requirements.map(item => item.id).join(', ')} · Permission ceiling: {candidate.plan.required_grants.join(', ')}</p>
             {candidate.expected_input_owner && <p>Replaces {candidate.expected_input_owner}. Uses flattened video and requires a separate input transfer on the target.</p>}
-            <p>Approve and start before {new Date(candidate.plan.expires_at).toLocaleTimeString()}. The target still decides whether to grant access.</p>
+            {requesting ? <p>Waiting for a response from the controller.</p>
+              : recovery ? <p>Follow the recovery steps in Permission review. Ozma will not check this request automatically.</p>
+              : expired ? <p id="setup-expired" tabIndex={-1}>This preview expired. {candidate.expected_input_owner ? 'Review a replacement plan again.' : <a href="#machines-heading" className="underline">Return to computer selection to check a fresh plan.</a>}</p>
+              : <p>Approve and start before {new Date(candidate.plan.expires_at).toLocaleTimeString()}. The target still decides whether to grant access.</p>}
           </> : <p>Check the target's native route to review a plan for these choices.</p>}
         </div>
       </section>
@@ -1200,25 +1343,32 @@ export default function SetupPage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-oz-primary">Permission review</p>
-            <h2 id="review-heading" className="mt-1 text-lg font-medium text-oz-text">Check what will be allowed</h2>
+            <h2 id="review-heading" tabIndex={-1} className="mt-1 text-lg font-medium text-oz-text">Check what will be allowed</h2>
             <p className="mt-1 text-sm text-oz-muted">The target computer may need someone there to approve access. The request asks for an activity indicator, but this session path does not confirm whether the target displays one. This request does not start the session or save a reusable profile.</p>
           </div>
           <button
             type="button"
+            id="setup-accept"
+            aria-describedby={candidate ? 'setup-target' : undefined}
             onClick={() => void requestAccess()}
-            disabled={requesting || checking || !candidate || !canAccept || session?.setup?.feedback.plan_id === candidate.plan.plan_id}
+            disabled={requesting || checking || !!recovery || expired || !candidate || !canAccept || session?.setup?.feedback.plan_id === candidate.plan.plan_id}
             className="rounded-lg bg-oz-primary px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {requesting ? 'Checking with computer…' : candidate?.expected_input_owner ? 'Accept replacement plan' : 'Accept plan and request access'}
           </button>
         </div>
 
+        {requesting && <p role="status" className="mt-3 text-sm text-amber-100">Waiting for <strong>{requestTarget}</strong>. The request may already have arrived. Do not submit another request while waiting.</p>}
+        {recovery && !requesting && <SetupRecovery recovery={recovery} expired={expired} canRetry={canAccept}
+          onRetry={() => void requestAccess(true)} onResolve={resolveRecovery} />}
         {!targetNodeId && <p className="mt-3 text-xs text-amber-100">Choose a connected computer above to request access.</p>}
         <div className="mt-5 grid gap-5 md:grid-cols-2">
           <PermissionSummary title="Selected / requested" permissions={requestedPermissions} />
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-oz-muted">Permissions recorded for this request</h3>
-            {grantedPermissions ? <PermissionSummary permissions={grantedPermissions} /> : <p className="mt-2 text-sm text-oz-muted">No session request has been confirmed.</p>}
+            {grantedPermissions ? <PermissionSummary permissions={grantedPermissions} /> : <p className="mt-2 text-sm text-oz-muted">
+              {sessionId ? 'The target did not report permissions for this request.' : 'No session request has been confirmed.'}
+            </p>}
           </div>
         </div>
         <p className="mt-3 text-sm text-oz-muted">Motion preference: up to {maxFps} frames per second. Video data ceiling: up to {maxBitrateKbps / 1000} Mbps.</p>
@@ -1226,7 +1376,7 @@ export default function SetupPage() {
         <div className="mt-5 border-t border-oz-border pt-4" aria-live="polite">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-oz-muted">Node policy evaluation</h3>
           {!session ? (
-            <p className="mt-2 text-sm text-oz-muted">Not evaluated yet. Request access to ask the node for the effective permissions.</p>
+            <p className="mt-2 text-sm text-oz-muted">{recovery || requesting ? 'Effective permissions are unconfirmed.' : 'Not evaluated yet. Request access to ask the node for the effective permissions.'}</p>
           ) : effectivePermissions ? (
             <>
               <PermissionSummary permissions={effectivePermissions} />
@@ -1237,7 +1387,8 @@ export default function SetupPage() {
           )}
           {session?.session?.state && (
             <div className="mt-3 space-y-2">
-              <p className="text-xs text-oz-muted">
+              <p id="setup-request-state" tabIndex={-1} className="text-xs text-oz-muted">
+                Request target: <strong className="text-oz-text">{sessionTarget}</strong>.{' '}
                 Request state: <span className="text-oz-text">{friendlyState(session.session.state)}</span>.{' '}
                 {sessionState === 'pending_consent'
                   ? 'Approve this request on the target computer before starting it here.'
@@ -1259,7 +1410,7 @@ export default function SetupPage() {
               {sessionMessage && <p role="status" className="text-xs text-emerald-200">{sessionMessage}</p>}
             </div>
           )}
-          {canPrepareReplacement && <button type="button" disabled={checking || requesting || stoppingSession} onClick={() => void checkReplacement()} className="mt-3 rounded-lg border border-oz-border px-3 py-2 text-xs">Review replacement plan</button>}
+          {canPrepareReplacement && <button type="button" disabled={checking || requesting || !!recovery || stoppingSession} onClick={() => void checkReplacement()} className="mt-3 rounded-lg border border-oz-border px-3 py-2 text-xs">Review replacement plan</button>}
           {previous && <div className="mt-3 space-y-2 text-sm">
             <p>Current session: {previous.id}. Replacement: {sessionId}.</p>
             <p>{sessionOwnsInput ? 'The target reports that the replacement owns input.' : replacementPicture
@@ -1278,7 +1429,7 @@ export default function SetupPage() {
                 onFailure={reason => previous ? setError(reason) : void stopSession(reason)} />
             ))}
           </div>
-          {session?.setup?.residuals.map(item => <p key={item.requirement} className="mt-2 text-xs text-amber-100">
+          {session?.setup?.residuals?.map(item => <p key={item.requirement} className="mt-2 text-xs text-amber-100">
             {item.requirement}: {item.reason} {item.recourse}
           </p>)}
           {session && (
