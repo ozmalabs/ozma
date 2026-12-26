@@ -14,6 +14,24 @@ COMPLETE = PHONE + WIDE + OK
 
 
 class LibraryInstrumentationTest(unittest.TestCase):
+    def test_audio_selection_and_seek(self):
+        audio = b'INSTRUMENTATION_RESULT: audio=passed\n'
+        evidence = (b'INSTRUMENTATION_RESULT: evidence=duration=12000;eng=3;fra=1;default=3,30,360;'
+                    b'switch=1,410,720;seek=1,6010,6320;back=3,6370,6700;stop=ok;release=ok\n')
+        valid = audio + evidence + OK
+        def run(data, status=0):
+            return subprocess.run([sys.executable, '-I', '-B', str(CHECK), '--audio',
+                                   '--exit-code', str(status)], input=data, capture_output=True, timeout=5).returncode
+        self.assertEqual(run(valid), 0)
+        self.assertEqual(run(evidence + audio + OK), 0)
+        self.assertNotEqual(run(valid, 124), 0)
+        for bad in (COMPLETE, audio + OK, evidence + OK, valid + OK, audio + valid,
+                    valid.replace(b'fra=1', b'fra=3'), valid.replace(b'seek=1', b'seek=3'),
+                    valid.replace(b'6010', b'2000'), valid.replace(b'6700', b'6400'),
+                    valid.replace(b'back=3', b'back=1'), valid.replace(b'stop=ok', b'stop=failed')):
+            with self.subTest(data=bad):
+                self.assertNotEqual(run(bad), 0)
+
     def test_video_evidence(self):
         video = b'INSTRUMENTATION_RESULT: video=passed\n'
         evidence = (b'INSTRUMENTATION_RESULT: evidence=duration=12000;red=600,6,245,8,6;'

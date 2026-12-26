@@ -59,6 +59,7 @@ jobs:
           fi
           cd tests/e2e-mobile/media-fixture
           python3 -I -B generate_timing.py
+          python3 -I -B generate_audio.py
           gradle --no-daemon --no-parallel --max-workers=2 -PemulatorDebugSigning=true testDebugUnitTest assembleDebug
       - uses: reactivecircus/android-emulator-runner@v2
         with:

@@ -15,4 +15,6 @@
         android:targetPackage="labs.ozma.libraryfixture" />
     <instrumentation android:name="labs.ozma.libraryfixture.VideoInstrumentation"
         android:targetPackage="labs.ozma.libraryfixture" />
+    <instrumentation android:name="labs.ozma.libraryfixture.AudioInstrumentation"
+        android:targetPackage="labs.ozma.libraryfixture" />
 </manifest>

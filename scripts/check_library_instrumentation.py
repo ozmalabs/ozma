@@ -31,12 +31,33 @@ def verify_video(value: bytes) -> None:
         raise ValueError('pause was not stable')
 
 
-def verify(output: bytes, exit_code: int, *, video: bool = False) -> None:
+def verify_audio(value: bytes) -> None:
+    match = re.fullmatch(
+        rb'duration=(\d+);eng=(\d+);fra=(\d+);default=(\d+,\d+,\d+);switch=(\d+,\d+,\d+);'
+        rb'seek=(\d+,\d+,\d+);back=(\d+,\d+,\d+);stop=ok;release=ok', value)
+    if not match:
+        raise ValueError('malformed audio evidence')
+    duration, english, french = map(int, match.groups()[:3])
+    if not 11800 <= duration <= 12200 or english == french:
+        raise ValueError('unexpected duration or duplicate audio track')
+    previous = 0
+    for stage, (span, expected) in enumerate(zip(match.groups()[3:], (english, french, french, english))):
+        track, start, end = map(int, span.split(b','))
+        if track != expected or start < previous or not start + 300 <= end < duration:
+            raise ValueError('invalid track selection or playback interval')
+        if (stage == 1 and end >= 5000) or (stage == 2 and not 5750 <= start <= 6250):
+            raise ValueError('unexpected audio seek timeline')
+        previous = end
+
+
+def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = False) -> None:
     """Require a completed producer and exactly the harness's final bundle and code."""
     if exit_code != 0:
         raise ValueError(f"instrumentation command exited with status {exit_code}")
 
     pending = {b'video', b'evidence'} if video else {b"360dp", b"840dp"}
+    if audio:
+        pending = {b'audio', b'evidence'}
     finished = False
     for number, line in enumerate(output.replace(b"\r\n", b"\n").split(b"\n"), 1):
         if not line:
@@ -57,7 +78,10 @@ def verify(output: bytes, exit_code: int, *, video: bool = False) -> None:
         if key not in pending:
             raise ValueError(f"duplicate or unknown result at line {number}")
         if key == b'evidence':
-            verify_video(value)
+            if audio:
+                verify_audio(value)
+            else:
+                verify_video(value)
         elif value != b'passed':
             raise ValueError(f"failed result at line {number}")
         pending.remove(key)
@@ -71,14 +95,17 @@ def main() -> int:
         "--exit-code", required=True, type=int,
         help="exit status of the bounded instrumentation command",
     )
-    parser.add_argument('--video', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--video', action='store_true')
+    mode.add_argument('--audio', action='store_true')
     args = parser.parse_args()
     try:
-        verify(sys.stdin.buffer.read(), args.exit_code, video=args.video)
+        verify(sys.stdin.buffer.read(), args.exit_code, video=args.video, audio=args.audio)
     except ValueError as error:
         print(f"LibraryInstrumentation: {error}", file=sys.stderr)
         return 1
-    print('VideoInstrumentation: decoded frames and controls passed' if args.video else
+    print('AudioInstrumentation: track selection and seek passed' if args.audio else
+          'VideoInstrumentation: decoded frames and controls passed' if args.video else
           'LibraryInstrumentation: 360dp and 840dp passed; finish code -1')
     return 0
 
