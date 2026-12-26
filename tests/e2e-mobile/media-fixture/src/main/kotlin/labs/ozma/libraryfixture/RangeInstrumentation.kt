@@ -23,9 +23,27 @@ private class FixtureSource(val store: RangeBytes) : MediaDataSource() {
     override fun close() = store.close()
 }
 
+private class CachedSource(val store: PageCacheStore) : MediaDataSource() {
+    override fun getSize() = store.size()
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) =
+        store.read(position, buffer, offset, size)
+    override fun close() = store.close()
+}
+
+/** Force eviction even if MediaPlayer elects to cache the entire asset itself. */
+private fun probeEviction(bytes: ByteArray, expected: ByteArray) {
+    val source = CachedSource(PageCacheStore(bytes, expected))
+    val target = ByteArray(4)
+    source.use {
+        for (page in listOf(0, 1, 2, 3, 0, 4, 0, 1)) {
+            check(it.readAt(page * 4096L, target, 1, 1) == 1)
+        }
+    }
+    check(source.store.probeReport().endsWith(";hits=2;evictions=2;peak=4;resident=0"))
+}
+
 /** Direct boundary probes never contribute to the player's callback statistics. */
-private fun probe(bytes: ByteArray) {
-    val source = FixtureSource(RangeBytes(bytes))
+private fun probe(bytes: ByteArray, source: MediaDataSource = FixtureSource(RangeBytes(bytes))) {
     val target = ByteArray(16) { 42 }
     val end = source.size
     source.use {
@@ -145,6 +163,7 @@ class RangePlaybackActivity : Activity() {
 
 class RangeInstrumentation : Instrumentation() {
     private var account = false
+    private var pageCache = false
     private val ui = Handler(Looper.getMainLooper())
     private fun <T> main(block: () -> T): T {
         val task = FutureTask(block)
@@ -164,6 +183,7 @@ class RangeInstrumentation : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         account = arguments?.getString("rangeAccounting") == "1"
+        pageCache = arguments?.getString("pageCache") == "1"
         start()
     }
 
@@ -177,24 +197,38 @@ class RangeInstrumentation : Instrumentation() {
                 asset.createInputStream().use { java.io.DataInputStream(it).readFully(data) }
                 data
             }
-            probe(bytes)
-            val rejected = rejectBrokenSource(bytes)
-            val good = FixtureSource(RangeBytes(bytes, account = account))
-            source = good
-            val journey = good.use {
-                val intent = Intent(targetContext, RangePlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val activity = startActivitySync(intent) as RangePlaybackActivity
-                try { exercise(activity, good).report() } finally {
-                    main { try { activity.release() } finally { activity.finish() } }
+            if (pageCache) {
+                // Independent stream, length and bytes. Never used as a fallback for cache misses.
+                val expected = ByteArray(bytes.size)
+                java.io.DataInputStream(targetContext.assets.open("ozma-timing.mp4")).use {
+                    it.readFully(expected)
+                    check(it.read() == -1)
+                }
+                probe(expected, CachedSource(PageCacheStore(bytes, expected)))
+                probeEviction(bytes, expected)
+                val broken = CachedSource(PageCacheStore(bytes, expected, failFetch = true))
+                val rejected = rejectBrokenSource(broken, broken.store::injectedReads, broken.store::summary)
+                val good = CachedSource(PageCacheStore(bytes, expected))
+                val journey = playback(good)
+                val reports = good.store.reports()
+                result.putString("evidence", "$journey;${reports.reads};probe=ok;reject=$rejected;stop=ok;close=ok")
+                result.putString("accounting", reports.replay)
+                result.putString("cache", reports.actual)
+            } else {
+                probe(bytes)
+                val broken = FixtureSource(RangeBytes(bytes, failReads = true))
+                val rejected = rejectBrokenSource(broken, broken.store::injectedReads, broken.store::summary)
+                val good = FixtureSource(RangeBytes(bytes, account = account))
+                source = good
+                val journey = playback(good)
+                result.putString("evidence", "$journey;${good.store.verifiedReport()};probe=ok;reject=$rejected;stop=ok;close=ok")
+                if (account) {
+                    // Optional telemetry must never decide the playback outcome.
+                    val metrics = try { good.store.accountingReport() } catch (_: Exception) { null }
+                    result.putString("accounting", metrics ?: "unavailable")
                 }
             }
-            result.putString("evidence", "$journey;${good.store.verifiedReport()};probe=ok;reject=$rejected;stop=ok;close=ok")
             result.putString("range", "passed")
-            if (account) {
-                // Optional telemetry must never decide the playback outcome.
-                val metrics = try { good.store.accountingReport() } catch (_: Exception) { null }
-                result.putString("accounting", metrics ?: "unavailable")
-            }
         } catch (e: Exception) {
             result.putString("range", "failed")
             result.putString("failure", "${source?.store?.summary().orEmpty()} ${e.stackTraceToString()}".take(3000))
@@ -204,9 +238,16 @@ class RangeInstrumentation : Instrumentation() {
         finish(Activity.RESULT_OK, result)
     }
 
+    private fun playback(good: MediaDataSource): String = good.use {
+        val intent = Intent(targetContext, RangePlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = startActivitySync(intent) as RangePlaybackActivity
+        try { exercise(activity, good).report() } finally {
+            main { try { activity.release() } finally { activity.finish() } }
+        }
+    }
+
     /** An unrelated platform error is insufficient: an injected read must actually have occurred. */
-    private fun rejectBrokenSource(bytes: ByteArray): String {
-        val broken = FixtureSource(RangeBytes(bytes, failReads = true))
+    private fun rejectBrokenSource(broken: MediaDataSource, injectedReads: () -> Int, summary: () -> String): String {
         return broken.use {
             val p = main { MediaPlayer() }
             var outcome: String? = null
@@ -220,9 +261,9 @@ class RangeInstrumentation : Instrumentation() {
                     } catch (_: IOException) { outcome = "io" }
                 }
                 val status = await("injected read rejection") { outcome }
-                val injected = broken.store.injectedReads()
+                val injected = injectedReads()
                 check(status != "prepared" && injected in 1..MAX_CALLS) {
-                    "Unexpected failure probe status=$status injected=$injected ${broken.store.summary()}"
+                    "Unexpected failure probe status=$status injected=$injected ${summary()}"
                 }
                 "$status,$injected"
             } finally { main { p.release() } }

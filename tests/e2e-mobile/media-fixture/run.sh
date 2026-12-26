@@ -33,6 +33,13 @@ if ! python3 -I -B ../../../scripts/check_range_accounting.py "$range_status" sr
     echo 'RangeInstrumentation failed' >&2
     failed=1
 fi
+cache_status=0
+timeout 90s "${device[@]}" shell am instrument -w -r -e pageCache 1 "$pkg/$pkg.RangeInstrumentation" >build/cache-instrumentation.txt || cache_status=$?
+cat build/cache-instrumentation.txt
+if ! python3 -I -B ../../../scripts/check_page_cache.py "$cache_status" src/main/assets/ozma-timing.mp4 <build/cache-instrumentation.txt; then
+    echo 'CachedRangeInstrumentation failed' >&2
+    failed=1
+fi
 run_fixture Audio 90s build/audio-instrumentation.txt --audio
 run_fixture Pcm 90s build/pcm-instrumentation.txt --pcm
 # Keep one installation but use two independent instrumentation processes.
