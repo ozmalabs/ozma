@@ -20,6 +20,8 @@ import sqlite3
 import stat
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -100,11 +102,14 @@ class JellyfinCompatibilityRuntime:
         self.token_ttl_seconds = token_ttl_seconds
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database_path, timeout=5)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA busy_timeout=5000")
-        return connection
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        # SQLite's context manager ends the transaction but leaves the handle open.
+        with closing(sqlite3.connect(self.database_path, timeout=5)) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA busy_timeout=5000")
+            with connection:
+                yield connection
 
     def _initialize(self) -> None:
         self.database_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

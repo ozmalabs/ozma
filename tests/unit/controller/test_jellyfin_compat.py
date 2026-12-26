@@ -6,6 +6,7 @@ import json
 import sqlite3
 import sys
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -137,7 +138,7 @@ def test_compat_login_binding_persistence_revocation_and_api_isolation(tmp_path)
         assert restarted.create_playback_session(
             token, user.id, "after-stop", "offer", "grant",
         )
-        with sqlite3.connect(db_path) as connection:
+        with closing(sqlite3.connect(db_path)) as connection, connection:
             persisted = connection.execute("SELECT token_hash FROM compat_tokens").fetchone()[0]
             connection.executemany(
                 "INSERT INTO compat_stream_tickets(ticket_hash,token_hash,user_id,item_id,offer_id,grant_id,expires_at) "
@@ -151,7 +152,7 @@ def test_compat_login_binding_persistence_revocation_and_api_isolation(tmp_path)
         assert persisted != token
         with pytest.raises(PlaybackTicketLimitError):
             restarted.issue_stream_ticket(token, user.id, "overflow", "offer", "grant")
-        with sqlite3.connect(db_path) as connection:
+        with closing(sqlite3.connect(db_path)) as connection, connection:
             connection.execute("UPDATE compat_stream_tickets SET expires_at=0")
         stream_ticket = restarted.issue_stream_ticket(
             token, user.id, "after-expiry", "offer", "grant",
@@ -159,10 +160,10 @@ def test_compat_login_binding_persistence_revocation_and_api_isolation(tmp_path)
         ticket_context = restarted.authorize_stream_ticket(stream_ticket, "after-expiry")
         assert ticket_context is not None
         assert restarted.stream_ticket_is_active(ticket_context, "after-expiry")
-        with sqlite3.connect(db_path) as connection:
+        with closing(sqlite3.connect(db_path)) as connection, connection:
             ticket_count = connection.execute("SELECT COUNT(*) FROM compat_stream_tickets").fetchone()[0]
         assert ticket_count == 1
-        with sqlite3.connect(db_path) as connection:
+        with closing(sqlite3.connect(db_path)) as connection, connection:
             connection.executemany(
                 "INSERT INTO compat_tokens(token_hash,user_id,expires_at) VALUES(?,?,?)",
                 [
@@ -184,7 +185,7 @@ def test_compat_login_binding_persistence_revocation_and_api_isolation(tmp_path)
         assert restarted.authorize_stream_ticket(stream_ticket, "after-expiry") is None
         assert not restarted.stream_ticket_is_active(ticket_context, "after-expiry")
         revoked_hash = hashlib.sha256(token.encode()).hexdigest()
-        with sqlite3.connect(db_path) as connection:
+        with closing(sqlite3.connect(db_path)) as connection, connection:
             active_sessions = connection.execute(
                 "SELECT COUNT(*) FROM compat_sessions WHERE token_hash=? AND state!='stopped'",
                 (revoked_hash,),
