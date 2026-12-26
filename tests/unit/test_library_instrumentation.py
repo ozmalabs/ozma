@@ -14,6 +14,28 @@ COMPLETE = PHONE + WIDE + OK
 
 
 class LibraryInstrumentationTest(unittest.TestCase):
+    def test_subtitle_rendering_and_disable(self):
+        result = b'INSTRUMENTATION_RESULT: subtitle=passed\n'
+        evidence = (b'INSTRUMENTATION_RESULT: evidence=track=2;first=1400,240,60,R;second=4500,660,170,G;'
+                    b'clear=4700,0,0,G;disabled=9300,0,0,B;stop=ok;release=ok\n')
+        valid = result + evidence + OK
+
+        def run(data, status=0):
+            return subprocess.run([sys.executable, '-I', '-B', str(CHECK), '--subtitle',
+                                   '--exit-code', str(status)], input=data, capture_output=True, timeout=5).returncode
+
+        self.assertEqual(run(valid), 0)
+        self.assertEqual(run(evidence + result + OK), 0)
+        self.assertNotEqual(run(valid, 124), 0)
+        for bad in (COMPLETE, result + OK, evidence + OK, valid + OK, result + valid,
+                    valid.replace(b'track=2', b'track=-1'), valid.replace(b'240', b'39'),
+                    valid.replace(b'170', b'90'), valid.replace(b'4700', b'4699'),
+                    valid.replace(b'4700', b'7500'), valid.replace(b'0,0,G', b'1,0,G'),
+                    valid.replace(b'0,0,B', b'0,1,B'), valid.replace(b'9300', b'8999'),
+                    valid.replace(b',R;', b',G;'), valid.replace(b'release=ok', b'release=failed')):
+            with self.subTest(data=bad):
+                self.assertNotEqual(run(bad), 0)
+
     def test_audio_selection_and_seek(self):
         audio = b'INSTRUMENTATION_RESULT: audio=passed\n'
         evidence = (b'INSTRUMENTATION_RESULT: evidence=duration=12000;eng=3;fra=1;default=3,30,360;'

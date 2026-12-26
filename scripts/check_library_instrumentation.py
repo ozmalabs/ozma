@@ -50,7 +50,21 @@ def verify_audio(value: bytes) -> None:
         previous = end
 
 
-def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = False) -> None:
+def verify_subtitle(value: bytes) -> None:
+    match = re.fullmatch(
+        rb'track=\d+;first=(\d+),(\d+),(\d+),R;second=(\d+),(\d+),(\d+),G;'
+        rb'clear=(\d+),0,0,G;disabled=(\d+),0,0,B;stop=ok;release=ok', value)
+    if not match:
+        raise ValueError('malformed subtitle evidence or uncleared caption')
+    first, pixels, width, second, pixels2, width2, clear, disabled = map(int, match.groups())
+    if not (1250 <= first <= 3250 and 4350 <= second <= 5750
+            and second + 200 <= clear <= 7250 and 9000 <= disabled <= 11000):
+        raise ValueError('unexpected subtitle timing')
+    if min(pixels, pixels2) < 40 or width < 15 or width2 * 2 <= width * 3:
+        raise ValueError('missing or unchanged subtitle glyphs')
+
+def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = False,
+           subtitle: bool = False) -> None:
     """Require a completed producer and exactly the harness's final bundle and code."""
     if exit_code != 0:
         raise ValueError(f"instrumentation command exited with status {exit_code}")
@@ -58,6 +72,8 @@ def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = 
     pending = {b'video', b'evidence'} if video else {b"360dp", b"840dp"}
     if audio:
         pending = {b'audio', b'evidence'}
+    if subtitle:
+        pending = {b'subtitle', b'evidence'}
     finished = False
     for number, line in enumerate(output.replace(b"\r\n", b"\n").split(b"\n"), 1):
         if not line:
@@ -78,7 +94,9 @@ def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = 
         if key not in pending:
             raise ValueError(f"duplicate or unknown result at line {number}")
         if key == b'evidence':
-            if audio:
+            if subtitle:
+                verify_subtitle(value)
+            elif audio:
                 verify_audio(value)
             else:
                 verify_video(value)
@@ -98,13 +116,15 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--video', action='store_true')
     mode.add_argument('--audio', action='store_true')
+    mode.add_argument('--subtitle', action='store_true')
     args = parser.parse_args()
     try:
-        verify(sys.stdin.buffer.read(), args.exit_code, video=args.video, audio=args.audio)
+        verify(sys.stdin.buffer.read(), args.exit_code, video=args.video, audio=args.audio, subtitle=args.subtitle)
     except ValueError as error:
         print(f"LibraryInstrumentation: {error}", file=sys.stderr)
         return 1
-    print('AudioInstrumentation: track selection and seek passed' if args.audio else
+    print('SubtitleInstrumentation: visible cues and deselection passed' if args.subtitle else
+          'AudioInstrumentation: track selection and seek passed' if args.audio else
           'VideoInstrumentation: decoded frames and controls passed' if args.video else
           'LibraryInstrumentation: 360dp and 840dp passed; finish code -1')
     return 0
