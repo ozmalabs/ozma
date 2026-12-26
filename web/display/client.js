@@ -1348,7 +1348,7 @@ function normaliseActions(value) {
   return [];
 }
 
-function renderDefinition(definition) {
+export function renderDefinition(definition) {
   teardownSandboxFrames('definition');
   const documentData = definition.definition || {};
   state.definition = definition;
@@ -2397,6 +2397,7 @@ function actionParams(node) {
 }
 
 function attachAction(card, action, node) {
+  card.dataset.actionId = String(action.id);
   card.classList.add('has-action');
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
@@ -2448,7 +2449,7 @@ function sendAction(actionId, params) {
 /* Data updates and fallback field table                                      */
 /* ------------------------------------------------------------------------- */
 
-function applyDataUpdate(update) {
+export function applyDataUpdate(update) {
   if (!update || !Array.isArray(update.values)) return;
   state.updateCount += 1;
 
@@ -2665,6 +2666,6 @@ function bootAdapter() {
   }
 }
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && els.form) {
   bootAdapter();
 }
