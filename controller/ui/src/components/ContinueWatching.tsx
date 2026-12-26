@@ -164,7 +164,7 @@ export default function ContinueWatching({
               <button
                 type="button" disabled={disabled} onClick={() => onSelect(item)}
                 aria-describedby={`media-continue-choice-${index}`}
-                className="shrink-0 rounded-md border border-emerald-700 px-3 py-1.5 text-sm text-emerald-300 hover:bg-emerald-950 disabled:opacity-40"
+                className="shrink-0 rounded-md border border-emerald-700 px-3 py-1.5 text-sm text-emerald-300 hover:border-emerald-600 hover:bg-emerald-950 disabled:opacity-40"
               >Resume</button>
             </li>
           ))}

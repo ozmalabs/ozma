@@ -2014,7 +2014,7 @@ export default function MediaPage() {
                 <button
                   type="button" disabled={busy || item.freshness !== 'fresh' || coreStatus !== 'ready'}
                   onClick={() => void play(item)}
-                  className="rounded-md border border-emerald-700 px-3 py-1.5 text-sm text-emerald-300 hover:bg-emerald-950 disabled:opacity-40"
+                  className="rounded-md border border-emerald-700 px-3 py-1.5 text-sm text-emerald-300 hover:border-emerald-600 hover:bg-emerald-950 disabled:opacity-40"
                 >Play</button>
               </div>
             </li>
@@ -2323,7 +2323,7 @@ export default function MediaPage() {
             <button
               type="button"
               onClick={retryPlaybackCore}
-              className="shrink-0 rounded-md border border-red-700 px-3 py-1.5 text-sm text-red-200 hover:bg-red-950 disabled:opacity-40"
+              className="shrink-0 rounded-md border border-red-500 px-3 py-1.5 text-sm text-red-200 hover:bg-red-950 disabled:opacity-40"
             >Retry core</button>
           </div>
         )}
@@ -2376,7 +2376,7 @@ export default function MediaPage() {
               type="button"
               disabled={!binding}
               onClick={() => void handleStopControl()}
-              className="rounded-md border border-red-800 px-4 py-2 text-sm text-red-300 disabled:opacity-40"
+              className="rounded-md border border-red-500 px-4 py-2 text-sm text-red-300 disabled:opacity-40"
             >Stop</button>
           </div>
         </div>

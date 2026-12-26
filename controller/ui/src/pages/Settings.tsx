@@ -467,16 +467,12 @@ export default function Settings() {
             </a>
           </p>
           <p>
-            Prometheus metrics:{' '}
-            <a href="/metrics" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">
-              /metrics
-            </a>
+            Prometheus metrics: {currentUser?.auth_enabled === false
+              ? <a href="/metrics" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">/metrics</a>
+              : <span>Use an authorized monitoring client to read <code>/metrics</code>.</span>}
           </p>
           <p>
-            GraphQL:{' '}
-            <a href="/graphql" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">
-              /graphql
-            </a>
+            GraphQL: If enabled, send queries to <code>/graphql</code> with a GraphQL client.
           </p>
         </div>
       </Section>

@@ -224,7 +224,7 @@ export default function ManagedKodiReceiver({
               type="button"
               disabled={!state.canEffect}
               onClick={() => handleControl('stop')}
-              className="rounded-md border border-red-800 px-4 py-2 text-sm text-red-300 disabled:opacity-40"
+              className="rounded-md border border-red-500 px-4 py-2 text-sm text-red-300 disabled:opacity-40"
             >Stop Kodi</button>
           </div>
 
