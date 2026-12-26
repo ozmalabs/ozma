@@ -2,10 +2,26 @@ import unittest
 from pathlib import Path
 from runpy import run_path
 
-summarize = run_path(str(Path(__file__).resolve().parents[2] / 'scripts/filter_focus.py'))['summarize']
+module = run_path(str(Path(__file__).resolve().parents[2] / 'scripts/filter_focus.py'))
+summarize = module['summarize']
+focus_hint = module['focus_hint']
 
 
 class SanitizationTest(unittest.TestCase):
+    def test_window_categories(self):
+        self.assertEqual(focus_hint(b'  mCurrentFocus=null\r\n'), 'none')
+        for label, category in [(b'NotificationShade', 'system_bar_or_shade'),
+                                (b'com.android.systemui/.Dialog', 'system_ui'),
+                                (b'labs.ozma.libraryfixture/.SubtitleActivity', 'fixture'),
+                                (b'private.app/.Private', 'other_component'),
+                                (b'private title', 'unknown')]:
+            self.assertEqual(focus_hint(b' mCurrentFocus=Window{ace1 u0 ' + label + b'}\n'), category)
+
+    def test_ambiguous_window_is_unknown(self):
+        for raw in [b'', b'mCurrentFocus=null\nmCurrentFocus=null', b'mCurrentFocus=null' + b' ' * 513,
+                    b'mCurrentFocus=Window{ace1 u0 NotificationShade\x1b}', b'mCurrentFocus=null extra']:
+            self.assertEqual(focus_hint(raw), 'unknown')
+
     sample = b'751,outside_or_none,001111111010'
     error = b'INSTRUMENTATION_RESULT: failure=window_timeout focusEvidence='
     failed = b'INSTRUMENTATION_RESULT: subtitle=failed'

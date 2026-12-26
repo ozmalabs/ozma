@@ -25,13 +25,54 @@ def summarize(raw):
     return 'unavailable'
 
 
+def focus_hint(raw):
+    # Window labels are hints, not authoritative process identities.
+    lines = raw.splitlines()
+    if len(raw) > 512 or len(lines) != 1:
+        return 'unknown'
+    line = lines[0].strip()
+    if line == b'mCurrentFocus=null':
+        return 'none'
+    match = re.fullmatch(rb'mCurrentFocus=Window\{[0-9a-f]+ u0 ([ -~]+)\}', line)
+    if not match:
+        return 'unknown'
+    label = match[1]
+    if label in (b'NotificationShade', b'StatusBar', b'NavigationBar'):
+        return 'system_bar_or_shade'
+    component = re.fullmatch(rb'([a-zA-Z0-9_.]+)/[a-zA-Z0-9_.$]+', label)
+    if not component:
+        return 'unknown'
+    return {b'labs.ozma.libraryfixture': 'fixture',
+            b'com.android.systemui': 'system_ui'}.get(component[1], 'other_component')
+
+
+def sample_window():
+    # Filter on the disposable emulator; never print or persist the label.
+    try:
+        result = subprocess.run(['adb', '-s', 'emulator-5554', 'shell',
+                                 "dumpsys window displays | grep '^[[:space:]]*mCurrentFocus=' | head -c 513"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=1.5)
+        return focus_hint(result.stdout) if result.returncode == 0 else 'unknown'
+    except (OSError, subprocess.TimeoutExpired):
+        return 'unknown'
+
+
 def main():
+    hint = 'unavailable'
     # Use the repository's unchanged validator. Never pass a partial prefix as a complete result.
     if sys.argv[1:] == ['--hosted']:
         pkg = 'labs.ozma.libraryfixture'
         cmd = ['timeout', '90s', 'adb', '-s', 'emulator-5554', 'shell', 'am', 'instrument', '-w', '-r',
                '-e', 'focusEvidence', '1', f'{pkg}/{pkg}.SubtitleInstrumentation']
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            # One snapshot during a slow run, before instrumentation teardown.
+            # Startup time varies; this is not synchronized with the local samples.
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                observed = sample_window()
+                if process.poll() is None:
+                    hint = observed
             raw = process.stdout.read(4097)
             process.stdout.close()
             status = process.wait()
@@ -44,7 +85,10 @@ def main():
     checked = subprocess.run([sys.executable, '-I', '-B', checker, '--subtitle', '--exit-code', '0'],
                              input=raw, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
     if checked.returncode:
-        print('focusEvidence=' + summarize(raw))
+        samples = summarize(raw)
+        print('focusEvidence=' + samples)
+        if 'outside_or_none' in samples:
+            print('windowLabelHint=' + hint)
         sys.exit('Subtitle verification failed')
     # The existing verifier accepted the exact success bundle, including
     # numeric frame evidence. Keep that evidence available for comparisons.
