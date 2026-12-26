@@ -47,8 +47,38 @@ Try `?profile=gaming&visibility=quiet&adaptation=context&activity=computer`
 in the TV preview. Enter reveals the gaming layout with PC focused; Escape
 hides it. `?profile=tv&visibility=ambient` shows the clock before TV controls.
 
-This is a local Display implementation. The example does not discover live
-processes, transfer input ownership or route notifications between devices.
+## Activity and attention exercise
+
+[`MeshActivities`](../controller/mesh_activity.py) is an in-memory coordinator
+for one trusted host. Bind endpoints with separate read, control, input and
+notification sets. Feed `observe` from an authenticated owner adapter with a
+strictly increasing revision and a bounded lifetime. Expiry drops the view
+and keeps the revision watermark. Only owner evidence can end an activity.
+
+`claim` requires explicit consent. During `prepare` the source retains input.
+Pass the returned local offer object to `accept` within ten seconds with both
+destination readiness and consent. A declined, revoked or expired offer cannot
+be reused. Reproject after a control change. `surface` returns a new definition
+version per view; retain that version for `resolve`. `dismiss` releases input
+without closing the owner's process. A changed endpoint binding or control
+transfer conservatively invalidates active projections. Reproject them before
+accepting more input. A passive view receives no wire actions. On explicit
+wake request an invoked projection before enabling control.
+
+`route` selects the first eligible visual destination in the host's approved
+order. Unknown occupancy, quiet mode, missing grants or incompatible ambient
+fields suppress the destination. A reservation blocks duplicate selection
+until the original deadline. Use a stable occurrence ID and deadline; no
+fallback broadcast or automatic replay. A reservation is not a delivery
+receipt. Check recipient grants again immediately before actual delivery.
+
+Run `python -m unittest controller.tests.test_mesh_activity` for the synthetic
+workshop handoff, failed preparation, expiry, private transitions, occupied
+screen routing and stale input checks. These run inside the review DAG.
+The coordinator has no network listener or device operations. The host must
+authenticate inputs, enforce replay protection, persist occurrence decisions
+where required, and establish a new transport epoch on restart. Distributed
+ownership, partition recovery and actual notification delivery remain open.
 For each new modality, test the same intent with a second endpoint, a private
 field, an unavailable action, a busy foreground and a safe exit. Speech,
 physical controls and nonvisual feedback require their own delivery adapters.

@@ -1,0 +1,209 @@
+"""Single-authority HCI state machine. Host supplies authenticated facts, never remote commands."""
+from dataclasses import dataclass, replace
+from time import monotonic
+from math import isfinite
+
+from .mesh_hci import build_surface, project
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    role: str
+    audience: str
+    visibility: str
+    read: frozenset[str]
+    control: frozenset[str]
+    inputs: frozenset[str]
+    notify: frozenset[str] = frozenset()
+    occupied: bool | None = None
+    online: bool = True
+
+
+@dataclass(frozen=True)
+class Activity:
+    owner: str
+    revision: int
+    detail: str
+    expires: float
+    private: bool
+    holder: str | None = None
+
+
+@dataclass(frozen=True)
+class Offer:
+    key: str
+    source: str
+    target: str
+    expires: float
+
+
+class MeshActivities:
+    """Call serially on one event loop. A revision belongs to an owner/key pair.
+
+    Every change fences older projections. Fail closed after a restart: rebuild
+    from trusted owner state and start a new transport generation.
+    """
+    def __init__(self, spec, owners, *, clock=monotonic):
+        if not owners.keys() <= spec['activities'].keys():
+            raise ValueError('Unknown activity')
+        self.spec, self.owners, self.clock = spec, dict(owners), clock
+        self.endpoints, self.activities, self.revisions = {}, {}, {}
+        self.offers, self.notices, self._shown = {}, {}, {}
+        self._versions = {}
+        self.generation = 1
+
+    def _advance(self):
+        self._shown.clear()
+        self._versions.clear()
+        self.generation += 1
+
+    def _expire(self):
+        now = self.clock()
+        for key, activity in list(self.activities.items()):
+            if activity.expires <= now:
+                self._remove(key)
+        for table in (self.offers, self.notices):
+            for token, entry in list(table.items()):
+                if entry.expires <= now:
+                    del table[token]
+
+    def _remove(self, key):
+        self.activities.pop(key, None)
+        self.offers.pop(key, None)
+        self._advance()
+
+    def bind(self, name, endpoint):
+        """A changed grant, audience or connection releases that endpoint's focus."""
+        if endpoint.role not in self.spec['profiles'] or not endpoint.control <= endpoint.read:
+            raise ValueError('Invalid endpoint')
+        project(self.spec, endpoint.role, audience=endpoint.audience, visibility=endpoint.visibility)
+        self.endpoints[name] = replace(endpoint, **{k:frozenset(getattr(endpoint,k))
+            for k in ('read','control','inputs','notify')})
+        for key, item in list(self.activities.items()):
+            if item.holder == name:
+                self.activities[key] = replace(item, holder=None)
+        for key, offer in list(self.offers.items()):
+            if name in (offer.source, offer.target):
+                del self.offers[key]
+        self._advance()
+
+    def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False):
+        self._expire()
+        if key not in self.owners or self.owners[key] != owner:
+            raise PermissionError('Wrong activity owner')
+        if type(revision) is not int or revision <= self.revisions.get(key,0):
+            raise ValueError('Stale activity revision')
+        if (type(ttl) not in (int,float) or not 0 < ttl <= 3600 or type(private) is not bool
+                or type(ended) is not bool or not isinstance(detail,str)):
+            raise ValueError('Invalid activity update')
+        self.revisions[key] = revision
+        previous = self.activities.get(key)
+        if ended:
+            self._remove(key)
+            return
+        private = private or self.spec['activities'][key].get('private',False) is not False
+        holder = previous.holder if previous and private == previous.private else None
+        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder)
+        if not previous or private != previous.private:
+            self.offers.pop(key,None)
+            self._advance()
+
+    def _can(self, name, key, control=False):
+        endpoint = self.endpoints.get(name)
+        item = self.activities.get(key)
+        if not endpoint or endpoint.online is not True or not item or key not in endpoint.read:
+            return False
+        if item.private and endpoint.audience != 'solo':
+            return False
+        rows = self.spec['profiles'][endpoint.role]['rows']
+        if not any(key in row['items'] for row in rows):
+            return False
+        return not control or (key in endpoint.control and bool(endpoint.inputs))
+
+    def surface(self, name, *, invoked=False, activity=None, adaptation='fixed'):
+        self._expire()
+        endpoint = self.endpoints[name]
+        live = {k:dict(detail=v.detail,private=v.private) for k,v in self.activities.items()
+                if self._can(name,k)}
+        interactive = invoked is True or endpoint.visibility == 'home'
+        ids = {key:i for i,key in enumerate(self.owners,1) if interactive and self._can(name,key,True)
+               and self.activities[key].holder == name}
+        self.generation += 1
+        snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
+                             audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
+                             occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)
+        self._shown[name] = set(ids.values()) if snapshot and 'start_page' not in snapshot['definition']['layout'] else set()
+        self._versions[name] = self.generation
+        return snapshot
+
+    def dismiss(self, name):
+        """Stop accepting view input without terminating the activity."""
+        self._shown.pop(name,None)
+        self._versions.pop(name,None)
+        for key, item in list(self.activities.items()):
+            if item.holder == name:
+                self.activities[key] = replace(item, holder=None)
+        for key, offer in list(self.offers.items()):
+            if name in (offer.source,offer.target):
+                del self.offers[key]
+
+    def claim(self, name, key, *, consent):
+        self._expire()
+        if consent is not True or not self._can(name,key,True) or self.activities[key].holder is not None:
+            return False
+        self.activities[key] = replace(self.activities[key],holder=name)
+        self._advance()
+        return True
+
+    def prepare(self, source, target, key):
+        self._expire()
+        if (source == target or not self._can(source,key,True) or not self._can(target,key,True)
+                or self.activities[key].holder != source or key in self.offers):
+            return None
+        offer = Offer(key,source,target,self.clock()+10)
+        self.offers[key] = offer
+        return offer
+
+    def accept(self, target, offer, *, ready, consent):
+        self._expire()
+        if not isinstance(offer,Offer) or target != offer.target or self.offers.get(offer.key) is not offer:
+            return False
+        del self.offers[offer.key]
+        if (ready is not True or consent is not True or not self._can(target,offer.key,True)
+                or self.activities[offer.key].holder != offer.source):
+            return False
+        self.activities[offer.key] = replace(self.activities[offer.key],holder=target)
+        self._advance()
+        return True
+
+    def resolve(self, name, generation, action_id, modality):
+        """Resolve an already authenticated input. No remote command is executed."""
+        self._expire()
+        if (type(generation) is not int or generation != self._versions.get(name) or type(action_id) is not int
+                or not 1 <= action_id <= len(self.owners) or name not in self.endpoints
+                or modality not in self.endpoints[name].inputs or action_id not in self._shown.get(name,())):
+            return None
+        key = tuple(self.owners)[action_id-1]
+        if self._can(name,key,True) and self.activities[key].holder == name:
+            return self.owners[key],key
+        return None
+
+    def route(self, occurrence, key, candidates, *, deadline):
+        """Reserve at most one non-interrupting visual destination per occurrence."""
+        self._expire()
+        if (not isinstance(occurrence,str) or not occurrence or len(occurrence)>128
+                or type(deadline) not in (int,float) or not isfinite(deadline)
+                or not self.clock() < deadline <= self.clock()+3600 or occurrence in self.notices
+                or len(self.notices)>=1024):
+            return None
+        for name in candidates:
+            if not self._can(name,key):
+                continue
+            endpoint = self.endpoints[name]
+            if endpoint.occupied is not False or key not in endpoint.notify or endpoint.visibility=='quiet':
+                continue
+            if endpoint.visibility=='ambient' and key not in self.spec['policy'].get('ambient',[]):
+                continue
+            self.notices[occurrence] = Offer(key,self.owners[key],name,deadline)
+            return name
+        return None
