@@ -49,7 +49,12 @@ jobs:
       - name: Test verifier and build the standalone debug fixture
         run: |
           python3 -B -m unittest discover -s tests/unit -p test_library_instrumentation.py
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
           cd tests/e2e-mobile/media-fixture
+          python3 -I -B generate_timing.py
           gradle --no-daemon --no-parallel --max-workers=2 -PemulatorDebugSigning=true testDebugUnitTest assembleDebug
       - uses: reactivecircus/android-emulator-runner@v2
         with:

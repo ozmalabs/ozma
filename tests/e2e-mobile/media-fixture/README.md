@@ -1,6 +1,8 @@
 # Synthetic Media library instrumentation
 
-Standalone, test-only Android application (`labs.ozma.libraryfixture`), independent of the production Gradle build. Its sole activity is non-exported. No launcher, permissions, backend, enrollment, network transport, production navigation, actual media or playback. A frozen copy of the catalog parser, episode traversal, presenter and screen keeps this test hermetic. Changes here do not update the app. A pass covers this fixture only.
+Standalone, test-only Android application (`labs.ozma.libraryfixture`), independent of the production Gradle build. Both activities are non-exported. No launcher, permissions, backend, enrollment, network transport or production navigation. A frozen copy of the catalog parser, episode traversal, presenter and screen keeps this test hermetic. Changes here do not update the app. A pass covers this fixture only.
+
+The separate `VideoInstrumentation` runner uses Android MediaPlayer to play a generated 12-second AVC clip with silent AAC. It checks red, green and blue TextureView samples, pause stability, a six-second seek, resume, stop and release. Generate the asset with FFmpeg and ffprobe before packaging. Keep the generated MP4 out of Git.
 
 The platform `LibraryInstrumentation` targets its own package. It runs the real Composable in two logical viewports (360×900 and 840×900 dp, font scale 1, scaled to the window). The synthetic journey checks the missing viewer heading, disabled blank search, empty movies, Unicode search, failure and retry, column layout, same-name shows, episode ordering, duplicate editions across pages, Back and a second show whose first page has no matching rows. The runner drives Compose semantics, not physical taps. It has five-second per-condition deadlines. No AndroidX test orchestrator or app-under-test APK is needed.
 
@@ -11,6 +13,7 @@ Use JDK 17, Gradle 8.11.1, Android SDK platform 35 and build tools 34.0.0/35.0.0
 ```bash
 set -euo pipefail
 cd tests/e2e-mobile/media-fixture
+python3 -I -B generate_timing.py
 python3 -B -m unittest discover -s ../../unit -p test_library_instrumentation.py
 gradle --offline --no-daemon --no-parallel --max-workers=2 clean testDebugUnitTest assembleDebug
 apk=build/outputs/apk/debug/media-fixture-debug-unsigned.apk
@@ -18,7 +21,7 @@ test -s "$apk"
 "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml
 ```
 
-Default debug builds are unsigned. Inspect the packaged manifest for `testOnly=true`, no permissions, a single non-exported activity and the self-targeted instrumentation. Do not install this unsigned artifact.
+Default debug builds are unsigned. Inspect the packaged manifest for `testOnly=true`, no permissions, two non-exported activities and two self-targeted runners. Do not install this unsigned artifact.
 
 ## Hosted emulator handoff (separate, authorized test job only)
 
@@ -27,6 +30,7 @@ Use a clean ephemeral hosted runner with no production signing configuration. Pr
 ```bash
 set -euo pipefail
 cd tests/e2e-mobile/media-fixture
+python3 -I -B generate_timing.py
 python3 -B -m unittest discover -s ../../unit -p test_library_instrumentation.py
 gradle --no-daemon --no-parallel --max-workers=2 -PemulatorDebugSigning=true clean testDebugUnitTest assembleDebug
 bash run.sh

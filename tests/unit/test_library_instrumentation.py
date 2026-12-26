@@ -14,6 +14,25 @@ COMPLETE = PHONE + WIDE + OK
 
 
 class LibraryInstrumentationTest(unittest.TestCase):
+    def test_video_evidence(self):
+        video = b'INSTRUMENTATION_RESULT: video=passed\n'
+        evidence = (b'INSTRUMENTATION_RESULT: evidence=duration=12000;red=600,6,245,8,6;'
+                    b'pause=620,621,703;seek=6000;green=6300,10,4,126,6;'
+                    b'blue=8400,31,6,4,242;stop=ok;release=ok\n')
+        valid = video + evidence + OK
+        def run(data, code=0):
+            return subprocess.run([sys.executable, '-I', '-B', str(CHECK), '--video',
+                                   '--exit-code', str(code)], input=data, capture_output=True, timeout=5).returncode
+        self.assertEqual(run(valid), 0)
+        self.assertEqual(run(evidence + video + OK), 0)
+        self.assertNotEqual(run(valid, 124), 0)
+        for bad in (COMPLETE, video + OK, evidence + OK, video + valid, valid + OK,
+                    valid.replace(b'621', b'855'), valid.replace(b'6000', b'0'),
+                    valid.replace(b'126', b'20'), valid.replace(b'31,', b'10,'),
+                    valid.replace(b'release=ok', b'release=failed')):
+            with self.subTest(data=bad):
+                self.assertNotEqual(run(bad), 0)
+
     def check(self, output, status=0, expected=1):
         args = [] if status is None else ["--exit-code", str(status)]
         result = subprocess.run(

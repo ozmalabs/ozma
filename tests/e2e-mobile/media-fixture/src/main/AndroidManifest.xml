@@ -6,9 +6,13 @@
     <application android:theme="@android:style/Theme.Material.Light.NoActionBar" android:label="@string/fixture_label"
         android:testOnly="true" android:allowBackup="false" android:usesCleartextTraffic="false">
         <activity android:name=".LibraryFixtureActivity" android:exported="false" />
+        <activity android:name=".VideoFixtureActivity" android:exported="false"
+            android:hardwareAccelerated="true" />
         <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
         <provider android:name="androidx.startup.InitializationProvider" tools:node="remove" />
     </application>
     <instrumentation android:name="labs.ozma.libraryfixture.LibraryInstrumentation"
+        android:targetPackage="labs.ozma.libraryfixture" />
+    <instrumentation android:name="labs.ozma.libraryfixture.VideoInstrumentation"
         android:targetPackage="labs.ozma.libraryfixture" />
 </manifest>
