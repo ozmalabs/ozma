@@ -519,7 +519,7 @@ pub struct DesktopProviderConfig {
     pub capture_width: u32,
     /// Requested capture height.
     pub capture_height: u32,
-    /// Requested capture frame rate.
+    /// Requested frame rate for the selected capture provider.
     pub capture_fps: u32,
     /// Ordered input sinks to try. Never empty and never contains QMP unless a
     /// QMP socket was configured.
@@ -550,12 +550,17 @@ impl DesktopProviderConfig {
             }
             None => DesktopCaptureSelection::None,
         };
+        let capture_fps = match &capture {
+            DesktopCaptureSelection::X11(x11) => x11.fps,
+            DesktopCaptureSelection::Fake => config.fake_fps,
+            _ => config.desktop_capture_fps,
+        };
         Ok(Self {
             capture,
             capture_remote: config.desktop_capture_remote.clone(),
             capture_width: config.desktop_capture_width,
             capture_height: config.desktop_capture_height,
-            capture_fps: config.desktop_capture_fps,
+            capture_fps,
             input_chain: resolve_input_chain(config)?,
             audio_capture: config.audio_capture_target.clone(),
         })
@@ -3422,6 +3427,36 @@ mod tests {
             pipewire.desktop_providers().unwrap().capture,
             DesktopCaptureSelection::PipeWire(DesktopCaptureTarget::Default)
         );
+    }
+
+    #[test]
+    fn desktop_capture_fps_follows_selected_provider() {
+        let mut config = test_config(NodeProfile::Desktop);
+        config.desktop_capture_fps = 60;
+        config.fake_fps = 12;
+        config.x11_fps = 15;
+        assert_eq!(config.desktop_providers().unwrap().capture_fps, 60);
+
+        config.x11_display = Some(":1".into());
+        config.x11_requested = true;
+        for fps in [1, 15, ozma_capture::MAX_X11_FPS] {
+            config.x11_fps = fps;
+            let resolved = config.desktop_providers().unwrap();
+            let DesktopCaptureSelection::X11(x11) = resolved.capture else {
+                panic!("expected implicit X11 selection");
+            };
+            assert_eq!(x11.fps, fps);
+            assert_eq!(resolved.capture_fps, fps);
+        }
+
+        config.x11_requested = false;
+        config.x11_display = None;
+        config.provider_overrides = ProviderOverrides::from_cli("fake", "", "", "", "");
+        config.providers = ProviderSelection::for_profile(NodeProfile::Desktop)
+            .with_overrides(&config.provider_overrides);
+        let resolved = config.desktop_providers().unwrap();
+        assert_eq!(resolved.capture, DesktopCaptureSelection::Fake);
+        assert_eq!(resolved.capture_fps, 12);
     }
 
     #[test]
