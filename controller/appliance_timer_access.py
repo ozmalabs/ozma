@@ -133,7 +133,7 @@ def guard(access, origin):
                     path="/",
                 )
                 return response
-            if not (row and row[0]) and request.path not in ("/", "/pair.js"):
+            if not (row and row[0]) and request.path not in ("/", "/pair.js", "/logo.svg"):
                 raise web.HTTPUnauthorized()
         return await handler(request)
 

@@ -234,6 +234,8 @@ def create_app(
 
     async def asset(request):
         name = request.match_info["name"]
+        if name == "logo.svg":
+            return web.FileResponse(Path(__file__).parent / "static" / "logo.svg")
         if access is not None and name in ("", "pair.js"):
             row = access.lookup(request.cookies.get(COOKIE))
             if name == "pair.js" or not (row and row[0]):
