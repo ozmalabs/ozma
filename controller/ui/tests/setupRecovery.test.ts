@@ -25,8 +25,14 @@ test('only an unchanged live preview can offer one explicit retry', () => {
 test('expiry offers reconciliation only, never infers refusal or approval', () => {
   const expired = render(true, true)
   assert.match(expired, /may already exist/)
-  assert.match(expired, /deny it if pending or end its session/)
-  assert.match(expired, /I verified/)
+  assert.match(expired, /Preview expiry does not cancel a request/)
+  assert.match(expired, /Review access on this computer/)
+  assert.match(expired, /deny it if pending, choose “Deny” and check for “Request denied\.”/)
+  assert.match(expired, /An empty list does not rule out an active session/)
+  assert.match(expired, /If Setup shows the matching session, choose “End session” there and confirm it ended/)
+  assert.match(expired, /Clearing it does not send or cancel a request/)
+  assert.match(expired, /I verified the request is resolved/)
+  assert.equal(expired.match(/<button\b/g)?.length, 1)
   assert.doesNotMatch(expired, /Retry same plan/)
 })
 
