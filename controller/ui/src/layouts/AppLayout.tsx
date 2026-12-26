@@ -22,7 +22,7 @@ export default function AppLayout({ activeNodeName }: AppLayoutProps) {
       <Sidebar narrow className={setup ? '' : 'max-md:[&>a]:py-3'} />
       <div className="flex flex-col flex-1 min-w-0 max-md:min-h-0">
         <TopBar activeNodeName={activeNodeName} onLogout={handleLogout} />
-        <main className={`flex-1 overflow-y-auto p-6 ${setup ? '' : 'max-md:p-3 max-md:[overflow-wrap:anywhere]'}`}>
+        <main className={`relative flex-1 overflow-y-auto p-6 ${setup ? '' : 'max-md:p-3 max-md:[overflow-wrap:anywhere]'}`}>
           <Outlet />
         </main>
       </div>
