@@ -1,4 +1,5 @@
 # Ozma Media Indexing and Fulfilment Plan
+See [picture policy and mixed dynamic range](picture-policy.md) for the executable decision graph, native receiver and browser paths.
 **Status:** In progress; runtime and deployment qualification remain open
 **Scope:** Evolve Ozma's media routing and provider integrations into a
 provider-independent media application that can coexist with, interoperate

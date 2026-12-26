@@ -107,6 +107,8 @@ const state = {
   actionsById: new Map(),
   actionsByKey: new Map(),
   gaugeModule: null,
+  hdrImageModule: null,
+  images: new Set(),
   sparklineModule: null,
   chartModule: null,
   vuModule: null,
@@ -1349,6 +1351,8 @@ function normaliseActions(value) {
 }
 
 export function renderDefinition(definition) {
+  for (const image of state.images) image.dispose();
+  state.images.clear();
   teardownSandboxFrames('definition');
   const documentData = definition.definition || {};
   state.definition = definition;
@@ -1499,6 +1503,38 @@ function renderWidget(node) {
     heading.className = 'widget-label';
     heading.textContent = headingText;
     card.append(heading);
+  }
+
+  if (type === 'image') {
+    // Only serve local Display assets. No arbitrary fetches from a definition.
+    const asset = (path) => typeof path === 'string' &&
+      /^(?:\.\/)?(?:assets|fixtures)\/[\w-]+\.(?:avif|jpe?g|png|webp)$/i.test(path);
+    if (asset(node.src) && (!node.hdrSrc || asset(node.hdrSrc))) {
+      const config = {
+        src: node.src, hdrSrc: node.hdrSrc,
+        hdrType: node.hdrSrc?.toLowerCase().endsWith('.avif') ? 'image/avif' : undefined,
+        alt: String(node.alt ?? headingText ?? ''),
+      };
+      const mount = (module) => {
+        if (!module) {
+          const img = document.createElement('img');
+          img.src = config.src;
+          img.alt = config.alt;
+          card.append(img);
+          return;
+        }
+        const image = module.mountHdrImage(card, config);
+        image.img.style.maxWidth = '100%';
+        image.img.style.maxHeight = '100%';
+        state.images.add(image);
+      };
+      if (state.hdrImageModule) mount(state.hdrImageModule);
+      else importOptional('./hdr-image.js').then(module => {
+        if (card.isConnected) mount(module);
+      });
+      if (action) attachAction(card, action, node);
+      return card;
+    }
   }
 
   if (vuMode) {
@@ -2602,14 +2638,16 @@ async function applySelectedTheme(themeModule) {
 }
 
 async function bootstrapOptionalModules() {
-  const [themeModule, gaugeModule, sparklineModule, chartModule, sandboxModule, vuModule] = await Promise.all([
+  const [themeModule, gaugeModule, sparklineModule, chartModule, sandboxModule, vuModule, hdrImageModule] = await Promise.all([
     loadThemeModule(),
     importOptional(GAUGE_MODULE_URL),
     importOptional(SPARKLINE_MODULE_URL),
     importOptional(CHART_MODULE_URL),
     importOptional(SANDBOX_MODULE_URL),
     importOptional(VU_MODULE_URL),
+    importOptional('./hdr-image.js'),
   ]);
+  if (hdrImageModule) state.hdrImageModule = hdrImageModule;
   if (gaugeModule) state.gaugeModule = gaugeModule;
   if (sparklineModule) state.sparklineModule = sparklineModule;
   if (chartModule) state.chartModule = chartModule;
@@ -2644,6 +2682,8 @@ function bootAdapter() {
   window.addEventListener('beforeunload', () => {
     state.manualClose = true;
     teardownSandboxFrames('unload');
+    for (const image of state.images) image.dispose();
+    state.images.clear();
     clearReconnect();
     if (state.ws) {
       try {

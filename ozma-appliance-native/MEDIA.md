@@ -34,20 +34,60 @@ width × height destination words. Alpha is forced opaque; scaling and placement
 belong to the caller. The standalone build avoids pulling in the Ozma desktop
 ALSA, PipeWire and OpenH264 dependencies.
 
+## Optional receiver gain
+
+`ozma-appliance-native --media FILE --picture PLAN.json` calls
+`media::play_with_picture(path, plan_path, window)`. Use a trusted local JSON
+file (up to 4 MiB). Example, with placeholder file metadata:
+
+```json
+{"version":1,"content":{"dynamic_range":"sdr","size_bytes":123456,"mtime_ns":1700000000123456789},
+ "output":{"owner":"receiver","effect":"sdr_gain","gain":0.9},
+ "timeline":[{"start_s":0.0,"end_s":2.0,"gain":0.95}]}
+```
+
+Use the exact integer `st_size` and `st_mtime_ns` from Linux `os.stat(FILE)`.
+They guard against stale plans; keep the file unchanged during playback.
+Extra fields are ignored. Invalid plans and unsupported streams fail before
+playback. FFprobe must report an explicit SDR transfer for `V:0` (BT.709,
+SMPTE 170M, BT.470BG/M or sRGB). BT.2020/ICtCp tags and stream side data
+other than a display matrix are rejected conservatively. This check relies
+on stream metadata and cannot detect incorrectly tagged footage.
+
+All gains must be in [0.6, 1.0]. Supply an ordered array of non-overlapping
+`[start_s,end_s)` intervals with nonnegative start and positive duration, or
+`[]` for constant gain. Each interval replaces the output gain; gaps use the
+output gain. The first frame starts at its target. Changes are limited to
+0.02 per 30 fps frame, including dropped frames. A lookup table scales RGB
+code values once during local video conversion. Audio, UI, remote frames and
+TV settings are unaffected. Omitting `--picture` skips all picture checks.
+
 ## Headless Linux check
 
 From this crate, generate a synthetic 1.2-second test pattern and tone. The
 test uses a mock window and a private ALSA configuration containing only a
 file sink backed by a discard PCM. It checks PCM size and nonzero samples,
-video, pacing, conversion, invalid paths and cancellation. No audio hardware,
+video, pacing, conversion, invalid paths and cancellation. It compares the
+same white frames before and after gain, checks the ramp and identical PCM,
+and rejects stale plans, invalid gains, PQ and unknown transfer. No audio hardware,
 audio server, microphone or display is required. Run in a fresh directory:
 
 ```sh
 set -eu
 d=$(mktemp -d)
-rustc --edition=2021 -O src/media/check.rs -o "$d/check"
+cat > "$d/Cargo.toml" <<EOF
+[package]
+name = "check-media"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+serde_json = "1"
+[[bin]]
+name = "check"
+path = "$PWD/src/media/check.rs"
+EOF
 cd "$d"
-ffmpeg -v error -f lavfi -i testsrc2=size=240x180:rate=15 -f lavfi -i sine=frequency=500 -t 1.2 -c:v mpeg4 -c:a aac av.mp4
-ffmpeg -v error -i av.mp4 -an -c copy video.mp4 -vn audio.wav
-ALSA_CONFIG_PATH="$PWD/virtual.conf" OZMA_MEDIA_AUDIO=null ./check av.mp4 video.mp4 audio.wav
+ffmpeg -v error -f lavfi -i color=white:size=240x180:rate=15 -f lavfi -i sine=frequency=500 -t 1.2 -c:v mpeg4 -color_trc bt709 -colorspace bt709 -color_primaries bt709 -c:a aac av.mp4
+ffmpeg -v error -i av.mp4 -an -c copy video.mp4 -vn audio.wav -an -c copy -color_trc smpte2084 pq.mp4 -an -c copy -color_trc unknown unknown.mp4
+ALSA_CONFIG_PATH="$PWD/virtual.conf" OZMA_MEDIA_AUDIO=null cargo run --release -- av.mp4 video.mp4 audio.wav pq.mp4 unknown.mp4
 ```

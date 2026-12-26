@@ -10,6 +10,9 @@ use std::{
     time::Duration,
 };
 
+#[path = "media/picture.rs"]
+mod picture;
+
 const PIXELS: usize = 1280 * 720;
 
 /// Convert a packed `ozma_decode::DecodedVideoFrame::to_rgba()` image to
@@ -89,6 +92,14 @@ fn active(window: &mut Window) -> Result<bool, String> {
 }
 
 pub fn play(path: &str, window: &mut Window) -> Result<(), String> {
+    play_local(path, None, window)
+}
+
+pub fn play_with_picture(path: &str, plan_path: &str, window: &mut Window) -> Result<(), String> {
+    play_local(path, Some(plan_path), window)
+}
+
+fn play_local(path: &str, plan_path: Option<&str>, window: &mut Window) -> Result<(), String> {
     if path.contains("://") || !std::path::Path::new(path).is_file() {
         return Err("media requires a local regular file".into());
     }
@@ -96,6 +107,15 @@ pub fn play(path: &str, window: &mut Window) -> Result<(), String> {
     if !file.metadata().map_err(|e| e.to_string())?.is_file() {
         return Err("media requires a regular file".into());
     }
+    let mut picture = if let Some(plan) = plan_path {
+        let Some(effect) = picture::load(plan, &file, window)? else {
+            return Ok(());
+        };
+        file.rewind().map_err(|e| e.to_string())?;
+        Some(effect)
+    } else {
+        None
+    };
     let mut probe = input("ffprobe", &file)?;
     probe.args([
         "-show_entries",
@@ -163,11 +183,15 @@ pub fn play(path: &str, window: &mut Window) -> Result<(), String> {
     }
     let mut pixels = vec![0xff000000; PIXELS];
     window.present(&pixels)?;
-    let latest = Mutex::new(None::<Vec<u8>>);
+    let latest = Mutex::new(None::<(Vec<u8>, Option<f64>)>);
     let mut present = |window: &mut Window| -> Result<(), String> {
         let frame = latest.lock().unwrap().take();
-        if let Some(bytes) = frame {
-            rgba_to_argb(&bytes, &mut pixels)?;
+        if let Some((bytes, gain)) = frame {
+            if let Some(gain) = gain {
+                picture::convert(&bytes, &mut pixels, gain);
+            } else {
+                rgba_to_argb(&bytes, &mut pixels)?;
+            }
             window.present(&pixels)?;
         }
         Ok(())
@@ -178,19 +202,22 @@ pub fn play(path: &str, window: &mut Window) -> Result<(), String> {
             if !video {
                 return Ok(());
             }
-            let mut seen = false;
+            let mut frame = 0u64;
             loop {
                 let mut bytes = vec![0; PIXELS * 4];
                 match out.read_exact(&mut bytes[..1]) {
-                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof && seen => return Ok(()),
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof && frame > 0 => {
+                        return Ok(())
+                    }
                     Err(e) => return Err(format!("missing video: {e}")),
                     Ok(()) => (),
                 }
                 out.read_exact(&mut bytes[1..])
                     .map_err(|e| format!("short video frame: {e}"))?;
                 // Never block audio on a slow display: replace stale frames.
-                *latest.lock().unwrap() = Some(bytes);
-                seen = true;
+                let gain = picture.as_mut().map(|p| p.advance(frame));
+                *latest.lock().unwrap() = Some((bytes, gain));
+                frame += 1;
             }
         },
         || {

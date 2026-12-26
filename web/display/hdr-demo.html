@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native HDR image demo</title>
+<style>
+  body { margin: 2rem auto; padding: 0 1rem; max-width: 48rem; font: 1rem/1.5 system-ui; color: #eee; background: #191919; }
+  img { display: block; max-width: 100%; height: auto; }
+  pre, output { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre { background: #292929; padding: 1rem; }
+</style>
+<main>
+  <h1>Native HDR image demo</h1>
+  <p>Move this window between displays or change the system HDR setting. The browser can select the AVIF when the high dynamic range query matches. The PNG is the default.</p>
+  <figure>
+    <div id="sample"></div>
+    <figcaption><output id="status" aria-live="polite">Waiting for the image module…</output></figcaption>
+  </figure>
+  <p>The query and selected URL cannot confirm HDR decoding, tone mapping or actual display brightness.</p>
+  <h2>Usage</h2>
+  <pre><code>import {mountHdrImage} from './hdr-image.js';
+const image = mountHdrImage(document.querySelector('#sample'), {
+  src: './fixtures/picture-sdr.png',
+  hdrSrc: './fixtures/picture-hdr.avif',
+  hdrType: 'image/avif',
+  alt: 'Dynamic range test image',
+});
+// Read image.status() or listen for hdrimagechange on image.picture.
+// Call image.dispose() when removing the component.</code></pre>
+  <p>For a single image with an embedded gain map, supply its original URL as <code>src</code> and omit <code>hdrSrc</code> and <code>hdrType</code>. Gain map support varies by browser.</p>
+</main>
+<script type="module">
+  import {mountHdrImage} from './hdr-image.js';
+  const image = mountHdrImage(document.querySelector('#sample'), {
+    src: './fixtures/picture-sdr.png',
+    hdrSrc: './fixtures/picture-hdr.avif',
+    hdrType: 'image/avif',
+    alt: 'Dynamic range test image',
+  });
+  function render() {
+    const {highRangeMatches, currentSrc, state, fallback} = image.status();
+    const match = highRangeMatches === null ? 'unavailable' : highRangeMatches ? 'yes' : 'no';
+    document.querySelector('#status').textContent =
+      `High dynamic range query matches: ${match}\nImage: ${state} · ${currentSrc || 'no URL reported'}` +
+      (fallback ? '\nRetried with the PNG after a load error.' : '');
+  }
+  image.picture.addEventListener('hdrimagechange', render);
+  render();
+</script>
+</html>

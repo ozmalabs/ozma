@@ -147,6 +147,11 @@ fn main() -> Result<(), String> {
         if flag == "--kvma" {
             return kvma::run(rest, &mut Window::open()?);
         }
+        if let [file,option,plan]=rest {
+            if flag=="--media" && option=="--picture" {
+                return media::play_with_picture(file,plan,&mut Window::open()?);
+            }
+        }
         if flag == "--media" && rest.len() == 1 {
             return media::play(&rest[0], &mut Window::open()?);
         }
