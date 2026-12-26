@@ -5,7 +5,9 @@ import {
   TAG_ACTION_INVOKE, TAG_INTERACTION_EVENT,
 } from '../protocol.js';
 
-const source = new URLSearchParams(location.search).get('mode') || 'touch';
+const secure = location.protocol === 'https:';
+let source = new URLSearchParams(location.search).get('mode') || 'touch';
+let generation = 0;
 const screen = document.querySelector('#screen');
 const connection = document.querySelector('#connection');
 const renew = document.querySelector('#renew');
@@ -14,12 +16,14 @@ const buttons = () => [...screen.querySelectorAll('[role=button]')];
 const enabled = () => buttons().filter(b => b.getAttribute('aria-disabled') === 'false');
 
 function disconnect() {
+  generation++;
   clearTimeout(retry);
   clearTimeout(watchdog);
   admitted = false;
   definition = null;
   sequence = 0;
   screen.hidden = renew.hidden = true;
+  screen.replaceChildren();
   connection.textContent = 'Disconnected';
   socket?.close();
   socket = null;
@@ -30,10 +34,28 @@ function recover() {
   retry = setTimeout(connect, 350);
 }
 
-function connect() {
+async function connect() {
   disconnect();
   if (document.hidden || !navigator.onLine) return;
-  const ws = socket = new WebSocket(`ws://${location.host}/ws`);
+  if (secure) {
+    const attempt = generation;
+    watchdog = setTimeout(recover, 4000);
+    try {
+      const response = await fetch('/role');
+      if (attempt !== generation) return;
+      if (response.status === 401) return location.reload();
+      if (!response.ok) return recover();
+      const {role} = await response.json();
+      if (attempt !== generation) return;
+      if (!role) return location.reload();
+      source = role;
+      clearTimeout(watchdog);
+    } catch {
+      if (attempt === generation) recover();
+      return;
+    }
+  }
+  const ws = socket = new WebSocket(`${secure ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.binaryType = 'arraybuffer';
   watchdog = setTimeout(recover, 4000);
   ws.onopen = () => {

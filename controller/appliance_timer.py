@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-"""Single-owner, loopback Display fixture. Run with python -m controller.appliance_timer."""
+"""Single-owner Display timer. Loopback by default; LAN requires TLS and operator grants."""
 
 import argparse
 import asyncio
 import json
 import math
 import sqlite3
+import ssl
 import time
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from aiohttp import WSMsgType, web
 
 # display_protocol installs the checked-in bindings on the Python import path.
 from . import display_protocol as display  # isort: split
+
+from .appliance_timer_access import COOKIE, TimerAccess, guard, https_origin
 
 # isort: split
 from ozma.v1 import display_pb2 as methods
@@ -213,10 +216,12 @@ class TimerOwner:
 def create_app(
     owner,
     *,
+    access=None,
+    origin=None,
     lease_seconds=300,
     allow_input=lambda source: source in ("remote", "touch"),
 ):
-    app = web.Application()
+    app = web.Application(middlewares=[guard(access, origin)])
     sockets = set()
     grants = dict(owner.db.execute("SELECT source,until FROM grants"))
     root = Path(__file__).resolve().parents[1] / "web" / "display"
@@ -229,22 +234,36 @@ def create_app(
 
     async def asset(request):
         name = request.match_info["name"]
+        if access is not None and name in ("", "pair.js"):
+            row = access.lookup(request.cookies.get(COOKIE))
+            if name == "pair.js" or not (row and row[0]):
+                return web.FileResponse(root / "appliances" / (name or "pair.html"))
         if name not in assets:
             raise web.HTTPNotFound()
         return web.FileResponse(root / assets[name])
 
     async def channel(request):
-        if (
-            request.headers.get("Origin") != f"http://{request.host}"
-            or request.url.host != "127.0.0.1"
-        ):
-            raise web.HTTPForbidden()
         ws = web.WebSocketResponse(max_msg_size=4096, heartbeat=10)
         await ws.prepare(request)
         sockets.add(ws)
         try:
             hello = await ws.receive_json(timeout=5)
             source = hello.get("device_id") if isinstance(hello, dict) else None
+
+            def authorized():
+                if access is None:
+                    return True
+                row = access.lookup(request.cookies.get(COOKIE))
+                return bool(row and row[0] and row[0] == source)
+
+            if not authorized():
+                await ws.close(code=1008)
+                return ws
+            lease_key = (
+                source
+                if access is None
+                else access.digest(request.cookies[COOKIE]).hex()
+            )
             method = METHODS.get(source)
             if (
                 not method
@@ -257,26 +276,32 @@ def create_app(
             def admitted():
                 return (
                     source != "display"
-                    and grants.get(source, 0) > owner.clock()
+                    and grants.get(lease_key, 0) > owner.clock()
                     and allow_input(source)
                 )
 
             def renew():
                 if source != "display" and allow_input(source):
-                    grants[source] = owner.clock() + lease_seconds
+                    grants[lease_key] = owner.clock() + lease_seconds
                     with owner.db:
                         owner.db.execute(
                             "INSERT OR REPLACE INTO grants VALUES (?,?)",
-                            (source, grants[source]),
+                            (lease_key, grants[lease_key]),
                         )
 
-            if source not in grants:
+            if lease_key not in grants:
                 renew()
             await ws.send_json({"type": "registered"})
+            if not authorized():
+                await ws.close(code=1008)
+                return ws
             version = owner.definition.version
             await ws.send_bytes(display.encode_frame("definition", owner.definition))
             sequence = 0
             while not ws.closed:
+                if not authorized():
+                    await ws.close(code=1008)
+                    break
                 if version != owner.definition.version:
                     new = owner.definition
                     patch = display.data_pb2.DefinitionPatch(
@@ -296,12 +321,18 @@ def create_app(
                     )
                     version = new.version
                     await ws.send_bytes(display.encode_frame("definition_patch", patch))
+                    if not authorized():
+                        await ws.close(code=1008)
+                        break
                 sequence += 1
                 await ws.send_bytes(owner.update(sequence, admitted()))
                 try:
                     msg = await ws.receive(timeout=0.25)
                 except TimeoutError:
                     continue
+                if not authorized():
+                    await ws.close(code=1008)
+                    break
                 if msg.type == WSMsgType.TEXT and msg.data == "renew":
                     renew()
                 elif msg.type == WSMsgType.BINARY:
@@ -330,17 +361,58 @@ def create_app(
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         owner.db.close()
+        if access is not None:
+            access.db.close()
+
+    async def protect(request, response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; "
+            "base-uri 'none'; object-src 'none'; connect-src 'self' "
+            + (origin.replace("https:", "wss:") if origin else "ws://127.0.0.1:*")
+        )
 
     app.cleanup_ctx.append(lifecycle)
+    app.on_response_prepare.append(protect)
     app.on_shutdown.append(shutdown)
     app.router.add_get("/ws", channel)
     app.router.add_get("/{name:.*}", asset)
     return app
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", required=True)
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--lan-bind", help="Explicit LAN address; requires all TLS and grant options"
+    )
+    parser.add_argument("--origin", type=https_origin)
+    parser.add_argument("--cert")
+    parser.add_argument("--key")
+    parser.add_argument("--grants")
     args = parser.parse_args()
-    web.run_app(create_app(TimerOwner(args.db)), host="127.0.0.1", port=args.port)
+    options = (args.lan_bind, args.origin, args.cert, args.key, args.grants)
+    context = access = None
+    if any(option is not None for option in options):
+        if not all(options):
+            parser.error(
+                "Specify --lan-bind, --origin, --cert, --key and --grants together"
+            )
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(args.cert, args.key)
+        access = TimerAccess(args.grants)
+    app = create_app(TimerOwner(args.db), access=access, origin=args.origin)
+    web.run_app(
+        app,
+        host=args.lan_bind or "127.0.0.1",
+        port=args.port,
+        ssl_context=context,
+        access_log=None,
+    )
+
+
+if __name__ == "__main__":
+    main()

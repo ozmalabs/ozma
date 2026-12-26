@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 import json
+import socket
+import ssl
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from aiohttp import web
+from aiohttp import ClientSession, CookieJar, WSMsgType, WSServerHandshakeError, web
 
 from controller.appliance_timer import TimerOwner, create_app, display
+from controller.appliance_timer_access import COOKIE, TimerAccess
 
 
 class Clock:
@@ -17,6 +22,27 @@ class Clock:
 
 
 class OwnerTest(unittest.TestCase):
+    def test_partial_lan_configuration_never_starts(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "controller.appliance_timer",
+                "--db",
+                ":memory:",
+                "--lan-bind",
+                "127.0.0.1",
+                "--port",
+                "0",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--grants together", result.stderr)
+
     def test_replay(self):
         clock = Clock()
         with tempfile.TemporaryDirectory() as directory:
@@ -53,6 +79,184 @@ class OwnerTest(unittest.TestCase):
         self.assertEqual(owner.invoke("touch", frame, False), "denied")
         self.assertEqual(owner.invoke("remote", frame, True), "invalid")
         self.assertEqual(owner.state(), (0, "Ready", 0))
+
+
+class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        cert, key = root / "cert.pem", root / "key.pem"
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:P-256",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=localhost",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+                "-keyout",
+                key,
+                "-out",
+                cert,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(cert, key)
+        self.trust = ssl.create_default_context(cafile=cert)
+        self.path = root / "access.db"
+
+    async def asyncSetUp(self):
+        sock = socket.socket()
+        self.addCleanup(sock.close)
+        sock.bind(("127.0.0.1", 0))
+        self.origin = f"https://127.0.0.1:{sock.getsockname()[1]}"
+        self.clock = Clock()
+        self.owner = TimerOwner(":memory:", self.clock)
+        self.operator = TimerAccess(self.path, self.clock)
+        self.addCleanup(self.operator.db.close)
+        runner = web.AppRunner(
+            create_app(
+                self.owner,
+                origin=self.origin,
+                access=TimerAccess(self.path, self.clock),
+            )
+        )
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        await web.SockSite(runner, sock, ssl_context=self.context).start()
+
+    def client(self):
+        client = ClientSession(base_url=self.origin, cookie_jar=CookieJar(unsafe=True))
+        self.addAsyncCleanup(client.close)
+        return client
+
+    async def pair(self, client):
+        async with client.post(
+            "/pair", headers={"Origin": self.origin}, ssl=self.trust
+        ) as response:
+            self.assertEqual(response.status, 200)
+            cookie = response.cookies[COOKIE]
+            self.assertTrue(cookie["httponly"] and cookie["secure"])
+            self.assertEqual(cookie["samesite"], "Strict")
+            return (await response.json())["code"]
+
+    async def register(self, client, role):
+        ws = await client.ws_connect("/ws", origin=self.origin, ssl=self.trust)
+        self.addAsyncCleanup(ws.close)
+        await ws.send_json(
+            {
+                "type": "register",
+                "device_id": role,
+                "protocol": "protobuf",
+                "method": "browser-definition",
+            }
+        )
+        return ws
+
+    async def test_admission(self):
+        client = self.client()
+        for path, status in [("/role", 401), ("/timer.js", 401), ("/?mode=touch", 403)]:
+            async with client.get(path, ssl=self.trust) as response:
+                self.assertEqual(response.status, status)
+        for headers in [
+            {},
+            {"Origin": "https://other.invalid"},
+            {"Origin": "https://other.invalid", "Host": "other.invalid"},
+        ]:
+            async with client.post(
+                "/pair", headers=headers, ssl=self.trust
+            ) as response:
+                self.assertEqual(response.status, 403)
+        with self.assertRaises(WSServerHandshakeError) as denied:
+            await self.register(client, "touch")
+        self.assertEqual(denied.exception.status, 401)
+        code = await self.pair(client)
+        self.clock.now += 120
+        with self.assertRaises(ValueError):
+            self.operator.grant(code, "touch", 60)
+        code = await self.pair(client)
+        self.operator.grant(code, "display", 60)
+        with self.assertRaises(ValueError):
+            self.operator.grant(code, "touch", 60)
+        other = await self.pair(self.client())
+        with self.assertRaises(ValueError):
+            self.operator.grant(other, "display", 60)
+        for origin in [None, "https://other.invalid"]:
+            with self.assertRaises(WSServerHandshakeError) as denied:
+                await client.ws_connect("/ws", origin=origin, ssl=self.trust)
+            self.assertEqual(denied.exception.status, 403)
+        wrong = await self.register(client, "touch")
+        self.assertEqual((await wrong.receive(timeout=2)).data, 1008)
+        ws = await self.register(client, "display")
+        self.assertEqual((await ws.receive_json())["type"], "registered")
+        await ws.receive_bytes()
+        await ws.receive_bytes()
+        await ws.send_str("renew")
+        await ws.receive_bytes()
+        await ws.send_bytes(
+            display.encode_frame(
+                "action_invoke",
+                display.action_pb2.ActionInvoke(
+                    action_id=1, idempotency_key=1, params=b'{"version":1,"revision":0}'
+                ),
+            )
+        )
+        self.assertEqual((await ws.receive_json())["result"], "denied")
+        self.clock.now += 60
+        while (message := await ws.receive(timeout=2)).type == WSMsgType.BINARY:
+            pass
+        self.assertEqual(message.data, 1008)
+        self.assertEqual(self.owner.state()[0], 0)
+        with self.assertRaises(WSServerHandshakeError):
+            await self.register(client, "display")
+
+    async def test_browser_pair_revoke(self):
+        from playwright.async_api import async_playwright, expect
+
+        pw = await async_playwright().start()
+        self.addAsyncCleanup(pw.stop)
+        browser = await pw.firefox.launch()
+        self.addAsyncCleanup(browser.close)
+        pages = []
+        for role in ("touch", "remote"):
+            page = await browser.new_page(
+                ignore_https_errors=True, has_touch=role == "touch"
+            )
+            pages.append(page)
+            await page.goto(self.origin)
+            await page.get_by_role("button", name="Request pairing").click()
+            await expect(page.locator("output")).not_to_be_empty()
+            self.operator.grant(await page.locator("output").inner_text(), role, 60)
+            await expect(page.locator("#screen")).to_contain_text("Ready")
+            self.assertEqual(await page.evaluate("document.cookie"), "")
+        touch, tv = pages
+        await touch.get_by_role("button", name="Start 1 minute").tap()
+        await expect(tv.locator("#screen")).to_contain_text("01:00")
+        await tv.keyboard.press("Enter")
+        await expect(touch.locator("#screen")).to_contain_text("02:00")
+        await tv.reload()
+        await expect(tv.locator("#screen")).to_contain_text("02:00")
+        self.operator.revoke("remote")
+        await expect(tv.get_by_role("button", name="Request pairing")).to_be_enabled()
+        await expect(tv.locator("#screen")).to_have_count(0)
+        await touch.get_by_role("button", name="Cancel timer").tap()
+        await expect(touch.locator("#screen")).to_contain_text("Cancelled")
+        self.clock.now += 60
+        await expect(
+            touch.get_by_role("button", name="Request pairing")
+        ).to_be_enabled()
+        self.assertEqual(self.owner.state(), (3, "Cancelled", 0))
 
 
 class BrowserTest(unittest.IsolatedAsyncioTestCase):
