@@ -62,6 +62,34 @@ output gain. The first frame starts at its target. Changes are limited to
 code values once during local video conversion. Audio, UI, remote frames and
 TV settings are unaffected. Omitting `--picture` skips all picture checks.
 
+### Optional HDR10 preview on the SDR surface
+
+From the repository root, for a trusted local plain HDR10 file:
+
+```sh
+python3 -m controller.picture_policy movie.mkv --cache-dir ./picture-cache --sdr-preview > preview.json
+ozma-appliance-native/target/debug/ozma-appliance-native --media movie.mkv --picture preview.json
+```
+
+Only a version 1 receiver `pq_to_sdr` plan with SDR context, 203-nit diffuse
+white, shoulder mapping, unity gain and an empty timeline enables this path.
+The unprocessed preference bypasses it. File identity and `V:0` are checked
+again. The receiver requires limited-range `yuv420p10le`, BT.2020 non-constant
+luminance, BT.2020 primaries and ST 2084 transfer. Unknown stream side data
+is rejected. Incorrect tags or HDR10+ metadata appearing only midstream may
+escape stream inspection. Exclude dynamic HDR, Dolby Vision and HLG sources.
+
+FFmpeg needs `zscale` for full-range planar 10-bit G/B/R conversion. Rust
+uses lookup tables for PQ decoding and sRGB encoding, transforms linear
+BT.2020 to linear sRGB and applies the shared RGB shoulder once. This is a
+CPU conversion on the existing 1280×720, 30 fps playback path. The window
+still receives opaque 8-bit SDR pixels. No native HDR signalling is attempted.
+
+After a debug build, run `xvfb-run -a -s '-screen 0 1280x720x24' python3 -B check_pq.py`
+from this directory with ImageMagick, libaom and libx264 available. This checks
+synthetic MP4 and Matroska output against grayscale and colour references and
+rejects a mismatched SDR signal. The fixture contains no audio.
+
 ## Headless Linux check
 
 From this crate, generate a synthetic 1.2-second test pattern and tone. The

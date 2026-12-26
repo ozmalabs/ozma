@@ -83,6 +83,11 @@ def _output(content, display, intent):
             return dict(output, reason='already_tone_mapped')
         if dr in display.get('native_ranges', ()):
             return dict(output, reason='preserve_native_metadata')
+        if (dr == 'hdr10' and display.get('native_sdr_preview') is True
+                and display.get('tone_mapped') is False and display.get('owns_pixels') is True
+                and display.get('context', {}).get('dynamic_range') == 'sdr'):
+            return dict(output, owner='receiver', effect='pq_to_sdr', reason='explicit_sdr_preview',
+                        composition=display_output([dr], {}))
         if (dr == 'hdr10' and display.get('tone_mapped') is False
                 and display.get('owns_pixels') is True and display.get('linear_compositor') is True):
             options = display_output([dr], display)
@@ -185,7 +190,7 @@ def plan(metadata, display=None, *, preference='reference', lux=None, analysis=N
     raise RuntimeError('Incomplete picture DAG')
 
 
-def local_plan(path, cache_dir, *, kind='movie', preference='reference', lux=None):
+def local_plan(path, cache_dir, *, kind='movie', preference='reference', lux=None, sdr_preview=False):
     """Trusted local receiver only. The 8-bit backend cannot signal native HDR."""
     from pathlib import Path
     if __package__:
@@ -200,7 +205,7 @@ def local_plan(path, cache_dir, *, kind='movie', preference='reference', lux=Non
         if getattr(before,attr)!=getattr(after,attr):
             raise ValueError('Source changed during planning')
     analysis.update(size_bytes=after.st_size,mtime_ns=after.st_mtime_ns)
-    display={'owns_pixels':True,'tone_mapped':False,'sdr_gain':True,
+    display={'owns_pixels':True,'tone_mapped':False,'sdr_gain':True,'native_sdr_preview':sdr_preview,
              'context':{'device':'local-argb8888','dynamic_range':'sdr'}}
     return plan({'kind':kind},display,analysis=analysis,preference=preference,lux=lux)
 
@@ -214,4 +219,5 @@ if __name__ == '__main__':
     parser.add_argument('--kind',default='movie',choices=['movie','episode','animation','sport','music','unknown'])
     parser.add_argument('--preference',choices=PREFERENCES,default='reference')
     parser.add_argument('--lux',type=float)
+    parser.add_argument('--sdr-preview', action='store_true', help='Allow native HDR10 conversion to SDR')
     print(json.dumps(local_plan(**vars(parser.parse_args())),indent=2,allow_nan=False))

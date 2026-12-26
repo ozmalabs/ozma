@@ -176,10 +176,17 @@ fn play_local(path: &str, plan_path: Option<&str>, window: &mut Window) -> Resul
             _ => return Err("OZMA_MEDIA_AUDIO must be alsa, pulse or null".into()),
         };
     }
+    let pq = picture.as_ref().is_some_and(|p| p.pq);
     if video {
-        cmd.args(["-map", "0:V:0", "-vf",
-            "fps=30:start_time=0,scale=w='if(gt(dar,16/9),1280,max(1,720*dar))':h='if(gt(dar,16/9),max(1,1280/dar),720)',setsar=1,pad=1280:720:(ow-iw)/2:(oh-ih)/2",
-            "-threads", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"]);
+        let mut filters = String::from("fps=30:start_time=0,scale=w='if(gt(dar,16/9),1280,max(1,720*dar))':h='if(gt(dar,16/9),max(1,1280/dar),720)',setsar=1,pad=1280:720:(ow-iw)/2:(oh-ih)/2");
+        if pq {
+            filters.push_str(",format=yuv420p10le,zscale=matrixin=2020_ncl:rangein=limited:range=full,format=gbrp10le");
+        }
+        let format = if pq { "gbrp10le" } else { "rgba" };
+        cmd.args([
+            "-map", "0:V:0", "-vf", &filters, "-threads", "1", "-pix_fmt", format, "-f",
+            "rawvideo", "pipe:1",
+        ]);
     }
     let mut pixels = vec![0xff000000; PIXELS];
     window.present(&pixels)?;
@@ -187,7 +194,9 @@ fn play_local(path: &str, plan_path: Option<&str>, window: &mut Window) -> Resul
     let mut present = |window: &mut Window| -> Result<(), String> {
         let frame = latest.lock().unwrap().take();
         if let Some((bytes, gain)) = frame {
-            if let Some(gain) = gain {
+            if pq {
+                picture::preview(&bytes, &mut pixels);
+            } else if let Some(gain) = gain {
                 picture::convert(&bytes, &mut pixels, gain);
             } else {
                 rgba_to_argb(&bytes, &mut pixels)?;
@@ -204,7 +213,7 @@ fn play_local(path: &str, plan_path: Option<&str>, window: &mut Window) -> Resul
             }
             let mut frame = 0u64;
             loop {
-                let mut bytes = vec![0; PIXELS * 4];
+                let mut bytes = vec![0; PIXELS * if pq { 6 } else { 4 }];
                 match out.read_exact(&mut bytes[..1]) {
                     Err(e) if e.kind() == io::ErrorKind::UnexpectedEof && frame > 0 => {
                         return Ok(())

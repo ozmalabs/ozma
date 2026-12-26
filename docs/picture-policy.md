@@ -240,7 +240,9 @@ python3 -m controller.picture_policy movie.mp4 --cache-dir /tmp/opencode/picture
 ozma-appliance-native/target/debug/ozma-appliance-native --media movie.mp4 --picture /tmp/opencode/picture.json
 ```
 
-Pass `--picture` only for a receiver-owned `sdr_gain` plan. Other routes use
+Pass `--picture` only for a receiver-owned `sdr_gain` or `pq_to_sdr` plan.
+For explicitly requested [native SDR preview](../ozma-appliance-native/MEDIA.md)
+of plain HDR10, add `--sdr-preview` to the planner. Other routes use
 the normal player or require a separate qualified HDR path. The receiver
 checks file size, modification time and stream metadata. Only use trusted
 local files and cache directories. Up to six 8-second windows at 3 fps

@@ -10,6 +10,7 @@ struct Segment {
 }
 
 pub(super) struct Picture {
+    pub(super) pq: bool,
     base: f64,
     timeline: std::vec::IntoIter<Segment>,
     current: f64,
@@ -33,12 +34,20 @@ fn gain(value: &Value) -> Result<f64, String> {
 fn parse(plan: &Value, file: &File) -> Result<Picture, String> {
     let content = &plan["content"];
     let output = &plan["output"];
-    if plan["version"] != 1
-        || content["dynamic_range"] != "sdr"
-        || output["owner"] != "receiver"
-        || output["effect"] != "sdr_gain"
+    let pq = content["dynamic_range"] == "hdr10" && output["effect"] == "pq_to_sdr";
+    let sdr = content["dynamic_range"] == "sdr" && output["effect"] == "sdr_gain";
+    if plan["version"] != 1 || output["owner"] != "receiver" || !(sdr || pq) {
+        return Err("expected v1 receiver picture plan".into());
+    }
+    if pq
+        && (output["composition"]["tone_map"] != "shoulder"
+            || output["composition"]["output"] != "sdr"
+            || number(&output["composition"]["sdr_white_nits"])? != 203.0
+            || gain(output)? != 1.0
+            || plan["timeline"] != serde_json::json!([])
+            || plan["context"]["dynamic_range"] != "sdr")
     {
-        return Err("expected v1 receiver SDR gain plan".into());
+        return Err("expected SDR shoulder preview without gain".into());
     }
     let meta = file.metadata().map_err(|e| e.to_string())?;
     let modified = meta
@@ -72,6 +81,7 @@ fn parse(plan: &Value, file: &File) -> Result<Picture, String> {
         previous_end = end;
     }
     Ok(Picture {
+        pq,
         base,
         timeline: timeline.into_iter(),
         current: base,
@@ -102,7 +112,7 @@ pub(super) fn load(
         "-select_streams",
         "V:0",
         "-show_entries",
-        "stream=color_transfer,color_space,color_primaries:stream_side_data=side_data_type",
+        "stream=color_transfer,color_space,color_primaries,color_range,pix_fmt:stream_side_data=side_data_type",
         "-of",
         "json",
         "fd:",
@@ -119,6 +129,26 @@ pub(super) fn load(
         return Ok(None);
     };
     let stream = &info["streams"][0];
+    if picture.pq {
+        let unsupported = stream["side_data_list"].as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                !matches!(
+                    item["side_data_type"].as_str(),
+                    Some("Mastering display metadata" | "Content light level metadata")
+                )
+            })
+        });
+        if unsupported
+            || stream["color_transfer"] != "smpte2084"
+            || stream["color_space"] != "bt2020nc"
+            || stream["color_primaries"] != "bt2020"
+            || stream["color_range"] != "tv"
+            || stream["pix_fmt"] != "yuv420p10le"
+        {
+            return Err("preview requires limited-range BT.2020 PQ yuv420p10le".into());
+        }
+        return Ok(Some(picture));
+    }
     let sdr = matches!(
         stream["color_transfer"].as_str(),
         Some("bt709" | "smpte170m" | "bt470bg" | "bt470m" | "iec61966-2-1")
@@ -172,4 +202,57 @@ pub(super) fn convert(bytes: &[u8], pixels: &mut [u32], gain: f64) {
             lut[c[2] as usize],
         ]);
     }
+}
+
+// Full-range planar G,B,R PQ from zscale. Match the controller's SDR shoulder.
+pub(super) fn preview(bytes: &[u8], pixels: &mut [u32]) {
+    use std::sync::LazyLock;
+    static PQ: LazyLock<[f32; 1024]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let p = (i as f64 / 1023.0).powf(32.0 / 2523.0);
+            let q = (p - 3424.0 / 4096.0).max(0.0) / (2413.0 / 128.0 - 2392.0 / 128.0 * p);
+            (10000.0 / 203.0 * q.powf(16384.0 / 2610.0)) as f32
+        })
+    });
+    static SRGB: LazyLock<[u8; 8193]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let x = i as f64 / 8192.0;
+            let code = if x <= 0.0031308 {
+                12.92 * x
+            } else {
+                1.055 * x.powf(1.0 / 2.4) - 0.055
+            };
+            (255.0 * code).round() as u8
+        })
+    });
+    let (pq, srgb) = (&*PQ, &*SRGB);
+    let n = pixels.len() * 2;
+    let sample = |i: usize| pq[(u16::from_le_bytes([bytes[i], bytes[i + 1]]) & 1023) as usize];
+    for (i, pixel) in pixels.iter_mut().enumerate() {
+        let (g, b, r) = (sample(i * 2), sample(i * 2 + n), sample(i * 2 + 2 * n));
+        let red = 1.660491 * r - 0.5876411 * g - 0.07284986 * b;
+        let green = -0.12455048 * r + 1.1328999 * g - 0.00834942 * b;
+        let blue = -0.01815076 * r - 0.1005789 * g + 1.1187297 * b;
+        let peak = red.max(green).max(blue);
+        let gain = if peak > 0.5 {
+            (1.0 - 0.25 / peak) / peak
+        } else {
+            1.0
+        };
+        let encode = |v: f32| srgb[((v * gain).clamp(0.0, 1.0) * 8192.0 + 0.5) as usize];
+        *pixel = u32::from_be_bytes([255, encode(red), encode(green), encode(blue)]);
+    }
+}
+
+#[test]
+fn preview_highlights() {
+    let codes = [0u16, 594, 668, 712, 769];
+    let bytes: Vec<_> = codes
+        .repeat(3)
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut pixels = [0; 5];
+    preview(&bytes, &mut pixels);
+    assert_eq!(pixels.map(|p| p as u8), [0, 225, 240, 245, 249]);
 }
