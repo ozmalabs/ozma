@@ -1259,9 +1259,12 @@ export default function MediaPage() {
         }
       }
       revealPlayer.current = !replacingPlayback
+      // A second track change can arrive before MANIFEST_PARSED applies the
+      // HLS start position. The empty element's zero is not a seek to zero.
+      const awaitingHlsStart = session && video.readyState === video.HAVE_NOTHING && video.currentTime === 0
       const initialPositionMs = options.startAtMs !== undefined
         ? Math.max(0, Math.round(options.startAtMs))
-        : replacingPlayback && Number.isFinite(video.currentTime)
+        : replacingPlayback && !awaitingHlsStart && Number.isFinite(video.currentTime)
           ? Math.max(0, Math.round(video.currentTime * 1000))
           : Math.max(0, Math.round(startPosition))
       const playbackPositionSeconds = initialPositionMs / 1000
