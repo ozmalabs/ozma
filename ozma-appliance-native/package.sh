@@ -5,9 +5,11 @@ cd "$(dirname "$0")"
 target=armv7-unknown-linux-gnueabihf
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=${CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER:-$PWD/arm-link.sh}
 export CARGO_TARGET_DIR="$PWD/target"
-export CC_armv7_unknown_linux_gnueabihf=${CC_armv7_unknown_linux_gnueabihf:-arm-linux-gnueabihf-gcc}
+export CC_armv7_unknown_linux_gnueabihf=${CC_armv7_unknown_linux_gnueabihf:-$PWD/arm-cc.sh}
 origin=${1:?provide WSS display URL and device ID, or paired HTTPS origin}
-cargo build --locked --release --target "$target" --no-default-features --features vidaa,network
+features=vidaa,network
+if [[ ${OZMA_PORTABLE_KVMA:-0} == 1 ]]; then features+=,portable-kvma; fi
+cargo build --locked --release --target "$target" --no-default-features --features "$features"
 stage=$(mktemp -d "$CARGO_TARGET_DIR/pkg.XXXXXXXX")
 install -Dm755 "target/$target/release/ozma-appliance-native" "$stage/bin/ozma"
 python3 - "$stage/bin/ozma" <<'PY'
@@ -19,6 +21,7 @@ if '/lib/ld-linux-armhf.so.3' not in elf or not versions or max(versions) > (2,3
 print('Highest required GLIBC version:', '.'.join(map(str,max(versions))))
 PY
 install -m644 assets/copyright "$stage/Lato-license.txt"
+install -Dm644 examples/signal.png "$stage/assets/signal.png"
 python3 - "$stage" "$origin" "${2:-}" <<'PY'
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -34,7 +37,7 @@ elif origin=='https://'+u.netloc and not device:
 else:
     raise SystemExit('Expected WSS endpoint and device ID or bare HTTPS origin')
 manifest = dict(schema=1, id='ozma', name='Ozma Display', exec='bin/ozma',
-                args=args, runAs='ui', homeKey='sigterm')
+                args=args, runAs='ui', homeKey='sigterm', env={'OZMA_WIDGET_ASSET_DIR':'assets'})
 (root/'app.json').write_text(json.dumps(manifest, indent=2)+'\n')
 PY
 if [[ -n "${ALVIDAA_DIR:-}" ]]; then
@@ -46,5 +49,5 @@ validate_native_app_dir(Path(sys.argv[1]))
 print('Validated native package with alvidaa')
 PY
 fi
-tar -C "$stage" -czf target/ozma-armv7.tar.gz app.json bin Lato-license.txt
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$stage" -czf target/ozma-armv7.tar.gz app.json bin assets Lato-license.txt
 sha256sum target/ozma-armv7.tar.gz

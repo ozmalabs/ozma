@@ -8,7 +8,7 @@ use std::{
     io::{ErrorKind, Read, Write},
     net::{TcpStream, ToSocketAddrs},
     sync::{
-        mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError},
+        mpsc::{Receiver, RecvTimeoutError, SyncSender as Sender, TryRecvError},
         Arc,
     },
     time::{Duration, Instant},
@@ -22,7 +22,11 @@ use tungstenite::{
 
 const TIMEOUT: Duration = Duration::from_secs(4);
 const COOKIE: &str = "__Host-ozma-timer=";
-const REGISTER: &str = r#"{"type":"register","device_id":"remote","protocol":"protobuf","method":"browser-definition"}"#;
+fn paired_registration() -> String {
+    serde_json::json!({"type":"register", "device_id":"remote", "protocol":"protobuf",
+        "method":"browser-definition", "display":crate::capabilities::offer()})
+    .to_string()
+}
 trait Transport: Read + Write {}
 impl<T: Read + Write> Transport for T {}
 type Socket = WebSocket<Box<dyn Transport>>;
@@ -208,6 +212,8 @@ fn channel(
     backoff: &mut Duration,
 ) -> End {
     let mut display = display::Display::default();
+    let mut scene_mode = false;
+    let mut negotiated = false;
     let mut first = true;
     // Layouts can be static. Check the socket independently of display updates.
     let mut ping_at = Instant::now() + Duration::from_secs(15);
@@ -235,6 +241,25 @@ fn channel(
             Err(TryRecvError::Empty) => (),
         }
         match socket.read() {
+            Ok(Message::Binary(frame)) if scene_mode && frame.first() == Some(&0) => {
+                match display.receive_resource(&frame) {
+                    Ok(Some(event)) => {
+                        if events.send(event).is_err() {
+                            return End::Quit;
+                        }
+                    }
+                    Ok(None) => (),
+                    Err(()) => return End::Retry,
+                }
+            }
+            Ok(Message::Binary(frame))
+                if !matches!(
+                    (scene_mode, frame.first()),
+                    (true, Some(4 | 8)) | (false, Some(1 | 2 | 3 | 5))
+                ) =>
+            {
+                return End::Retry
+            }
             Ok(Message::Binary(frame)) => match display.receive(&frame) {
                 Ok(Some(event)) => {
                     if first {
@@ -251,6 +276,27 @@ fn channel(
                 Ok(None) => (),
                 Err(()) => return End::Retry,
             },
+            Ok(Message::Text(text)) => {
+                if let Ok(reply) = serde_json::from_str::<serde_json::Value>(&text) {
+                    if reply["type"] == "registered" && reply.get("method").is_some() {
+                        if negotiated || !first {
+                            return End::Revoked;
+                        }
+                        negotiated = true;
+                        let Some(method) = reply["method"].as_str() else {
+                            return End::Revoked;
+                        };
+                        let Ok(requirement) = serde_json::from_value(reply["requirement"].clone())
+                        else {
+                            return End::Revoked;
+                        };
+                        if !crate::capabilities::accepts(method, requirement) {
+                            return End::Revoked;
+                        }
+                        scene_mode = method == "native-scene";
+                    }
+                }
+            }
             Ok(Message::Pong(_)) => awaiting_pong = false,
             Ok(Message::Close(Some(c)))
                 if c.code == CloseCode::Policy || u16::from(c.code) == 4001 =>
@@ -301,7 +347,7 @@ pub fn run(origin: String, actions: Receiver<Action>, events: Sender<Event>) -> 
                     .connect(
                         &format!("wss://{}/ws", server.authority),
                         Some(cookie),
-                        REGISTER,
+                        &paired_registration(),
                     )
                     .map(|ws| channel(ws, &actions, &events, &mut backoff))
                 {
@@ -388,7 +434,7 @@ fn loopback_registration_and_auth_denial() {
     });
     let ws = server.connect(&url, None, &frame).unwrap();
     let (_input, actions) = mpsc::channel();
-    let (events, _output) = mpsc::channel();
+    let (events, _output) = mpsc::sync_channel(2);
     let mut backoff = Duration::ZERO;
     assert!(matches!(
         channel(ws, &actions, &events, &mut backoff),

@@ -11,7 +11,8 @@ import websockets
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'controller'))
 from screen_manager import ScreenManager
-from screen_server import ScreenWebSocketServer
+from screen_server import ScreenWebSocketServer, SCENE_TYPE
+from display_protocol import scene_pb2
 
 
 async def main():
@@ -51,6 +52,7 @@ async def main():
                 while 'fixture-screen' not in server._clients:
                     await asyncio.sleep(.02)
             driver = server._clients['fixture-screen'][1].driver
+            assert server._clients['fixture-screen'][1].display_method == 'native-widgets'
             await driver.push_data({'node_name': 'Studio', 'scenario_name': 'Recording', '@active.cpu_usage': 39})
             await check('System Status Panel', 'Studio')
             await driver.push_data({'node_name': 'Kitchen'})
@@ -72,6 +74,41 @@ async def main():
             assert await asyncio.wait_for(app.wait(), 3) == 0
             assert received.empty()
             print('One interaction received; clean exit')
+        finally:
+            if app.returncode is None:
+                app.terminate()
+                await app.wait()
+
+    server = ScreenWebSocketServer(manager, display_requirement={'content_type': SCENE_TYPE})
+    async with websockets.serve(server._handle_client, '127.0.0.1', 0) as listener:
+        url = f'ws://127.0.0.1:{listener.sockets[0].getsockname()[1]}/'
+        app = await asyncio.create_subprocess_exec('target/debug/ozma-appliance-native', '--display', url, 'scene-panel')
+        try:
+            async with asyncio.timeout(5):
+                while 'scene-panel' not in server._clients:
+                    await asyncio.sleep(.02)
+            assert server._clients['scene-panel'][1].display_method == 'native-scene'
+            graph = scene_pb2.SceneSnapshot(revision=1, roots=[0])
+            graph.nodes.add(id=0).video.CopyFrom(scene_pb2.VideoSurface(id=1, channel=2))
+            image = graph.nodes.add(id=1, parent=0)
+            image.image.id = 42
+            image.transform.width, image.transform.height = 320, 160
+            png = subprocess.check_output(['convert','-size','1x1','xc:red','PNG32:-'])
+            await server.push_scene('scene-panel', graph)
+            await server.push_scene_png('scene-panel', 42, png)
+
+            async def pixel():
+                await asyncio.sleep(.45)
+                return subprocess.check_output(['import','-window','root','-crop','1x1+80+80','-depth','8','rgb:-'])
+
+            assert await pixel() == bytes([255,0,0])
+            commit = scene_pb2.SceneCommit(revision=2, base_revision=1)
+            commit.operations.add(node_id=1, remove=True)
+            await server.push_scene('scene-panel', commit)
+            assert await pixel() == bytes(3)
+            await key(0xff1b)
+            assert await asyncio.wait_for(app.wait(), 3) == 0
+            print('Scene snapshot, delayed PNG, removal and pixel readback passed')
         finally:
             if app.returncode is None:
                 app.terminate()

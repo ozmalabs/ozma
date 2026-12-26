@@ -14,14 +14,40 @@ static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 pub(super) struct Display {
     session: DisplaySession,
+    scene: crate::scene::Scene,
     generation: u64,
     before_patch: Option<u64>,
 }
 
 impl Display {
+    /// Bulk-channel payload: big-endian resource ID followed by PNG bytes.
+    pub(super) fn receive_resource(&mut self, payload: &[u8]) -> Result<Option<Event>, ()> {
+        Ok(self.scene.resource(payload)?.map(Event::Scene))
+    }
+
+    /// The decoder supplies a 1280x720 ARGB background, before overlays.
+    #[allow(dead_code)]
+    pub(super) fn receive_video(&mut self, argb: &[u32]) -> Result<Event, ()> {
+        self.scene.video(argb).map(Event::Scene)
+    }
+
     // Err means discard this connection and obtain a fresh definition.
     pub(super) fn receive(&mut self, frame: &[u8]) -> Result<Option<Event>, ()> {
-        let message = DisplayMessage::decode(frame).map_err(|_| ())?;
+        // Screen WebSocket resource IDs reserve a zero first byte so they
+        // can never be mistaken for a tagged Display message.
+        if frame.first() == Some(&0) {
+            return self.receive_resource(frame);
+        }
+        let message = match DisplayMessage::decode(frame) {
+            Ok(DisplayMessage::SceneSnapshot(graph)) => {
+                return Ok(self.scene.snapshot(graph)?.map(Event::Scene));
+            }
+            Ok(DisplayMessage::SceneCommit(delta)) => {
+                return Ok(self.scene.commit(delta)?.map(Event::Scene));
+            }
+            Ok(message) => message,
+            Err(_) => return Err(()),
+        };
         let last = self.session.last_data_sequence();
         if let DisplayMessage::DataUpdate(update) = &message {
             // Sequence is optional. Once numbering starts, require continuity.

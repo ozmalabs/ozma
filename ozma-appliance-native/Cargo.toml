@@ -10,21 +10,41 @@ publish = false
 default = ["desktop", "network"]
 desktop = ["dep:minifb"]
 vidaa = ["dep:libc"]
+framebuffer = ["dep:libc"]
+kvma = ["network", "dep:ozma-client", "dep:ozma-decode", "dep:ozma-playback", "dep:tokio"]
+portable-kvma = ["network", "dep:ozma-client-core", "dep:ozma-transport", "dep:tokio", "dep:bytes", "dep:async-trait", "tokio/process", "tokio/io-util", "tokio/net"]
 network = ["dep:prost", "dep:ring", "dep:rustls", "dep:tungstenite", "dep:ureq", "dep:webpki-roots"]
 
 [dependencies]
+ozma-client-core = {path="../ozma-client-core", optional=true}
+ozma-transport = {path="../ozma-transport", optional=true, default-features=false, features=["quic"]}
+bytes = {version="1", optional=true}
+async-trait = {version="0.1",optional=true}
+ozma-client = {path="../ozma-client", optional=true}
+ozma-decode = {path="../ozma-decode", optional=true}
+ozma-playback = {path="../ozma-playback", optional=true}
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"], optional = true }
+png = "0.17"
+thiserror = "1"
 prost = { version = "0.14", optional = true, default-features = false, features = ["derive", "std"] }
 ring = { version = "0.17", optional = true }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1"
 ozma-display-protocol = {path = "../ozma-display-protocol"}
 ozma-display-definition = {path = "../ozma-display-definition"}
+ozma-display-ir = {path = "../ozma-display-ir"}
+ozma-protocol = {path = "../ozma-protocol"}
 tungstenite = { version = "0.29", optional = true, default-features = false, features = ["handshake"] }
 ureq = { version = "3.6", optional = true, default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 webpki-roots = { version = "1", optional = true }
 ab_glyph = "0.2"
 libc = { version = "0.2", optional = true }
 minifb = { version = "0.27", optional = true, default-features = false, features = ["x11"] }
+
+[target.'cfg(target_arch = "x86_64")'.dev-dependencies]
+ozma-transport = {path="../ozma-transport"}
+bytes = "1"
+tempfile = "3"
 
 [profile.release]
 opt-level = "s"

@@ -1,25 +1,31 @@
+use crate::layout::{Area, Card};
 use crate::{Event, Model};
+#[path = "widgets/images.rs"]
+mod images;
+#[path = "widgets/plots.rs"]
+mod plots;
 use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 use std::io::{self, Write};
 const W: usize = 1280;
 const H: usize = 720;
-const MINT: u32 = 0x65f1c2;
-const WHITE: u32 = 0xf5fbfa;
-const SUB: u32 = 0xacc6c7;
-const DARK: u32 = 0x0c1921;
 
 pub struct Canvas {
+    image_generation: Option<u64>,
+    images: images::Images,
     pixels: Vec<u32>,
     font: FontRef<'static>,
 }
 impl Canvas {
     pub fn new() -> Self {
         Self {
+            image_generation: None,
+            images: images::Images::default(),
             pixels: vec![0; W * H],
             font: FontRef::try_from_slice(include_bytes!("../assets/Lato-Bold.ttf")).unwrap(),
         }
     }
     fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, r: usize, c: u32) {
+        let r = r.min(w / 2).min(h / 2);
         for i in 0..h {
             let dy = r.saturating_sub(i.min(h - 1 - i));
             let dx = r - ((r * r - dy * dy) as f32).sqrt() as usize;
@@ -28,22 +34,35 @@ impl Canvas {
         }
     }
     fn text(&mut self, s: &str, center: f32, baseline: f32, size: f32, color: u32) {
+        self.line(s, center, baseline, size, color, None);
+    }
+    fn line(
+        &mut self,
+        s: &str,
+        center: f32,
+        baseline: f32,
+        size: f32,
+        color: u32,
+        card: Option<&Card>,
+    ) {
+        let tracking = card.map_or(0., |c| c.theme.tracking);
+        let limit = card.map_or(1100., |c| (c.area.w - 20) as f32);
         let font = self.font.as_scaled(PxScale::from(size));
-        let width: f32 = s.chars().map(|ch| font.h_advance(font.glyph_id(ch))).sum();
-        if width > 1100.0 && size > 18.0 {
-            return self.text(
-                s,
-                center,
-                baseline,
-                (size * 1080.0 / width).max(18.0),
-                color,
-            );
-        }
-        let mut x = center - width / 2.;
+        let width: f32 = s
+            .chars()
+            .map(|ch| font.h_advance(font.glyph_id(ch)) + tracking)
+            .sum();
+        let scale = (limit / width.max(1.)).min(1.);
+        let font = self.font.as_scaled(PxScale::from(size * scale));
+        let mut x = match card.map(|c| c.align.as_str()) {
+            Some("left") => center - limit / 2.,
+            Some("right") => center + limit / 2. - width * scale,
+            _ => center - width * scale / 2.,
+        };
         for ch in s.chars() {
             let mut g = font.scaled_glyph(ch);
             g.position = point(x, baseline);
-            x += font.h_advance(g.id);
+            x += font.h_advance(g.id) + tracking * scale;
             if let Some(out) = font.outline_glyph(g) {
                 let b = out.px_bounds();
                 out.draw(|i, j, a| {
@@ -64,64 +83,102 @@ impl Canvas {
         }
     }
     pub fn draw(&mut self, m: &Model) -> &[u32] {
-        self.pixels.fill(0xff000000 | DARK);
-        self.rect(70, 50, 32, 32, 16, MINT);
-        self.rect(78, 58, 16, 16, 8, DARK);
-        self.text("Ozma", 159., 78., 38., WHITE);
+        let t = m.theme;
+        self.pixels.fill(0xff000000 | t.background);
+        self.rect(70, 50, 32, 32, 16, t.accent);
+        self.rect(78, 58, 16, 16, 8, t.background);
+        self.text("Ozma", 159., 78., 38., t.foreground);
         let tag = "DISPLAY";
-        self.text(tag, 1122., 75., 22., SUB);
-        self.rect(70, 115, 1140, 1, 0, 0x30434a);
+        self.text(tag, 1122., 75., 22., t.muted);
+        self.rect(70, 115, 1140, 1, 0, t.track);
+        #[allow(unreachable_patterns)]
         match &m.event {
-            Event::Display(_) => {
-                self.text(&m.title, 640., 141., 35., WHITE);
+            Event::Display(snapshot) => {
+                if self.image_generation != Some(snapshot.generation) {
+                    self.images = images::Images::default();
+                    self.image_generation = Some(snapshot.generation);
+                }
+                self.text(&m.title, 640., 141., 35., t.foreground);
                 for (i, c) in m.cards.iter().enumerate() {
                     let a = c.area;
                     let focus = m.focus == Some(i);
-                    if a.h < 56 {
-                        let line = format!("{} {}", c.label, c.value);
-                        let sz = (a.h as f32 * 0.92)
-                            .min(26.)
-                            .min((a.w - 8) as f32 / line.chars().count().max(1) as f32);
-                        self.text(
-                            &line,
-                            (a.x + a.w / 2) as f32,
-                            (a.y + a.h / 2) as f32 + sz * 0.3,
+                    let t = c.theme;
+                    let pad = if a.h < 56 { 1 } else { 6 };
+                    if c.action.is_some() {
+                        self.rect(
+                            a.x + pad,
+                            a.y + pad,
+                            a.w - pad * 2,
+                            a.h - pad * 2,
+                            10,
+                            if focus { t.accent } else { t.track },
+                        );
+                    }
+                    let pad = pad
+                        + if focus {
+                            4
+                        } else if c.action.is_some() {
+                            1
+                        } else {
+                            0
+                        };
+                    self.rect(
+                        a.x + pad,
+                        a.y + pad,
+                        a.w - pad * 2,
+                        a.h - pad * 2,
+                        8,
+                        t.panel,
+                    );
+                    if let Some(name) = &c.image {
+                        if self.image(
+                            name,
+                            Area {
+                                x: a.x + pad + 2,
+                                y: a.y + pad + 2,
+                                w: a.w - pad * 2 - 4,
+                                h: a.h - pad * 2 - 4,
+                            },
+                        ) {
+                            continue;
+                        }
+                    }
+                    let x = (a.x + a.w / 2) as f32;
+                    let y = (a.y + a.h / 2) as f32;
+                    if a.h < 76 {
+                        let sz = t.size.unwrap_or(26.).min(a.h as f32 * 0.68);
+                        self.line(
+                            format!("{} {}", c.label, c.value).trim(),
+                            x,
+                            y + sz * 0.3,
                             sz,
-                            if focus { MINT } else { WHITE },
+                            t.foreground,
+                            Some(c),
                         );
                         if let Some(f) = c.fraction {
-                            self.rect(a.x, a.y + a.h - 2, (a.w as f64 * f) as usize, 2, 0, MINT);
+                            self.rect(
+                                a.x + 6,
+                                a.y + a.h - 4,
+                                ((a.w - 12) as f64 * f) as usize,
+                                2,
+                                0,
+                                t.accent,
+                            );
                         }
                         continue;
                     }
-                    self.rect(
-                        a.x + 6,
-                        a.y + 6,
-                        a.w - 12,
-                        a.h - 12,
-                        8,
-                        if focus {
-                            MINT
-                        } else if c.action.is_some() {
-                            0x284752
-                        } else {
-                            0x172a34
-                        },
-                    );
-                    let fg = if focus { DARK } else { WHITE };
-                    let x = (a.x + a.w / 2) as f32;
-                    let y = (a.y + a.h / 2) as f32;
-                    let fit = |t: &str, sz: f32| {
-                        sz.min((a.w - 24) as f32 / t.chars().count().max(1) as f32)
-                    };
-                    let both = !c.label.is_empty() && !c.value.is_empty() && a.h >= 80;
+                    if self.plot(c) {
+                        continue;
+                    }
+                    let both = !c.label.is_empty() && !c.value.is_empty();
                     if both {
-                        self.text(
+                        self.line(
                             &c.label,
                             x,
-                            y - a.h as f32 * 0.20,
-                            fit(&c.label, 23.),
-                            if focus { DARK } else { SUB },
+                            y - a.h as f32 * 0.16,
+                            (a.h as f32 * 0.22).min(25.),
+                            t.muted,
+                            Some(c),
                         );
                     }
                     let line = if c.value.is_empty() {
@@ -129,31 +186,51 @@ impl Canvas {
                     } else {
                         &c.value
                     };
-                    let size = fit(line, (a.h as f32 * 0.35).min(84.));
-                    self.text(line, x, y + size * if both { 0.52 } else { 0.31 }, size, fg);
+                    let size = t
+                        .size
+                        .unwrap_or(76.)
+                        .min(a.h as f32 * if both { 0.32 } else { 0.52 });
+                    self.line(
+                        line,
+                        x,
+                        y + size * 0.3 + if both { a.h as f32 * 0.1 } else { 0. },
+                        size,
+                        t.foreground,
+                        Some(c),
+                    );
                     if let Some(f) = c.fraction {
-                        if a.h >= 90 {
+                        if c.vertical {
+                            let h = ((a.h - 32) as f64 * f) as usize;
+                            self.rect(a.x + a.w - 16, a.y + 16, 5, a.h - 32, 2, t.track);
+                            self.rect(a.x + a.w - 16, a.y + a.h - 16 - h, 5, h, 2, t.accent);
+                        } else {
                             let width = a.w - 36;
-                            self.rect(a.x + 18, a.y + a.h - 23, width, 6, 0, 0x405561);
+                            self.rect(a.x + 18, a.y + a.h - 16, width, 4, 2, t.track);
                             self.rect(
                                 a.x + 18,
-                                a.y + a.h - 23,
+                                a.y + a.h - 16,
                                 (width as f64 * f) as usize,
-                                6,
-                                0,
-                                if focus { DARK } else { MINT },
+                                4,
+                                2,
+                                t.accent,
                             );
                         }
                     }
                 }
                 if m.cards.is_empty() {
-                    self.text("No supported widgets", 640., 360., 40., SUB);
+                    self.text("No supported widgets", 640., 360., 40., t.muted);
                 }
             }
             Event::Pair(code) => {
-                self.text("Pair this display", 640., 240., 52., WHITE);
-                self.text(code, 640., 372., 100., MINT);
-                self.text("Approve this code on the Ozma host.", 640., 480., 34., SUB);
+                self.text("Pair this display", 640., 240., 52., t.foreground);
+                self.text(code, 640., 372., 100., t.accent);
+                self.text(
+                    "Approve this code on the Ozma host.",
+                    640.,
+                    480.,
+                    34.,
+                    t.muted,
+                );
             }
             Event::Status(s) => {
                 self.text(
@@ -161,9 +238,10 @@ impl Canvas {
                     640.,
                     355.,
                     54.,
-                    WHITE,
+                    t.foreground,
                 );
             }
+            _ => {}
         }
         self.text(
             if m.focus.is_none() {
@@ -174,7 +252,7 @@ impl Canvas {
             640.,
             662.,
             24.,
-            SUB,
+            t.muted,
         );
         &self.pixels
     }

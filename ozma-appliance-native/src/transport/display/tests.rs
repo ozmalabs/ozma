@@ -1,7 +1,150 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 use super::*;
 use ozma_display_definition::DisplayDefinitionDocument;
+use proto::scene_op::Operation;
 use serde_json::json;
+
+fn asset(id: u64, rgba: [u8; 4]) -> Vec<u8> {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&rgba)
+        .unwrap();
+    ozma_protocol::scene::ImageResource { id, png: &png }.encode()
+}
+
+fn graph(revision: u64, resource_id: u64) -> proto::SceneSnapshot {
+    use ozma_protocol::scene::{ImagePlacement, SceneCommit};
+    ozma_display_protocol::scene_convert::scene_commit_to_proto(
+        &SceneCommit {
+            revision,
+            images: vec![ImagePlacement {
+                node_id: 0,
+                resource_id,
+                x: -1,
+                y: 0,
+                width: 2,
+                height: 1,
+            }],
+        },
+        2,
+    )
+    .unwrap()
+}
+
+fn delta(base: u64, node_id: u64, op: Operation) -> Vec<u8> {
+    DisplayMessage::SceneCommit(proto::SceneCommit {
+        revision: base + 1,
+        base_revision: Some(base),
+        operations: vec![proto::SceneOp {
+            node_id,
+            operation: Some(op),
+        }],
+        ..Default::default()
+    })
+    .encode()
+    .unwrap()
+}
+
+fn scene(event: Option<Event>) -> crate::scene::Frame {
+    let Some(Event::Scene(frame)) = event else {
+        panic!("expected scene")
+    };
+    assert_eq!(frame.pixels().len(), 1280 * 720);
+    frame
+}
+
+#[test]
+fn scene_resource_order_video_and_reconnect() {
+    let mut display = Display::default();
+    let wire = DisplayMessage::SceneSnapshot(graph(0, 7)).encode().unwrap();
+    assert!(display.receive(&wire).unwrap().is_none());
+    let red = asset(7, [200, 0, 0, 128]);
+    let first = scene(display.receive(&red).unwrap());
+    assert_eq!(&first.pixels()[..2], &[0xff640000, 0xff000000]);
+    assert!(display.receive(&wire).unwrap().is_none());
+    assert!(display.receive_resource(&red).unwrap().is_none());
+    assert!(display.receive_video(&[0]).is_err());
+    let video = vec![0x000000c8; 1280 * 720];
+    let blended = scene(Some(display.receive_video(&video).unwrap()));
+    assert_eq!(&blended.pixels()[..2], &[0xff640064, 0xff0000c8]);
+    let remove = delta(0, 1, Operation::Remove(true));
+    assert_eq!(
+        scene(display.receive(&remove).unwrap()).pixels()[0],
+        0xff0000c8
+    );
+    assert_eq!(first.pixels()[0], 0xff640000);
+    assert!(display.receive(&remove).unwrap().is_none());
+    let blue = asset(7, [0, 0, 255, 255]);
+    assert!(display.receive_resource(&blue).is_err());
+    let mut fresh = Display::default();
+    assert!(fresh.receive_resource(&blue).unwrap().is_none());
+    assert_eq!(scene(fresh.receive(&wire).unwrap()).pixels()[0], 0xff0000ff);
+}
+
+#[test]
+fn deltas_use_pending_graph_and_present_atomically_in_paint_order() {
+    let mut display = Display::default();
+    snapshot(&mut display, LIBRARY);
+    snapshot(&mut display, INITIAL);
+    let wire = DisplayMessage::SceneSnapshot(graph(5, 1)).encode().unwrap();
+    assert!(display.receive(&wire).unwrap().is_none());
+    let mut second = graph(6, 2).nodes.remove(1);
+    second.id = 2;
+    second.z = 1;
+    assert!(display
+        .receive(&delta(5, 2, Operation::Upsert(second)))
+        .unwrap()
+        .is_none());
+    assert!(display
+        .receive(&asset(2, [0, 255, 0, 255]))
+        .unwrap()
+        .is_none());
+    let frame = scene(display.receive(&asset(1, [255, 0, 0, 255])).unwrap());
+    assert_eq!(frame.pixels()[0], 0xff00ff00);
+    let reorder = delta(
+        6,
+        2,
+        Operation::Move(proto::NodeMove {
+            parent: Some(0),
+            index: Some(0),
+        }),
+    );
+    assert_eq!(
+        scene(display.receive(&reorder).unwrap()).pixels()[0],
+        0xffff0000
+    );
+    assert_eq!(snapshot(&mut display, DELTA).values["open"], true);
+    assert!(display
+        .receive(&delta(9, 1, Operation::Remove(true)))
+        .is_err());
+}
+
+#[test]
+fn invalid_scenes_require_resync_and_superseded_assets_do_not_present() {
+    let mut display = Display::default();
+    for rev in [1, 2] {
+        let wire = DisplayMessage::SceneSnapshot(graph(rev, rev))
+            .encode()
+            .unwrap();
+        assert!(display.receive(&wire).unwrap().is_none());
+    }
+    assert!(display.receive(&asset(1, [255; 4])).unwrap().is_none());
+    let mut bad = graph(3, 1);
+    bad.nodes[1].transform.as_mut().unwrap().width = 0;
+    assert!(display
+        .receive(&DisplayMessage::SceneSnapshot(bad).encode().unwrap())
+        .is_err());
+    let corrupt = ozma_protocol::scene::ImageResource {
+        id: 2,
+        png: b"\x89PNG\r\n\x1a\n",
+    }
+    .encode();
+    assert!(display.receive_resource(&corrupt).is_err());
+}
 
 // Captured from controller.display_protocol.build_definition(layout, "library", 1),
 // encode_frame("definition", ...), and encode_data_update(..., sequence=1/2).

@@ -16,7 +16,8 @@ cargo test --locked
 cargo build --locked
 target/debug/ozma-appliance-native --display ws://127.0.0.1:7391/ lounge
 target/debug/ozma-appliance-native --connect https://your-ozma-host.example.org
-target/debug/ozma-appliance-native --preview examples/studio.json > target/preview.ppm
+target/debug/ozma-appliance-native --capabilities
+OZMA_WIDGET_ASSET_DIR=examples target/debug/ozma-appliance-native --preview examples/rich.json > target/preview.ppm
 xvfb-run -a -s '-screen 0 1280x720x24' ../.venv/bin/python check_window.py
 ```
 
@@ -24,7 +25,9 @@ The last command requires the controller dependencies, Python 3.11+ with
 `websockets`, XTest, ImageMagick `import` and Tesseract. It starts the existing
 `ScreenWebSocketServer` and `ScreenManager` on loopback, renders `panel-status`,
 changes a single field, replaces the layout with a library view, and verifies
-the button ID and bound value received by the controller. Arrows move through
+the button ID and bound value received by the controller. A second connection
+negotiates a scene, checks actual pixels after a late PNG and removes it via
+an incremental commit. Arrows move through
 actions in layout order, OK activates, Back exits. Disconnection clears controls.
 
 `--display` is the general screen socket. See [registration](TRANSPORT.md) for
@@ -33,8 +36,7 @@ The preview file supplies a canonical definition and example values only.
 The renderer supports nested rows/columns/grids, positioned `widgets`, labels,
 text, scalar metrics, units, bar and gauge levels and action controls. Other
 metric widgets fall back to scalar text. Layouts are limited to 64 cards and
-12 nesting levels. Images, plots, video, remote desktop and scene compositing
-are outside this renderer. Actions requiring confirmation are disabled.
+12 nesting levels. Actions requiring confirmation are disabled.
 The trial uses layout-local `enabled_when` equality/list checks and typed
 `{field}` substitutions in top-level `params`. The owner still authorizes each
 operation. These hints do not change the SDK or make UI visibility a grant.
@@ -43,6 +45,28 @@ The live owner remains the [paired Ozma service](../web/display/appliances/READM
 Use a dedicated remote grant; the paired touch peer can run in Firefox. Keep
 pairing codes off logs and screenshots. A live timer is shared with all
 admitted peers, so reserve it before testing.
+
+## Presentation paths
+
+* **Widgets:** `layout.widget_ir` may contain a validated `WidgetIR` or array;
+  the shared translator converts it to a screen layout. Use `examples/rich.json`
+  for theme tokens, thresholds, font size and tracking, an arc gauge, a filled
+  sparkline and a PNG. Samples expire by time and generation. `asset://` names
+  resolve only under `OZMA_WIDGET_ASSET_DIR`, with a 16-entry cache, 1 MiB
+  encoded and 262,144 decoded pixels per image. No network image downloads.
+* **Scene:** the WebSocket profile supports flat PNG placements and the native
+  QUIC client can composite images over decoded video. See [transport](TRANSPORT.md).
+* **Local playback:** `--media FILE` uses FFmpeg helpers, not arbitrary URLs
+  received over the network. See [requirements and tests](MEDIA.md).
+* **Desktop KVMA:** `cargo build --features kvma` enables [view, audio and
+  explicit control](KVMA.md) with an authorized QUIC session. The default
+  receiver needs none of the desktop capture dependencies.
+* **Portable KVMA:** `OZMA_PORTABLE_KVMA=1 bash package.sh https://your-ozma-host.example.org`
+  includes a [direct QUIC viewer](KVMA-PORTABLE.md) with FFmpeg H.264 and
+  optional keyboard input. The manifest still launches Display pairing. Invoke
+  `--kvma` separately with a private offer and trusted node certificate.
+* **Inputs:** X11 pointer clicks and [Linux framebuffer touch](FRAMEBUFFER.md)
+  activate the topmost card at the selected point. VIDAA uses the D-pad.
 
 ## VIDAA build
 

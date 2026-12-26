@@ -18,6 +18,16 @@ application provider. An isolated X11 run switched from the controller's
 `panel-status` to a library layout and returned a bound interaction without
 restarting. Physical VIDAA qualification is still pending.
 
+**27 December · local qualification.** The same window negotiated a scene,
+waited for its PNG and removed it on a delta. Both KVMA builds displayed a
+synthetic H.264 stream from a pinned loopback node under Xvfb. The desktop
+build also composited and removed a PNG over that stream. The portable
+viewer requires FFmpeg and supports video and optional key input only.
+Synthetic media playback used a private PCM sink. The ARMv7 build with the
+portable viewer passed alvidaa validation, requires GLIBC through 2.30 and
+rendered `examples/rich.json` under QEMU. No supervisor installation, hardware
+playback, panel signalling, physical control or microphone trial was performed.
+
 At `8d879ae9d` with SDK `549db9b`, 56 appliance Python tests passed locally,
 including Firefox HTTPS/WSS pairing, expiry and revocation. The 21 browser
 adapter JS tests and [synthetic catalogue](../web/display/appliance-catalog-demo/README.md)
