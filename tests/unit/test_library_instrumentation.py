@@ -14,6 +14,28 @@ COMPLETE = PHONE + WIDE + OK
 
 
 class LibraryInstrumentationTest(unittest.TestCase):
+    def test_lifecycle_recreation(self):
+        result = b'INSTRUMENTATION_RESULT: lifecycle=passed\n'
+        evidence = (b'INSTRUMENTATION_RESULT: evidence=before=600,6,249,2,4;pause=650,650,706;'
+                    b'return=900,9,248,2,4;restore=940,940,900,920;resumed=1120,2,247,0,3;'
+                    b'green=6300,50,0,255,8;blue=8400,71,1,3,244;stop=ok;release=ok\n')
+        valid = result + evidence + OK
+
+        def run(data, status=0):
+            return subprocess.run([sys.executable, '-I', '-B', str(CHECK), '--lifecycle',
+                                   '--exit-code', str(status)], input=data, capture_output=True, timeout=5).returncode
+
+        self.assertEqual(run(valid), 0)
+        self.assertEqual(run(evidence + result + OK), 0)
+        self.assertNotEqual(run(valid, 124), 0)
+        for bad in (COMPLETE, result + OK, evidence + OK, result + valid, valid + OK,
+                    valid.replace(b'650,650', b'650,771'), valid.replace(b'706', b'599'),
+                    valid.replace(b'940,940', b'940,941'), valid.replace(b'900,920', b'300,920'),
+                    valid.replace(b'1120', b'980'), valid.replace(b'71,1', b'50,1'),
+                    valid.replace(b'247,0', b'0,247'), valid.replace(b'release=ok', b'release=failed')):
+            with self.subTest(data=bad):
+                self.assertNotEqual(run(bad), 0)
+
     def test_subtitle_rendering_and_disable(self):
         result = b'INSTRUMENTATION_RESULT: subtitle=passed\n'
         evidence = (b'INSTRUMENTATION_RESULT: evidence=track=2;first=1400,240,60,R;second=4500,660,170,G;'

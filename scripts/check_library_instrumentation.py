@@ -63,8 +63,33 @@ def verify_subtitle(value: bytes) -> None:
     if min(pixels, pixels2) < 40 or width < 15 or width2 * 2 <= width * 3:
         raise ValueError('missing or unchanged subtitle glyphs')
 
+def verify_lifecycle(value: bytes) -> None:
+    frame = rb'(\d+(?:,\d+){4})'
+    match = re.fullmatch(
+        rb'before=' + frame + rb';pause=(\d+,\d+,\d+);return=' + frame +
+        rb';restore=(\d+,\d+,\d+,\d+);resumed=' + frame + rb';green=' + frame +
+        rb';blue=' + frame + rb';stop=ok;release=ok', value)
+    if not match:
+        raise ValueError('malformed lifecycle evidence')
+    before, pause, returned, restore, resumed, green, blue = (
+        list(map(int, sample.split(b','))) for sample in match.groups())
+    paused, held, elapsed = pause
+    saved, restored, seek, playing = restore
+    for sample, channel in ((before, 0), (returned, 0), (resumed, 0), (green, 1), (blue, 2)):
+        _, updates, *rgb = sample
+        primary = rgb.pop(channel)
+        if updates < 2 or not 90 <= primary <= 255 or primary < max(rgb) + 60:
+            raise ValueError('invalid lifecycle frame')
+    if not (500 <= before[0] <= 3500 and before[0] <= paused <= 3950 and
+            elapsed >= 600 and abs(held - paused) <= 120 and held + 150 <= returned[0] <= 3500 and
+            returned[1] > before[1] and returned[0] <= saved <= 3950 and saved == restored and
+            max(abs(saved - seek), abs(saved - playing), abs(playing - seek)) <= 250 and
+            max(playing, seek) + 150 <= resumed[0] <= 3900 and 6200 <= green[0] <= 7700 and
+            8300 <= blue[0] <= 11500 and resumed[1] < green[1] < blue[1]):
+        raise ValueError('invalid background pause or recreation timeline')
+
 def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = False,
-           subtitle: bool = False) -> None:
+           subtitle: bool = False, lifecycle: bool = False) -> None:
     """Require a completed producer and exactly the harness's final bundle and code."""
     if exit_code != 0:
         raise ValueError(f"instrumentation command exited with status {exit_code}")
@@ -74,6 +99,8 @@ def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = 
         pending = {b'audio', b'evidence'}
     if subtitle:
         pending = {b'subtitle', b'evidence'}
+    if lifecycle:
+        pending = {b'lifecycle', b'evidence'}
     finished = False
     for number, line in enumerate(output.replace(b"\r\n", b"\n").split(b"\n"), 1):
         if not line:
@@ -94,7 +121,9 @@ def verify(output: bytes, exit_code: int, *, video: bool = False, audio: bool = 
         if key not in pending:
             raise ValueError(f"duplicate or unknown result at line {number}")
         if key == b'evidence':
-            if subtitle:
+            if lifecycle:
+                verify_lifecycle(value)
+            elif subtitle:
                 verify_subtitle(value)
             elif audio:
                 verify_audio(value)
@@ -117,13 +146,16 @@ def main() -> int:
     mode.add_argument('--video', action='store_true')
     mode.add_argument('--audio', action='store_true')
     mode.add_argument('--subtitle', action='store_true')
+    mode.add_argument('--lifecycle', action='store_true')
     args = parser.parse_args()
     try:
-        verify(sys.stdin.buffer.read(), args.exit_code, video=args.video, audio=args.audio, subtitle=args.subtitle)
+        verify(sys.stdin.buffer.read(), args.exit_code, video=args.video, audio=args.audio,
+               subtitle=args.subtitle, lifecycle=args.lifecycle)
     except ValueError as error:
         print(f"LibraryInstrumentation: {error}", file=sys.stderr)
         return 1
-    print('SubtitleInstrumentation: visible cues and deselection passed' if args.subtitle else
+    print('LifecycleInstrumentation: background pause and recreation passed' if args.lifecycle else
+          'SubtitleInstrumentation: visible cues and deselection passed' if args.subtitle else
           'AudioInstrumentation: track selection and seek passed' if args.audio else
           'VideoInstrumentation: decoded frames and controls passed' if args.video else
           'LibraryInstrumentation: 360dp and 840dp passed; finish code -1')
