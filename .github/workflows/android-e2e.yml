@@ -6,11 +6,15 @@ on:
     branches: ["main"]
     paths:
       - "tests/e2e-mobile/**"
+      - "scripts/check_library_instrumentation.py"
+      - "tests/unit/test_library_instrumentation.py"
       - "controller/requirements.txt"
       - ".github/workflows/android-e2e.yml"
   pull_request:
     paths:
       - "tests/e2e-mobile/**"
+      - "scripts/check_library_instrumentation.py"
+      - "tests/unit/test_library_instrumentation.py"
       - "controller/requirements.txt"
       - ".github/workflows/android-e2e.yml"
 
