@@ -6,6 +6,7 @@ import { getToken } from '../auth/tokenStorage'
 import ContinueWatching from '../components/ContinueWatching'
 import ManagedKodiReceiver from '../components/ManagedKodiReceiver'
 import {
+  INTENT_STATE,
   INTENT_STATE_LABELS,
   loadMediaIntentCore,
   mediaIntentWasmUrl,
@@ -24,6 +25,7 @@ import {
   createAudioOutputMonitor,
   type SinkableVideoLike,
 } from '../media/audioOutputMonitor'
+import { observeHlsBuffering } from '../media/hlsBuffering'
 import { hlsFailureMessage } from '../media/hlsFailure'
 import { supportsAvcFile, supportsHlsOutput } from '../media/receiverFormats'
 import { validateDirectContentUrl, validateHlsSessionUrl } from '../media/playbackUrls'
@@ -394,6 +396,13 @@ export default function MediaPage() {
   useLayoutEffect(() => {
     cancelWaitingStart.current?.()
   }, [pendingOffer, kodiReceiverBound, selectedDestinationId, selectedAudioStreamIndex, selectedSubtitleStreamIndex])
+  const [waitingSession, setWaitingSession] = useState<HlsSessionResponse | null>(null)
+  useLayoutEffect(() => {
+    const video = videoRef.current
+    setWaitingSession(null)
+    if (!session || !video) return
+    return observeHlsBuffering(video, waiting => setWaitingSession(waiting ? session : null))
+  }, [session])
   const [playbackPosition, setPlaybackPosition] = useState(0)
   const [playbackDuration, setPlaybackDuration] = useState(0)
   const [seekPosition, setSeekPosition] = useState<number | null>(null)
@@ -1822,7 +1831,10 @@ export default function MediaPage() {
   const localPlaybackActive = Boolean(
     playbackSnapshot.leaseActive || playbackSnapshot.binding || session || directPlaybackOffer,
   )
-  const confirmedStateLabel = INTENT_STATE_LABELS[playbackSnapshot.state]
+  const confirmedStateLabel = activeLease && session && waitingSession === session
+    && playbackSnapshot.state === INTENT_STATE.PLAYING
+    ? 'Buffering'
+    : INTENT_STATE_LABELS[playbackSnapshot.state]
   const pendingLabel = pendingOpLabel(playbackSnapshot.pending)
   const coreSourceLabel = coreStatus === 'loading'
     ? 'Loading Rust WASM…'
