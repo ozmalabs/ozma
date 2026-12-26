@@ -187,6 +187,11 @@ class VideoInstrumentation : Instrumentation() {
         val duration = await("prepare", a::preparedDuration)
         main { a.play() }
         val red = await("red") { a.sample(500..3500)?.takeIf { it.red() } }
+        // A playing clock can lead the reported paused position. Confirm
+        // another rendered frame and playback progress before pausing.
+        await("red progress") {
+            a.sample((red.ms + 150)..3900)?.takeIf { it.red() && it.updates > red.updates }
+        }
         main { a.pause() }
         val paused = await("pause", a::pausedPosition)
         val start = SystemClock.elapsedRealtime()
