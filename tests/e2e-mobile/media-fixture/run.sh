@@ -27,9 +27,9 @@ if ! python3 -I -B ../../../scripts/filter_focus.py --hosted; then
 fi
 run_fixture Lifecycle 90s build/lifecycle-instrumentation.txt --lifecycle
 range_status=0
-timeout 90s "${device[@]}" shell am instrument -w -r "$pkg/$pkg.RangeInstrumentation" >build/range-instrumentation.txt || range_status=$?
+timeout 90s "${device[@]}" shell am instrument -w -r -e rangeAccounting 1 "$pkg/$pkg.RangeInstrumentation" >build/range-instrumentation.txt || range_status=$?
 cat build/range-instrumentation.txt
-if ! python3 -I -B ../../../scripts/check_range_playback.py "$range_status" src/main/assets/ozma-timing.mp4 <build/range-instrumentation.txt; then
+if ! python3 -I -B ../../../scripts/check_range_accounting.py "$range_status" src/main/assets/ozma-timing.mp4 <build/range-instrumentation.txt; then
     echo 'RangeInstrumentation failed' >&2
     failed=1
 fi

@@ -144,6 +144,7 @@ class RangePlaybackActivity : Activity() {
 }
 
 class RangeInstrumentation : Instrumentation() {
+    private var account = false
     private val ui = Handler(Looper.getMainLooper())
     private fun <T> main(block: () -> T): T {
         val task = FutureTask(block)
@@ -162,6 +163,7 @@ class RangeInstrumentation : Instrumentation() {
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        account = arguments?.getString("rangeAccounting") == "1"
         start()
     }
 
@@ -177,7 +179,7 @@ class RangeInstrumentation : Instrumentation() {
             }
             probe(bytes)
             val rejected = rejectBrokenSource(bytes)
-            val good = FixtureSource(RangeBytes(bytes))
+            val good = FixtureSource(RangeBytes(bytes, account = account))
             source = good
             val journey = good.use {
                 val intent = Intent(targetContext, RangePlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -188,6 +190,11 @@ class RangeInstrumentation : Instrumentation() {
             }
             result.putString("evidence", "$journey;${good.store.verifiedReport()};probe=ok;reject=$rejected;stop=ok;close=ok")
             result.putString("range", "passed")
+            if (account) {
+                // Optional telemetry must never decide the playback outcome.
+                val metrics = try { good.store.accountingReport() } catch (_: Exception) { null }
+                result.putString("accounting", metrics ?: "unavailable")
+            }
         } catch (e: Exception) {
             result.putString("range", "failed")
             result.putString("failure", "${source?.store?.summary().orEmpty()} ${e.stackTraceToString()}".take(3000))

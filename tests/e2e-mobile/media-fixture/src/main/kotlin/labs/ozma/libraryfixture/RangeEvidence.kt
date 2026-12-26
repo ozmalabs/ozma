@@ -7,9 +7,10 @@ internal const val CHUNK = 1024
 internal const val MAX_CALLS = 4096
 
 /** Thread-safe absolute reads. Fill the player's request across short backing reads unless at EOF. */
-internal class RangeBytes(input: ByteArray, private val failReads: Boolean = false) {
+internal class RangeBytes(input: ByteArray, private val failReads: Boolean = false, account: Boolean = false) {
     init { require(input.size in 1..MAX_ASSET) }
     private val bytes = input.copyOf()
+    private val accounting = if (account) RangeAccounting(bytes.size) else null
     private val trace = mutableListOf<String>()
     private var calls = 0
     private var chunks = 0
@@ -59,10 +60,12 @@ internal class RangeBytes(input: ByteArray, private val failReads: Boolean = fal
             }
         }
         if (trace.size < 8) trace += "$position,$size,$result"
+        if (result > 0) accounting?.record(position.toInt(), result)
         return result
     }
 
     @Synchronized fun close() { closed = true }
+    @Synchronized fun accountingReport(): String? = if (closed) accounting?.report() else null
     @Synchronized fun injectedReads() = injected
     @Synchronized fun summary() = "reads=$calls,$chunks,$delivered,$low,$high,$shorts,$eof;trace=${trace.joinToString(":")}"
 
