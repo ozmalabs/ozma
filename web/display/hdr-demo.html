@@ -4,19 +4,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Native HDR image demo</title>
 <style>
-  body { margin: 2rem auto; padding: 0 1rem; max-width: 48rem; font: 1rem/1.5 system-ui; color: #eee; background: #191919; }
-  img { display: block; max-width: 100%; height: auto; }
+  body { margin: 4vh auto; width: 88%; max-width: 92rem; font: clamp(16px,2.6vh,30px)/1.35 system-ui; color: #eee; background: #191919; }
+  figure { display: grid; grid-template-columns: 25% 75%; align-items:center; margin: 2vh 0; }
+  img { display: block; width: 100%; height: 13vh; }
+  h1 { font-size: 1.5em; }
+  output { color: #97e8cb; }
+  @media (max-width: 640px) { figure { display:block; } }
   pre, output { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
   pre { background: #292929; padding: 1rem; }
 </style>
 <main>
-  <h1>Native HDR image demo</h1>
-  <p>Move this window between displays or change the system HDR setting. The browser can select the AVIF when the high dynamic range query matches. The PNG is the default.</p>
-  <figure>
-    <div id="sample"></div>
-    <figcaption><output id="status" aria-live="polite">Waiting for the image module…</output></figcaption>
+  <h1>Ozma / Browser brightness comparison</h1>
+  <figure><figcaption>1 · SDR reference</figcaption>
+    <img id="png" src="./fixtures/picture-sdr.png" alt="SDR grayscale steps">
   </figure>
-  <p>The query and selected URL cannot confirm HDR decoding, tone mapping or actual display brightness.</p>
+  <figure><figcaption>2 · PQ AVIF</figcaption>
+    <img id="pq" src="./fixtures/picture-hdr.avif" alt="PQ AVIF unavailable">
+  </figure>
+  <figure>
+    <figcaption>3 · Automatic</figcaption>
+    <div id="sample"></div>
+  </figure>
+  <output id="status" aria-live="polite">Waiting for the image module…</output>
+  <p>Compare the three rightmost steps (400, 600 and 1,000 nits in the PQ file) with the SDR row. Which row does Automatic match?</p>
+  <p>The browser can map PQ to SDR. Decoding and source selection alone cannot confirm panel brightness.</p>
+  <details><summary>Usage and interpretation</summary>
+  <p>Move this window between displays to test source selection. A negative HDR query can also mean the browser does not implement the query. The PNG compresses highlights for SDR.</p>
   <h2>Usage</h2>
   <pre><code>import {mountHdrImage} from './hdr-image.js';
 const image = mountHdrImage(document.querySelector('#sample'), {
@@ -28,6 +41,7 @@ const image = mountHdrImage(document.querySelector('#sample'), {
 // Read image.status() or listen for hdrimagechange on image.picture.
 // Call image.dispose() when removing the component.</code></pre>
   <p>For a single image with an embedded gain map, supply its original URL as <code>src</code> and omit <code>hdrSrc</code> and <code>hdrType</code>. Gain map support varies by browser.</p>
+  </details>
 </main>
 <script type="module">
   import {mountHdrImage} from './hdr-image.js';
@@ -37,14 +51,24 @@ const image = mountHdrImage(document.querySelector('#sample'), {
     hdrType: 'image/avif',
     alt: 'Dynamic range test image',
   });
+  const png = document.querySelector('#png');
+  const pq = document.querySelector('#pq');
+  function loadState(img) {
+    return !img.complete ? 'loading' : img.naturalWidth ? 'decoded' : 'failed';
+  }
   function render() {
     const {highRangeMatches, currentSrc, state, fallback} = image.status();
     const match = highRangeMatches === null ? 'unavailable' : highRangeMatches ? 'yes' : 'no';
+    const selected = currentSrc === pq.src ? 'AVIF' : currentSrc === png.src ? 'PNG' : 'unknown';
     document.querySelector('#status').textContent =
-      `High dynamic range query matches: ${match}\nImage: ${state} · ${currentSrc || 'no URL reported'}` +
+      `PNG ${loadState(png)} · AVIF ${loadState(pq)} · HDR query: ${match} · Auto: ${selected} (${state})` +
       (fallback ? '\nRetried with the PNG after a load error.' : '');
   }
   image.picture.addEventListener('hdrimagechange', render);
+  for (const img of [png, pq]) {
+    img.addEventListener('load', render);
+    img.addEventListener('error', render);
+  }
   render();
 </script>
 </html>

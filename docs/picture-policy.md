@@ -53,6 +53,18 @@ on a virtual SDR display. Actual luminance requires a capable browser, OS,
 display and measurement. Other websites must serve a suitable original or
 use the component themselves. An SDR screen capture cannot recover highlights.
 
+The browser comparison shows the SDR reference, the direct PQ AVIF and the
+automatically selected image together. The direct row deliberately has no
+fallback so a failed decode stays visible. The status line updates locally;
+the page sends no diagnostic report. A negative media query can also mean
+the browser lacks query support. Record the selected source separately from
+the observer's comparison of the three brightest steps.
+
+For a repeatable offline check with Playwright and Firefox installed, run
+`python3 web/display/fixtures/check_hdr.py`. It intercepts all requests and
+substitutes a viewport query in memory to exercise both selection branches,
+display changes and corrupt AVIF fallback. This cannot verify physical HDR.
+
 ## Decoded layers
 
 `controller.picture_display.composite(layers, display)` runs the offline
