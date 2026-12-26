@@ -5,6 +5,7 @@ Technical documentation for the Ozma software-defined KVM fabric.
 ## Contents
 
 - [Ozma project plan](project-plan.md) — active roadmap, dependencies, acceptance gates, and SDK adoption
+- [TV and smart display implementation plan](appliance-endpoints-plan.md) — shared applications, room interaction, microphone, inference and playback qualification
 - [Alpha integration checklist](alpha-integration-review.md) — Setup, SDK pinning, media performance, provider expansion and CI
 - [Plan archive](archive/plans/README.md) — earlier implementation plans and their corresponding work packages
 - [Architecture](architecture.md) — fabric domains, Ozma Core and HAL, Device IR, and implementation gaps

@@ -26,6 +26,9 @@ Ozma's implementation or establishes universal timing thresholds.
 
 ## Priorities and acceptance cases
 
+The [TV and smart display plan](appliance-endpoints-plan.md#voice-and-inference)
+assigns the shared-room, competing microphone and playback tests to devices.
+
 1. **Interrupt and repair a turn (first slice).** While Ozma speaks or plans,
    accept “stop talking,” “cancel the request,” and “no, the other room” as
    distinct operations. Bind a repair to an occurrence and a slot, preserve
