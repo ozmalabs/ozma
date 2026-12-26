@@ -9,6 +9,7 @@ import {
 interface ManagedKodiReceiverProps {
   pendingOffer: { offer_id: string } | null
   localPlaybackActive: boolean
+  localStartPending?: boolean
   onRemoteBoundChange?: (bound: boolean) => void
 }
 
@@ -21,6 +22,7 @@ function formatReceiverPosition(positionMs: number | null): string {
 export default function ManagedKodiReceiver({
   pendingOffer,
   localPlaybackActive,
+  localStartPending = false,
   onRemoteBoundChange,
 }: ManagedKodiReceiverProps) {
   const clientRef = useRef<ManagedKodiReceiverClient | null>(null)
@@ -36,7 +38,8 @@ export default function ManagedKodiReceiver({
       onChange: next => {
         if (disposed) return
         setState(next)
-        onRemoteBoundChangeRef.current?.(next.remoteBound)
+        // Reserve the handoff while Play is unanswered, including before a binding exists.
+        onRemoteBoundChangeRef.current?.(next.remoteBound || next.busyAction === 'play')
       },
     })
     clientRef.current = client
@@ -84,13 +87,14 @@ export default function ManagedKodiReceiver({
     && Number.isSafeInteger(seekValue)
     && seekValue >= 0
   const playDisabled = !pendingOffer
+    || localStartPending
     || localPlaybackActive
     || !state.canPlay
     || state.infoStatus !== 'available'
 
   const handlePlay = () => {
     const client = clientRef.current
-    if (!client || !pendingOffer || localPlaybackActive) return
+    if (!client || !pendingOffer || playDisabled) return
     void client.play(pendingOffer.offer_id, { localActive: localPlaybackActive })
   }
 

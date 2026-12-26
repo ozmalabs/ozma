@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type Hls from 'hls.js'
 import { apiFetch } from '../api/client'
 import { useAuth } from '../auth/AuthContext'
@@ -343,7 +343,8 @@ export default function MediaPage() {
   // Keep the existing 2xx duplicate suppression even if the receipt is unusable.
   const lastProgressResponse = useRef<{ key: string; receipt: ReturnType<typeof matchingReceipt> } | null>(null)
   const [saveNotice, setSaveNotice] = useState('')
-  const [waitingForSave, setWaitingForSave] = useState(false)
+  const [startWait, setStartWait] = useState<'save' | 'resume' | null>(null)
+  const [cancelledOffer, setCancelledOffer] = useState<SelectionResponse['offer'] | null>(null)
   const cancelWaitingStart = useRef<(() => void) | null>(null)
   const [cancelledSaveWait, setCancelledSaveWait] = useState<Promise<void> | null>(null)
   const [pendingSave, setPendingSave] = useState<Promise<void> | null>(null)
@@ -363,7 +364,8 @@ export default function MediaPage() {
     setCancelledSaveWait(null)
     setPendingSave(null)
     setSlowSave(null)
-    setWaitingForSave(false)
+    setStartWait(null)
+    setCancelledOffer(null)
     return () => {
       cancelWaitingStart.current?.()
       completionRead.current?.abort()
@@ -375,6 +377,7 @@ export default function MediaPage() {
   const playbackStopButtonRef = useRef<HTMLButtonElement>(null)
   const stopReadyWaitersRef = useRef<Array<() => void>>([])
   const startInFlightRef = useRef(false)
+  const [localStartPending, setLocalStartPending] = useState(false)
   const hlsJobAbortRef = useRef<AbortController | null>(null)
   const directTicketCleanupRef = useRef<(() => void) | null>(null)
   const leaseLostHandlerRef = useRef<(reason: string) => void>(() => {})
@@ -388,7 +391,7 @@ export default function MediaPage() {
   const [destinations, setDestinations] = useState<AudioDestination[]>([])
   const [destinationSupported, setDestinationSupported] = useState(false)
   const [selectedDestinationId, setSelectedDestinationId] = useState('default')
-  useEffect(() => {
+  useLayoutEffect(() => {
     cancelWaitingStart.current?.()
   }, [pendingOffer, kodiReceiverBound, selectedDestinationId, selectedAudioStreamIndex, selectedSubtitleStreamIndex])
   const [playbackPosition, setPlaybackPosition] = useState(0)
@@ -1080,10 +1083,10 @@ export default function MediaPage() {
     setCoreLoadAttempt(attempt => attempt + 1)
   }
 
-  async function readResumePosition(offer: SelectionResponse['offer'], binding?: ProgressBinding) {
+  async function readResumePosition(offer: SelectionResponse['offer'], binding?: ProgressBinding, signal?: AbortSignal) {
     const response = await apiFetch(
       `/api/v1/media/progress?work_id=${encodeURIComponent(offer.work_id)}&edition_id=${encodeURIComponent(offer.edition_id)}&provider_item_id=${encodeURIComponent(offer.provider_item_id)}`,
-      { cache: 'no-store' },
+      { cache: 'no-store', signal },
     )
     if (!response.ok) throw await responseError(response)
     const result = await response.json() as {
@@ -1160,9 +1163,10 @@ export default function MediaPage() {
         ?? subtitleChoices.find(track => track.hls_burn_in_supported && track.role === 'main')?.stream_index
         ?? null,
       )
-      const resume = resumeMs > 0 ? ` Resume from ${formatPlaybackTime(resumeMs / 1000)}.` : ''
+      // Keep the resume estimate in the selection panel so a cancelled Start
+      // can hide it without overwriting an unrelated status or failure.
       setMessage(
-        `Ready to play ${item.title}; choose audio and optional subtitles.${resume}`
+        `Ready to play ${item.title}; choose audio and optional subtitles.`
         + (priorPlaybackCleaned ? '' : ' The previous playback session will expire automatically.'),
       )
     } catch (error) {
@@ -1193,6 +1197,8 @@ export default function MediaPage() {
     }
     if (startInFlightRef.current) return
     startInFlightRef.current = true
+    setLocalStartPending(true)
+    setCancelledOffer(null)
     setDirectError('')
     setBusy(true)
     let leaseOpened = false
@@ -1210,29 +1216,37 @@ export default function MediaPage() {
       if (!replacingPlayback) {
         // An explicit start may follow a Stop whose final write is queued.
         const write = progressWrite.current
-        if (write) {
-          if (write === slowSave || write === cancelledSaveWait) return
-          setPendingSave(write)
-          setWaitingForSave(true)
-          // Only cancel the Start request. The ordered save queue still owns
-          // the write and teardown still needs it before closing the session.
-          const cancelled = new Promise<false>(resolve => {
-            cancelWaitingStart.current = () => resolve(false)
-          })
-          try {
-            const saved = await Promise.race([write.then(() => true), cancelled])
-            if (!saved || progressWrite.current) return
-          } finally {
-            cancelWaitingStart.current = null
-            setWaitingForSave(false)
+        if (write && (write === slowSave || write === cancelledSaveWait)) return
+        // Cancel only this Start, including its fresh read. The save queue
+        // and session teardown retain ownership of any outstanding write.
+        const read = new AbortController()
+        const cancelled = new Promise<null>(resolve => {
+          cancelWaitingStart.current = () => {
+            resolve(null)
+            read.abort()
+            setCancelledOffer(offer)
+            if (write && progressWrite.current === write) setCancelledSaveWait(write)
           }
-        }
-        if (!stillCurrent()) return
-        if (options.startAtMs === undefined) {
-          // Another profile can advance or rewind while this selection is open.
-          startPosition = await readResumePosition(offer, saveBinding)
+        })
+        try {
+          if (write) {
+            setPendingSave(write)
+            setStartWait('save')
+            await Promise.race([write, cancelled])
+            if (read.signal.aborted || progressWrite.current) return
+          }
           if (!stillCurrent()) return
-          setResumePositionMs(startPosition)
+          if (options.startAtMs === undefined) {
+            // A changed selection must not open the old tracks after a late GET.
+            setStartWait('resume')
+            const position = await Promise.race([readResumePosition(offer, saveBinding, read.signal), cancelled])
+            if (position === null || read.signal.aborted || !stillCurrent()) return
+            startPosition = position
+            setResumePositionMs(position)
+          }
+        } finally {
+          cancelWaitingStart.current = null
+          setStartWait(null)
         }
       }
       revealPlayer.current = !replacingPlayback
@@ -1577,6 +1591,7 @@ export default function MediaPage() {
       }
     } finally {
       startInFlightRef.current = false
+      setLocalStartPending(false)
       setBusy(false)
     }
   }
@@ -1820,6 +1835,8 @@ export default function MediaPage() {
   const displayedSeek = Math.min(seekPosition ?? playbackPosition, seekMax)
   const destinationOptions = destinations.filter(destination => destination.id !== 'default')
   const saveStalled = pendingSave !== null && slowSave === pendingSave
+  const startCancelled = pendingOffer !== null && pendingOffer === cancelledOffer
+  const canCancelStart = startWait !== null
   const retryAfterSave = !localPlaybackActive && (saveStalled || (pendingSave !== null && cancelledSaveWait === pendingSave))
   const startDisabled = busy || retryAfterSave || coreStatus !== 'ready' || selectedDestinationId === '' || kodiReceiverBound
   const selectedDestinationMissing = selectedDestinationId !== ''
@@ -2203,13 +2220,14 @@ export default function MediaPage() {
               {directError}
             </p>
           )}
-          {!localPlaybackActive && !waitingForSave && resumePositionMs > 0 && (
+          {!localPlaybackActive && !canCancelStart && !startCancelled && !retryAfterSave && resumePositionMs > 0 && (
             <p className="w-full text-sm text-oz-muted">Start playback resumes at {formatPlaybackTime(resumePositionMs / 1000)}.</p>
           )}
           <label className="flex min-w-56 flex-1 flex-col gap-1 text-sm text-oz-muted">
             Audio track
             <select
               value={selectedAudioStreamIndex ?? ''}
+              disabled={localStartPending && !canCancelStart}
               onChange={event => setSelectedAudioStreamIndex(event.target.value ? Number(event.target.value) : null)}
               className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-oz-text"
             >
@@ -2226,6 +2244,7 @@ export default function MediaPage() {
             Subtitles (burned into video)
             <select
               value={selectedSubtitleStreamIndex ?? ''}
+              disabled={localStartPending && !canCancelStart}
               onChange={event => setSelectedSubtitleStreamIndex(event.target.value ? Number(event.target.value) : null)}
               className="rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-oz-text"
             >
@@ -2260,20 +2279,20 @@ export default function MediaPage() {
       <ManagedKodiReceiver
         pendingOffer={pendingOffer}
         localPlaybackActive={localPlaybackActive}
+        localStartPending={localStartPending}
         onRemoteBoundChange={setKodiReceiverBound}
       />
 
       <section aria-labelledby="media-playback-owner-heading" className="space-y-3 rounded-md border border-zinc-800 p-4">
         <div role="status" aria-live="polite" aria-atomic="true" aria-label="Progress save" className="text-sm text-oz-text empty:sr-only">
-          {waitingForSave ? 'Start is waiting for progress to save. Leaving this page now may lose progress. Cancelling Start keeps the save in progress.' : saveNotice}
+          {startWait === 'save' ? 'Start is waiting for progress to save. Leaving this page now may lose progress. Cancelling Start keeps the save in progress.' : saveNotice}
+          {startWait === 'resume' && ' Checking the latest playback position…'}
+          {startCancelled && !retryAfterSave && !kodiReceiverBound && ' Start cancelled. Choose Start playback to check the latest position and try again.'}
           {saveStalled && ' Saving is taking longer than usual. Keep this page open until the save finishes or a warning appears.'}
           {retryAfterSave && pendingOffer && ' Playback will not start automatically. Please try Start playback again once saving finishes.'}
         </div>
-        {waitingForSave && (
-          <button type="button" onClick={() => {
-            cancelWaitingStart.current?.()
-            setCancelledSaveWait(pendingSave)
-          }} className="rounded-md border border-zinc-700 px-4 py-2 text-sm text-zinc-200">
+        {canCancelStart && (
+          <button type="button" onClick={() => cancelWaitingStart.current?.()} className="rounded-md border border-zinc-700 px-4 py-2 text-sm text-zinc-200">
             Cancel Start
           </button>
         )}
