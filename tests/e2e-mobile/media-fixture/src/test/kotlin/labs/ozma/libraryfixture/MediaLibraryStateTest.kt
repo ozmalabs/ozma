@@ -139,6 +139,9 @@ class MediaLibraryStateTest {
             episode("edition-a", "Echo", 1, 2), more = true)
         model.received(load, firstPage())
         assertEquals(listOf("edition-a", "late", "ten"), model.state.items.map { it.key.providerItemId })
+        val firstEdition = model.state.items.first().key
+        model.act(LibraryAction.SelectEpisode(firstEdition))
+        assertEquals(firstEdition, model.state.selectedEpisode)
         model.act(LibraryAction.More)
         val alphaLoad = load
         fun lastPage() = page(episode("edition-b", "Echo", 1, 2), episode("other", "Echo", 1, 2, "beta"),
@@ -149,10 +152,16 @@ class MediaLibraryStateTest {
         assertEquals(listOf("early", "edition-a", "edition-b", "second", "late", "ten"),
             model.state.items.map { it.key.providerItemId })
         assertEquals(listOf(1, 2, 10), model.state.items.map { it.seasonNumber }.distinct())
+        assertEquals(firstEdition, model.state.items[1].key)
+        assertEquals(firstEdition, model.state.selectedEpisode)
+        val secondEdition = model.state.items[2].key
+        model.act(LibraryAction.SelectEpisode(secondEdition))
+        assertEquals(secondEdition, model.state.selectedEpisode)
 
         model.act(LibraryAction.Back)
         assertEquals(shows, model.state)
         model.act(LibraryAction.Show(beta))
+        assertNull(model.state.selectedEpisode)
         model.received(load, firstPage())
         assertTrue(model.state.items.isEmpty())
         assertTrue(model.state.more)
@@ -164,10 +173,43 @@ class MediaLibraryStateTest {
         assertTrue(model.state.items.isEmpty())
         model.received(betaLoad, lastPage())
         assertEquals("other", model.state.items.single().key.providerItemId)
+        model.act(LibraryAction.SelectEpisode(secondEdition))
+        assertNull(model.state.selectedEpisode)
+        val other = model.state.items.single().key
+        model.act(LibraryAction.SelectEpisode(other))
+        assertEquals(other, model.state.selectedEpisode)
         model.act(LibraryAction.Back)
+        assertEquals(shows, model.state)
         model.act(LibraryAction.More)
         model.received(load, page(row("gamma", "series")))
         assertEquals(listOf("alpha", "beta", "gamma"), model.state.items.map { it.key.providerItemId })
+    }
+
+    @Test fun selectionRequiresCurrentMembershipAndCannotSurviveStaleRows() {
+        model.startFixture()
+        model.act(LibraryAction.Browse(LibrarySection.Shows))
+        model.received(load, page(row("alpha", "series")))
+        val show = model.state.items.single().key
+        model.act(LibraryAction.SelectEpisode(show))
+        assertNull(model.state.selectedEpisode)
+        model.act(LibraryAction.Show(show))
+        model.received(load, page(row("a", "episode", "alpha", 2), row("special", "episode", "alpha"), more = true))
+        val special = model.state.unnumbered.single().key
+        val numbered = model.state.items.single().key
+        model.act(LibraryAction.SelectEpisode(special))
+        for (wrong in listOf(show, numbered.copy(provider = "elsewhere"), numbered.copy(principalScope = "other"))) {
+            model.act(LibraryAction.SelectEpisode(wrong))
+            assertEquals(special, model.state.selectedEpisode)
+        }
+        model.act(LibraryAction.More)
+        model.act(LibraryAction.SelectEpisode(numbered))
+        model.failed(load)
+        assertEquals(special, model.state.selectedEpisode)
+        model.act(LibraryAction.Retry)
+        model.failed(load, stale = true)
+        assertNull(model.state.selectedEpisode)
+        model.act(LibraryAction.SelectEpisode(special))
+        assertNull(model.state.selectedEpisode)
     }
 
     @Test fun scopeChangeDropsParentAndSelection() {
@@ -175,6 +217,10 @@ class MediaLibraryStateTest {
         model.act(LibraryAction.Browse(LibrarySection.Shows))
         model.received(load, page(row("alpha", "series")))
         model.act(LibraryAction.Show(model.state.items.single().key))
+        model.received(load, page(row("a", "episode", "alpha", 2), more = true))
+        model.act(LibraryAction.SelectEpisode(model.state.items.single().key))
+        assertEquals("a", model.state.selectedEpisode?.providerItemId)
+        model.act(LibraryAction.More)
         model.received(load, page().copy(principalScope = "other"))
         model.act(LibraryAction.Back)
         assertEquals(MediaLibraryState(), model.state)

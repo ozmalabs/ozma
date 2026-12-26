@@ -22,10 +22,19 @@ class LibraryFixtureTest {
         f.dispatch(LibraryAction.Show(shows.items.first().key))
         assertTrue(f.state.more)
         assertEquals(listOf(2, 10), f.state.items.map { it.episodeNumber })
+        val finale = f.state.items.last().key
+        f.dispatch(LibraryAction.SelectEpisode(finale))
+        assertEquals(finale, f.state.selectedEpisode)
         f.dispatch(LibraryAction.More)
         assertFalse(f.state.more)
         assertEquals(listOf(2, 2, 10), f.state.items.map { it.episodeNumber })
         assertEquals(listOf("edition-a", "edition-b", "ten"), f.state.items.map { it.key.providerItemId })
+        assertEquals(finale, f.state.items[2].key)
+        assertEquals(finale, f.state.selectedEpisode)
+        for (edition in f.state.items.take(2)) {
+            f.dispatch(LibraryAction.SelectEpisode(edition.key))
+            assertEquals(edition.key, f.state.selectedEpisode)
+        }
         f.dispatch(LibraryAction.Back)
         assertEquals(shows, f.state)
         f.dispatch(LibraryAction.Show(shows.items.last().key))
@@ -34,5 +43,14 @@ class LibraryFixtureTest {
         f.dispatch(LibraryAction.More)
         assertFalse(f.state.more)
         assertEquals("unrelated", f.state.items.single().key.providerItemId)
+        assertNull(f.state.selectedEpisode)
+        val other = f.state.items.single().key
+        f.dispatch(LibraryAction.SelectEpisode(other))
+        assertEquals(other, f.state.selectedEpisode)
+        f.dispatch(LibraryAction.Back)
+        assertEquals(shows, f.state)
+        f.dispatch(LibraryAction.Show(shows.items.first().key))
+        assertNull(f.state.selectedEpisode)
+        assertTrue(f.state.more)
     }
 }

@@ -13,6 +13,7 @@ data class MediaLibraryState(
     val items: List<MediaCatalogItem> = emptyList(),
     val more: Boolean = false,
     val unnumbered: List<MediaCatalogItem> = emptyList(),
+    val selectedEpisode: MediaCatalogKey? = null,
 ) {
     val heading: String get() = series?.title ?: if (section == LibrarySection.Search) "Results for “$search”" else section.name
     val canSearch: Boolean get() = draft.trim().let { it.codePointCount(0, it.length) in 1..200 }
@@ -22,6 +23,7 @@ sealed interface LibraryAction {
     data class Edit(val value: String) : LibraryAction
     data class Browse(val section: LibrarySection) : LibraryAction
     data class Show(val key: MediaCatalogKey) : LibraryAction
+    data class SelectEpisode(val key: MediaCatalogKey) : LibraryAction
     data object Search : LibraryAction
     data object More : LibraryAction
     data object Retry : LibraryAction
@@ -89,6 +91,13 @@ internal class MediaLibraryModel {
                 parent = state to requireNotNull(traversal)
                 start(LibrarySection.Episodes, series = selected)
             }
+            is LibraryAction.SelectEpisode -> {
+                if (state.series == null || state.status != LibraryStatus.Ready) return
+                // Both lists are already scoped to the current show and snapshot.
+                if (state.items.any { it.key == action.key } || state.unnumbered.any { it.key == action.key }) {
+                    state = state.copy(selectedEpisode = action.key)
+                }
+            }
             LibraryAction.Back -> {
                 val saved = parent ?: return
                 if (state.status == LibraryStatus.Stale) {
@@ -113,7 +122,8 @@ internal class MediaLibraryModel {
         pending = null
         if (stale) {
             traversal = null
-            state = state.copy(status = LibraryStatus.Stale, items = emptyList(), unnumbered = emptyList(), more = false)
+            state = state.copy(status = LibraryStatus.Stale, items = emptyList(), unnumbered = emptyList(),
+                more = false, selectedEpisode = null)
         } else state = state.copy(status = LibraryStatus.Failed)
     }
 

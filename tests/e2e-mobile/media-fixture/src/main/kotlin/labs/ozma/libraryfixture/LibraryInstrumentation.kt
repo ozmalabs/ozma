@@ -22,6 +22,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -141,6 +142,19 @@ class LibraryInstrumentation : Instrumentation() {
             }
         }
 
+        fun selectedCard(label: String, id: String) {
+            val expected = MediaCatalogKey("fixture", "fixture-provider", id)
+            await("selected episode: $label") { nodes ->
+                val selected = nodes.singleOrNull {
+                    it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton &&
+                        it.config.getOrNull(SemanticsProperties.Selected) == true
+                }
+                selected != null && selected.hasText(label) && !selected.boundsInRoot.isEmpty &&
+                    activity.fixture.state.selectedEpisode == expected &&
+                    activity.fixture.actions.filterIsInstance<LibraryAction.SelectEpisode>().lastOrNull()?.key == expected
+            }
+        }
+
         // Activity launch can return before the first Compose layout on a cold emulator.
         check(activity.firstLayout.await(8, TimeUnit.SECONDS)) { "$width dp: first library layout unavailable" }
         var initial = "no settled semantics tree"
@@ -207,8 +221,12 @@ class LibraryInstrumentation : Instrumentation() {
         click("View episodes")
         await("first episode page") { nodes ->
             nodes.any { it.hasText("Season 1") && SemanticsProperties.Heading in it.config } &&
+                nodes.count { it.config.getOrNull(SemanticsProperties.Role) == Role.RadioButton &&
+                    it.config.getOrNull(SemanticsProperties.Selected) == false } == 2 &&
                 nodes.any { it.hasText("Load more") } && nodes.count { it.hasText("Echo") } == 1
         }
+        click("Finale")
+        selectedCard("Finale", "ten")
         click("Load more")
         await("two distinct editions before episode ten, no further page") { nodes ->
             val cards = nodes.filter { it.hasText("Echo") || it.hasText("Finale") }
@@ -223,8 +241,15 @@ class LibraryInstrumentation : Instrumentation() {
             check(activity.fixture.state.items.map { it.key.providerItemId } == listOf("edition-a", "edition-b", "ten"))
             check(activity.fixture.actions.count { it == LibraryAction.More } == 1)
         }
+        // Finale moved from second to third when the other edition arrived.
+        selectedCard("Finale", "ten")
+        click("episode · Entry 1 of 2")
+        selectedCard("episode · Entry 1 of 2", "edition-a")
+        click("episode · Entry 2 of 2")
+        selectedCard("episode · Entry 2 of 2", "edition-b")
         click("Back to results")
         await("restored show list") { nodes -> nodes.count { it.hasText("Orbit") } == 2 }
+        main { check(activity.fixture.state.selectedEpisode == null) }
         click("View episodes", 1)
         await("second same-name show has a partial page, not an empty result") { nodes ->
             nodes.any { it.hasText("Load more") } && nodes.none {
@@ -233,8 +258,15 @@ class LibraryInstrumentation : Instrumentation() {
         }
         click("Load more")
         await("second show has only its linked episode") { nodes ->
-            nodes.count { it.hasText("Other show") } == 1 &&
+            nodes.count { it.hasText("Other show") && it.config.getOrNull(SemanticsProperties.Selected) == false } == 1 &&
                 nodes.none { it.hasText("Echo") || it.hasText("Finale") || it.hasText("Load more") }
+        }
+        main { check(activity.fixture.state.selectedEpisode == null) }
+        click("Other show")
+        selectedCard("Other show", "unrelated")
+        click("Back to results")
+        await("selection cleared on return") { nodes ->
+            activity.fixture.state.selectedEpisode == null && nodes.count { it.hasText("Orbit") } == 2
         }
     }
 }

@@ -1,6 +1,8 @@
 package labs.ozma.libraryfixture
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,6 +33,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -136,7 +139,19 @@ private fun LazyGridScope.catalogCards(
         val stableKey = "${identity.principalScope.length}:${identity.principalScope}" +
             "${identity.provider.length}:${identity.provider}${identity.providerItemId}"
         item(key = stableKey) {
-            Card(Modifier.fillMaxWidth()) {
+            val selected = state.selectedEpisode == identity
+            val card = Modifier.fillMaxWidth()
+            Card(
+                modifier = if (state.series != null && row.mediaType == "episode") {
+                    card.selectable(
+                        selected = selected,
+                        enabled = state.status == LibraryStatus.Ready,
+                        role = Role.RadioButton,
+                        onClick = { onAction(LibraryAction.SelectEpisode(identity)) },
+                    )
+                } else card,
+                border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+            ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val facts = listOfNotNull(row.mediaType, row.releaseYear?.toString(),
                         if (count > 1) "Entry $number of $count" else null)
