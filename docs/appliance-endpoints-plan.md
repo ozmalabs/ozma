@@ -8,13 +8,16 @@ the parent work-package IDs in PRs and reports.
 
 ## Execution evidence
 
-At `07f72cb85` with SDK `549db9b`, 53 appliance Python tests and 21 browser
-adapter JS tests passed locally. Use the [timer instructions](../web/display/appliances/README.md)
+At `8d879ae9d` with SDK `549db9b`, 56 appliance Python tests passed locally,
+including Firefox HTTPS/WSS pairing, expiry and revocation. The 21 browser
+adapter JS tests and [synthetic catalogue](../web/display/appliance-catalog-demo/README.md)
+Firefox check also passed. Use the [timer instructions](../web/display/appliances/README.md)
 for Playwright and Firefox setup. From the runtime root, run:
 
 ```sh
 python -m pytest -q tests/test_appliance*.py tests/unit/test_appliance*.py controller/tests/test_appliance*.py
 node --test web/display/appliance-*.test.mjs
+python web/display/appliance-catalog-demo/check_firefox.py
 ```
 
 | Case | Demonstrated | Open |
