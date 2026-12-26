@@ -153,13 +153,33 @@ class LibraryInstrumentation : Instrumentation() {
             nodes.any { it.hasText("Results for “星”") } && nodes.any { it.hasText("No matching titles.") }
         }
         click("Shows")
+        // Use the same main-thread snapshot for the announcement and click. A
+        // label may appear before its button has been placed in the lazy grid.
+        fun tryRetry(nodes: List<SemanticsNode>): Boolean {
+            val footer = nodes.singleOrNull {
+                it.config.getOrNull(SemanticsProperties.LiveRegion) == LiveRegionMode.Polite &&
+                    it.flatten().any { child -> child.hasText("Could not load this page.") }
+            } ?: return false
+            val button = footer.flatten().singleOrNull {
+                it.hasText("Retry") && SemanticsActions.OnClick in it.config &&
+                    SemanticsProperties.Disabled !in it.config && !it.boundsInRoot.isEmpty
+            } ?: return false
+            val invoke = button.config[SemanticsActions.OnClick].action ?: return false
+            check(invoke())
+            return true
+        }
+        var retried = false
         await("retryable error in polite live region") { nodes ->
-            nodes.any { it.hasText("Could not load this page.") } && nodes.any {
+            val announced = nodes.any { it.hasText("Could not load this page.") } && nodes.any {
                 it.config.getOrNull(SemanticsProperties.LiveRegion) == LiveRegionMode.Polite &&
                     it.flatten().any { child -> child.hasText("Retry") }
             }
+            if (announced) retried = tryRetry(nodes)
+            announced
         }
-        click("Retry")
+        if (!retried) await("click Retry in polite error footer") { nodes ->
+            tryRetry(nodes)
+        }
         await("same-name shows in the expected column layout") { nodes ->
             val titles = nodes.filter { it.hasText("Orbit") }.map { it.boundsInRoot }
             if (titles.size != 2 || titles.any { it.isEmpty }) return@await false
