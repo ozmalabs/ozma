@@ -45,3 +45,60 @@ Compare stable ordering and a version with adaptive suggestions across repeated 
 | Room / process | Time to check or act, return to prior screen, unintended playback interruptions | Did you lose your place? |
 
 Treat missing answers as unknown. A short session, a quick exit, a long browse and a long play can each be good outcomes. Never infer dislike from an interrupted play or infer approval from autoplay alone. Keep explicit exclusions, privacy, successful app handoff and easy exit as constraints. Evaluate after novelty wears off. Promote an adaptive layout only if people more often endorse the outcome without worse access to familiar activities.
+
+## Review process
+
+![TV Home review dependencies](tv-home-review.drawio.png)
+
+The [editable graph](tv-home-review.drawio) is the runner's dependency source.
+Blue nodes are unit checks, green nodes are browser checks and their combined
+report, and the dashed arrow requires a human decision. No graph node runs a
+TV command or starts a household study. Only fixed commands can execute.
+
+1. **Before changing the interface**, record the intended activity, audience,
+   current friction, proposed benefit, possible harm and a counterexample.
+   Example: moving a recently selected topic up may help discovery, but the
+   last choice might have been made by a guest. Keep guest history isolated.
+2. **Run offline** from the repository root using Node, Playwright and Firefox:
+   `python web/display/tv-home/review.py /tmp/opencode/tv-home-review`.
+   Use a clean output directory. The appliance workflow archives `review.json`,
+   stage logs and six synthetic screenshots for seven days. Failure blocks
+   dependent stages. Inspect the images for legibility and clipping; automated
+   geometry checks do not establish sofa-distance usability.
+3. **Compare the same task** at `tv-home/index.html?profile=lounge&variant=stable`
+   and `?profile=lounge&variant=adaptive`. Both honour explicit feedback, time,
+   availability and variety. Only adaptive boosts a recently chosen topic.
+   In both cases choose Night sky, leave Discover, then open it again. The
+   stable first pick stays The tide line; adaptive moves Night sky up. Both
+   keep the current list fixed while selecting. Reset clears both signals.
+   This isolates one variable. It does not show that repetition is desirable.
+4. **For a PR**, include the hypothesis, matched screenshots, changes in
+   remote steps, live-update behaviour, app return and exit path, motion-off
+   result, evidence limitations and rollback. Reject unsolicited playback,
+   attention-stealing reordering, private data leakage or a broken exit.
+   Offline success permits a proposal for a trial only.
+5. **Before a household trial**, obtain consent and confirm the screen is free.
+   Agree on a duration, task, tolerable effort and stopping point in advance.
+   Use separate fresh sessions for variants and audiences. Keep the host
+   launcher available. Stop immediately on interruption or withdrawal.
+   Collect only approved observations and delete them on the agreed schedule.
+   Do not upload household data in CI. The prototype collects none automatically.
+6. **Afterwards**, compare matched tasks, include missing responses, and
+   separate control success from later endorsement. A gain in watch time
+   alone cannot approve a change. With inconclusive evidence retain the
+   previous default. Record the decision and a reversal path in the PR.
+
+`assess` in [outcomes.js](../web/display/tv-home/outcomes.js) accepts manual
+observations in memory, grouped by task, audience and variant. Example:
+
+```js
+assess([{intent:'stop', audience:'solo', variant:'stable', choice:'none',
+         interrupted:false, reached:'yes', worthwhile:'yes', presses:1}]);
+```
+
+Use `resume`, `launch`, `explore`, `background`, `room` or `stop`; audiences
+are `solo`, `shared` or `guest`. Choice is `explicit`, `automatic` or `none`.
+`interrupted` means an unintended interruption caused by the interface.
+Omit unknown `reached` or `worthwhile` answers. Optional `presses`,
+`elapsedSeconds` and `overshootSeconds` are nonnegative integers. Totals have
+individual sample counts. Never put names, identifiers or titles into records.

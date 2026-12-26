@@ -9,6 +9,7 @@ on:
       - 'controller/display_protocol.py'
       - 'controller/proto_gen/ozma/v1/**'
       - 'web/display/**'
+      - 'docs/tv-home*'
       - 'tests/*appliance_timer*.py'
   push:
     paths: *timer_paths
@@ -27,5 +28,10 @@ jobs:
       - run: python -m playwright install --with-deps firefox
       - run: python -m unittest discover -s tests -p test_appliance_timer.py -v
       - run: python -m unittest discover -s tests -p test_appliance_publish.py -v
-      - run: node --test web/display/appliance-*.test.mjs
-      - run: python web/display/appliance-catalog-demo/check_firefox.py
+      - run: python web/display/tv-home/review.py "$RUNNER_TEMP/tv-home-review"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-home-review
+          path: ${{ runner.temp }}/tv-home-review
+          retention-days: 7

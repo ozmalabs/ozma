@@ -8,6 +8,11 @@ the parent work-package IDs in PRs and reports.
 
 ## Execution evidence
 
+TV Home, app handoff and discovery changes follow the [viewer experience
+review](tv-home-experience.md#review-process). The [executable DAG](tv-home-review.drawio)
+is part of appliance CI. Keep launch acknowledgement distinct from verified
+foreground, viewer endorsement and physical endpoint qualification.
+
 **TV implementation decision:** use the [native Rust appliance client](../ozma-appliance-native/README.md)
 for the Hisense. Keep the browser as the virtual touch peer and a protocol
 reference. The existing VIDAA Browser tile cannot load a native executable.

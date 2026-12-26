@@ -78,6 +78,23 @@ with sync_playwright() as pw:
     page.reload()
     focused('app:youtube')
     snap('quiet')
+    for variant, first in [('stable','The tide line'),('adaptive','Night sky')]:
+        page.goto(url+'?profile=lounge&variant='+variant)
+        page.locator('[data-id="discover"]').focus()
+        page.keyboard.press('Enter')
+        titles = page.locator('#picks strong')
+        before = titles.all_text_contents()
+        page.locator('#picks .row').nth(2).locator('button').first.click()
+        assert titles.all_text_contents() == before
+        page.keyboard.press('Escape')
+        focused('discover')
+        page.keyboard.press('Enter')
+        expect(titles.first).to_have_text(first)
+        snap(variant)
+        page.locator('#reset').click()
+        expect(titles.first).to_have_text('The tide line')
+        page.locator('#done').click()
+        focused('discover')
     assert not errors, errors
     browser.close()
     print('TV Home checks passed')

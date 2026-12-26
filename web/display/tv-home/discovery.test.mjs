@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import {shortlist} from './discovery.js';
 
 const items=['art','art','science','music'].map((topic,i)=>({topic,id:String(i),minutes:10+i,available:true}));
+test('stable comparison honours the same limits and hides without a topic boost',()=>{
+  const opts={variant:'stable',minutes:13,recent:['music'],votes:{1:'hide'}};
+  assert.deepEqual(shortlist(items,opts).map(i=>i.id),['0','2','3']);
+  assert.deepEqual(shortlist(items,{...opts,variant:'adaptive'}).map(i=>i.id),['3','0','2']);
+  assert.throws(()=>shortlist(items,{...opts,limit:100}),RangeError);
+});
 test('time, availability and explicit exclusions outrank implicit preference',()=>{
   assert.deepEqual(shortlist([...items,{...items[0],id:'x',available:false}],
     {minutes:11,votes:{0:'hide'},recent:['music','art']}).map(i=>i.id),['1']);

@@ -13,6 +13,7 @@ const sdk = {
 const catalog = createVidaaCatalog({sdk,allowlist,admitted:()=>true,
   source:{getCurrentAppSource:()=>({appId:active})},stockHome:()=>{active=null;return true;}});
 const params = new URLSearchParams(location.search);
+const variant = params.get('variant') === 'stable' ? 'stable' : 'adaptive';
 const watch = {title:'Continue & explore',items:['film','music','desk','discover']};
 const apps = {title:'Apps & inputs',items:['app:moonfin','app:youtube','app:kodi','hdmi','stock','custom']};
 const room = {title:'Room & tasks',items:['timer','job','lights','audio']};
@@ -117,7 +118,7 @@ function rebuild() {
     b.onclick = () => {budget=parseInt(b.textContent,10); rebuild();};
   }
   picks.replaceChildren();
-  for (const item of shortlist(library,{minutes:budget,votes,recent})) {
+  for (const item of shortlist(library,{minutes:budget,votes,recent,variant})) {
     const row=document.createElement('div');
     row.className='row';
     row.innerHTML='<button><strong></strong><span></span></button><button>More like this</button><button>Hide</button>';
