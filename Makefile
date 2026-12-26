@@ -17,7 +17,7 @@ TARGET_DIR ?= target/release
 RELEASE_BINS := ozma-node ozma-softnode ozma-multiseat
 
 .DEFAULT_GOAL := help
-.PHONY: help build test check fmt clippy install-node install-node-system \
+.PHONY: help build test check check-package test-one test-debug fmt clippy install-node install-node-system \
         demo demo-python legacy-python ui
 
 help:
@@ -26,6 +26,9 @@ help:
 	@echo "  make build              release Rust node binaries (default runtime)"
 	@echo "  make test               cargo test --workspace"
 	@echo "  make check              cargo check --workspace --all-targets"
+	@echo "  make check-package PKG=...  cargo check for one package and all targets"
+	@echo "  make test-one PKG=... TEST=...  run one package integration test target"
+	@echo "  make test-debug PKG=... TEST=...  full-symbol single-target test under gdb"
 	@echo "  make fmt                cargo fmt --all -- --check (advisory today)"
 	@echo "  make clippy             cargo clippy --workspace --all-targets"
 	@echo "  make install-node       install Rust binaries into \$$PREFIX (default $(PREFIX))"
@@ -54,6 +57,23 @@ test:
 
 check:
 	$(CARGO) check --workspace --all-targets
+
+# TEST selects an integration-test target. Set CARGO_TARGET_DIR to isolate
+# full-symbol debugger builds from routine builds with reduced debug info.
+check-package:
+	@test -n "$(PKG)" || { echo "usage: make check-package PKG=<package>" >&2; exit 2; }
+	$(CARGO) check --locked --package "$(PKG)" --all-targets
+
+test-one:
+	@test -n "$(PKG)" && test -n "$(TEST)" || { echo "usage: make test-one PKG=<package> TEST=<test-target>" >&2; exit 2; }
+	$(CARGO) test --locked --package "$(PKG)" --test "$(TEST)"
+
+test-debug:
+	@test -n "$(PKG)" && test -n "$(TEST)" || { echo "usage: make test-debug PKG=<package> TEST=<test-target>" >&2; exit 2; }
+	@set -eu; messages=$$(mktemp); trap 'rm -f "$$messages"' EXIT; \
+	CARGO_PROFILE_TEST_DEBUG=2 $(CARGO) test --locked --package "$(PKG)" --test "$(TEST)" --no-run --message-format=json-render-diagnostics > "$$messages"; \
+	bin=$$($(PYTHON) -c 'import json,sys; (exe,) = [m["executable"] for m in map(json.loads,sys.stdin) if m.get("executable") and m["target"]["kind"] == ["test"] and m["target"]["name"] == sys.argv[1]]; print(exe)' "$(TEST)" < "$$messages"); \
+	gdb --args "$$bin" --test-threads=1
 
 fmt:
 	$(CARGO) fmt --all -- --check
