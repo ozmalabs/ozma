@@ -33,7 +33,7 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
 
 
 def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None,
-                  prefix='mesh-home-', **options):
+                  prefix='mesh-home-', capability_ids=None, **options):
     """Compile only permitted fields. Display action numbers come from the host."""
     live = live or {}
     view = project(spec,role,live=live,**options)
@@ -41,7 +41,9 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None,
         return None
     if type(version) is not int or not 0 < version <= 0xFFFFFFFF:
         raise ValueError('Invalid version')
-    if any(type(i) is not int or not 0 < i <= 0xFFFFFFFF for i in action_ids.values()) or len(set(action_ids.values())) != len(action_ids):
+    capability_ids = capability_ids or {}
+    numbers = [*action_ids.values(), *capability_ids.values()]
+    if any(type(i) is not int or not 0 < i <= 0xFFFFFFFF for i in numbers) or len(set(numbers)) != len(numbers):
         raise ValueError('Invalid or duplicate action IDs')
     fields, values, actions = {}, {}, []
 
@@ -66,7 +68,21 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None,
             result['disabled'] = True
         return result
 
-    rows = [dict(type='row',name=r['title'],children=[card(k) for k in r['items']]) for r in view['rows']]
+    def cards(key):
+        base = card(key)
+        yield base
+        if view['visibility']=='ambient' or live.get(key,{}).get('available',True) is not True:
+            return
+        for (activity,scope),number in capability_ids.items():
+            if activity != key:
+                continue
+            action = f'{key}:{scope}'
+            if not scope.isidentifier() or action in spec['activities'] or key in action_ids:
+                raise ValueError('Ambiguous capability')
+            actions.append(dict(key=action,id=number))
+            yield dict(type='text',label=base['label'],text=scope.replace('_',' ').capitalize(),action_id=number)
+
+    rows = [dict(type='row',name=r['title'],children=[c for k in r['items'] for c in cards(k)]) for r in view['rows']]
     if escape and not any(a['key']==escape for a in actions):
         raise ValueError('Required escape action unavailable')
     controls = dict(name=spec['profiles'][role]['label'],type='column',children=rows,navigation='spatial')

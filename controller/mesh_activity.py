@@ -17,6 +17,8 @@ class Endpoint:
     notify: frozenset[str] = frozenset()
     occupied: bool | None = None
     online: bool = True
+    # Explicit (activity, capability, input modality) grants for composed controls.
+    capabilities: frozenset[tuple[str, str, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,12 @@ class Offer:
     expires: float
 
 
+@dataclass(frozen=True, eq=False)
+class CapabilityClaim:
+    authority: object
+    term: int
+
+
 class MeshActivities:
     """Call serially on one event loop. A revision belongs to an owner/key pair.
 
@@ -56,6 +64,7 @@ class MeshActivities:
         self.offers, self.notices, self._shown = {}, {}, {}
         self._pending_notices = set()
         self._versions = {}
+        self._claims = {}
         self.generation = 1
 
     def _advance(self):
@@ -84,6 +93,7 @@ class MeshActivities:
                 self._pending_notices.discard(token)
 
     def _remove(self, key):
+        self._drop_claims(key=key)
         self._cancel_pending(key=key)
         self.activities.pop(key, None)
         self.offers.pop(key, None)
@@ -95,15 +105,16 @@ class MeshActivities:
             raise ValueError('Invalid endpoint')
         project(self.spec, endpoint.role, audience=endpoint.audience, visibility=endpoint.visibility)
         self._cancel_pending(name=name)
+        self._drop_claims(name=name)
         self.endpoints[name] = replace(endpoint, **{k:frozenset(getattr(endpoint,k))
-            for k in ('read','control','inputs','notify')})
+            for k in ('read','control','inputs','notify','capabilities')})
         for key, item in list(self.activities.items()):
             if item.holder == name:
                 self.activities[key] = replace(item, holder=None, claim_token=None)
         for key, offer in list(self.offers.items()):
             if name in (offer.source, offer.target):
                 del self.offers[key]
-        self._advance()
+        self._invalidate(name)
 
     def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False, replaced=False):
         self._expire()
@@ -127,6 +138,7 @@ class MeshActivities:
         token = previous.claim_token if holder is not None else None
         self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token)
         if replaced or not previous or private != previous.private:
+            self._drop_claims(key=key)
             self._cancel_pending(key=key)
             self.offers.pop(key,None)
             self._advance()
@@ -154,16 +166,24 @@ class MeshActivities:
         self.generation += 1
         if self.journal is not None:
             self.generation = self.journal.version(self.generation)
+        capabilities = {slot:i for i,(slot,(holder,_)) in enumerate(sorted(self._claims.items()),len(self.owners)+1)
+                        if interactive and holder == name and slot[0] in live}
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
+                             capability_ids=capabilities,
                              audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
                              occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)
-        self._shown[name] = set(ids.values()) if snapshot and 'start_page' not in snapshot['definition']['layout'] else set()
+        shown = {}
+        if snapshot and 'start_page' not in snapshot['definition']['layout']:
+            shown = {number:(key,None) for key,number in ids.items()}
+            shown.update({number:slot for slot,number in capabilities.items()})
+        self._shown[name] = shown
         self._versions[name] = self.generation
         return snapshot
 
     def dismiss(self, name):
         """Stop accepting view input without terminating the activity."""
         self._cancel_pending(name=name)
+        self._drop_claims(name=name)
         self._shown.pop(name,None)
         self._versions.pop(name,None)
         for key, item in list(self.activities.items()):
@@ -173,22 +193,58 @@ class MeshActivities:
             if name in (offer.source,offer.target):
                 del self.offers[key]
 
-    def claim(self, name, key, *, consent, claim_token=None):
+    def _drop_claims(self, *, key=None, name=None):
+        for slot,(holder,_) in list(self._claims.items()):
+            if slot[0] == key or holder == name:
+                del self._claims[slot]
+
+    def _invalidate(self, name):
+        self._shown.pop(name,None)
+        self._versions.pop(name,None)
+
+    def claim(self, name, key, *, consent, claim_token=None, scope=None):
         self._expire()
         if consent is not True or not self._can(name,key,True) or self.activities[key].holder is not None:
+            return False
+        if scope is not None:
+            endpoint = self.endpoints[name]
+            if (not isinstance(claim_token,CapabilityClaim) or not any(
+                    (key,scope,m) in endpoint.capabilities for m in endpoint.inputs)):
+                return False
+            old = self._claims.get((key,scope))
+            if old:
+                # The owner already accepted this transfer. Only a newer term
+                # from that same arbiter may displace a delayed local claim.
+                previous = old[1]
+                if previous.authority is not claim_token.authority or claim_token.term <= previous.term:
+                    return False
+                self._invalidate(old[0])
+            self._claims[key,scope] = (name,claim_token)
+            self._invalidate(name)
+            return True
+        if (any(k == key for k,_ in self._claims)
+                or any(k == key for k,_,_ in self.endpoints[name].capabilities)):
             return False
         self.activities[key] = replace(self.activities[key],holder=name,claim_token=claim_token)
         self._advance()
         return True
 
-    def held_by(self, key, name, *, claim_token=None):
+    def held_by(self, key, name, *, claim_token=None, scope=None):
         self._expire()
+        if scope is not None:
+            claim = self._claims.get((key,scope))
+            return (claim is not None and claim[0] == name and self._can(name,key,True)
+                    and (claim_token is None or claim[1] is claim_token))
         return (self._can(name,key,True) and self.activities[key].holder == name
                 and (claim_token is None or self.activities[key].claim_token is claim_token))
 
-    def release(self, key, name, *, claim_token=None):
-        if not self.held_by(key,name,claim_token=claim_token):
+    def release(self, key, name, *, claim_token=None, scope=None):
+        if not self.held_by(key,name,claim_token=claim_token,scope=scope):
             return False
+        if scope is not None:
+            del self._claims[key,scope]
+            self._invalidate(name)
+            return True
         self.activities[key] = replace(self.activities[key],holder=None,claim_token=None)
         self.offers.pop(key,None)
         self._advance()
@@ -216,15 +272,17 @@ class MeshActivities:
         self._advance()
         return True
 
-    def resolve(self, name, generation, action_id, modality):
+    def resolve(self, name, generation, action_id, modality, *, scope=None):
         """Resolve an already authenticated input. No remote command is executed."""
         self._expire()
         if (type(generation) is not int or generation != self._versions.get(name) or type(action_id) is not int
-                or not 1 <= action_id <= len(self.owners) or name not in self.endpoints
+                or name not in self.endpoints
                 or modality not in self.endpoints[name].inputs or action_id not in self._shown.get(name,())):
             return None
-        key = tuple(self.owners)[action_id-1]
-        if self._can(name,key,True) and self.activities[key].holder == name:
+        key, expected = self._shown[name][action_id]
+        if scope != expected or (scope is not None and (key,scope,modality) not in self.endpoints[name].capabilities):
+            return None
+        if self.held_by(key,name,scope=scope):
             return self.owners[key],key
         return None
 

@@ -110,6 +110,31 @@ Run `python -m unittest controller.tests.test_mesh_owner` for simulated links,
 clock expiry, delayed input, grant loss, restart and late disconnect. These
 checks use no sockets and carry no application data between machines.
 
+### Composing interaction across endpoints
+
+Use `ComposedOwner` in place of the whole-activity owner when a single
+process exposes independent controls. Register 1–16 named synchronous
+operations and an `admitted(seat, activity, scope)` predicate. Give each
+endpoint explicit `(activity, scope, modality)` entries in `capabilities`,
+alongside its existing read, control and input grants. A passive endpoint
+gets read access only. Never run a separate whole-activity executor for the
+same instance. The host supplies the operation callbacks once at registration.
+
+Acquire `owner['text']` and `owner['volume']` independently, and attach each
+through its own `ActivityLink`. Dispatch the current Display version, action
+number, modality and sequence without an effect argument. Each capability
+has its own lease, consent, transfer, sequence and revocation checks. A new
+term can displace the old local claim before its disconnect arrives. Refresh
+the source and destination views after transfer. Other endpoints keep their
+existing action numbers until their own view changes. Reconcile all links
+before projection and retire the entire owner on application replacement.
+
+`CompositionTest` uses synthetic text and volume callbacks on the workbench
+fixture. It tests transfer while a dial remains active, passive observation,
+two controls on one endpoint, expiry and revocation. The callbacks record
+operation names only. Text payloads, audio routing, hardware input and
+cross-machine transport are outside this exercise.
+
 ### Provider updates and local restart policy
 
 Pass `journal=ActivityJournal(path)` from `controller.mesh_activity_store`

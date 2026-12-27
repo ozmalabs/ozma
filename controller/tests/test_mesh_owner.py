@@ -2,7 +2,7 @@ import unittest
 from dataclasses import replace
 
 from controller.mesh_activity import MeshActivities, Endpoint
-from controller.mesh_activity_owner import ActivityLink, ActivityOwner, Seat
+from controller.mesh_activity_owner import ActivityLink, ActivityOwner, ComposedOwner, Seat
 from controller.tests.test_mesh_hci import SPEC
 
 
@@ -124,3 +124,86 @@ class PeerTest(unittest.TestCase):
         self.left.disconnect()
         self.assertEqual(replacement.dispatch(version,1,'keyboard',1,self.effect),'confirmed')
         self.assertEqual(replacement.dispatch(self.version,1,'keyboard',2,self.effect),'denied')
+
+
+class CompositionTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 0
+        self.effects = []
+        self.mesh = MeshActivities(SPEC, {'build':'worker'}, clock=lambda:self.now)
+        self.mesh.observe('worker','build',1,detail='72%',ttl=90)
+        self.grants = set()
+        for name, scopes in [('desk',{'text'}), ('tablet',{'text','volume'}),
+                             ('dial',{'volume'}), ('panel',set())]:
+            caps = {('build',s,'keyboard' if s=='text' else 'encoder') for s in scopes}
+            self.mesh.bind(name,Endpoint('panel','shared','home',{'build'},{'build'} if scopes else set(),
+                                         {'keyboard','encoder'},occupied=False,capabilities=caps))
+            self.grants.update((name,s) for s in scopes)
+        self.owner = ComposedOwner('worker','build','instance-1',
+            lambda seat,key,scope:(seat.endpoint,scope) in self.grants,
+            {s:lambda s=s:self.effects.append(s) is None for s in ('text','volume')},clock=lambda:self.now)
+
+    def attach(self, name, scope, binding=None):
+        seat = Seat('local',name)
+        link = ActivityLink(self.mesh,seat,self.owner[scope])
+        binding = binding or self.owner[scope].acquire(seat,consent=True)
+        self.assertTrue(link.attach(binding,consent=True))
+        return link
+
+    def view(self,name):
+        from controller.appliance_publish import compile_example
+        snapshot = self.mesh.surface(name)
+        compile_example(snapshot)
+        definition = snapshot['definition']
+        return definition['version'], {a['key']:a['id'] for a in definition['actions']}
+
+    def test_transfer_text_preserves_dial_and_passive_view(self):
+        desk = self.attach('desk','text')
+        dial = self.attach('dial','volume')
+        dv,d = self.view('desk')
+        av,a = self.view('dial')
+        self.assertEqual(self.view('panel')[1],{})
+        self.assertFalse(self.mesh.claim('panel','build',consent=True))
+        text = self.owner['text']
+        target = Seat('local','tablet')
+        offer = text.prepare(desk.seat,desk.binding,target)
+        accepted = text.accept(target,offer,ready=True,consent=True)
+        self.assertIsNotNone(accepted)
+        tablet = self.attach('tablet','text',accepted)
+        self.assertEqual(desk.dispatch(dv,d['build:text'],'keyboard',1),'denied')
+        tv,t = self.view('tablet')
+        self.assertEqual(tablet.dispatch(tv,t['build:text'],'keyboard',1),'confirmed')
+        self.mesh.bind('desk',replace(self.mesh.endpoints['desk'],online=False))
+        self.assertEqual(dial.dispatch(av,a['build:volume'],'encoder',1),'confirmed')
+        self.assertEqual(self.effects,['text','volume'])
+
+    def test_same_seat_same_term_isolation_and_revocation(self):
+        text = self.attach('tablet','text')
+        audio = self.attach('tablet','volume')
+        v,actions = self.view('tablet')
+        t,a = actions['build:text'],actions['build:volume']
+        self.assertEqual(audio.authority.commit(audio.seat,text.binding,1),'denied')
+        self.assertEqual(audio.dispatch(v,t,'encoder',1),'denied')
+        self.assertEqual(audio.dispatch(v,a,'keyboard',1),'denied')
+        self.assertEqual(audio.dispatch(v,a,'encoder',1,lambda:True),'denied')
+        self.assertEqual(audio.dispatch(v,a,'encoder',1),'confirmed')
+        self.assertEqual(text.dispatch(v,t,'keyboard',1),'confirmed')
+        self.grants.remove(('tablet','text'))
+        self.assertEqual(text.dispatch(v,t,'keyboard',2),'denied')
+        v,actions = self.view('tablet')
+        self.assertEqual(set(actions),{'build:volume'})
+        self.assertEqual(audio.dispatch(v,actions['build:volume'],'encoder',2),'confirmed')
+        self.assertEqual(self.effects,['volume','text','volume'])
+
+    def test_expiry_and_replacement(self):
+        text = self.attach('desk','text')
+        dial = self.attach('dial','volume')
+        v,actions = self.view('dial')
+        self.now = 10
+        self.assertTrue(dial.authority.renew(dial.seat,dial.binding))
+        self.now = 16
+        self.assertFalse(text.reconcile())
+        self.assertEqual(dial.dispatch(v,actions['build:volume'],'encoder',1),'confirmed')
+        self.mesh.observe('worker','build',2,replaced=True)
+        self.assertEqual(dial.dispatch(v,actions['build:volume'],'encoder',2),'denied')
+        self.assertEqual(self.view('dial')[1],{})

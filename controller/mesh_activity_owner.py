@@ -5,6 +5,7 @@ host supplies the grant check. Only the application owner may commit an effect.
 """
 from dataclasses import dataclass
 from time import monotonic
+from .mesh_activity import CapabilityClaim
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,7 @@ class Binding:
     instance: str
     term: int
     seat: Seat
+    scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -30,11 +32,15 @@ class Transfer:
 class ActivityOwner:
     """One live instance per activity. Timeouts use only the owner's clock."""
 
-    def __init__(self, owner, key, instance, admitted, *, clock=monotonic, ttl=15):
+    def __init__(self, owner, key, instance, admitted, *, clock=monotonic, ttl=15, scope=None, operation=None):
         if not all(isinstance(s, str) and s.strip() for s in (owner, key, instance)):
             raise ValueError('Require owner, activity and fresh instance ID')
         if type(ttl) is not int or not 1 <= ttl <= 60:
             raise ValueError('Expected 1..60 second authority lifetime')
+        if scope is not None and (not isinstance(scope,str) or not scope.isidentifier()
+                                  or len(scope)>32 or not callable(operation)):
+            raise ValueError('Expected a named capability and trusted operation')
+        self.scope, self.operation = scope, operation
         self.owner, self.key, self.instance = owner, key, instance
         self.admitted, self.clock, self.ttl = admitted, clock, ttl
         self.term = self.serial = self.sequence = 0
@@ -44,7 +50,7 @@ class ActivityOwner:
     def _set(self, seat):
         self.term += 1
         self.sequence = 0
-        self.binding = Binding(self.instance, self.term, seat) if seat else None
+        self.binding = Binding(self.instance, self.term, seat, self.scope) if seat else None
         self.expires = self.clock() + self.ttl
         self.pending = None
         return self.binding
@@ -98,10 +104,16 @@ class ActivityOwner:
             return None
         return self._set(seat)
 
-    def commit(self, seat, binding, sequence, effect):
+    def commit(self, seat, binding, sequence, effect=None):
         """Check at execution, never at enqueue. effect is a trusted synchronous callback."""
         if (not self._holds(seat, binding) or type(sequence) is not int
                 or sequence <= self.sequence):
+            return 'denied'
+        if self.scope is not None:
+            if effect is not None:
+                return 'denied'
+            effect = self.operation
+        if not callable(effect):
             return 'denied'
         self.sequence = sequence
         try:
@@ -109,6 +121,24 @@ class ActivityOwner:
         except Exception:
             return 'unknown'
         return 'confirmed' if ok is True else 'rejected' if ok is False else 'unknown'
+
+
+class ComposedOwner:
+    """One activity instance, independent leases for host-defined operations."""
+    def __init__(self, owner, key, instance, admitted, operations, *, clock=monotonic, ttl=15):
+        if not 1 <= len(operations) <= 16:
+            raise ValueError('Expected 1..16 operations')
+        self._scopes = {
+            scope: ActivityOwner(owner,key,instance,
+                lambda seat,k,s=scope: admitted(seat,k,s), clock=clock,ttl=ttl,
+                scope=scope,operation=operation)
+            for scope,operation in operations.items()
+        }
+        if None in self._scopes:
+            raise ValueError('Missing capability name')
+
+    def __getitem__(self, scope):
+        return self._scopes[scope]
 
 
 class ActivityLink:
@@ -129,19 +159,26 @@ class ActivityLink:
         if (not self.connected or not binding or binding.seat != self.seat or binding.term <= self._retired_term
                 or self.authority.current() != binding or consent is not True):
             return False
-        if self.binding == binding and self.mesh.held_by(self.authority.key, self.seat.endpoint, claim_token=self._token):
+        if self.binding == binding and self._held():
             return True
         if self.binding:
             self.reconcile()
             if binding.term <= self._retired_term:
                 return False
-        if self.mesh.held_by(self.authority.key, self.seat.endpoint):
+        if self.mesh.held_by(self.authority.key, self.seat.endpoint, scope=self.authority.scope):
             return False
-        if not self.mesh.claim(self.seat.endpoint, self.authority.key, consent=consent, claim_token=self._token):
+        if self.authority.scope is not None:
+            self._token = CapabilityClaim(self.authority, binding.term)
+        if not self.mesh.claim(self.seat.endpoint, self.authority.key, consent=consent,
+                               claim_token=self._token,scope=self.authority.scope):
             self.authority.release(self.seat, binding)
             return False
         self.binding = binding
         return True
+
+    def _held(self):
+        return self.mesh.held_by(self.authority.key,self.seat.endpoint,
+                                 claim_token=self._token,scope=self.authority.scope)
 
     def disconnect(self):
         self.connected = False
@@ -151,17 +188,17 @@ class ActivityLink:
         if not self.binding:
             return False
         if (self.connected and self.authority.current() == self.binding
-                and self.mesh.held_by(self.authority.key, self.seat.endpoint, claim_token=self._token)):
+                and self._held()):
             return True
-        self.mesh.release(self.authority.key, self.seat.endpoint, claim_token=self._token)
+        self.mesh.release(self.authority.key, self.seat.endpoint, claim_token=self._token,scope=self.authority.scope)
         self._retired_term = self.binding.term
         self.binding = None
         return False
 
-    def dispatch(self, generation, action_id, modality, sequence, effect):
+    def dispatch(self, generation, action_id, modality, sequence, effect=None):
         if not self.reconcile():
             return 'denied'
-        resolved = self.mesh.resolve(self.seat.endpoint, generation, action_id, modality)
+        resolved = self.mesh.resolve(self.seat.endpoint, generation, action_id, modality,scope=self.authority.scope)
         if resolved != (self.authority.owner, self.authority.key):
             return 'denied'
         return self.authority.commit(self.seat, self.binding, sequence, effect)
