@@ -9,6 +9,7 @@ on:
       - 'controller/mesh_hci.py'
       - 'controller/mesh_activity*.py'
       - 'controller/tests/test_mesh_recovery.py'
+      - 'controller/tests/test_mesh_owner.py'
       - 'controller/picture_moonfin.py'
       - 'controller/tests/test_mesh_activity.py'
       - 'controller/tests/test_mesh_hci.py'

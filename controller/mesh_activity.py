@@ -27,6 +27,7 @@ class Activity:
     expires: float
     private: bool
     holder: str | None = None
+    claim_token: object | None = None
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,7 @@ class MeshActivities:
             for k in ('read','control','inputs','notify')})
         for key, item in list(self.activities.items()):
             if item.holder == name:
-                self.activities[key] = replace(item, holder=None)
+                self.activities[key] = replace(item, holder=None, claim_token=None)
         for key, offer in list(self.offers.items()):
             if name in (offer.source, offer.target):
                 del self.offers[key]
@@ -123,7 +124,8 @@ class MeshActivities:
             return
         private = private or self.spec['activities'][key].get('private',False) is not False
         holder = previous.holder if previous and private == previous.private and not replaced else None
-        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder)
+        token = previous.claim_token if holder is not None else None
+        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token)
         if replaced or not previous or private != previous.private:
             self._cancel_pending(key=key)
             self.offers.pop(key,None)
@@ -166,23 +168,37 @@ class MeshActivities:
         self._versions.pop(name,None)
         for key, item in list(self.activities.items()):
             if item.holder == name:
-                self.activities[key] = replace(item, holder=None)
+                self.activities[key] = replace(item, holder=None, claim_token=None)
         for key, offer in list(self.offers.items()):
             if name in (offer.source,offer.target):
                 del self.offers[key]
 
-    def claim(self, name, key, *, consent):
+    def claim(self, name, key, *, consent, claim_token=None):
         self._expire()
         if consent is not True or not self._can(name,key,True) or self.activities[key].holder is not None:
             return False
-        self.activities[key] = replace(self.activities[key],holder=name)
+        self.activities[key] = replace(self.activities[key],holder=name,claim_token=claim_token)
+        self._advance()
+        return True
+
+    def held_by(self, key, name, *, claim_token=None):
+        self._expire()
+        return (self._can(name,key,True) and self.activities[key].holder == name
+                and (claim_token is None or self.activities[key].claim_token is claim_token))
+
+    def release(self, key, name, *, claim_token=None):
+        if not self.held_by(key,name,claim_token=claim_token):
+            return False
+        self.activities[key] = replace(self.activities[key],holder=None,claim_token=None)
+        self.offers.pop(key,None)
         self._advance()
         return True
 
     def prepare(self, source, target, key):
         self._expire()
         if (source == target or not self._can(source,key,True) or not self._can(target,key,True)
-                or self.activities[key].holder != source or key in self.offers):
+                or self.activities[key].holder != source or self.activities[key].claim_token is not None
+                or key in self.offers):
             return None
         offer = Offer(key,source,target,self.clock()+10)
         self.offers[key] = offer

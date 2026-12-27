@@ -77,8 +77,38 @@ workshop handoff, failed preparation, expiry, private transitions, occupied
 screen routing and stale input checks. These run inside the review DAG.
 The coordinator has no network listener or device operations. The host must
 authenticate inputs, enforce replay protection and establish a new transport
-epoch on restart. Distributed ownership, partition recovery and actual
-notification delivery remain open.
+epoch on restart. The following exercise models multiple controllers locally.
+Network integration and actual notification delivery remain open.
+
+### Two controllers and one application owner
+
+[`ActivityOwner`](../controller/mesh_activity_owner.py) serializes control of
+one activity at the process that can perform the operation. Each controller
+has an independent `MeshActivities` registry. The host binds a `Seat` to an
+authenticated peer and endpoint and checks grants using `admitted`. Supply a
+fresh unique instance ID on every owner restart or activity replacement and
+retire the prior executor before enabling the new one. One live executor is
+an assumption; this exercise provides no election or split-brain recovery.
+
+1. Acquire with consent, attach through `ActivityLink`, then project the view.
+   Use `dispatch` for every effect. A local `resolve` alone cannot authorize it.
+2. Prepare a transfer at the owner. The source retains control until the
+   destination confirms readiness and consent. Acceptance changes the term
+   immediately. If local admission then fails, request fresh control; never
+   silently restore the old term. Offers last at most ten seconds.
+3. On disconnect, drop local control and retain only fresh observations.
+   Stop renewals. The owner waits for release or expiry (15 seconds by default,
+   measured on its own monotonic clock) before granting a competing claim.
+   Reconcile before rendering controls and on grant changes. No queued replay.
+4. At execution the owner checks the seat, instance, term, current grant and
+   increasing sequence. A trusted synchronous callback runs on the same serial
+   loop. Exceptions consume the sequence and report an unknown outcome. Check
+   actual application state before considering further action. Transport replay
+   checks, renewal scheduling and asynchronous effect handling belong to the host.
+
+Run `python -m unittest controller.tests.test_mesh_owner` for simulated links,
+clock expiry, delayed input, grant loss, restart and late disconnect. These
+checks use no sockets and carry no application data between machines.
 
 ### Provider updates and local restart policy
 

@@ -38,7 +38,7 @@ for stage in TopologicalSorter(deps).static_order():
         with (OUT/f'{stage}.log').open('w') as log:
             try:
                 if stage == 'home':
-                    subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
+                    subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery','controller.tests.test_mesh_owner'],
                                    cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
                 subprocess.run(commands[stage],cwd=DISPLAY,stdout=log,stderr=subprocess.STDOUT,
                                check=True,timeout=90)
