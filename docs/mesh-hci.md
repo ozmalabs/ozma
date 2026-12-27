@@ -1,5 +1,9 @@
 # Human–computer interaction across the Ozma mesh
 
+The [Intent UI integration plan and checks](intent-ui-integration.md) connect
+Display actions to the controller's existing intent fulfilment path. Mesh
+ownership governs who can invoke each action and where.
+
 An activity belongs to its owner. Each endpoint offers an appropriate view
 and a bounded set of interactions. A build can run on a workstation while a
 panel shows progress and a personal desktop offers review. Closing the panel
@@ -114,7 +118,7 @@ checks use no sockets and carry no application data between machines.
 
 Use `ComposedOwner` in place of the whole-activity owner when a single
 process exposes independent controls. Register 1–16 named synchronous
-operations and an `admitted(seat, activity, scope)` predicate. Give each
+operations or `IntentAction` registrations and an `admitted(seat, activity, scope)` predicate. Give each
 endpoint explicit `(activity, scope, modality)` entries in `capabilities`,
 alongside its existing read, control and input grants. A passive endpoint
 gets read access only. Never run a separate whole-activity executor for the

@@ -11,6 +11,7 @@ DISPLAY = ROOT / 'web/display'
 OUT = Path(sys.argv[1]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 commands = {
+    'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner'],
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
     'catalog': ['node','--test', *sorted(p.name for p in DISPLAY.glob('appliance-*.test.mjs'))],
     'outcomes': ['node','--test','tv-home/outcomes.test.mjs','tv-home/preferences.test.mjs'],
@@ -38,9 +39,9 @@ for stage in TopologicalSorter(deps).static_order():
         with (OUT/f'{stage}.log').open('w') as log:
             try:
                 if stage == 'home':
-                    subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery','controller.tests.test_mesh_owner'],
+                    subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
                                    cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
-                subprocess.run(commands[stage],cwd=DISPLAY,stdout=log,stderr=subprocess.STDOUT,
+                subprocess.run(commands[stage],cwd=ROOT if stage=='intent' else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
                                check=True,timeout=90)
                 status[stage] = 'passed'
             except (OSError, subprocess.SubprocessError) as exc:

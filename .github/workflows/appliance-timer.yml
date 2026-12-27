@@ -7,6 +7,10 @@ on:
       - 'controller/appliance_publish.py'
       - 'controller/tv_home.py'
       - 'controller/mesh_hci.py'
+      - 'controller/mesh_intent.py'
+      - 'controller/intent_fulfillment.py'
+      - 'controller/tests/test_mesh_intent.py'
+      - 'tests/fixtures/display_ir/mesh_intent.json'
       - 'controller/mesh_activity*.py'
       - 'controller/tests/test_mesh_recovery.py'
       - 'controller/tests/test_mesh_owner.py'
@@ -33,7 +37,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: python -m pip install aiohttp blake3 'protobuf>=7.36.1' playwright==1.58.0
+      - run: python -m pip install aiohttp blake3 'protobuf>=7.36.1' playwright==1.58.0 httpx 'pydantic>=2,<3'
       - run: python -m playwright install --with-deps firefox
       - run: python -m unittest discover -s tests -p test_appliance_timer.py -v
       - run: python -m unittest discover -s tests -p test_appliance_publish.py -v

@@ -6,6 +6,8 @@ host supplies the grant check. Only the application owner may commit an effect.
 from dataclasses import dataclass
 from time import monotonic
 from .mesh_activity import CapabilityClaim
+from .mesh_intent import IntentAction
+from .intent_fulfillment import Result, Status
 
 
 @dataclass(frozen=True)
@@ -38,7 +40,7 @@ class ActivityOwner:
         if type(ttl) is not int or not 1 <= ttl <= 60:
             raise ValueError('Expected 1..60 second authority lifetime')
         if scope is not None and (not isinstance(scope,str) or not scope.isidentifier()
-                                  or len(scope)>32 or not callable(operation)):
+                                  or len(scope)>32 or not (callable(operation) or isinstance(operation,IntentAction))):
             raise ValueError('Expected a named capability and trusted operation')
         self.scope, self.operation = scope, operation
         self.owner, self.key, self.instance = owner, key, instance
@@ -57,7 +59,8 @@ class ActivityOwner:
 
     def _allowed(self, seat):
         return (isinstance(seat, Seat) and bool(seat.peer) and bool(seat.endpoint)
-                and self.admitted(seat, self.key) is True)
+                and self.admitted(seat, self.key) is True
+                and (not isinstance(self.operation,IntentAction) or self.operation.allowed(seat)))
 
     def current(self):
         if self.binding and (self.clock() >= self.expires or not self._allowed(self.binding.seat)):
@@ -104,18 +107,20 @@ class ActivityOwner:
             return None
         return self._set(seat)
 
+    def _consume(self, seat, binding, sequence):
+        if not self._holds(seat,binding) or type(sequence) is not int or sequence <= self.sequence:
+            return False
+        self.sequence = sequence
+        return True
+
     def commit(self, seat, binding, sequence, effect=None):
         """Check at execution, never at enqueue. effect is a trusted synchronous callback."""
-        if (not self._holds(seat, binding) or type(sequence) is not int
-                or sequence <= self.sequence):
-            return 'denied'
         if self.scope is not None:
             if effect is not None:
                 return 'denied'
             effect = self.operation
-        if not callable(effect):
+        if not callable(effect) or not self._consume(seat,binding,sequence):
             return 'denied'
-        self.sequence = sequence
         try:
             ok = effect()
         except Exception:
@@ -134,6 +139,9 @@ class ComposedOwner:
                 scope=scope,operation=operation)
             for scope,operation in operations.items()
         }
+        refs = [op for op in operations.values() if isinstance(op,IntentAction)]
+        if len({r.key for r in refs}) != len(refs) or len({r.number for r in refs}) != len(refs):
+            raise ValueError('Duplicate Display action')
         if None in self._scopes:
             raise ValueError('Missing capability name')
 
@@ -168,7 +176,9 @@ class ActivityLink:
         if self.mesh.held_by(self.authority.key, self.seat.endpoint, scope=self.authority.scope):
             return False
         if self.authority.scope is not None:
-            self._token = CapabilityClaim(self.authority, binding.term)
+            operation = self.authority.operation
+            self._token = CapabilityClaim(self.authority, binding.term,
+                                          operation if isinstance(operation,IntentAction) else None)
         if not self.mesh.claim(self.seat.endpoint, self.authority.key, consent=consent,
                                claim_token=self._token,scope=self.authority.scope):
             self.authority.release(self.seat, binding)
@@ -195,10 +205,35 @@ class ActivityLink:
         self.binding = None
         return False
 
-    def dispatch(self, generation, action_id, modality, sequence, effect=None):
+    def _resolved(self, generation, action_id, modality):
         if not self.reconcile():
-            return 'denied'
+            return False
         resolved = self.mesh.resolve(self.seat.endpoint, generation, action_id, modality,scope=self.authority.scope)
-        if resolved != (self.authority.owner, self.authority.key):
+        return resolved == (self.authority.owner, self.authority.key)
+
+    async def dispatch_invoke(self, invoke, *, generation, modality, sequence):
+        """Decoded Display ActionInvoke on a host-authenticated, version-bound stream."""
+        from .display_protocol import action_invoke_params
+
+        if (invoke.params and invoke.HasField('params_json')) or action_invoke_params(invoke) != {}:
+            return Result(Status.REJECTED,'This control accepts no dynamic parameters.')
+        return await self.dispatch_intent(generation,invoke.action_id,modality,sequence)
+
+    async def dispatch_intent(self, generation, action_id, modality, sequence):
+        action = self.authority.operation
+        binding = self.binding
+        if (not isinstance(action,IntentAction) or action_id != action.number
+                or not self._resolved(generation,action_id,modality)
+                or not self.authority._consume(self.seat,binding,sequence)):
+            return Result(Status.REJECTED,'Interaction unavailable.')
+
+        def current():
+            return (self.binding == binding and self.authority.sequence == sequence
+                    and self._resolved(generation,action_id,modality))
+
+        return await action.invoke(self.seat,current)
+
+    def dispatch(self, generation, action_id, modality, sequence, effect=None):
+        if not self._resolved(generation,action_id,modality):
             return 'denied'
         return self.authority.commit(self.seat, self.binding, sequence, effect)

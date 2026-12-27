@@ -44,6 +44,7 @@ class Offer:
 class CapabilityClaim:
     authority: object
     term: int
+    action: object | None = None
 
 
 class MeshActivities:
@@ -166,10 +167,21 @@ class MeshActivities:
         self.generation += 1
         if self.journal is not None:
             self.generation = self.journal.version(self.generation)
-        capabilities = {slot:i for i,(slot,(holder,_)) in enumerate(sorted(self._claims.items()),len(self.owners)+1)
-                        if interactive and holder == name and slot[0] in live}
+        claims = {slot:claim for slot,(holder,claim) in sorted(self._claims.items())
+                  if interactive and holder == name and slot[0] in live}
+        refs = {slot:c.action.definition() for slot,c in claims.items() if c.action is not None}
+        capabilities = {slot:ref['id'] for slot,ref in refs.items()}
+        reserved = set(capabilities.values())
+        number = len(self.owners)+1
+        for slot in claims.keys():
+            if slot not in refs:
+                while number in reserved:
+                    number += 1
+                capabilities[slot] = number
+                number += 1
+        self._invalidate(name)
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
-                             capability_ids=capabilities,
+                             capability_ids=capabilities,capability_refs=refs,
                              audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
                              occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)
         shown = {}

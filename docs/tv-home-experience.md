@@ -100,6 +100,8 @@ Treat missing answers as unknown. A short session, a quick exit, a long browse a
 ![TV Home review dependencies](tv-home-review.drawio.png)
 
 The [editable graph](tv-home-review.drawio) is the runner's dependency source.
+The [Intent UI stage](intent-ui-integration.md) checks permissions, transfer
+and provider results before the browser Home checks.
 Blue nodes are unit checks, green nodes are browser checks and their combined
 report, and the dashed arrow requires a human decision. No graph node runs a
 TV command or starts a household study. Only fixed commands can execute.
@@ -108,7 +110,8 @@ TV command or starts a household study. Only fixed commands can execute.
    current friction, proposed benefit, possible harm and a counterexample.
    Example: moving a recently selected topic up may help discovery, but the
    last choice might have been made by a guest. Keep guest history isolated.
-2. **Run offline** from the repository root using Node, Playwright and Firefox:
+2. **Run offline** from the repository root using the controller environment
+   (including HTTPX, Pydantic 2 and yarl), Node, Playwright and Firefox:
    `python web/display/tv-home/review.py /tmp/opencode/tv-home-review`.
    Use a clean output directory. The appliance workflow archives `review.json`,
    stage logs and synthetic screenshots for seven days. Failure blocks
