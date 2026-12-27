@@ -1,5 +1,49 @@
 # Plan execution status
 
+Offline OzmaVideo queue replay switched to dual forwarding during relay contention and restored shared conversion after expiry. External suite: 54 tests passed.
+
+2026-12-28 · OzmaVideo offline resource-aware compilation complete. A 35 ms simulated sender limit selected local repair over global refresh; 600 KB receiver memory selected flat AVC. Relay constraints forced dual forwarding or refusal. External integration: 52 tests, format, strict Clippy and release composition replay passed. No live deployment.
+
+An external changed-layout replay compared local repartition with a global refresh. The receiver reused the updated tree on following pictures. Live scheduling remains open.
+
+Offline regional replay reused one discovered partition across five subsequent pictures. Missed predecessor and changed-scene tests cover tree recovery separately from AVC state.
+
+The external regional prediction experiment compared recursive splits with whole-window transforms and flattened AVC. Search time remains outside byte admission.
+
+The external zoom fixture recovered six crop/filter descriptions and checked final Y8 errors after composition. Runtime capture and transport remain unchanged.
+
+Offline transformation search recovered a synthetic pan and gain. Eight shortlisted candidates matched the full grid's packets on this fixture; admission still checks full output.
+
+The offline caption fixture compares fitted predictions with flattened AVC under exact and two-code limits. Charging setup changed the exact winner.
+
+The offline mixed-observation replay matched all six neutral desktop pictures with separate UI, video and pointer layers. Cold and warm starts selected different representations.
+
+External observation selection now compares aligned decoded batches and charges capture activation once per interval. Source timing and grants remain fixture inputs.
+
+The offline multi-viewer replay selects between existing AVC/HEVC feeds and a shared relay conversion. Availability and source alignment are supplied to the planner.
+
+Offline OzmaVideo measurements now include a relay decoding AVC and encoding HEVC, separate per-link byte budgets and missed-picture recovery. No node or transport change.
+
+## OzmaVideo OV8 · subcomposition
+
+The external six-picture replay combines measured AVC/HEVC candidates with receiver placement and checks final linear luminance. Production codec routing and remote composition are unchanged.
+
+`Light::from_premultiplied_xyz` validates restored working samples. An offline placement test matched the CPU reference across sender, hybrid and receiver execution, with an exhaustive check of the window schedule. Live graph delivery remains open.
+
+The offline nested scene replay matched full CPU composition and decoded tile output across seven pictures, including a hidden source change and later reveal. It evaluates crops outside the production runtime.
+
+An external Rust replay compared incremental delivery with full `ozma-media` composition over eight pictures. Moving two opaque panels reused both receiver buffers. This experiment leaves the runtime and session protocol unchanged.
+
+`composition::colour::Light` adds an opt-in CPU reference path to the same retained graph. `Light::import` accepts straight-alpha floating-point triples plus alpha, one default transform and non-overlapping rectangular overrides. Pass the resulting `Arc` to `Content::Frame` and render with `Compositor<Light>`. Use `export` for one display profile or `export_sections` for consumers with a matching section map. Re-import on a source profile change. Use a separate compositor for legacy premultiplied RGBA8.
+
+Working surfaces cost 32 bytes per pixel. The snapshot budget excludes source conversion buffers, output buffers and external references. Built-in output mapping clips linear RGB channels to the supplied display peak. `Shoulder` optionally compresses highlights above a supplied luminance knee before that clip. Custom transforms own white-point adaptation, gamut and tone mapping. No automatic ICC parsing, YUV range conversion, HDR metadata transport or physical display validation is claimed.
+
+`ozma_media::composition` provides CPU rendering of nested reusable RGBA8 groups. Tests cover clipping, shared children, isolated opacity, invalidation and rollback. Remote scene delivery and GPU composition remain open.
+
+## OzmaVideo OV1 · 2026-12-27
+
+Offline picture DAG validation, route budgets and a lossy delta example pass `cargo test -p ozma-media`. Measurements are fixture inputs. Capability probes and route enumeration remain planned.
+
 **Dated evidence.** Match each result to its recorded revision. For the active work list see [project plan](project-plan.md); for first use see [Getting Started](getting-started.md).
 
 ## December 12 cross-plan checks

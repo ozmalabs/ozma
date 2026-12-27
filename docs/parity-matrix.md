@@ -1,5 +1,41 @@
 # Parity matrix
 
+**OzmaVideo OV7 (partial):** external FIFO calendar covers cross-batch contention, admission rollback and expiry. Live completion feedback remains open.
+
+**OzmaVideo OV7/8:** offline resource admission verified for regional and shared relay selection. Compute, storage, per-link capacity, latency and deadline controls are experimental. Runtime parity remains partial.
+
+**OzmaVideo OV7/8 (partial):** offline V6 replay replaces a predicted leaf with a new subtree. No production graph transport changes.
+
+**OzmaVideo OV7/8 (partial):** external V5 replay retains discovered region models and refreshes the tree on invalidation. No live tree exchange.
+
+**OzmaVideo OV7/8 (partial):** external replay infers regional predictors and validates exact and bounded output. No runtime V4 transport.
+
+**OzmaVideo OV7/8 (partial):** external crop/resize replay covers two sampling filters and off-grid corrections. No live resampler negotiation.
+
+**OzmaVideo OV7/8 (partial):** external translation/gain replay compares exact and bounded corrections. No production transformation signalling.
+
+**OzmaVideo OV7/8 (partial):** external replay corrects an imperfect AVC observation before pointer composition. No live residual transport.
+
+**OzmaVideo OV7/8 (partial):** external mixed desktop replay checks layer timing, placement and fallback. No live multi-capture integration.
+
+**OzmaVideo OV3/7 (partial):** external observation replay checks synthetic capture timing and visibility constraints. Physical capture discovery remains open.
+
+**OzmaVideo OV3/7 (partial):** external planner compares concurrent feeds and shared intermediate jobs. No live source discovery.
+
+**OzmaVideo OV3/4 (partial):** external replay models intermediate transcode sites and continuous picture dependencies. Live network relay operation remains open.
+
+**OzmaVideo OV3/8 (partial):** external codec-aware composition replay covers neutral AVC/HEVC samples and retained overlays. No live session protocol changes.
+
+**OzmaVideo OV8 (partial):** validated premultiplied XYZ restoration supports external receiver graph replay. No production graph messages or client capability changes.
+
+**OzmaVideo OV8 (partial):** external nested scene replay verifies translucent overlaps, clipping and occlusion against the CPU reference. Receiver-side scene graphs remain open.
+
+**OzmaVideo OV7/8 (partial):** offline retained-child replay verifies placement-only updates against the CPU compositor. Live client delivery remains open.
+
+**OzmaVideo OV8 (partial):** retained nested CPU subcompositions in `ozma-media`, including per-section colour transforms, PQ and HLG. No changes to scene negotiation or client wire rendering.
+
+**OzmaVideo OV1 (partial):** `ozma-media::video_plan` checks offline candidates and models scalar residuals. No live route, codec or protocol support added.
+
 Status of Python → Rust node parity. This matrix is the Gate 0 artifact from
 [`docs/rust-reconciliation-plan.md`](rust-reconciliation-plan.md) §3 and is
 also the acceptance tracker for
