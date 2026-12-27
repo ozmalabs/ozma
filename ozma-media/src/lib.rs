@@ -22,11 +22,13 @@
 #![forbid(unsafe_code)]
 
 pub mod cancel;
+pub mod composition;
 pub mod error;
 pub mod fake;
 pub mod frame;
 pub mod pipeline;
 pub mod traits;
+pub mod video_plan;
 
 pub use cancel::CancelToken;
 pub use error::{media_codes, MediaError};
