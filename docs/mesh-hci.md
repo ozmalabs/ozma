@@ -1,5 +1,9 @@
 # Human–computer interaction across the Ozma mesh
 
+**Beauty and engagement are design goals.** Specify how the interaction should
+feel at rest, in use and on return. Apply the [interaction design research and
+review criteria](interaction-design.md) alongside functional acceptance.
+
 The [Intent UI integration plan and checks](intent-ui-integration.md) connect
 Display actions to the controller's existing intent fulfilment path. Mesh
 ownership governs who can invoke each action and where.

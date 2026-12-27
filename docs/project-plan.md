@@ -170,6 +170,7 @@ independently.
 
 #### Client and presentation checks
 
+[Beauty, responsiveness and engagement across endpoints](interaction-design.md),
 [Mesh interaction policy across surfaces](mesh-hci.md),
 [Display authoring](display-platform-execution-plan.md#p1-p4-w2--compare-rendering-and-actions-across-clients),
 [remote UI](remote-ui-ir-plan.md#p1-f3--restore-scenes-and-interaction-independently),
