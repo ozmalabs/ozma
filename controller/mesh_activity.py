@@ -9,15 +9,21 @@ from .ozma_media import MediaId
 
 @dataclass(frozen=True)
 class SeekableMedia:
-    """Owner observation for one specific playable timeline, in whole seconds."""
+    """Owner observation in whole seconds. For progress-tolerant gestures the
+    owner must issue a fresh epoch on every discontinuity (including forward
+    seeks and restarts). Never derive it from a client or from media identity.
+    """
     identity: MediaId
     position: int
     duration: int
+    timeline_epoch: int | None = None
 
     def __post_init__(self):
         if (not isinstance(self.identity, MediaId) or type(self.position) is not int
                 or type(self.duration) is not int or not 0 < self.duration <= 0xffffffff
-                or not 0 <= self.position <= self.duration):
+                or not 0 <= self.position <= self.duration
+                or (self.timeline_epoch is not None and
+                    (type(self.timeline_epoch) is not int or self.timeline_epoch <= 0))):
             raise ValueError('Invalid media timeline')
 
 
@@ -51,6 +57,7 @@ class Activity:
     level: int | None = None
     duration: int | None = None  # Timer seconds; level is percent remaining.
     media: SeekableMedia | None = None
+    progress_since: int | None = None  # First revision of uninterrupted owner progress.
 
 
 @dataclass(frozen=True)
@@ -158,7 +165,10 @@ class MeshActivities:
             self.journal.observe(owner,key,revision)
         self.revisions[key] = revision
         previous = self.activities.get(key)
-        if previous and (previous.media and previous.media.identity) != (media and media.identity):
+        prior = previous.media if previous else None
+        if previous and (prior and prior.identity) != (media and media.identity):
+            replaced = True
+        if prior and media and (prior.duration != media.duration or prior.timeline_epoch != media.timeline_epoch):
             replaced = True
         if ended:
             if previous:
@@ -167,7 +177,15 @@ class MeshActivities:
         private = private or self.spec['activities'][key].get('private',False) is not False
         holder = previous.holder if previous and private == previous.private and not replaced else None
         token = previous.claim_token if holder is not None else None
-        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level,duration,media)
+        # Record breaks on ingestion, even if no gesture reads the intervening revision.
+        progress_since = None
+        if media and media.timeline_epoch is not None:
+            progress_since = revision
+            if (prior and not replaced and previous.owner == owner and previous.private == private
+                    and revision == previous.revision + 1 and media.position >= prior.position):
+                progress_since = previous.progress_since
+        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level,duration,
+                                        media,progress_since)
         if replaced or not previous or private != previous.private:
             self._drop_claims(key=key)
             self._cancel_pending(key=key)
@@ -187,7 +205,7 @@ class MeshActivities:
         return not control or (key not in self.read_only and key in endpoint.control and bool(endpoint.inputs))
 
     def surface(self, name, *, invoked=False, activity=None, adaptation='fixed', start=None, media_for=None,
-                chapters_for=None):
+                chapters_for=None, previews_for=None):
         self._expire()
         endpoint = self.endpoints[name]
         live = {k:dict(detail=v.detail,private=v.private,level=v.level) for k,v in self.activities.items()
@@ -202,6 +220,7 @@ class MeshActivities:
                   if interactive and holder == name and slot[0] in live}
         refs = {slot:c.action.definition() for slot,c in claims.items() if c.action is not None}
         adjustments = {}
+        timelines = {}
         for slot, claim in list(claims.items()):
             if hasattr(claim.action, 'adjustment'):
                 hint = claim.action.adjustment(slot, self.activities[slot[0]])
@@ -210,8 +229,7 @@ class MeshActivities:
                     continue
                 adjustments[slot] = hint
                 if slot[1] == 'seek':
-                    timeline = self.activities[slot[0]].media
-                    hint['chapters'] = chapters_for(timeline.identity,timeline.duration) if chapters_for else []
+                    timelines[slot] = self.activities[slot[0]].media
                 refs[slot]['params_schema'] = {hint['param']:'uint'}
         capabilities = {slot:ref['id'] for slot,ref in refs.items()}
         reserved = set(capabilities.values())
@@ -223,10 +241,20 @@ class MeshActivities:
                 capabilities[slot] = number
                 number += 1
         self._invalidate(name)
+        def prepare_seek(slot, hint):
+            timeline = timelines.get(slot)
+            if timeline is None:
+                return
+            args = (timeline.identity,timeline.duration)
+            hint['chapters'] = chapters_for(*args) if chapters_for else []
+            if endpoint.artwork is True and previews_for:
+                previews = previews_for(*args)
+                if previews:
+                    hint['previews'] = previews[:64]
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
                              reduced_motion=endpoint.reduced_motion,start=start,allow_feature=endpoint.allow_feature,
                              artwork=endpoint.artwork,media_for=media_for,
-                             capability_ids=capabilities,capability_refs=refs,adjustments=adjustments,
+                             capability_ids=capabilities,capability_refs=refs,adjustments=adjustments,prepare_seek=prepare_seek,
                              audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
                              occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)
         shown = {}

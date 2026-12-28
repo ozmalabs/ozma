@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 import json
 import subprocess
 import unittest
@@ -26,7 +27,7 @@ class Manipulations(unittest.IsolatedAsyncioTestCase):
         self.response = Status.FULFILLED
         self.setup_link('lights', 'brightness')
 
-    def setup_link(self, key, scope):
+    def setup_link(self, key, scope, *, epoch=None):
         def clock():
             return self.now
 
@@ -35,7 +36,7 @@ class Manipulations(unittest.IsolatedAsyncioTestCase):
                                  occupied=False, capabilities={(key, scope, 'touch')})
         self.mesh.bind('panel', self.endpoint)
         self.mesh.observe('room', key, 1, level=35, duration=300 if key == 'timer' else None,
-                          media=SeekableMedia(MediaId('fixture','movie','cut-a'),3720,6000) if scope=='seek' else None)
+                          media=SeekableMedia(MediaId('fixture','movie','cut-a'),3720,6000,epoch) if scope=='seek' else None)
         op = Operation(contract='fixture', name=scope, revision='1')
         intent = Intent(scope='room', outcome='adjust', subject=key, evidence='accepted')
         declarations = [Declaration(**intent.model_dump(exclude_none=True), operation=op,
@@ -51,9 +52,9 @@ class Manipulations(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.link.attach(binding, consent=True))
         self.version = self.mesh.surface('panel')['definition']['version']
 
-    def start(self, revision=1, modality='touch', ttl=10):
+    def start(self, revision=1, modality='touch', ttl=10, **options):
         return ManipulationSession(self.link, generation=self.version, action_id=41,
-                                   modality=modality, revision=revision, ttl=ttl)
+                                   modality=modality, revision=revision, ttl=ttl, **options)
 
     async def handle(self, item, value):
         self.calls.append((item.provider, value))
@@ -111,6 +112,114 @@ class Manipulations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await pending.commit(sequence=2)).status,Status.REJECTED)
         self.assertEqual(self.calls,[('one',4000)])
         self.assertIsNone(session.observed)
+
+    def test_progress_requires_explicit_seek_epoch(self):
+        with self.assertRaises(ValueError):
+            self.start(allow_progress=True)
+        self.setup_link('film', 'seek')
+        with self.assertRaises(PermissionError):
+            self.start(allow_progress=True)
+        for epoch in (True, 0, -1, 1.5, '1'):
+            with self.assertRaises(ValueError):
+                replace(self.mesh.activities['film'].media, timeline_epoch=epoch)
+
+    def test_preview_lookup_requires_visible_admitted_control(self):
+        self.setup_link('film','seek',epoch=3)
+        calls=[]
+        def previews(identity,duration):
+            calls.append(identity)
+            return [dict(start_ms=0,end_ms=1000,asset='1'*64)]
+        self.mesh.surface('panel',previews_for=previews)
+        self.assertEqual(len(calls),1)
+        self.mesh.endpoints['panel']=replace(self.endpoint,artwork=False)
+        snap=self.mesh.surface('panel',previews_for=previews)
+        self.assertNotIn('previews',str(snap))
+        self.mesh.endpoints['panel']=replace(self.endpoint,occupied=True)
+        self.assertIsNone(self.mesh.surface('panel',previews_for=previews))
+        self.assertEqual(len(calls),1)
+
+    async def test_seek_progress_preserves_only_opted_in_drafts(self):
+        self.setup_link('film', 'seek', epoch=7)
+        strict = self.start()
+        first, second = self.start(allow_progress=True), self.start(allow_progress=True)
+        for session in (strict, first, second):
+            self.assertTrue(session.preview(1200))
+        media = self.mesh.activities['film'].media
+        for revision in (2, 3):
+            self.mesh.observe('room', 'film', revision, media=replace(media, position=3719 + revision))
+        with self.assertRaises(PermissionError):
+            self.start(allow_progress=True)
+        self.assertEqual(strict.state, 'stale')
+        self.assertEqual(first.observed, (3, 3722))
+        self.assertEqual(first.draft, 1200)
+        self.assertEqual((await first.commit(sequence=1)).status, Status.FULFILLED)
+        self.assertEqual(first.observed, (3, 3722))
+        self.assertEqual((await second.commit(sequence=2)).status, Status.REJECTED)
+        self.assertEqual(self.calls, [('one', 1200)])
+
+    async def test_seek_progress_cannot_bridge_discontinuities(self):
+        for revision, changes in [(3, {}), (2, dict(position=0)), (2, dict(duration=6001)),
+                                  (2, dict(timeline_epoch=8)), (2, dict(timeline_epoch=None)),
+                                  (2, dict(identity=MediaId('fixture', 'movie', 'cut-b')))]:
+            with self.subTest(revision=revision, changes=changes):
+                self.setup_link('film', 'seek', epoch=7)
+                session = self.start(allow_progress=True)
+                session.preview(100)
+                media = self.mesh.activities['film'].media
+                self.mesh.observe('room', 'film', revision, media=replace(media, **changes))
+                self.mesh.observe('room', 'film', revision + 1, media=replace(media, position=3722))
+                self.assertEqual((await session.commit(sequence=1)).status, Status.REJECTED)
+                self.assertEqual(session.state, 'stale')
+                self.assertIsNone(session.draft)
+        self.assertEqual(self.calls, [])
+
+    async def test_progress_does_not_renew_control(self):
+        for change in (lambda: self.mesh.surface('panel'), lambda: self.link.disconnect(),
+                       lambda: setattr(self, 'now', 15), lambda: setattr(self, 'granted', False),
+                       lambda: self.mesh.owners.update(film='other')):
+            with self.subTest(line=change.__code__.co_firstlineno):
+                self.now, self.granted = 0, True
+                self.setup_link('film', 'seek', epoch=7)
+                session = self.start(ttl=60, allow_progress=True)
+                session.preview(100)
+                media = self.mesh.activities['film'].media
+                self.mesh.observe('room', 'film', 2, media=replace(media, position=3721))
+                change()
+                self.assertEqual((await session.commit(sequence=1)).status, Status.REJECTED)
+                self.assertEqual(session.state, 'stale')
+        self.assertEqual(self.calls, [])
+
+    async def test_seek_control_transfer_keeps_presentation_independent(self):
+        self.setup_link('film', 'seek', epoch=7)
+        self.mesh.bind('screen', replace(self.endpoint, control=set(), capabilities=set(), inputs=set()))
+        self.mesh.bind('phone', self.endpoint)
+        phone = ActivityLink(self.mesh, Seat('remote', 'phone'), self.owner)
+        source = self.start(allow_progress=True)
+        source.preview(99)
+        self.assertIsNone(self.owner.acquire(phone.seat, consent=True))
+        self.assertFalse(self.mesh.surface('phone')['definition']['actions'])
+        offer = self.owner.prepare(self.link.seat, self.link.binding, phone.seat)
+        self.assertIsNone(self.owner.accept(phone.seat, offer, ready=True, consent=False))
+        self.assertEqual(source.draft, 99)
+        offer = self.owner.prepare(self.link.seat, self.link.binding, phone.seat)
+        binding = self.owner.accept(phone.seat, offer, ready=True, consent=True)
+        self.assertTrue(phone.attach(binding, consent=True))
+        version = self.mesh.surface('phone')['definition']['version']
+        target = ManipulationSession(phone, generation=version, action_id=41, modality='touch',
+                                     revision=1, allow_progress=True)
+        self.assertIsNone(target.draft)
+        self.assertTrue(target.preview(1500))
+        self.assertEqual((await source.commit(sequence=1)).status, Status.REJECTED)
+        self.assertFalse(self.mesh.surface('panel')['definition']['actions'])
+        media = self.mesh.activities['film'].media
+        self.mesh.observe('room', 'film', 2, media=replace(media, position=3721), detail='Playing')
+        screen = self.mesh.surface('screen')
+        self.assertFalse(screen['definition']['actions'])
+        self.assertIn('Playing', screen['values'].values())
+        self.mesh.dismiss('screen')
+        self.assertEqual(target.observed, (2, 3721))
+        self.assertEqual((await target.commit(sequence=1)).status, Status.FULFILLED)
+        self.assertEqual(self.calls, [('one', 1500)])
 
     def test_seek_projection(self):
         self.setup_link('film','seek')

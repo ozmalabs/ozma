@@ -67,10 +67,14 @@ class ManipulationSession:
     Invalid registration raises ValueError; stale/unauthorised starts raise
     PermissionError. Preview returns a bool. Both commit routes return Result.
     ack is the provider/fulfilment result, never evidence of observed state.
+    allow_progress accepts contiguous progress after an exact seek start only;
+    it requires a trusted owner timeline_epoch and never extends the deadline.
     """
-    def __init__(self, link, *, generation, action_id, modality, revision, ttl=10):
+    def __init__(self, link, *, generation, action_id, modality, revision, ttl=10, allow_progress=False):
         owner = link.authority
         self._slot = owner.key, owner.scope
+        if type(allow_progress) is not bool or (allow_progress and owner.scope != 'seek'):
+            raise ValueError('Progress continuity is only available for seek')
         if ((self._slot not in _LIMITS and owner.scope != 'seek') or not isinstance(owner.operation, ManipulationAction)
                 or type(ttl) is not int or not 1 <= ttl <= 60):
             raise ValueError('Expected a bounded manipulation action and 1..60 second lifetime')
@@ -81,13 +85,18 @@ class ManipulationSession:
         self._action = owner.operation
         self._route = generation, action_id, modality
         self._revision = revision
+        self._allow_progress = False  # Always require the current revision at start.
         self._sequence = owner.sequence
         self._deadline = owner.clock() + ttl
         self._draft = self._ack = None
         self._state = 'open'
         if type(revision) is not int or action_id != self._action.number or not self._current():
             raise PermissionError('Stale or unavailable manipulation')
-        hint = self._action.adjustment(self._slot, self._activity())
+        item = self._activity()
+        if item is None or (allow_progress and item.progress_since is None):
+            raise PermissionError('Missing timeline observation')
+        self._allow_progress = allow_progress
+        hint = self._action.adjustment(self._slot, item)
         if hint is None:
             raise PermissionError('Missing observation')
         self._limits = hint['min'], hint['max']
@@ -106,7 +115,11 @@ class ManipulationSession:
 
     def _current(self):
         item = self._activity()
-        return (item is not None and item.revision == self._revision
+        if item is None:
+            return False
+        progress = (self._allow_progress and item.progress_since is not None
+                    and item.progress_since <= self._revision < item.revision)
+        return ((item.revision == self._revision or progress)
                 and self._owner.sequence == self._sequence
                 and self._owner.clock() < self._deadline
                 and self._link._resolved(*self._route))

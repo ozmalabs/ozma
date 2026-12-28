@@ -136,7 +136,7 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
 
 def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, reduced_motion=False,
                   prefix='mesh-home-', capability_ids=None, capability_refs=None, adjustments=None,
-                  media_for=None, **options):
+                  media_for=None, prepare_seek=None, **options):
     """Compile only permitted fields. Display action numbers come from the host."""
     live = live or {}
     view = project(spec,role,live=live,reduced_motion=reduced_motion,**options)
@@ -205,6 +205,8 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
             adjustment = (adjustments or {}).get((key,scope))
             if adjustment:
                 hint = dict(adjustment)
+                if prepare_seek:
+                    prepare_seek((key,scope),hint)
                 name = hint['field']
                 values[name] = hint.pop('value')
                 fields[name] = dict(key=name,id=crc32(name.encode()),type='uint',unit=hint['unit'])
