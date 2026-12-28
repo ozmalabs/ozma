@@ -51,6 +51,32 @@ impl TiledEncoder {
         force: bool,
         budget: usize,
     ) -> Result<Option<TileOperations>, LiveError> {
+        self.batch(rgba, force, budget, None)
+    }
+
+    /// In-process display: seed changed tiles instead of optimizing wire size.
+    /// Caller supplies complete canvas damage since the last accepted batch.
+    pub fn local_update(
+        &mut self,
+        rgba: &[u8],
+        damage: (usize, usize, usize, usize),
+        budget: usize,
+    ) -> Result<Option<TileOperations>, LiveError> {
+        let (x, y, w, h) = damage;
+        if w == 0 || h == 0 || x.saturating_add(w) > self.width || y.saturating_add(h) > self.height
+        {
+            return Err(LiveError::Dimensions);
+        }
+        self.batch(rgba, false, budget, Some(damage))
+    }
+
+    fn batch(
+        &mut self,
+        rgba: &[u8],
+        force: bool,
+        budget: usize,
+        damage: Option<(usize, usize, usize, usize)>,
+    ) -> Result<Option<TileOperations>, LiveError> {
         let stride = self.width * 4;
         if rgba.len() != stride * self.height {
             return Err(LiveError::FrameLength);
@@ -63,6 +89,11 @@ impl TiledEncoder {
         let mut ops = Vec::new();
         let mut remaining = budget;
         for (id, (x, y, w, h)) in regions(self.width, self.height, self.tile).enumerate() {
+            if let Some((dx, dy, dw, dh)) = damage {
+                if x >= dx + dw || y >= dy + dh || x + w <= dx || y + h <= dy {
+                    continue;
+                }
+            }
             packed.clear();
             for row in rgba[y * stride..(y + h) * stride].chunks_exact(stride) {
                 packed.extend_from_slice(&row[x * 4..(x + w) * 4]);
@@ -72,7 +103,8 @@ impl TiledEncoder {
             }
             let mut trial = self.streams[id].clone();
             let available = remaining.saturating_sub(ID_BYTES);
-            let Some(packet) = trial.schedule(&packed, force, available)? else {
+            let Some(packet) = trial.schedule(&packed, force || damage.is_some(), available)?
+            else {
                 return Ok(None);
             };
             remaining -= ID_BYTES + packet.len();
@@ -103,6 +135,22 @@ fn regions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_batch_is_atomic_and_skips_unchanged_tiles() {
+        let mut e = TiledEncoder::new(3, 1, 2, 1).unwrap();
+        let full = (0, 0, 3, 1);
+        let mut pixels = [0; 12];
+        assert!(e.local_update(&pixels, full, 101).unwrap().is_none());
+        let ops = e.local_update(&pixels, full, 102).unwrap().unwrap();
+        assert_eq!(ops.len(), 2);
+        pixels[8] = 7;
+        let ops = e.local_update(&pixels, full, 49).unwrap().unwrap();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].0, 1);
+        assert_eq!(&ops[0].1[41..], &pixels[8..]);
+        assert!(e.encode(&pixels, false, 0).unwrap().unwrap().is_empty());
+    }
 
     #[test]
     fn packs_partial_edges_and_forces_every_seed() {

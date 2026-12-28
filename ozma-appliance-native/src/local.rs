@@ -192,16 +192,24 @@ fn dashboard() -> Snapshot {
     }
 }
 
-pub fn run() -> Result<(), String> {
-    run_with(&LinuxTv)
+pub fn run(check: bool) -> Result<(), String> {
+    run_with(&LinuxTv, check)
 }
 
-fn run_with(tv: &dyn Television) -> Result<(), String> {
+fn run_with(tv: &dyn Television, check: bool) -> Result<(), String> {
+    use crate::Key::{Back, Down, Left, Ok as Select, Right, Up};
+    // Feed the model only. Never inject remote events into VIDAA.
+    let mut script = [
+        Right, Select, Back, Down, Select, Select, Back, Left, Select, Back, Up, Select, Select,
+        Back, Back,
+    ]
+    .into_iter();
+    let mut next_key = Instant::now() + Duration::from_millis(500);
     let mut window = Window::open()?;
     let mut canvas = Canvas::new();
     let mut model = Model::default();
     let mut video = video::Video::new()?;
-    let path = preferences();
+    let path = if check { None } else { preferences() };
     let mut state = Local {
         step: path.as_deref().map(load_step).unwrap_or_default(),
         path,
@@ -235,22 +243,45 @@ fn run_with(tv: &dyn Television) -> Result<(), String> {
             snapshot.values.insert("timer".into(), json!(timer));
             model.update(Event::Display(snapshot.clone()));
             canvas.draw(&model);
-            if canvas.damage().is_some() {
-                if let Some(region) = video.update(canvas.presented())? {
+            if let Some(damage) = canvas.damage() {
+                let encode_start = Instant::now();
+                if let Some(region) = video.update(canvas.presented(), damage)? {
+                    let encode_us = encode_start.elapsed().as_micros();
                     if std::env::var_os("OZMA_DFB_STATS").is_some() {
                         eprintln!(
-                            "OzmaVideo OVO1 tiles={} bytes={} damage={region:?}",
-                            video.tiles, video.bytes
+                            "OzmaVideo OVO1 tiles={} bytes={} damage={region:?} encode_us={encode_us}",
+                            video.tiles, video.bytes,
                         );
                     }
                     window.present_region(canvas.presented(), region)?;
+                    if check {
+                        eprintln!(
+                            "Local check page={} step={} timer={} encode_us={encode_us}",
+                            model.title,
+                            STEPS[state.step],
+                            state.timer(now)
+                        );
+                    }
                 }
             }
             dirty = false;
         }
         window.wait_input(Duration::from_millis(100), -1)?;
-        if let Some(key) = window.poll()? {
+        let input = window.poll()?;
+        if check && input.is_some() {
+            return Err("Local check interrupted by input".into());
+        }
+        let input = if check && Instant::now() >= next_key {
+            next_key = Instant::now() + Duration::from_millis(400);
+            Some(script.next().ok_or("Expected Back to close Home")?)
+        } else {
+            input
+        };
+        if let Some(key) = input {
             if !state.apply(model.key(key), Instant::now()) {
+                if check && (script.len() != 0 || state.step != 1 || state.deadline.is_none()) {
+                    return Err("Unexpected local navigation result".into());
+                }
                 return Ok(());
             }
             dirty = true;

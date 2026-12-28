@@ -26,16 +26,27 @@ impl Video {
         })
     }
 
-    pub fn update(&mut self, pixels: &[u32]) -> Result<Option<Region>, String> {
-        if pixels.len() != W * H {
+    pub fn update(&mut self, pixels: &[u32], damage: Region) -> Result<Option<Region>, String> {
+        let (x, y, w, h) = if self.tiles == 0 {
+            (0, 0, W, H)
+        } else {
+            damage
+        };
+        if pixels.len() != W * H || x.saturating_add(w) > W || y.saturating_add(h) > H {
             return Err("Unexpected OzmaVideo canvas size".into());
         }
-        for (dst, src) in self.rgba.chunks_exact_mut(4).zip(pixels) {
-            dst.copy_from_slice(&src.rotate_left(8).to_be_bytes());
+        for row in y..y + h {
+            let start = row * W + x;
+            for (dst, src) in self.rgba[start * 4..(start + w) * 4]
+                .chunks_exact_mut(4)
+                .zip(&pixels[start..start + w])
+            {
+                dst.copy_from_slice(&src.rotate_left(8).to_be_bytes());
+            }
         }
         let ops = self
             .encoder
-            .encode(&self.rgba, false, 4 * 1024 * 1024)
+            .local_update(&self.rgba, (x, y, w, h), 4 * 1024 * 1024)
             .map_err(|e| format!("OzmaVideo: {e:?}"))?
             .ok_or("OzmaVideo frame exceeded local budget")?;
         if ops.is_empty() {
@@ -56,6 +67,10 @@ impl Video {
             right = right.max(x + field(33));
             bottom = bottom.max(y + field(35));
         }
+        left = left.max(x);
+        top = top.max(y);
+        right = right.min(x + w);
+        bottom = bottom.min(y + h);
         if right > W || bottom > H || left >= right || top >= bottom {
             return Err("Invalid local damage".into());
         }
@@ -67,14 +82,21 @@ impl Video {
 fn seed_reuse_and_sparse_corners() {
     let mut v = Video::new().unwrap();
     let mut pixels = vec![0xff123456; W * H];
-    assert_eq!(v.update(&pixels).unwrap(), Some((0, 0, W, H)));
+    assert_eq!(v.update(&pixels, (0, 0, 1, 1)).unwrap(), Some((0, 0, W, H)));
     assert_eq!(&v.rgba[..4], &[0x12, 0x34, 0x56, 255]);
     assert_eq!(v.tiles, 60);
-    assert_eq!(v.update(&pixels).unwrap(), None);
+    assert_eq!(v.update(&pixels, (0, 0, W, H)).unwrap(), None);
     pixels[W * H - 1] ^= 1;
-    assert_eq!(v.update(&pixels).unwrap(), Some((W - 1, H - 1, 1, 1)));
+    assert_eq!(
+        v.update(&pixels, (W - 1, H - 1, 1, 1)).unwrap(),
+        Some((W - 1, H - 1, 1, 1))
+    );
+    assert_eq!(v.bytes, 128 * 80 * 4 + 45);
     pixels[W * H - 1] ^= 1;
     pixels[3 * W + 5] ^= 1;
-    assert_eq!(v.update(&pixels).unwrap(), Some((5, 3, W - 5, H - 3)));
+    assert_eq!(
+        v.update(&pixels, (5, 3, W - 5, H - 3)).unwrap(),
+        Some((5, 3, W - 5, H - 3))
+    );
     assert_eq!(v.tiles, 2);
 }
