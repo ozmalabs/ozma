@@ -7,9 +7,11 @@ mod composition;
 #[path = "widgets/images.rs"]
 mod images;
 #[path = "media_art.rs"]
-mod media_art;
+pub(crate) mod media_art;
 #[path = "widgets/plots.rs"]
 mod plots;
+#[path = "scrubber.rs"]
+mod scrubber;
 use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
 use std::io::{self, Write};
 const W: usize = 1280;
@@ -21,6 +23,7 @@ pub struct Canvas {
     artwork: media_art::Cache,
     frame: Option<cache::Frame>,
     adjustment: Option<String>,
+    scrubber: Option<crate::layout::Scrubber>,
     damage: Option<Area>,
     clip: Area,
     card_bounds: Option<Area>,
@@ -38,6 +41,7 @@ impl Canvas {
             artwork: Default::default(),
             frame: None,
             adjustment: None,
+            scrubber: None,
             damage: None,
             clip: cache::FULL,
             card_bounds: None,
@@ -176,17 +180,23 @@ impl Canvas {
             .map_or(Some(cache::Dirty::Region(cache::FULL)), |old| {
                 next.dirty(old, m)
             });
-        let adjustment = m.adjustment_footer();
-        if self.adjustment != adjustment {
+        let scrubber = m.scrubber();
+        let adjustment = if scrubber.is_none() {
+            m.adjustment_footer()
+        } else {
+            None
+        };
+        if self.adjustment != adjustment || self.scrubber != scrubber {
+            self.scrubber = scrubber;
             self.adjustment = adjustment;
             dirty = Some(cache::Dirty::Region(if dirty.is_some() {
                 cache::FULL
             } else {
                 Area {
                     x: 0,
-                    y: 620,
+                    y: scrubber::TOP,
                     w: W,
-                    h: H - 620,
+                    h: H - scrubber::TOP,
                 }
             }));
         }
@@ -479,6 +489,11 @@ impl Canvas {
                 );
             }
             _ => {}
+        }
+        if let Some(seek) = self.scrubber.take() {
+            self.paint_scrubber(&seek);
+            self.scrubber = Some(seek);
+            return;
         }
         let adjustment = m.adjustment_footer();
         self.text(

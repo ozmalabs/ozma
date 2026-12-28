@@ -1,5 +1,27 @@
 use super::{Action, Event, Key, Model, Snapshot, Target, Value};
+use crate::view::media_art::{decode_png, Image};
 use serde_json::json;
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub(crate) struct Thumbnail(pub Arc<Image>);
+
+impl PartialEq for Thumbnail {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[derive(PartialEq)]
+pub(crate) struct Scrubber {
+    pub live: u32,
+    pub duration: u32,
+    pub draft: Option<u32>,
+    pub waiting: bool,
+    pub chapter: String,
+    pub ticks: Vec<u64>,
+    pub image: Option<Thumbnail>,
+}
 
 #[derive(Clone, PartialEq)]
 pub struct Control {
@@ -11,9 +33,18 @@ pub struct Control {
     unit: String,
     actual: u32,
     chapters: Vec<(u64, u64, String)>,
+    previews: Vec<(u64, u64, String)>,
 }
 
 impl Control {
+    fn asset_at(&self, position: u32) -> Option<&str> {
+        let ms = u64::from(position) * 1000;
+        self.previews
+            .iter()
+            .find(|(start, end, _)| *start <= ms && ms < *end)
+            .map(|(_, _, id)| id.as_str())
+    }
+
     fn is_seek(&self) -> bool {
         self.param == "seek" && self.unit == "s" && self.min == 0 && self.step == 1
     }
@@ -45,7 +76,7 @@ impl Control {
     }
 }
 
-fn timestamp(seconds: u32) -> String {
+pub(crate) fn timestamp(seconds: u32) -> String {
     format!(
         "{}:{:02}:{:02}",
         seconds / 3600,
@@ -59,6 +90,38 @@ pub(super) struct Edit {
     id: u32,
     preview: u32,
     waiting: bool,
+    observed: u32,
+    image: Option<Thumbnail>,
+}
+
+// Treat malformed optional media as unavailable, without changing the
+// validated action. Ranges are ordered, disjoint and half-open.
+fn preview_ranges(value: &Value, max: u32) -> Option<Vec<(u64, u64, String)>> {
+    let cues = value.as_array()?;
+    if cues.len() > 256 {
+        return None;
+    }
+    let mut ranges = Vec::new();
+    let mut previous = 0;
+    for cue in cues {
+        let start = cue["start_ms"].as_u64()?;
+        let end = cue["end_ms"].as_u64()?;
+        let asset = cue["asset"].as_str()?;
+        if cue.as_object()?.len() != 3
+            || start < previous
+            || start >= end
+            || end > u64::from(max) * 1000
+            || asset.len() != 64
+            || !asset
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return None;
+        }
+        ranges.push((start, end, asset.to_owned()));
+        previous = end;
+    }
+    Some(ranges)
 }
 
 fn number(v: &Value) -> Option<u32> {
@@ -77,7 +140,9 @@ pub(super) fn control(
     let field = hint["field"].as_str()?;
     let param = hint["param"].as_str()?;
     let unit = hint["unit"].as_str()?;
-    if hint.as_object()?.len() != 6 + usize::from(hint.get("chapters").is_some())
+    if hint.as_object()?.len()
+        != 6 + usize::from(hint.get("chapters").is_some())
+            + usize::from(hint.get("previews").is_some())
         || field.trim().is_empty()
         || param.is_empty()
         || !param
@@ -188,6 +253,15 @@ pub(super) fn control(
             chapters.push((start, end, title.chars().take(32).collect()));
         }
     }
+    let mut previews = Vec::new();
+    if let Some(cues) = hint.get("previews") {
+        if param != "seek" || unit != "s" || min != 0 || step != 1 {
+            return None;
+        }
+        if s.definition["meta"]["ozma_ir"]["composition"]["artwork"] != false {
+            previews = preview_ranges(cues, max).unwrap_or_default();
+        }
+    }
     Some(Control {
         id,
         param: param.into(),
@@ -197,10 +271,50 @@ pub(super) fn control(
         unit: unit.into(),
         actual,
         chapters,
+        previews,
     })
 }
 
 impl Model {
+    /// Opaque local lookup key for the active draft. Never resolve as a URL or path.
+    pub fn seek_preview_asset(&self) -> Option<&str> {
+        let edit = self.edit.as_ref()?;
+        if edit.waiting || self.focus != Some(edit.index) {
+            return None;
+        }
+        self.control()?.asset_at(edit.preview)
+    }
+
+    /// Trusted host supplies the bytes for its own asset key, never definition data.
+    #[allow(dead_code)]
+    pub fn set_seek_preview_png(&mut self, asset: &str, bytes: &[u8]) -> bool {
+        let matches = self.seek_preview_asset() == Some(asset);
+        let Some(edit) = self.edit.as_mut() else {
+            return false;
+        };
+        edit.image = None;
+        if matches {
+            edit.image = decode_png(bytes).map(|im| Thumbnail(Arc::new(im)));
+        }
+        edit.image.is_some()
+    }
+
+    pub(crate) fn scrubber(&self) -> Option<Scrubber> {
+        let c = self.control()?;
+        if !c.is_seek() {
+            return None;
+        }
+        let draft = self.edit.as_ref().map(|e| e.preview);
+        Some(Scrubber {
+            live: c.actual,
+            duration: c.max,
+            draft,
+            waiting: self.edit.as_ref().is_some_and(|e| e.waiting),
+            chapter: c.chapter(draft.unwrap_or(c.actual)).to_owned(),
+            ticks: c.chapters.iter().map(|v| v.0).collect(),
+            image: self.edit.as_ref().and_then(|e| e.image.clone()),
+        })
+    }
     fn control(&self) -> Option<&Control> {
         match self.cards.get(self.focus?)?.action.as_ref()? {
             Target::Adjust(c) => Some(c),
@@ -215,6 +329,8 @@ impl Model {
                 id: c.id,
                 preview: c.actual,
                 waiting: false,
+                observed: c.actual,
+                image: None,
             });
         }
     }
@@ -228,6 +344,12 @@ impl Model {
                     .is_none_or(|c| c.id != edit.id || (edit.waiting && c.actual == edit.preview))
             {
                 self.edit = None;
+            } else if let Some(actual) = self.control().map(|c| c.actual) {
+                let edit = self.edit.as_mut().unwrap();
+                if edit.observed != actual {
+                    edit.observed = actual;
+                    edit.image = None;
+                }
             }
         }
     }
@@ -239,6 +361,7 @@ impl Model {
             return None;
         }
         if !edit.waiting {
+            let previous = edit.preview;
             match key {
                 Key::Up | Key::Down if c.is_seek() && !c.chapters.is_empty() => {
                     edit.preview = c.jump(edit.preview, key == Key::Down);
@@ -266,10 +389,14 @@ impl Model {
                         params: json!({(c.param.as_str()): edit.preview}),
                     };
                     edit.waiting = true;
+                    edit.image = None;
                     self.edit = Some(edit);
                     return Some(action);
                 }
                 _ => (),
+            }
+            if edit.image.is_some() && c.asset_at(previous) != c.asset_at(edit.preview) {
+                edit.image = None;
             }
         }
         self.edit = Some(edit);
@@ -363,6 +490,201 @@ mod tests {
             })
         );
         assert_eq!(m.key(Key::Ok), None);
+    }
+
+    fn movie() -> Snapshot {
+        Snapshot {
+            generation: 91,
+            values: [("position".into(), json!(1240))].into(),
+            definition: json!({
+                "layout":{"name":"Now playing", "type":"row", "start_action_id":73,
+                    "children":[{"text":"Pause","action":"pause"}, {"text":"Seek","action":"seek"}, {"text":"Next","action":"next"}]},
+                "fields":[{"id":31,"key":"position","type":"uint"}],
+                "actions":[{"id":73,"key":"seek","params_schema":{"seek":"uint"}},
+                    {"id":74,"key":"pause"},{"id":75,"key":"next"}],
+                "meta":{"ozma_ir":{"composition":{"mode":"feature","anchor":"focus",
+                    "motifs":{"73":"cinema"},
+                    "adjustments":{"73":{"field":"position","param":"seek","min":0,"max":5400,"step":1,"unit":"s",
+                        "chapters":[{"start_ms":0,"end_ms":900000,"title":"Departure"},
+                            {"start_ms":900000,"end_ms":2400000,"title":"The crossing"},
+                            {"start_ms":2400000,"end_ms":4200000,"title":"Above the clouds"},
+                            {"start_ms":4200000,"end_ms":5400000,"title":"Home"}],
+                        "previews":[{"start_ms":1245000,"end_ms":1250000,"asset":"a".repeat(64)},
+                            {"start_ms":2400000,"end_ms":2410000,"asset":"b".repeat(64)}]
+                    }}
+                }}}
+            }),
+        }
+    }
+
+    fn fixture(warm: bool) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, 320, 180);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut rgb = Vec::new();
+        for y in 0i32..180 {
+            for x in 0i32..320 {
+                let u = if warm { x } else { 319 - x };
+                let color = if y > 146 - (u - 220).abs() / 4 {
+                    [18, 35, 56]
+                } else if y > 68 + (u - 88).abs() / 2 || y > 94 + (u - 175).abs() / 3 {
+                    [53, 77, 102]
+                } else if (u - 230).pow(2) + (y - 57).pow(2) < 600 {
+                    [255, 244, 198]
+                } else if warm {
+                    [251, 116 + y as u8 / 2, 96]
+                } else {
+                    [63, 132 + y as u8 / 2, 218]
+                };
+                rgb.extend(color);
+            }
+        }
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&rgb)
+            .unwrap();
+        bytes
+    }
+
+    #[test]
+    fn seek_image_lifetime_and_damage() {
+        let mut m = Model::default();
+        let mut s = movie();
+        let mut canvas = Canvas::new();
+        let id = "a".repeat(64);
+        let png = fixture(true);
+        m.update(Event::Display(s.clone()));
+        let idle = canvas.draw(&m).to_vec();
+        assert!(!m.set_seek_preview_png(&id, &png));
+        m.key(Key::Ok);
+        assert_eq!(m.seek_preview_asset(), None);
+        m.key(Key::Right);
+        let plain = canvas.draw(&m).to_vec();
+        assert_eq!(m.seek_preview_asset(), Some(id.as_str()));
+        for (asset, bytes) in [
+            ("bad", png.clone()),
+            (&id[..], vec![0; 262145]),
+            (&id[..], png[..24].to_vec()),
+        ] {
+            assert!(m.set_seek_preview_png(&id, &png));
+            assert!(canvas.draw(&m) != plain);
+            assert!(canvas.presented() == Canvas::new().draw(&m));
+            assert!(!m.set_seek_preview_png(asset, &bytes));
+            assert!(canvas.draw(&m) == plain);
+        }
+        assert!(m.set_seek_preview_png(&id, &png));
+        canvas.draw(&m);
+        m.key(Key::Back);
+        assert!(canvas.draw(&m) == idle);
+        m.key(Key::Ok);
+        m.key(Key::Right);
+        assert!(m.set_seek_preview_png(&id, &png));
+        m.key(Key::Right);
+        assert!(m.seek_preview_asset().is_none());
+        m.key(Key::Down);
+        assert!(m.set_seek_preview_png(&"b".repeat(64), &png));
+        m.key(Key::Right);
+        assert!(m.scrubber().unwrap().image.is_some());
+        m.key(Key::Back);
+        m.key(Key::Ok);
+        m.key(Key::Right);
+        m.key(Key::Right);
+        m.key(Key::Left);
+        assert!(canvas.draw(&m) == plain);
+        assert!(m.set_seek_preview_png(&id, &png));
+        s.values.insert("position".into(), json!(1241));
+        m.update(Event::Display(s.clone()));
+        let state = m.scrubber().unwrap();
+        assert!(state.image.is_none());
+        assert_eq!((state.live, state.draft), (1241, Some(1245)));
+        assert!(m.set_seek_preview_png(&id, &png));
+        assert!(m.key(Key::Ok).is_some());
+        assert!(m.scrubber().unwrap().image.is_none());
+        assert!(!m.set_seek_preview_png(&id, &png));
+        m.key(Key::Back);
+        m.key(Key::Ok);
+        m.key(Key::Right);
+        assert!(m.set_seek_preview_png(&id, &png));
+        s.generation += 1;
+        m.update(Event::Display(s));
+        assert!(m.edit.is_none());
+    }
+
+    #[test]
+    fn seek_ranges_reject_ambiguous_or_external_assets() {
+        let s = movie();
+        let cues = &s.definition["meta"]["ozma_ir"]["composition"]["adjustments"]["73"]["previews"];
+        for asset in [
+            "A".repeat(64),
+            "a".repeat(65),
+            "https://example.invalid".into(),
+            "../foo".into(),
+        ] {
+            let mut bad = cues.clone();
+            bad[0]["asset"] = json!(asset);
+            assert!(preview_ranges(&bad, 5400).is_none());
+        }
+        let mut bad = cues.clone();
+        bad[1]["start_ms"] = json!(1249999);
+        assert!(preview_ranges(&bad, 5400).is_none());
+        assert!(preview_ranges(cues, 2400).is_none());
+    }
+
+    #[test]
+    fn artwork_veto_preserves_scrubbing_without_asset_requests() {
+        let mut s = movie();
+        s.definition["meta"]["ozma_ir"]["composition"]["artwork"] = json!(false);
+        let mut m = Model::default();
+        m.update(Event::Display(s));
+        m.key(Key::Ok);
+        m.key(Key::Right);
+        assert!(m.scrubber().is_some());
+        assert!(m.seek_preview_asset().is_none());
+    }
+
+    #[test]
+    #[ignore = "writes PPM screenshots into OZMA_SEEK_PREVIEW_DIR"]
+    fn seek_preview_screenshots() {
+        use std::io::Write;
+        let dir = std::path::PathBuf::from(std::env::var_os("OZMA_SEEK_PREVIEW_DIR").unwrap());
+        assert!(dir.is_dir());
+        let mut canvas = Canvas::new();
+        let mut m = Model::default();
+        m.update(Event::Display(movie()));
+        let mut save = |name: &str, m: &Model| {
+            let mut out = std::io::BufWriter::new(
+                std::fs::File::create(dir.join(format!("{name}.ppm"))).unwrap(),
+            );
+            write!(out, "P6\n1280 720\n255\n").unwrap();
+            for pixel in canvas.draw(m) {
+                out.write_all(&pixel.to_be_bytes()[1..]).unwrap();
+            }
+            out.flush().unwrap();
+        };
+        let load = |name: &str, m: &mut Model| {
+            let path = dir.join(format!("{name}.png"));
+            let bytes = if path.exists() {
+                assert!(path.metadata().unwrap().len() <= 256 * 1024);
+                std::fs::read(path).unwrap()
+            } else {
+                fixture(name == "chapter")
+            };
+            let id = m.seek_preview_asset().unwrap().to_owned();
+            assert!(m.set_seek_preview_png(&id, &bytes), "invalid {name}.png");
+        };
+        save("live", &m);
+        m.key(Key::Ok);
+        m.key(Key::Right);
+        save("fallback", &m);
+        load("preview", &mut m);
+        save("preview", &m);
+        m.key(Key::Down);
+        load("chapter", &mut m);
+        save("chapter", &m);
+        m.key(Key::Ok);
+        save("pending", &m);
     }
 
     #[test]

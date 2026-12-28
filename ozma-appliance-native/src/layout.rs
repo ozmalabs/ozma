@@ -9,6 +9,7 @@ mod appearance;
 pub(crate) use appearance::Panels;
 #[path = "adjustment.rs"]
 mod adjustment;
+pub(crate) use adjustment::{timestamp, Scrubber};
 
 // Keep the wire definition authoritative for field/action IDs. The IR translator
 // assigns synthetic IDs when hints are missing, which may differ from the wire.
@@ -572,6 +573,11 @@ impl Model {
                     .unwrap_or(&s.definition["id"]),
                 s,
             );
+            // Reserve the same strip for the whole page so focus and editing
+            // never move targets underneath the pointer.
+            let seek = s.definition["meta"]["ozma_ir"]["composition"]["adjustments"]
+                .as_object()
+                .is_some_and(|a| a.values().any(|v| v["param"] == "seek"));
             layout(
                 root,
                 s,
@@ -579,7 +585,7 @@ impl Model {
                     x: 54,
                     y: 158,
                     w: 1172,
-                    h: 452,
+                    h: if seek { 336 } else { 452 },
                 },
                 &mut self.cards,
                 0,
@@ -705,6 +711,7 @@ impl Model {
             return self.back();
         }
         if key == Key::Quit {
+            self.edit = None;
             return Some(Action::Quit);
         }
         let i = self.focus?;

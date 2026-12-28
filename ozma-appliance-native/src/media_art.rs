@@ -45,7 +45,7 @@ struct Source {
     image: Option<Image>,
 }
 
-struct Image {
+pub(crate) struct Image {
     width: usize,
     height: usize,
     rgb: Vec<u8>,
@@ -108,17 +108,12 @@ impl Art {
         let w = h * self.aspect.0 / self.aspect.1;
         let left = ART.x + (ART.w - w) / 2;
         let top = ART.y + 3;
-        let sw = im.width.min((im.height * w / h).max(1));
-        let sh = im.height.min((im.width * h / w).max(1));
         for x in ART.x.max(clip.x)..(ART.x + ART.w).min(clip.x + clip.w) {
             let edge = (x - ART.x).min(ART.x + ART.w - 1 - x);
             let tint = highlight_color(bg, accent, (edge * 40 / (ART.w / 2)) as u8);
             for y in ART.y.max(clip.y)..(ART.y + ART.h).min(clip.y + clip.h) {
                 let color = if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
-                    let u = (im.width - sw) / 2 + (x - left) * sw / w;
-                    let v = (im.height - sh) / 2 + (y - top) * sh / h;
-                    let i = (v * im.width + u) * 3;
-                    u32::from_be_bytes([0, im.rgb[i], im.rgb[i + 1], im.rgb[i + 2]])
+                    im.sample(x - left, y - top, w, h)
                 } else if (left - 3..left + w + 3).contains(&x) {
                     accent
                 } else {
@@ -132,9 +127,25 @@ impl Art {
 }
 
 fn decode(encoded: &str) -> Option<Image> {
-    let bytes = base64(encoded)?;
-    let mut decoder =
-        png::Decoder::new_with_limits(bytes.as_slice(), png::Limits { bytes: 1 << 20 });
+    decode_png(&base64(encoded)?)
+}
+
+impl Image {
+    pub(super) fn sample(&self, x: usize, y: usize, w: usize, h: usize) -> u32 {
+        let sw = self.width.min((self.height * w / h).max(1));
+        let sh = self.height.min((self.width * h / w).max(1));
+        let u = (self.width - sw) / 2 + x * sw / w;
+        let v = (self.height - sh) / 2 + y * sh / h;
+        let i = (v * self.width + u) * 3;
+        u32::from_be_bytes([0, self.rgb[i], self.rgb[i + 1], self.rgb[i + 2]])
+    }
+}
+
+pub(crate) fn decode_png(bytes: &[u8]) -> Option<Image> {
+    if bytes.len() > MAX_FILE {
+        return None;
+    }
+    let mut decoder = png::Decoder::new_with_limits(bytes, png::Limits { bytes: 1 << 20 });
     decoder.set_ignore_text_chunk(true);
     decoder.set_ignore_iccp_chunk(true);
     decoder.ignore_checksums(false);
