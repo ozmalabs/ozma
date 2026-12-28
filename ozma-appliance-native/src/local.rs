@@ -192,29 +192,57 @@ fn dashboard() -> Snapshot {
     }
 }
 
-pub fn run(check: bool) -> Result<(), String> {
-    run_with(&LinuxTv, check)
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Home,
+    Check,
+    Write,
+    Read,
 }
 
-fn run_with(tv: &dyn Television, check: bool) -> Result<(), String> {
+pub fn run(mode: Mode) -> Result<(), String> {
+    run_with(&LinuxTv, mode)
+}
+
+fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
     use crate::Key::{Back, Down, Left, Ok as Select, Right, Up};
-    // Feed the model only. Never inject remote events into VIDAA.
-    let mut script = [
-        Right, Select, Back, Down, Select, Select, Back, Left, Select, Back, Up, Select, Select,
-        Back, Back,
-    ]
-    .into_iter();
-    let mut next_key = Instant::now() + Duration::from_millis(500);
-    let mut window = Window::open()?;
-    let mut canvas = Canvas::new();
-    let mut model = Model::default();
-    let mut video = video::Video::new()?;
-    let path = if check { None } else { preferences() };
+    let check = mode != Mode::Home;
+    let path = match mode {
+        Mode::Home => preferences(),
+        Mode::Check => None,
+        Mode::Write | Mode::Read => {
+            let p = preferences()
+                .ok_or("Missing diagnostic HOME")?
+                .with_file_name(".ozma-step-check");
+            if mode == Mode::Write && p.try_exists().map_err(|e| e.to_string())? {
+                return Err("Diagnostic preference already exists".into());
+            }
+            Some(p)
+        }
+    };
     let mut state = Local {
         step: path.as_deref().map(load_step).unwrap_or_default(),
         path,
         ..Default::default()
     };
+    if mode == Mode::Read && state.step != 1 {
+        return Err("Expected saved five-minute step".into());
+    }
+    // Feed the model only. Never inject remote events into VIDAA.
+    let keys: &[crate::Key] = match mode {
+        Mode::Read => &[Select, Select, Back, Back],
+        Mode::Write => &[Down, Right, Select, Select, Back, Back],
+        _ => &[
+            Right, Select, Back, Down, Select, Select, Back, Left, Select, Back, Up, Select,
+            Select, Back, Back,
+        ],
+    };
+    let mut script = keys.iter().copied();
+    let mut next_key = Instant::now() + Duration::from_millis(500);
+    let mut window = Window::open()?;
+    let mut canvas = Canvas::new();
+    let mut model = Model::default();
+    let mut video = video::Video::new()?;
     let mut snapshot = dashboard();
     let (gpu, display) = tv.device_info();
     snapshot.values.insert("gpu".into(), json!(gpu));
@@ -279,7 +307,12 @@ fn run_with(tv: &dyn Television, check: bool) -> Result<(), String> {
         };
         if let Some(key) = input {
             if !state.apply(model.key(key), Instant::now()) {
-                if check && (script.len() != 0 || state.step != 1 || state.deadline.is_none()) {
+                let completed = if mode == Mode::Write {
+                    state.feedback == "Saved"
+                } else {
+                    state.deadline.is_some()
+                };
+                if check && (script.len() != 0 || state.step != 1 || !completed) {
                     return Err("Unexpected local navigation result".into());
                 }
                 return Ok(());

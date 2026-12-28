@@ -56,6 +56,13 @@ and exits via Back. It never injects device input or opens the preference
 file. External input interrupts the check. `encode_us` covers pixel conversion,
 tile encoding and region selection, excluding canvas drawing and EGL.
 
+For a two-process restart test, run `--check-local-storage write` followed
+by `--check-local-storage read` in the same disposable writable HOME. The
+first process expects `.ozma-step-check` to be absent, navigates Preferences
+and saves five minutes there. The second requires that value and starts the
+timer. Both exit through Back. The harness owns cleanup of this diagnostic
+file; neither mode touches the regular `.ozma-timer-minutes` preference.
+
 ## Runtime contract
 
 The [Mali EGL presenter](ACCELERATION.md) is tried first. Use
