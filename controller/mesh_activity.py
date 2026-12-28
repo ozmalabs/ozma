@@ -166,7 +166,7 @@ class MeshActivities:
             return False
         return not control or (key not in self.read_only and key in endpoint.control and bool(endpoint.inputs))
 
-    def surface(self, name, *, invoked=False, activity=None, adaptation='fixed', start=None):
+    def surface(self, name, *, invoked=False, activity=None, adaptation='fixed', start=None, media_for=None):
         self._expire()
         endpoint = self.endpoints[name]
         live = {k:dict(detail=v.detail,private=v.private,level=v.level) for k,v in self.activities.items()
@@ -201,7 +201,7 @@ class MeshActivities:
         self._invalidate(name)
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
                              reduced_motion=endpoint.reduced_motion,start=start,allow_feature=endpoint.allow_feature,
-                             artwork=endpoint.artwork,
+                             artwork=endpoint.artwork,media_for=media_for,
                              capability_ids=capabilities,capability_refs=refs,adjustments=adjustments,
                              audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
                              occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)

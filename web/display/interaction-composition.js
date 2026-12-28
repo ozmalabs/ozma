@@ -1,4 +1,4 @@
-import { activityArt } from './activity-art.js';
+import { activityArt, mediaArt } from './activity-art.js';
 
 // The feature is a sibling: it never participates in grid placement or navigation.
 let nextScope = 0;
@@ -17,7 +17,7 @@ function styles(scope) {
       overflow: hidden; pointer-events: none; user-select: none;
     }
     ${panel} > div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
-    ${panel} .activity-art { display: none; position: absolute }
+    ${panel} :is(.activity-art,.ozma-media) { display: none; position: absolute }
     ${panel} .ozma-feature-title {
       font-size: clamp(1.5rem, 3.5vw, 3rem); font-weight: 700; letter-spacing: -.025em;
       line-height: 1.15; height: 1.15em;
@@ -50,10 +50,30 @@ function styles(scope) {
           color-mix(in srgb, var(--feature-accent) 24%, transparent), transparent 70%);
         box-shadow: inset 0 1px color-mix(in srgb, var(--feature-accent) 35%, transparent);
       }
+      ${panel}[data-media-art] {
+        --feature-accent: var(--media-accent, var(--accent)); isolation: isolate;
+        background-image: radial-gradient(ellipse at 78% 50%,
+          color-mix(in srgb, var(--feature-accent) 42%, transparent), transparent 78%);
+      }
+      ${panel}[data-media-art] .activity-art { display: none }
+      ${panel}[data-media-art] > div { max-width: 58% }
+      ${panel}[data-media-art] .ozma-feature-detail {
+        color: color-mix(in srgb, var(--text) 80%, var(--feature-accent));
+      }
+      ${panel}[data-media-art] .ozma-media {
+        display: block; z-index: -1; right: 19%; top: 50%; transform: translate(50%,-50%);
+        height: 85%; max-width: 35%; object-fit: contain; border-radius: .4rem;
+        box-shadow: 0 .5rem 1.6rem #0005, 0 0 0 1px #ffffff30;
+      }
+      ${panel}[data-media-art=backdrop] .ozma-media {
+        inset: 0 0 0 auto; transform: none; height: 100%; width: 62%; max-width: none;
+        object-fit: cover; box-shadow: none; border-radius: 0;
+        mask-image: linear-gradient(90deg, transparent 5%, #000 60%);
+      }
     }`;
 }
 
-export function mountFeature(root, { startActionId, appearance, reveal, motifs, readings, fieldByKey, values } = {}) {
+export function mountFeature(root, { startActionId, appearance, reveal, motifs, media, readings, fieldByKey, values } = {}) {
   const selector = '.widget.has-action';
   const cards = root.matches(selector) ? [root] : Array.from(root.querySelectorAll(selector));
   if (!cards.length) return null;
@@ -83,22 +103,26 @@ export function mountFeature(root, { startActionId, appearance, reveal, motifs, 
   art.className = 'activity-art';
   panel.append(title, detail, art);
   const illustrate = activityArt(panel, art, motifs);
+  const preview = mediaArt(panel, refresh);
   let described;
 
   function refresh() {
     const id = current?.dataset.actionId;
-    const hint = readings && !Array.isArray(readings) && /^(0|[1-9]\d*)$/.test(id) && Object.hasOwn(readings, id)
+    const decimal = /^(0|[1-9]\d*)$/.test(id);
+    const caption = preview(media, decimal ? id : null);
+    const hint = readings && !Array.isArray(readings) && decimal && Object.hasOwn(readings, id)
       ? readings[id] : null;
     const field = typeof hint?.field === 'string' && hint.field.trim() && Object.keys(hint).length===2
       ? fieldByKey?.get(hint.field) : null;
     const reading = illustrate(id, hint?.kind, field?.type === 'uint' ? values?.get(field.id) : undefined);
     // The preview is decorative; expose its extra information on the action.
-    if (described && (described !== current || !reading)) {
+    const extra = [reading, caption].filter(Boolean).join(' · ');
+    if (described && (described !== current || !extra)) {
       described.removeAttribute('aria-description');
       described = null;
     }
-    if (reading && current.getAttribute('aria-description') !== reading) {
-      current.setAttribute('aria-description', reading);
+    if (extra && current.getAttribute('aria-description') !== extra) {
+      current.setAttribute('aria-description', extra);
       described = current;
     }
     const label = current?.querySelector('.widget-label')?.textContent.trim() || '';
@@ -106,7 +130,7 @@ export function mountFeature(root, { startActionId, appearance, reveal, motifs, 
       '.widget-value, .gauge-host text:last-of-type, .ozma-sparkline-value, .ozma-chart-last-value, .ozma-vu-value',
     )?.textContent.trim() || '';
     const heading = label || value;
-    const description = [reading, value === heading ? '' : value].filter(Boolean).join(' · ');
+    const description = [reading, value === heading ? '' : value, caption].filter(Boolean).join(' · ');
     if (title.textContent !== heading) title.textContent = heading;
     if (detail.textContent !== description) detail.textContent = description;
   }

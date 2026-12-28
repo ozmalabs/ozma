@@ -471,6 +471,17 @@ fn layout(n: &Value, s: &Snapshot, b: Area, out: &mut Vec<Card>, depth: u8, inhe
 }
 
 impl Model {
+    pub(crate) fn focused_media(&self) -> Option<&Value> {
+        if !self.feature {
+            return None;
+        }
+        let Event::Display(s) = &self.event else {
+            return None;
+        };
+        let id = self.cards.get(self.focus?)?.action.as_ref()?.wire_id()?;
+        s.definition["meta"]["ozma_ir"]["composition"]["media"].get(id.to_string())
+    }
+
     // Focus can change without rebuilding the cards. Resolve against the
     // validated target so named actions and numeric bindings behave alike.
     pub(crate) fn motif(&self) -> Option<Motif> {

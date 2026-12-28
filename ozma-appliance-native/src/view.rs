@@ -6,6 +6,8 @@ mod cache;
 mod composition;
 #[path = "widgets/images.rs"]
 mod images;
+#[path = "media_art.rs"]
+mod media_art;
 #[path = "widgets/plots.rs"]
 mod plots;
 use ab_glyph::{point, Font, FontRef, PxScale, ScaleFont};
@@ -161,7 +163,7 @@ impl Canvas {
         self.draw_feedback(m, pressed, 0)
     }
     pub fn draw_feedback(&mut self, m: &Model, pressed: Option<usize>, highlight: u8) -> &[u32] {
-        let next = cache::Frame::new(m, pressed, highlight);
+        let next = cache::Frame::new(m, pressed, highlight, self.frame.as_ref());
         let first_frame = self.frame.is_none();
         let mut dirty = self
             .frame
@@ -610,6 +612,66 @@ mod tests {
             wrong.definition["fields"][0]["type"] = json!("real");
             m.update(Event::Display(wrong));
             assert!(canvas.draw(&m) == fallback);
+        }
+    }
+
+    #[test]
+    fn feature_media_repaints_copy_and_art_independently() {
+        use serde_json::json;
+        let mut s = crate::load("examples/studio.json").unwrap();
+        s.definition["layout"] = json!({"type":"row","navigation":"spatial","children":[
+            {"text":"Film", "action_id":11}, {"text":"Film", "action":"select"}
+        ]});
+        let mut hint = json!({"mode":"feature","anchor":"focus","motifs":{"11":"cinema"}});
+        let mut m = Model::default();
+        let mut canvas = Canvas::new();
+        let mut draw = |canvas: &mut Canvas, m: &mut Model, hint: &serde_json::Value| {
+            s.definition["meta"]["ozma_ir"]["composition"] = hint.clone();
+            m.update(Event::Display(s.clone()));
+            check(canvas, m, None);
+        };
+        draw(&mut canvas, &mut m, &hint);
+        let fallback = canvas.presented().to_vec();
+        let red = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8AARAAI/gH/xp559wAAAABJRU5ErkJggg==";
+        hint["media"]["11"] = json!({"role":"cover","artwork":red,"accent":"#123456"});
+        draw(&mut canvas, &mut m, &hint);
+        let a = composition::ART;
+        let middle = a.x + a.w / 2;
+        assert_eq!(canvas.presented()[a.y * W + middle], 0xff123456);
+        assert_eq!(canvas.presented()[(a.y + 90) * W + middle], 0xffff0000);
+        assert!(canvas.damage().unwrap().0 >= a.x);
+        hint["media"]["11"]["caption"] = json!("2025 · Nature");
+        draw(&mut canvas, &mut m, &hint);
+        let (x, _, w, _) = canvas.damage().unwrap();
+        assert!(x + w <= a.x);
+        for role in ["poster", "thumbnail", "backdrop"] {
+            hint["media"]["11"]["role"] = json!(role);
+            draw(&mut canvas, &mut m, &hint);
+            assert!(canvas.damage().unwrap().0 >= a.x);
+        }
+        check(&mut canvas, &m, None);
+        assert_eq!(canvas.damage(), None);
+        assert_eq!(m.key(crate::Key::Right), None);
+        check(&mut canvas, &m, None);
+        assert!(canvas.frame.as_ref().unwrap().art.is_none());
+        hint["artwork"] = json!(false);
+        draw(&mut canvas, &mut m, &hint);
+        assert!(canvas.frame.as_ref().unwrap().art.is_none());
+        hint["artwork"] = json!(true);
+        hint["mode"] = json!("grid");
+        draw(&mut canvas, &mut m, &hint);
+        assert!(m.focused_media().is_none());
+        hint["mode"] = json!("feature");
+        hint["media"]["11"]["caption"] = json!("Do not leave this caption behind");
+        for bad in [
+            "file:///tmp/a.png",
+            "https://example.org",
+            "data:image/png;base64,AAAA",
+            &red[..red.len() - 8],
+        ] {
+            hint["media"]["11"]["artwork"] = json!(bad);
+            draw(&mut canvas, &mut m, &hint);
+            assert!(canvas.presented() == fallback);
         }
     }
 

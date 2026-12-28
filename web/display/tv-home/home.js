@@ -1,5 +1,5 @@
 import {createDisplayMotion} from '../interaction-motion.js';
-import {activityArt} from '../activity-art.js';
+import {activityArt, mediaArt} from '../activity-art.js';
 import {attachAdjustment} from './manipulation.js';
 
 function setText(node, text) {
@@ -57,14 +57,17 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   root.dataset.motion = motion && design !== 'still' ? 'on' : 'off';
   delete root.dataset.motif;
   delete root.dataset.level;
-  let illustrate;
-  if (!baseline && !gridOnly && layout.theme !== 'plain' && root.dataset.artwork !== 'off') {
+  let illustrate, preview, showingMedia;
+  const hasMedia = id => preview && layout.media && Object.hasOwn(layout.media, id);
+  if (!baseline && !gridOnly && layout.theme !== 'plain' && root.dataset.artwork !== 'off' &&
+      layout.meta?.ozma_ir?.composition?.artwork !== false) {
     const scene = doc.querySelector('#landscape');
     if (scene) root.querySelector('.sky').append(scene.content.cloneNode(true));
     const art = doc.createElement('div');
     art.className = 'activity-art';
     root.append(art);
     illustrate = activityArt(root, art, layout.motifs);
+    preview = mediaArt(root, () => show(current));
   }
   root.dataset.theme = layout.theme==='plain' ? 'plain' :
     ({warm:'dusk',cool:'cool'}[appearance.palette] ?? layout.theme);
@@ -85,10 +88,12 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     const item = describe(id);
     const kind = layout.readings && Object.hasOwn(layout.readings, id) ? layout.readings[id] : undefined;
     const reading = illustrate?.(id, kind, item?.level);
+    showingMedia = hasMedia(id);
+    const caption = preview?.(layout.media, item && root.dataset.artwork !== 'off' ? id : null);
     setText(hero.children[0], item?.category || tiles.get(id).title);
     setText(hero.children[1], item?.label || 'Unavailable');
     const detail = reading ? item?.readingContext ?? item?.detail : item?.detail;
-    setText(hero.children[2], [reading, detail].filter(Boolean).join(' · ') || 'Choose another activity');
+    setText(hero.children[2], [reading, detail, caption].filter(Boolean).join(' · ') || 'Choose another activity');
     hero.classList.toggle('changed', baseline && animate);
     if (animate && !gridOnly && !root.inert && !doc.querySelector('dialog[open]')) feedback.respond(hero, 'reveal');
   }
@@ -101,7 +106,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     for (const t of tiles.values()) t.button.tabIndex = t.button === button ? 0 : -1;
     clearTimeout(timer);
     if (moved && !root.inert) feedback.respond(button, 'focus');
-    if (moved && root.dataset.level !== undefined) show(id, true);
+    if (moved && (root.dataset.level !== undefined || showingMedia || hasMedia(id))) show(id, true);
     else if (!hero.children[1].textContent || (!baseline && !moved)) show(id);
     else timer = setTimeout(() => show(id, true), 135);
   }
@@ -218,6 +223,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     },
     dispose() {
       disposed = true;
+      preview?.(null, null);
       tiles.get(current)?.editor?.close();
       feedback.dispose();
       delete root.dataset.motif;

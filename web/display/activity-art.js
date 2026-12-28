@@ -1,4 +1,71 @@
-// Small cut-paper scenes. All geometry and paint references are local; the
+const prefix = 'data:image/png;base64,';
+const maxBytes = 256 * 1024;
+
+// Check the container before assigning src. Reject animated PNGs even when
+// motion is enabled: these are still previews, outside playback controls.
+function stillPng(src) {
+  if (typeof src !== 'string' || !src.startsWith(prefix) ||
+      src.length > prefix.length + 4 * Math.ceil(maxBytes / 3)) return false;
+  const payload = src.slice(prefix.length);
+  if (payload.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return false;
+  const bytes = atob(payload);
+  if (bytes.length > maxBytes || !bytes.startsWith('\x89PNG\r\n\x1a\n\0\0\0\rIHDR')) return false;
+  const uint = i => ((bytes.charCodeAt(i) * 256 + bytes.charCodeAt(i+1)) * 256 +
+    bytes.charCodeAt(i+2)) * 256 + bytes.charCodeAt(i+3);
+  if (!uint(16) || !uint(20) || uint(16)>640 || uint(20)>360 ||
+      bytes.slice(24,29)!=='\x08\x02\0\0\0') return false;
+  let hasData = false;
+  for (let i = 8; i + 12 <= bytes.length; i += uint(i) + 12) {
+    const chunk = bytes.slice(i + 4, i + 8);
+    if (chunk === 'acTL' || chunk === 'tRNS') return false;
+    if (chunk === 'IDAT' && uint(i)) hasData = true;
+    if (chunk === 'IEND') return hasData && i + 12 === bytes.length && uint(i) === 0;
+  }
+  return false;
+}
+
+// Only the selected action gets an image. Never put the supplied string into
+// markup, a stylesheet, or a URL resolver. Publish caption and palette together
+// with the decoded pixels; stale completions cannot update a reused host.
+export function mediaArt(host, refresh) {
+  let selected, image, caption = '';
+  return (entries, key) => {
+    const entry = key != null && entries && typeof entries === 'object' && !Array.isArray(entries)
+      && Object.hasOwn(entries, key) ? entries[key] : null;
+    const {artwork, role, accent, caption: text} = entry ?? {};
+    if (selected && selected.key === key && selected.artwork === artwork && selected.role === role &&
+        selected.accent === accent && selected.text === text) return caption;
+    selected = {key, artwork, role, accent, text};
+    caption = '';
+    if (image) {
+      image.remove();
+      image.removeAttribute('src');
+      image = null;
+      delete host.dataset.mediaArt;
+      host.style.removeProperty('--media-accent');
+    }
+    if (!['backdrop','cover','poster','thumbnail'].includes(role) || !stillPng(artwork)) return '';
+    const candidate = host.ownerDocument.createElement('img');
+    if (!candidate.decode) return '';
+    image = candidate;
+    candidate.alt = '';
+    candidate.className = 'ozma-media';
+    candidate.src = artwork;
+    candidate.decode().then(() => {
+      if (image !== candidate) return;
+      if (typeof accent === 'string' && /^#[\da-f]{6}$/i.test(accent)) host.style.setProperty('--media-accent', accent);
+      caption = typeof text === 'string' ? text.trim().slice(0, 120) : '';
+      host.append(candidate);
+      host.dataset.mediaArt = role;
+      refresh();
+    }, () => {
+      if (image === candidate) candidate.removeAttribute('src');
+    });
+    return '';
+  };
+}
+
+// Small cut-paper scenes. All geometry and paint references are local;
 // only a validated percentage can vary the geometry. Labels stay outside SVG.
 let sequence = 0;
 const repeat = (count, draw) => Array.from({ length: count }, (_, i) => draw(i)).join('');

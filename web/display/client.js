@@ -1449,7 +1449,8 @@ export function renderDefinition(definition, { reducedMotion = false } = {}) {
         if (!module || state.scene !== scene) return;
         scene.feature = module.mountFeature(root, {
           startActionId: layout.start_action_id,
-          motifs: composition.artwork === false ? undefined : composition.motifs,
+          motifs: composition.artwork === false || search.get('artwork') === 'off' ? undefined : composition.motifs,
+          media: composition.artwork === false || search.get('artwork') === 'off' ? undefined : composition.media,
           readings: composition.readings,
           fieldByKey: state.fieldByKey,
           values: state.values,

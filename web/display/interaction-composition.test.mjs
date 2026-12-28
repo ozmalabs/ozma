@@ -24,8 +24,8 @@ function fixture(cards, activeElement) {
     activeElement,
     head: { append(sheet) { doc.sheet = sheet; } },
     createElement: () => ({
-      dataset: {}, textContent: '',
-      append(...children) { this.children = children; },
+      ownerDocument: doc, dataset: {}, textContent: '',
+      append(...children) { this.children = [...this.children ?? [], ...children]; },
       replaceChildren() { this.innerHTML = ''; },
       setAttribute(name, value) { this[name] = value; },
       remove() { this.removed = true; },
@@ -84,7 +84,89 @@ test('existing focus wins over start; absent start falls back to first action on
   assert.equal(mountFeature(fixture([])), null);
 });
 
-test('Home uses level independently of progress, including with motion disabled', t => {
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8AARAAI/gH/xp559wAAAABJRU5ErkJggg==';
+const entry = {artwork: png, role: 'backdrop', accent: '#317dae', caption: '2025 · Nature'};
+
+function controlImages(doc) {
+  const create = doc.createElement;
+  const pending = [];
+  doc.createElement = tag => {
+    const node = create(tag);
+    node.style = {
+      setProperty(key, value) { this[key] = value; },
+      removeProperty(key) { delete this[key]; },
+    };
+    if (tag === 'img') {
+      node.removeAttribute = key => delete node[key];
+      node.remove = () => { node.removed = true; };
+      node.decode = () => new Promise((resolve, reject) => pending.push({node, resolve, reject}));
+    }
+    return node;
+  };
+  return pending;
+}
+
+test('media follows only the current action, including late completion, replacement and disposal', async () => {
+  const cards = [card(1, 'One', 'Live'), card(2, 'Two', ''), card(3, 'Other', '')];
+  const root = fixture(cards);
+  const pending = controlImages(root.ownerDocument);
+  const media = {1: entry, 2: {...entry, role: 'cover'}};
+  const feature = mountFeature(root, {media, motifs: {2: 'audio'}});
+  const {panel} = root;
+  const detail = panel.children[1];
+  const focus = target => root.listeners.get('focusin')({target});
+  assert.equal(detail.textContent, 'Live');
+  focus(cards[1]);
+  pending[0].resolve();
+  await Promise.resolve();
+  assert.equal(panel.dataset.mediaArt, undefined);
+  pending[1].resolve();
+  await Promise.resolve();
+  assert.equal(panel.dataset.mediaArt, 'cover');
+  assert.equal(panel.style['--media-accent'], entry.accent);
+  assert.equal(detail.textContent, entry.caption);
+  assert.equal(cards[1]['aria-description'], entry.caption);
+  media[2] = {...entry, role: 'poster'};
+  feature.refresh();
+  assert.equal(pending[1].node.src, undefined);
+  assert.equal(cards[1]['aria-description'], undefined);
+  assert.equal(panel.dataset.mediaArt, undefined);
+  assert.equal(panel.style['--media-accent'], undefined);
+  assert.equal(detail.textContent, '');
+  pending[2].reject();
+  await Promise.resolve();
+  assert.equal(panel.dataset.motif, 'audio');
+  focus(cards[0]);
+  feature.dispose();
+  pending[3].resolve();
+  await Promise.resolve();
+  assert.equal(panel.dataset.mediaArt, undefined);
+  assert.equal(detail.textContent, '');
+});
+
+test('rejects non-decimal keys, remote, malformed and oversized images before decode', async () => {
+  const root = fixture([card(1, 'One', ''), card('01', 'Other', '')]);
+  const pending = controlImages(root.ownerDocument);
+  const media = {'01': entry};
+  const feature = mountFeature(root, {media});
+  for (const artwork of ['https://example.org/a.png', '//example.org', 'data:image/svg+xml;base64,AAAA',
+    'data:image/png;base64,AAAA', png + '\n', png.slice(0,-1) + '!', png.slice(0,-4) + 'A'.repeat(349528)]) {
+    media[1] = {...entry, artwork};
+    feature.refresh();
+  }
+  media[1] = {...entry, role: 'constructor'};
+  feature.refresh();
+  root.listeners.get('focusin')({target: root.querySelectorAll()[1]});
+  assert.equal(pending.length, 0);
+  media[1] = {...entry, role: 'thumbnail', accent: 'url(https://example.org)', caption: '<img>'};
+  root.listeners.get('focusin')({target: root.querySelectorAll()[0]});
+  pending[0].resolve();
+  await Promise.resolve();
+  assert.equal(root.panel.style['--media-accent'], undefined);
+  assert.equal(root.panel.children[1].textContent, '<img>');
+});
+
+function homeFixture(t, options = {}) {
   const buttons = [];
   const doc = {
     querySelector: () => null,
@@ -102,6 +184,7 @@ test('Home uses level independently of progress, including with motion disabled'
       return node;
     },
   };
+  const pending = controlImages(doc);
   const hero = doc.createElement('div');
   const root = {
     ...doc.createElement('main'), ownerDocument: doc,
@@ -112,9 +195,32 @@ test('Home uses level independently of progress, including with motion disabled'
     motion: false, catalog: {read: () => ({entries: []})},
     activities: [{id: 'one', label: 'Lamp', level: 0}, {id: 'two', label: 'Other'}],
     layout: {rows: [{title: 'Room', items: ['one', 'two']}],
-      motifs: {one: 'lighting', two: 'lighting'}, readings: {one: 'brightness'}},
+      motifs: {one: 'lighting', two: 'lighting'}, readings: {one: 'brightness'}, ...options},
   });
   t.after(() => home.dispose());
+  return {root, home, doc, hero, buttons, pending};
+}
+
+test('Home clears the image and caption on focus without waiting for motion; respects grid and artwork off', async t => {
+  const media = {one: entry, hidden: entry};
+  const {root, hero, buttons, pending, home} = homeFixture(t, {media});
+  pending[0].resolve();
+  await Promise.resolve();
+  assert.equal(root.dataset.mediaArt, 'backdrop');
+  assert.equal(hero.children[2].textContent, `Brightness: 0% · ${entry.caption}`);
+  home.update('one', {detail: 'On'});
+  buttons[1].focus();
+  assert.equal(root.dataset.mediaArt, undefined);
+  assert.equal(pending[0].node.src, undefined);
+  assert.doesNotMatch(hero.children[2].textContent, /Nature/);
+  assert.equal(pending.length, 1);
+  for (const composition of [{mode:'grid'}, {mode:'feature', artwork:false}]) {
+    assert.equal(homeFixture(t, {media, meta:{ozma_ir:{composition}}}).pending.length, 0);
+  }
+});
+
+test('Home uses level independently of progress, including with motion disabled', t => {
+  const {root, home, doc, hero, buttons} = homeFixture(t);
   assert.equal(root.dataset.level, '0');
   home.update('one', {detail: 'On', progress: 25, level: 50});
   assert.equal(hero.children[2].textContent, 'Brightness: 50% · On');

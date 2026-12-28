@@ -135,7 +135,8 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
 
 
 def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, reduced_motion=False,
-                  prefix='mesh-home-', capability_ids=None, capability_refs=None, adjustments=None, **options):
+                  prefix='mesh-home-', capability_ids=None, capability_refs=None, adjustments=None,
+                  media_for=None, **options):
     """Compile only permitted fields. Display action numbers come from the host."""
     live = live or {}
     view = project(spec,role,live=live,reduced_motion=reduced_motion,**options)
@@ -149,7 +150,10 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
         raise ValueError('Invalid or duplicate action IDs')
     fields, values, actions, motifs, readings = {}, {}, [], {}, {}
 
+    bound = {}
+
     def bind(key, entry):
+        bound[entry['id']] = key
         actions.append(entry)
         if key in view.get('motifs', {}):
             motifs[str(entry['id'])] = view['motifs'][key]
@@ -239,4 +243,10 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
         definition['meta']['ozma_ir']['composition']['motifs'] = motifs
     if readings:
         definition['meta']['ozma_ir']['composition']['readings'] = readings
+    if media_for is not None:
+        if __package__:
+            from .media_presentation import attach_media
+        else:
+            from media_presentation import attach_media
+        attach_media(definition,bound,media_for)
     return dict(definition=definition,values=values)

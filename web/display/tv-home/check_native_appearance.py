@@ -9,6 +9,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0,str(ROOT))
 from controller.tv_home import SPEC, build_tv_home
+from media_fixture import fixture as media_sample
 
 
 def chunk(kind, data):
@@ -63,6 +64,17 @@ def compare(binary, out):
         rgb = pixels.split(b'\n',3)[3]
         art.add(b''.join(rgb[(y*1280+760)*3:(y*1280+1220)*3] for y in range(12,196)))
     assert len(art)==7, f'Expected 6 illustrations and fallback; saw {len(art)} distinct regions'
+    for key in ('film','music'):
+        snapshot = build_tv_home('mixed',action_ids=actions,audience='solo',start=key,
+                                 live=activities,reduced_motion=True,media_for=media_sample)
+        fixture = out/f'native-media-{key}.json'
+        fixture.write_text(json.dumps(snapshot))
+        pixels = subprocess.check_output([binary,'--preview',fixture],timeout=15)
+        (out/f'native-media-{key}.png').write_bytes(png(pixels))
+        rgb = pixels.split(b'\n',3)[3]
+        region = b''.join(rgb[(y*1280+760)*3:(y*1280+1220)*3] for y in range(12,196))
+        assert region not in art, 'Expected decoded artwork for '+key
+        art.add(region)
     plain = build_tv_home('mixed',action_ids=actions,audience='solo',live=activities,artwork=False)
     fixture = out/'native-text-only.json'
     fixture.write_text(json.dumps(plain))

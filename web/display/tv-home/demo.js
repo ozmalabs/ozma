@@ -37,6 +37,13 @@ const layout=resolveLayout(spec,{...config,audience,look,activity:params.get('ac
   composition,artwork,
   visibility:params.get('visibility')||config.visibility,adaptation:params.get('adaptation')||config.adaptation});
 const mode=layout.mode;
+// Opt-in public fixtures. Production hosts supply an already scoped projection.
+if (params.get('media')==='demo' && artwork && layout.visibility==='home' &&
+    layout.meta?.ozma_ir?.composition?.mode==='feature') {
+  const keys=layout.rows.flatMap(row=>row.items).filter(id=>['film','music'].includes(id));
+  const samples=await Promise.allSettled(keys.map(async id=>[id,await (await fetch(`./media-${id}.json`)).json()]));
+  layout.media=Object.fromEntries(samples.filter(s=>s.status==='fulfilled').map(s=>s.value));
+}
 let seconds = 252, duration = 300, percent = 68, brightness = 35;
 // The fixture separates a receipt from the subsequent owner observation.
 // Only the observation changes the actual reading or countdown.

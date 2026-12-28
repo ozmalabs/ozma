@@ -34,6 +34,9 @@ def check(browser, output):
     page = context.new_page()
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.set_default_timeout(4000)
+    # Two low-priority Firefox workers may start together. Keep interaction
+    # deadlines separate from initial document and module loading.
+    page.set_default_navigation_timeout(15000)
 
     def visit(query=''):
         page.goto(INDEX + query)

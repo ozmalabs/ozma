@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright
 DISPLAY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DISPLAY.parents[1]))
 from controller.tv_home import build_tv_home
+from media_fixture import fixture as media_sample
 
 
 def check(browser):
@@ -135,6 +136,21 @@ def check(browser):
     assert panel.get_attribute('data-level')=='35'
     present()
     assert not slider.count()
+    snapshot=build_tv_home('mixed',audience='solo',action_ids={'film':7,'music':9,'stock':1},
+                           media_for=media_sample,reduced_motion=True)
+    fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.evaluate('definition=>render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    update(snapshot['values'])
+    page.wait_for_selector('.ozma-feature[data-media-art=backdrop]')
+    for key,number,role in [('film',7,'backdrop'),('music',9,'cover')]:
+        page.locator(f'[data-action-id="{number}"]').focus()
+        page.wait_for_selector(f'.ozma-feature[data-media-art={role}]')
+        assert media_sample(key)['caption'] in panel.inner_text()
+        if len(sys.argv)>1: panel.screenshot(path=Path(sys.argv[1])/f'browser-media-{key}.png')
+    page.locator('[data-action-id="1"]').focus()
+    assert not panel.locator('img').count() and 'Ambient' not in panel.inner_text()
+    present(composition='grid')
+    assert not page.locator('.ozma-media').count()
     assert not errors, errors
     print('Controller → browser Display reveal, focus, press and replacement veto passed')
 

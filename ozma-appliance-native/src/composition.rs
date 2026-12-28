@@ -48,6 +48,11 @@ impl Canvas {
                 } else {
                     (c.label.trim(), c.value.trim())
                 };
+                let caption = self.frame.as_ref().map_or("", |f| f.caption.as_str());
+                let detail = match (detail, caption) {
+                    (value, "") | ("", value) => value.to_owned(),
+                    (value, caption) => format!("{value} · {caption}"),
+                };
                 self.feature_line(
                     label,
                     if detail.is_empty() { 144. } else { 125. },
@@ -55,11 +60,16 @@ impl Canvas {
                     42.,
                     t.foreground,
                 );
-                self.feature_line(detail, 179., 34., 26., t.muted);
+                self.feature_line(&detail, 179., 34., 26., t.muted);
             }
         }
         if !self.clip.intersects(ART) {
             return;
+        }
+        if let Some(art) = self.frame.as_ref().and_then(|f| f.art.as_ref()) {
+            if art.paint(&mut self.pixels, self.clip, t.background, t.accent) {
+                return;
+            }
         }
         if let Some(motif) = self.frame.as_ref().and_then(|f| f.motif) {
             if motif == Motif::Hidden {

@@ -13,14 +13,18 @@ FILES['/interaction-motion.js'] = HERE.parent/'interaction-motion.js'
 FILES['/interaction-appearance.js'] = HERE.parent/'interaction-appearance.js'
 FILES['/activity-art.js'] = HERE.parent/'activity-art.js'
 FILES['/tv-home/manipulation.js'] = HERE/'manipulation.js'
+for name in ('film','music'):
+    FILES[f'/tv-home/media-{name}.json'] = HERE/f'media-{name}.json'
 FILES.update({'/tv-home/'+name:HERE/name for name in ('layout.js','preferences.js','outcomes.js','profiles.json')})
 with sync_playwright() as pw:
     browser = pw.firefox.launch()
     page = browser.new_page(service_workers='block', viewport={'width':1280,'height':720})
     errors = []
+    media_requests = []
     page.on('pageerror',lambda e: errors.append(str(e)))
     def serve(route):
         path = urlsplit(route.request.url).path
+        if path.startswith('/tv-home/media-'): media_requests.append(path)
         if urlsplit(route.request.url).netloc == 'fixture.invalid' and path in FILES:
             route.fulfill(path=FILES[path])
         else:
@@ -201,6 +205,26 @@ with sync_playwright() as pw:
         illustrations.add(page.screenshot(clip={'x':825,'y':72,'width':375,'height':155}))
         snap('home-art-'+motif)
     assert len(illustrations)==7, f'Only {len(illustrations)} distinct browser illustrations'
+    page.goto(url+'?profile=mixed&design=still&media=demo')
+    for key,role,caption in [('film','backdrop','2025 · Adventure'),('music','cover','2023 · Ambient')]:
+        page.locator(f'[data-id="{key}"]').focus()
+        expect(page.locator('main')).to_have_attribute('data-media-art',role)
+        expect(page.locator('.hero')).to_contain_text(caption)
+        focused(key)
+        snap('home-media-'+key)
+    page.evaluate('''()=>{for(const key of ['film','music','desk'])
+      document.querySelector(`[data-id="${key}"]`).focus()}''')
+    focused('desk')
+    expect(page.locator('.ozma-media')).to_have_count(0)
+    expect(page.locator('.hero')).not_to_contain_text('Adventure')
+    media_requests.clear()
+    page.goto(url+'?profile=mixed&design=still&media=demo&audience=shared&start=film')
+    focused('music')
+    assert media_requests == ['/tv-home/media-music.json'],media_requests
+    expect(page.locator('main')).to_have_attribute('data-media-art','cover')
+    expect(page.locator('main')).not_to_contain_text('Adventure')
+    page.goto(url+'?profile=mixed&design=still')
+    focused('film')
     page.locator('[data-id="lights"]').focus()
     expect(page.locator('main')).to_have_attribute('data-level','35')
     main=page.locator('main')

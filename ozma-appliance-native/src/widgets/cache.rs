@@ -158,6 +158,8 @@ impl Widget {
 pub(super) struct Frame {
     pub(super) feature: bool,
     pub(super) motif: Option<crate::layout::Motif>,
+    pub(super) art: Option<super::media_art::Art>,
+    pub(super) caption: String,
     panels: crate::layout::Panels,
     screen: Screen,
     colors: [u32; 5],
@@ -167,7 +169,7 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    pub fn new(m: &Model, pressed: Option<usize>, highlight: u8) -> Self {
+    pub fn new(m: &Model, pressed: Option<usize>, highlight: u8, old: Option<&Self>) -> Self {
         let t = m.theme;
         let screen = match &m.event {
             Event::Display(s) => Screen::Display(s.generation, m.title.clone()),
@@ -176,10 +178,24 @@ impl Frame {
             #[cfg(feature = "network")]
             Event::Scene(_) | Event::Receipt(_) => Screen::Scene,
         };
+        let motif = m.motif();
+        let media = m.focused_media();
+        let art = media
+            .filter(|_| motif != Some(crate::layout::Motif::Hidden))
+            .and_then(|v| super::media_art::Art::new(v, old.and_then(|f| f.art.as_ref())));
+        let caption = media
+            .filter(|_| art.as_ref().is_some_and(|image| image.decoded()))
+            .and_then(|v| v["caption"].as_str())
+            .filter(|s| s.len() <= 512 && !s.chars().any(char::is_control))
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
         Self {
             screen,
             feature: m.feature,
-            motif: m.motif(),
+            motif,
+            art,
+            caption,
             panels: m.panels,
             colors: [t.background, t.foreground, t.muted, t.accent, t.track],
             focus: m.focus,
@@ -209,9 +225,10 @@ impl Frame {
                 .and_then(|i| frame.widgets.get(i))
                 .map(|w| (&w.label, &w.value))
         }
-        let mut dirty =
-            (self.feature && focused(self) != focused(old)).then_some(super::composition::COPY);
-        if self.motif != old.motif {
+        let mut dirty = (self.feature
+            && (focused(self) != focused(old) || self.caption != old.caption))
+            .then_some(super::composition::COPY);
+        if self.motif != old.motif || self.art != old.art {
             let art = super::composition::ART;
             dirty = Some(dirty.map_or(art, |a| a.union(art)));
         }
