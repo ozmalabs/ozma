@@ -130,6 +130,25 @@ def catalogue_features(index, repository, scope, subjects, read_asset, *,
     return resolve
 
 
+def catalogue_chapters(index, repository, scope):
+    """Resolve only chapter names for the exact observed media timeline."""
+    def chapters(subject, duration):
+        output = []
+        for cue in repository.timeline(scope,subject):
+            if cue.kind != 'chapter' or cue.end_ms > duration * 1000:
+                continue
+            row = index.get_catalog_item(scope,cue.target.source,cue.target.id)
+            if not row or row['media_type'] != cue.target.kind:
+                continue
+            title = ' '.join(str(row['metadata'].get('Name') or row['title']).split())[:64]
+            if title:
+                output.append(dict(start_ms=cue.start_ms,end_ms=cue.end_ms,title=title))
+            if len(output) == 64:
+                break
+        return output
+    return chapters
+
+
 def attach_media(definition, bound, resolve):
     """Run only for visible, bound activities; keep headroom below 1 MiB."""
     composition = definition.get('meta',{}).get('ozma_ir',{}).get('composition',{})

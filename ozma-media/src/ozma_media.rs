@@ -36,6 +36,8 @@ pub struct MediaMetadata {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssociationKind {
+    Edition,
+    Representation,
     Artwork,
     Subtitle,
     Audio,

@@ -15,6 +15,8 @@ class MediaId:
 
 
 class AssociationKind(StrEnum):
+    EDITION = 'edition'
+    REPRESENTATION = 'representation'
     ARTWORK = 'artwork'
     SUBTITLE = 'subtitle'
     AUDIO = 'audio'
