@@ -76,7 +76,7 @@ with sync_playwright() as pw:
           const r = b.getBoundingClientRect(); return r.left>0 && r.right<innerWidth && r.bottom<innerHeight;
         })''')
     page.locator('[data-id="custom"]').focus()
-    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*6,'Enter']:
+    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*7,'Enter']:
         page.keyboard.press(key)
     expect(page.locator('main button')).to_have_count(6)
     focused('app:youtube')
@@ -132,10 +132,16 @@ with sync_playwright() as pw:
     page.select_option('[name=second]','gaming')
     page.select_option('[name=start]','pc')
     page.select_option('[name=look]','evening')
+    page.select_option('[name=composition]','grid')
+    snap('my-home')
     page.check('[name=remember]')
     page.click('[value=save]')
     focused('pc')
     expect(page.locator('main')).to_have_attribute('data-ozma-palette','warm')
+    expect(page.locator('.hero')).to_be_hidden()
+    page.reload()
+    focused('pc')
+    expect(page.locator('main')).to_have_attribute('data-composition','grid')
     expect(page.locator('[data-id="live"]')).to_have_count(1)
     page.goto(url+'?profile=mixed')
     page.locator('[data-id="discover"]').click()
@@ -170,6 +176,22 @@ with sync_playwright() as pw:
         assert reference == keys
         expect(page.locator('main')).to_have_attribute('data-ozma-material','matte' if look=='studio' else 'luminous')
         snap('look-'+look)
+    page.goto(url+'?profile=mixed&design=still&composition=grid')
+    focused('film')
+    expect(page.locator('.hero')).to_be_hidden()
+    assert page.locator('main button').evaluate_all('nodes=>nodes.map(n=>n.dataset.id)')==reference
+    snap('look-grid')
+    page.keyboard.press('ArrowRight')
+    focused('music')
+    # A shared display must never amplify the previous viewer's private item.
+    page.goto(url+'?profile=mixed&composition=feature&audience=shared&start=film')
+    focused('music')
+    expect(page.locator('.hero h1')).to_have_text('Evening radio')
+    expect(page.locator('main')).not_to_contain_text('Beyond the ridge')
+    page.keyboard.press('ArrowRight')
+    focused('discover')
+    expect(page.locator('.hero h1')).to_have_text('Discover')
+    snap('shared-selection')
     samples = {}
     for design in ('baseline','still','fluid'):
         page.goto(url+'?profile=mixed&design='+design)

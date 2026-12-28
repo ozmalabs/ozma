@@ -35,7 +35,7 @@
     "room":{"label":"Lounge","detail":"21 °C · 45% humidity"}
   },
   "profiles":{
-    "mixed":{"label":"Lounge","vibe":{"motion":["expressive"],"material":["luminous"],"color":["warm"],"form":["rounded"],"density":"comfortable","typography":["editorial"]},"start":"film","rows":[
+    "mixed":{"label":"Lounge","vibe":{"keywords":["feature"],"motion":["expressive"],"material":["luminous"],"color":["warm"],"form":["rounded"],"density":"comfortable","typography":["editorial"]},"start":"film","rows":[
       {"title":"Continue & explore","items":["film","music","desk","discover"]},
       {"title":"Apps & inputs","items":["app:moonfin","app:youtube","app:kodi","hdmi","stock","custom"]},
       {"title":"Room & tasks","items":["timer","job","lights","audio"]}]},

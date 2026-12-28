@@ -141,7 +141,7 @@ pub fn widget_irs_to_definition_json(
 ///
 /// This is intentionally small: full source, parsed documents, and assets stay
 /// in the asset pack. The wire definition only carries identity, semantic
-/// binding, source hash, asset identifiers, and optional timing and appearance.
+/// binding, source hash, asset identifiers, and optional timing, appearance and composition.
 pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
     let mut projection = Map::new();
     projection.insert("schema".to_owned(), Value::String(IR_SCHEMA.to_owned()));
@@ -156,22 +156,35 @@ pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
     if let Some(appearance) = compile_appearance(widgets) {
         projection.insert("appearance".to_owned(), appearance);
     }
+    if let Some(composition) = compile_composition(widgets) {
+        projection.insert("composition".to_owned(), composition);
+    }
     Value::Object(projection)
 }
 
-fn compile_appearance(widgets: &[WidgetIR]) -> Option<Value> {
+fn choose<'a>(
+    keywords: impl Iterator<Item = &'a String> + Clone,
+    presets: [&'static str; 2],
+) -> Option<&'static str> {
     // Search in preset priority order, independent of widget and keyword order.
-    fn choose<'a>(
-        keywords: impl Iterator<Item = &'a String> + Clone,
-        presets: [&'static str; 2],
-    ) -> Option<&'static str> {
-        presets.into_iter().find(|preset| {
-            keywords
-                .clone()
-                .any(|word| word.trim().eq_ignore_ascii_case(preset))
-        })
-    }
+    presets.into_iter().find(|preset| {
+        keywords
+            .clone()
+            .any(|word| word.trim().eq_ignore_ascii_case(preset))
+    })
+}
 
+fn compile_composition(widgets: &[WidgetIR]) -> Option<Value> {
+    let keywords = widgets
+        .iter()
+        .filter_map(|widget| widget.vibe.as_ref())
+        .flat_map(|vibe| &vibe.keywords);
+    let mode = choose(keywords, ["grid", "feature"])?;
+    let anchor = if mode == "feature" { "focus" } else { "none" };
+    Some(serde_json::json!({"mode": mode, "anchor": anchor}))
+}
+
+fn compile_appearance(widgets: &[WidgetIR]) -> Option<Value> {
     let vibes = || widgets.iter().filter_map(|widget| widget.vibe.as_ref());
     let mut appearance = Map::new();
     for (key, preset) in [

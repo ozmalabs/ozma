@@ -246,6 +246,7 @@ def create_app(
         "client.js": "client.js",
         "interaction-motion.js": "interaction-motion.js",
         "interaction-appearance.js": "interaction-appearance.js",
+        "interaction-composition.js": "interaction-composition.js",
         "protocol.js": "protocol.js",
     }
 

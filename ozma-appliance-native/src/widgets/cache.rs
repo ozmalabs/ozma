@@ -156,6 +156,7 @@ impl Widget {
 }
 
 pub(super) struct Frame {
+    pub(super) feature: bool,
     panels: crate::layout::Panels,
     screen: Screen,
     colors: [u32; 5],
@@ -176,6 +177,7 @@ impl Frame {
         };
         Self {
             screen,
+            feature: m.feature,
             panels: m.panels,
             colors: [t.background, t.foreground, t.muted, t.accent, t.track],
             focus: m.focus,
@@ -191,6 +193,7 @@ impl Frame {
 
     pub fn dirty(&self, old: &Self, m: &Model) -> Option<Dirty> {
         if self.screen != old.screen
+            || self.feature != old.feature
             || self.panels != old.panels
             || self.colors != old.colors
             || self.focus.is_some() != old.focus.is_some()
@@ -198,7 +201,14 @@ impl Frame {
         {
             return Some(Dirty::Region(FULL));
         }
-        let mut dirty = None;
+        fn focused(frame: &Frame) -> Option<(&String, &String)> {
+            frame
+                .focus
+                .and_then(|i| frame.widgets.get(i))
+                .map(|w| (&w.label, &w.value))
+        }
+        let mut dirty =
+            (self.feature && focused(self) != focused(old)).then_some(super::composition::COPY);
         for ((new, prev), c) in self.widgets.iter().zip(&old.widgets).zip(&m.cards) {
             if new.bounds != prev.bounds || new.image != prev.image {
                 return Some(Dirty::Region(FULL));

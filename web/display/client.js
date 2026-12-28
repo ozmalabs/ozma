@@ -1355,6 +1355,7 @@ function normaliseActions(value) {
 
 function disposeScene() {
   state.scene?.motion?.dispose();
+  state.scene?.feature?.dispose();
   state.scene?.clearAppearance?.();
   state.scene = null;
 }
@@ -1385,10 +1386,11 @@ export function renderDefinition(definition, { reducedMotion = false } = {}) {
   state.definition = definition;
   state.document = documentData;
   // Appliance hosts can serve the base client without the optional modules.
-  const { appearance, interaction } = documentData.meta?.ozma_ir || {};
+  const { appearance, interaction, composition } = documentData.meta?.ozma_ir || {};
+  const feature = composition?.mode === 'feature' && composition.anchor === 'focus';
   const search = new URLSearchParams(globalThis.location?.search);
   const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
-  if (appearance || fluid) {
+  if (appearance || fluid || feature) {
     state.scene = { motion: null };
   }
 
@@ -1440,11 +1442,21 @@ export function renderDefinition(definition, { reducedMotion = false } = {}) {
   if (root) {
     els.screen.append(root);
     const scene = state.scene;
+    const explicitTheme = search.get('theme')?.trim() || document.documentElement?.dataset?.theme ||
+      document.body?.dataset?.theme;
+    if (feature) {
+      importOptional('./interaction-composition.js').then(module => {
+        if (!module || state.scene !== scene) return;
+        scene.feature = module.mountFeature(root, {
+          startActionId: layout.start_action_id,
+          appearance: explicitTheme ? null : appearance,
+          reveal: element => scene.motion?.respond(element, 'reveal'),
+        });
+      });
+    }
     if (appearance) {
       importOptional('./interaction-appearance.js').then(module => {
         if (!module || state.scene !== scene) return;
-        const explicitTheme = search.get('theme')?.trim() || document.documentElement?.dataset?.theme ||
-          document.body?.dataset?.theme;
         scene.clearAppearance = module.applyAppearance(root, appearance, { explicitTheme });
       });
     }
@@ -1552,6 +1564,9 @@ function renderWidget(node) {
     const heading = document.createElement('div');
     heading.className = 'widget-label';
     heading.textContent = headingText;
+    if (typeof headingText === 'string' && hasPlaceholders(headingText)) {
+      registerTextBinding(heading, headingText);
+    }
     card.append(heading);
   }
 
@@ -2561,6 +2576,7 @@ export function applyDataUpdate(update) {
   }
 
   updateTextBindings();
+  state.scene?.feature?.refresh();
   state.lastUpdate = new Date();
 }
 

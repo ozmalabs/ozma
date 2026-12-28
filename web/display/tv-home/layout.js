@@ -1,6 +1,6 @@
 import {project} from '../mesh-hci.js';
 import {appearanceFromVibe} from '../interaction-appearance.js';
-export function resolveLayout(spec,{profile,audience,start,sections,visibility,adaptation,activity,look}) {
+export function resolveLayout(spec,{profile,audience,start,sections,visibility,adaptation,activity,look,composition,allowFeature}) {
   if (!['solo','shared','guest'].includes(audience)) throw Error('Unknown audience');
   const mode = profile==='combine' || Object.hasOwn(spec.profiles,profile) ? profile : 'mixed';
   const base = spec.profiles[mode] || {label:'My mix'};
@@ -22,7 +22,7 @@ export function resolveLayout(spec,{profile,audience,start,sections,visibility,a
   visibility=Object.hasOwn(policy.visibility,visibility)?visibility:policy.defaults[mode]||'home';
   adaptation=Object.hasOwn(policy.adaptation,adaptation)?adaptation:'adaptive';
   const surface={...spec,profiles:{[mode]:{...base,rows:source}}};
-  const opts={profile:mode,audience,visibility,adaptation,start,activity};
+  const opts={profile:mode,audience,visibility,adaptation,start,activity,composition,allowFeature};
   const controls=project(surface,{...opts,invoked:true});
   if (Object.hasOwn(spec.looks??{},look)) {
     const appearance = appearanceFromVibe(spec.profiles[spec.looks[look].from]?.vibe);

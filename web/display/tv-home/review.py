@@ -17,7 +17,7 @@ args = parser.parse_args()
 OUT = args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 commands = {
-    'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs'],
+    'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs','interaction-composition.test.mjs'],
     'workbench': [sys.executable,'-B','interaction-workbench/check.py',str(OUT)],
     'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner'],
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
@@ -45,7 +45,7 @@ def run(stage):
                 subprocess.run([sys.executable,'-B','tv-home/check_projection.py'],cwd=DISPLAY,
                                stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
                 if args.rust:
-                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance']),
+                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance','--test','interaction_composition']),
                                         (ROOT/'ozma-appliance-native',[])]:
                         subprocess.run(['cargo','test','--offline','--locked','-j','1',*targets],
                                        cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
@@ -78,7 +78,7 @@ def report():
     </style><h1>Ozma · Interaction review</h1>
     <p>Synthetic fixtures. Compare composition at rest. Still and fluid should share a resting design.
     Open an image for full resolution.</p>''']
-    contents.append('<p>Motion gate: controller and browser' +
+    contents.append('<p>Motion, appearance and composition: controller and browser' +
                     (' plus Rust IR and native receiver tests.' if args.rust else ' only. Rust checks omitted.') + '</p>')
     for surface in ('home','workbench'):
         contents.append(f'<h2>{surface.title()}</h2><main>')
@@ -90,18 +90,23 @@ def report():
             contents.append(f'<section><h3>{design.title()}</h3><a href="{file}"><img src="{file}" alt="{surface} {design}"></a></section>')
         contents.append('</main>')
     contents.append('<h2>Same activities, different appearance</h2><main>')
-    for look in ('evening','studio','arcade'):
+    for look in ('evening','studio','arcade','grid'):
         name = f'look-{look}.png'
         if not (OUT/name).is_file():
             return 'failed'
         contents.append(f'<section><h3>{look.title()}</h3><a href="{name}"><img src="{name}" alt="{look}"></a></section>')
     if args.rust:
         contents.append('</main><h2>Native receiver · same activity layout</h2><main>')
-        for look in ('evening','studio','arcade'):
+        for look in ('evening','studio','arcade','grid'):
             name = f'native-{look}.png'
             if not (OUT/name).is_file():
                 return 'failed'
             contents.append(f'<section><h3>{look.title()}</h3><a href="{name}"><img src="{name}" alt="{look}"></a></section>')
+    contents.append('</main><h2>Composition and privacy</h2><main>')
+    for name,label in [('my-home','Composition settings'),('shared-selection','Shared selection')]:
+        if not (OUT/f'{name}.png').is_file():
+            return 'failed'
+        contents.append(f'<section><h3>{label}</h3><a href="{name}.png"><img src="{name}.png" alt="{label}"></a></section>')
     contents.append('</main><h2>Interaction details</h2><main>')
     for name,label in [('home-reveal','Home · reveal'),('workbench-reveal','Workbench · reveal'),
                        ('workbench-pending','Request pending'),('workbench-rejected','Request rejected')]:

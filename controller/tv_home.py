@@ -29,6 +29,7 @@ def build_tv_home(
     start: str | None = None,
     visibility=None, adaptation='adaptive', activity=None, occupied=False, admitted=None,
     version: int = 1, reduced_motion: bool = False, look: str | None = None,
+    composition: str | None = None, allow_feature: bool = True,
 ) -> dict | None:
     """Return {definition, values}, or None to leave quiet mode off screen.
 
@@ -55,6 +56,7 @@ def build_tv_home(
     if profile not in spec['profiles']:
         raise ValueError('unknown profile')
     snapshot = build_surface(spec,profile,action_ids=action_ids,live=live,version=version,
+                         composition=composition,allow_feature=allow_feature,
                          escape='stock',prefix='tv-home-',audience=audience,invoked=invoked,
                          start=start,visibility=visibility,adaptation=adaptation,activity=activity,
                          occupied=occupied,admitted=admitted,reduced_motion=reduced_motion)

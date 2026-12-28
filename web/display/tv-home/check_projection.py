@@ -12,7 +12,7 @@ from controller.tv_home import build_tv_home
 def check(browser):
     page = browser.new_page(service_workers='block')
     origin = 'https://projection.invalid/'
-    resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js')}
+    resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js')}
     errors = []
     page.on('pageerror',lambda error: errors.append(str(error)))
     page.on('websocket',lambda _: errors.append('Unexpected socket'))
@@ -40,11 +40,14 @@ def check(browser):
         observed.push(animation);
         return animation;
       };
-      window.render = (await import('./client.js')).renderDefinition;
+      const client = await import('./client.js');
+      window.render = client.renderDefinition;
+      window.update = client.applyDataUpdate;
     }''')
     def present(**options):
-        definition = build_tv_home('gaming',action_ids={'hdmi':1,'stock':2},**options)['definition']
+        definition = build_tv_home('gaming',action_ids={'hdmi':1,'stock':2,'pc':3},**options)['definition']
         page.evaluate('definition => render({definition, id: definition.id, version: definition.version})',definition)
+        return {field['key']:field['id'] for field in definition['fields']}
 
     present()
     page.wait_for_function('observed.length === 3 && document.querySelector("[data-ozma-palette=cool]")',timeout=3000)
@@ -59,6 +62,23 @@ def check(browser):
     assert not page.locator('[data-ozma-palette=cool]').count()
     card.focus()
     assert page.evaluate('observed.length === 5 && observed.every(a=>a.playState==="idle")')
+    fields = present(composition='feature',start='pc',reduced_motion=True)
+    page.wait_for_selector('.ozma-feature',state='attached')
+    def update(values):
+        page.evaluate('values => update({values})',
+                      [dict(fieldId=fields[key],value=value) for key,value in values.items()])
+    update({'pc.label':'Studio PC','pc.detail':'Ready','hdmi.label':'Console','hdmi.detail':'Standby'})
+    title = page.locator('.ozma-feature-title')
+    detail = page.locator('.ozma-feature-detail')
+    assert title.text_content() == 'Studio PC',title.text_content()
+    assert not page.locator('#screen :focus').count()
+    card.focus()
+    assert title.text_content() == 'Console'
+    update({'hdmi.detail':'Running'})
+    assert detail.text_content() == 'Running' and card.evaluate('el=>el===document.activeElement')
+    present(composition='grid',reduced_motion=True)
+    assert not page.locator('.ozma-feature').count()
+    assert 'Studio PC' not in page.locator('#screen').inner_text()
     assert not errors, errors
     print('Controller → browser Display reveal, focus, press and replacement veto passed')
 

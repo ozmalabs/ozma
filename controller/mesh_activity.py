@@ -20,6 +20,7 @@ class Endpoint:
     # Explicit (activity, capability, input modality) grants for composed controls.
     capabilities: frozenset[tuple[str, str, str]] = frozenset()
     reduced_motion: bool = False
+    allow_feature: bool = True
 
 
 @dataclass(frozen=True)
@@ -182,7 +183,7 @@ class MeshActivities:
                 number += 1
         self._invalidate(name)
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
-                             reduced_motion=endpoint.reduced_motion,start=start,
+                             reduced_motion=endpoint.reduced_motion,start=start,allow_feature=endpoint.allow_feature,
                              capability_ids=capabilities,capability_refs=refs,
                              audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
                              occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)

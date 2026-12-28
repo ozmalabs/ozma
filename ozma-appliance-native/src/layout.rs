@@ -106,6 +106,7 @@ fn start_page(layout: &Value) -> Option<&str> {
 }
 
 pub struct Model {
+    pub(crate) feature: bool,
     pub(crate) panels: Panels,
     pub theme: Theme,
     pub event: Event,
@@ -118,6 +119,7 @@ pub struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            feature: false,
             theme: Theme::default(),
             panels: Panels::default(),
             event: Event::Status("Connecting…".into()),
@@ -556,6 +558,20 @@ impl Model {
                 })
             })
             .or_else(|| self.cards.iter().position(|c| c.action.is_some()));
+
+        // Translate the entire grid so even tiny targets and spatial distances
+        // survive unchanged. The feature itself never enters the card list.
+        self.feature = self.focus.is_some()
+            && !self.ambient_home()
+            && matches!(&self.event, Event::Display(s) if {
+                let hint = &s.definition["meta"]["ozma_ir"]["composition"];
+                hint["mode"] == "feature" && hint["anchor"] == "focus"
+            });
+        if self.feature {
+            for c in &mut self.cards {
+                c.area.y += 54;
+            }
+        }
     }
 
     fn back(&mut self) -> Option<Action> {

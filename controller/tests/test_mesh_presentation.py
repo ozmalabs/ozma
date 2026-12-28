@@ -7,12 +7,38 @@ import unittest
 from controller.appliance_publish import compile_example
 from controller.mesh_activity import Endpoint, MeshActivities
 from controller.mesh_activity_owner import ActivityLink, ComposedOwner, Seat
-from controller.mesh_hci import appearance_from_vibe, interaction_from_vibe
+from controller.mesh_hci import appearance_from_vibe, composition_from_vibe, interaction_from_vibe
 from controller.tests.test_mesh_hci import ROOT, SPEC
 from controller.tv_home import build_tv_home
 
 
 class Presentation(unittest.TestCase):
+    def test_composition_vectors(self):
+        vectors = json.loads((ROOT/'tests/fixtures/display_ir/interaction_composition.json').read_text())
+        js = '''import {compositionFromVibe} from './web/display/mesh-hci.js';
+            import {readFileSync} from 'node:fs';
+            const cases=JSON.parse(readFileSync(0,'utf8'));
+            console.log(JSON.stringify(cases.map(v=>compositionFromVibe(v.keywords))));'''
+        browser = json.loads(subprocess.check_output(['node','--input-type=module','-e',js],
+            cwd=ROOT,input=json.dumps(vectors),text=True))
+        for vector, actual in zip(vectors,browser,strict=True):
+            self.assertEqual(actual,vector['expected'])
+            self.assertEqual(composition_from_vibe(vector['keywords']),actual)
+
+    def test_feature_veto_and_privacy(self):
+        args = dict(action_ids={'stock':1,'hdmi':2,'film':3}, audience='shared',
+                    start='film',live={'film':{'detail':'private-title'}})
+        feature = build_tv_home('mixed',**args)
+        grid = build_tv_home('mixed',composition='grid',**args)
+        self.assertEqual(grid,build_tv_home('mixed',allow_feature=False,composition='feature',**args))
+        self.assertNotIn('private-title',str(feature))
+        for snapshot,mode in [(feature,'feature'),(grid,'grid')]:
+            compile_example(snapshot)
+            self.assertEqual(snapshot['definition']['meta']['ozma_ir'].pop('composition')['mode'],mode)
+        self.assertEqual(feature,grid)
+        ambient = build_tv_home('mixed',visibility='ambient',**args)
+        self.assertNotIn('composition',ambient['definition']['meta']['ozma_ir'])
+
     def test_appearance_vectors(self):
         vectors = json.loads((ROOT/'tests/fixtures/display_ir/interaction_appearance.json').read_text())
         js = '''import {appearanceFromVibe} from './web/display/interaction-appearance.js';

@@ -89,9 +89,47 @@ feedback connect these experiences even when the graphics differ.
    cue or an unavoidable delay. Record artistic judgement separately from test
    results. Trials require consent. No physical or household results are implied.
 
+## Composition follows the activity
+
+![Browser Home and native CPU previews: grid, Evening feature and Studio feature](composition-comparison.jpg)
+
+The left column shows browser Home, the right column the Rust receiver.
+The native feature uses a static procedural landscape tinted by the theme.
+Only the title and detail need to follow selection. Generic browser Display
+uses an additional non-interactive panel with the same focus relationship;
+it reads the rendered widget label and value without moving keyboard focus.
+
+`vibe.keywords` can request a featured selection (`feature`) or a grid without
+an expanded selection (`grid`). Use `feature` when a person is looking around
+and needs context about the current item. Use `grid` when they know the task,
+prefer fewer visual changes, or need more space for targets. These choices
+are independent of material, palette, motion and discovery preferences.
+
+The optional `meta.ozma_ir.composition` value is `{"mode":"feature","anchor":"focus"}`
+or `{"mode":"grid","anchor":"none"}`. An explicit grid keyword wins a
+conflict in authored widgets. Without a recognised keyword the renderer keeps
+its existing layout. The controller and browser projectors also accept an
+explicit composition choice; a host can veto the feature using `allow_feature=False`
+(`allowFeature:false` in JavaScript). Ambient views omit the hint. This is
+a local rendering convention using the existing Widget IR, with no new grants.
+
+In browser Home use **My home → Composition** or compare `?profile=mixed&composition=feature`
+with `?profile=mixed&composition=grid`. A grid keeps the controls in order
+and uses the extra vertical space for larger targets. Feature shows a separate
+title and detail; moving rapidly across Home updates logical focus immediately
+and lets the title follow after a brief pause. On a shared surface, derive
+the feature from the filtered view. Never cache a personal title across an
+audience change or send it separately as decorative content.
+
+The [composition vectors](../tests/fixtures/display_ir/interaction_composition.json)
+check keyword handling across the compiler, controller and browser. The native
+comparison also verifies that changing presentation leaves actions, field
+bindings, values and initial focus intact. Human review should compare the
+cost of finding a known control with the benefit of a richer selection preview.
+
 ## Authored appearance across Display surfaces
 
-![Evening, Studio and Arcade, top to bottom. Browser Home on the left, native previews on the right.](appearance-comparison.jpg)
+![Earlier appearance comparison before native feature support: Evening, Studio and Arcade.](appearance-comparison.jpg)
 
 These are synthetic captures of the same Lounge activities. Evening and
 Studio differ in type treatment, palette and shape. Studio and Arcade share
@@ -180,9 +218,9 @@ passes a controller-generated definition into the actual Display client in
 Firefox, checks its timing and replaces it with a reduced-motion view. Run
 `python web/display/tv-home/review.py /tmp/opencode/motion-review --rust`
 with both locked Cargo dependency sets cached to include the Rust checks in
-the motion gate. This builds the native receiver, writes three synthetic
+the motion gate. This builds the native receiver, writes four synthetic
 snapshots and renders each with `--preview`. The gate checks that the image
-bytes differ while the definitions and values outside appearance are identical.
+bytes differ while the definitions and values outside appearance and composition are identical.
 Without `--rust` the browser workflow runs the controller
 and browser checks; separate Rust workflows exercise the two crates.
 

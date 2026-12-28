@@ -8,13 +8,19 @@ body{margin:0;background:#090f19;color:#f5f8fc;font:1.55vw/1.35 system-ui,sans-s
 #home[data-theme=cool]{--sky:#285572;--accent:#a9daff}
 #home[data-theme=plain] .sky{opacity:0}
 #home[data-rest]{visibility:hidden}
+#home[data-composition=grid] :is(.sky,.hero){display:none}
+@media (min-aspect-ratio:4/3) {
+  #home[data-composition=grid] section .row button[data-id]{height:17vh}
+  #home[data-composition=grid] section{gap:4vh}
+  #home[data-composition=grid] section h2{font-size:1.65vw}
+}
 body:has(#home[data-rest]){background:black}
 #ambient:not([hidden]){position:fixed;inset:0;padding:6vh 6vw;background:black;display:flex;flex-direction:column;justify-content:space-between}
 #ambient time{font-size:7vw;letter-spacing:-.06em;font-weight:250}
 #ambient .row{justify-content:space-between}
 #ambient strong{display:block;color:#aebac5;font-size:1.3vw}
 #ambient span{font-size:1.8vw}
-dialog form{gap:1.6vh}
+dialog form{gap:1.35vh}
 dialog{background:#142131;color:white;border:1px solid #6b8296;border-radius:1.4vw;padding:2.5vw;--accent:#90f4df}
 dialog::backdrop{background:#030a13cd}
 form{display:grid;gap:2.5vh}select,input{font:inherit;accent-color:#90f4df}select{float:right;margin-left:3vw}

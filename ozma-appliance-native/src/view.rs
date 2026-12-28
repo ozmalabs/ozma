@@ -2,6 +2,8 @@ use crate::layout::{Area, Card};
 use crate::{Event, Model};
 #[path = "widgets/cache.rs"]
 mod cache;
+#[path = "composition.rs"]
+mod composition;
 #[path = "widgets/images.rs"]
 mod images;
 #[path = "widgets/plots.rs"]
@@ -71,7 +73,14 @@ impl Canvas {
         card: Option<&Card>,
     ) {
         let tracking = card.map_or(0., |c| c.theme.tracking);
-        let limit = card.map_or(1100., |c| (c.area.w - 20) as f32);
+        let limit = card.map_or(1100., |c| {
+            let inset = if self.frame.as_ref().is_some_and(|f| f.feature) {
+                24.min(c.area.w / 4)
+            } else {
+                10
+            };
+            (c.area.w - 2 * inset) as f32
+        });
         let font = self.font.as_scaled(PxScale::from(size));
         let width: f32 = s
             .chars()
@@ -79,15 +88,27 @@ impl Canvas {
             .sum();
         let scale = (limit / width.max(1.)).min(1.);
         let font = self.font.as_scaled(PxScale::from(size * scale));
-        let mut x = match card.map(|c| c.align.as_str()) {
+        let x = match card.map(|c| c.align.as_str()) {
             Some("left") => center - limit / 2.,
             Some("right") => center + limit / 2. - width * scale,
             _ => center - width * scale / 2.,
         };
+        self.glyph_line(s, point(x, baseline), font.scale(), tracking * scale, color);
+    }
+    fn glyph_line(
+        &mut self,
+        s: &str,
+        origin: ab_glyph::Point,
+        scale: PxScale,
+        tracking: f32,
+        color: u32,
+    ) {
+        let font = self.font.as_scaled(scale);
+        let mut x = origin.x;
         for ch in s.chars() {
             let mut g = font.scaled_glyph(ch);
-            g.position = point(x, baseline);
-            x += font.h_advance(g.id) + tracking * scale;
+            g.position = point(x, origin.y);
+            x += font.h_advance(g.id) + tracking;
             if let Some(mask) = self.glyphs.get(&self.font, g) {
                 if mask.alpha.is_empty() {
                     continue;
@@ -251,12 +272,16 @@ impl Canvas {
             return;
         }
         self.rect(clip.x, clip.y, clip.w, clip.h, 0, t.background);
-        self.rect(70, 50, 32, 32, 16, t.accent);
-        self.rect(78, 58, 16, 16, 8, t.background);
-        self.text("Ozma", 159., 78., 38., t.foreground);
-        let tag = "DISPLAY";
-        self.text(tag, 1122., 75., 22., t.muted);
-        self.rect(70, 115, 1140, 1, 0, t.track);
+        if m.feature {
+            self.feature(m);
+        } else {
+            self.rect(70, 50, 32, 32, 16, t.accent);
+            self.rect(78, 58, 16, 16, 8, t.background);
+            self.text("Ozma", 159., 78., 38., t.foreground);
+            let tag = "DISPLAY";
+            self.text(tag, 1122., 75., 22., t.muted);
+            self.rect(70, 115, 1140, 1, 0, t.track);
+        }
         #[allow(unreachable_patterns)]
         match &m.event {
             Event::Display(snapshot) => {
@@ -264,7 +289,9 @@ impl Canvas {
                     self.images = images::Images::default();
                     self.image_generation = Some(snapshot.generation);
                 }
-                self.text(&m.title, 640., 141., 35., t.foreground);
+                if !m.feature {
+                    self.text(&m.title, 640., 141., 35., t.foreground);
+                }
                 for (i, c) in m.cards.iter().enumerate() {
                     let a = c.area;
                     if !clip.intersects(a) {
@@ -326,7 +353,7 @@ impl Canvas {
                     }
                     let x = (a.x + a.w / 2) as f32;
                     let y = (a.y + a.h / 2) as f32;
-                    if a.h < 76 {
+                    if a.h < 76 || (m.feature && a.h < 110) {
                         let sz = t.size.unwrap_or(26.).min(a.h as f32 * 0.68);
                         self.line(
                             format!("{} {}", c.label, c.value).trim(),
@@ -437,7 +464,7 @@ impl Canvas {
                 "Arrows   ·   Select          OK   ·   Confirm          Back   ·   Exit"
             },
             640.,
-            662.,
+            if m.feature { 698. } else { 662. },
             24.,
             t.muted,
         );
@@ -489,6 +516,53 @@ mod tests {
             }
         }
         assert_eq!(canvas.damage(), changed.map(|a| (a.x, a.y, a.w, a.h)));
+    }
+
+    #[test]
+    fn feature_follows_focus_and_live_text_without_new_targets() {
+        use serde_json::json;
+        let mut s = crate::load("examples/studio.json").unwrap();
+        s.definition["layout"]["navigation"] = json!("spatial");
+        s.definition["layout"]["children"][2]["children"][1] =
+            json!({"label":"{source}","text":"{output}","action":"audio"});
+        let mut m = Model::default();
+        let mut canvas = Canvas::new();
+        m.update(Event::Display(s.clone()));
+        let baseline = canvas.draw(&m).to_vec();
+        let targets = m.cards.iter().map(|c| c.action.clone()).collect::<Vec<_>>();
+        s.definition["meta"]["ozma_ir"]["composition"] = json!({"mode":"feature","anchor":"other"});
+        m.update(Event::Display(s.clone()));
+        assert!(canvas.draw(&m) == baseline);
+        s.definition["meta"]["ozma_ir"]["composition"] =
+            json!({"mode":"feature","anchor":"focus","action_id":11});
+        m.update(Event::Display(s.clone()));
+        assert!(m.feature);
+        assert!(m.cards.iter().map(|c| &c.action).eq(&targets));
+        assert!(m
+            .cards
+            .iter()
+            .all(|c| c.area.y >= 212 && c.area.y + c.area.h <= 664));
+        check(&mut canvas, &m, None);
+        assert_eq!(m.key(crate::Key::Right), None);
+        assert_eq!(m.focus, Some(5));
+        check_feedback(&mut canvas, &m, None, 128);
+        assert!(canvas.damage().unwrap().1 < 200);
+        for key in ["output", "source"] {
+            s.values.insert(key.into(), json!("Wé".repeat(40)));
+            m.update(Event::Display(s.clone()));
+            check(&mut canvas, &m, None);
+            assert!(canvas.damage().unwrap().1 < 200);
+        }
+        check(&mut canvas, &m, None);
+        assert_eq!(canvas.damage(), None);
+        s.definition["layout"] = json!({"start_page":"ambient","ambient_page":"ambient",
+            "pages":{"ambient":{"text":"12:00","navigate":"controls"},"controls":{"action":"audio"}}});
+        m.update(Event::Display(s));
+        assert!(!m.feature);
+        check(&mut canvas, &m, None);
+        assert_eq!(m.key(crate::Key::Ok), None);
+        assert!(m.feature);
+        check(&mut canvas, &m, None);
     }
 
     #[test]

@@ -2,6 +2,17 @@
 from zlib import crc32
 
 
+def composition_from_vibe(keywords):
+    if not isinstance(keywords, (tuple, list)):
+        return None
+    words = {word.strip().lower() for word in keywords if isinstance(word, str)}
+    if 'grid' in words:
+        return {'mode':'grid', 'anchor':'none'}
+    if 'feature' in words:
+        return {'mode':'feature', 'anchor':'focus'}
+    return None
+
+
 def appearance_from_vibe(vibe):
     """Resolve known presentation values only; never forward raw theme strings."""
     appearance = {}
@@ -45,6 +56,7 @@ def interaction_from_vibe(motion=(), reduced_motion=False):
 
 
 def project(spec, role, *, audience='shared', visibility=None, adaptation='adaptive', reduced_motion=False,
+            composition=None, allow_feature=True,
             activity=None, start=None, invoked=False, occupied=False, live=None, admitted=None):
     policy = spec['policy']
     preset = spec['profiles'][role]
@@ -77,7 +89,12 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
             or preset.get('accessibility', {}).get('reduced_motion', False) is not False)
     interaction = interaction_from_vibe(vibe.get('motion', ()), veto)
     appearance = appearance_from_vibe(vibe)
-    hints = {k:v for k,v in [('interaction',interaction),('appearance',appearance)] if v}
+    composition = (composition_from_vibe([composition]) or composition_from_vibe(vibe.get('keywords')))
+    if ambient:
+        composition = None
+    elif composition and allow_feature is not True:
+        composition = composition_from_vibe(['grid'])
+    hints = {k:v for k,v in [('interaction',interaction),('appearance',appearance),('composition',composition)] if v}
     if hints:
         view['meta'] = {'ozma_ir': hints}
     return view

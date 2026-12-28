@@ -31,12 +31,14 @@ def compare(binary, out):
     actions = {key:i for i,key in enumerate(activities,1)}
     frames = set()
     baseline = None
-    for look in ('evening','studio','arcade'):
-        snapshot = build_tv_home('mixed',look=look,action_ids=actions,audience='solo',
+    for look in ('evening','studio','arcade','grid'):
+        snapshot = build_tv_home('mixed',look='evening' if look=='grid' else look,action_ids=actions,audience='solo',
+                                 composition='grid' if look=='grid' else 'feature',
                                  live=activities,reduced_motion=True)
         fixture = out/f'native-{look}.json'
         fixture.write_text(json.dumps(snapshot))
-        del snapshot['definition']['meta']['ozma_ir']['appearance']
+        hints = snapshot['definition']['meta']['ozma_ir']
+        del hints['appearance'], hints['composition']
         if baseline is None:
             baseline = snapshot
         assert snapshot == baseline, 'Appearance changed activity state'
@@ -44,8 +46,8 @@ def compare(binary, out):
         image = png(pixels)
         (out/f'native-{look}.png').write_bytes(image)
         frames.add(image)
-    assert len(frames) == 3, 'Expected three distinct visual treatments'
-    print('Native appearance: three distinct 1280x720 frames, identical controls and state')
+    assert len(frames) == 4, 'Expected three featured looks and one distinct grid'
+    print('Native appearance: four distinct 1280x720 frames, identical controls and state')
 
 
 if __name__ == '__main__':

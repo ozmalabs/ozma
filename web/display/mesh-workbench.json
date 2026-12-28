@@ -17,7 +17,7 @@
     "panel":{"label":"Workshop panel","vibe":{"motion":["fluid"],"material":["matte"],"color":["warm"],"typography":["editorial"],"density":"comfortable","form":["rounded"]},"start":"timer","rows":[
       {"title":"Workbench","items":["timer","build","temperature"]},
       {"title":"Studio","items":["monitor","review"]}]},
-    "desktop":{"label":"Workspace","vibe":{"motion":["precise"],"material":["luminous"],"color":["cool"],"typography":["technical"],"density":"compact","form":["square"]},"start":"review","rows":[
+    "desktop":{"label":"Workspace","vibe":{"keywords":["feature"],"motion":["precise"],"material":["luminous"],"color":["cool"],"typography":["technical"],"density":"compact","form":["square"]},"start":"review","rows":[
       {"title":"Work","items":["review","build","monitor"]}]}
   }
 }

@@ -1,9 +1,17 @@
 import {interactionFromVibe} from './interaction-motion.js';
 import {appearanceFromVibe} from './interaction-appearance.js';
 
+export function compositionFromVibe(keywords) {
+  if (!Array.isArray(keywords)) return null;
+  const words = new Set(keywords.filter(k=>typeof k==='string').map(k=>k.trim().toLowerCase()));
+  if (words.has('grid')) return {mode:'grid',anchor:'none'};
+  return words.has('feature') ? {mode:'feature',anchor:'focus'} : null;
+}
+
 // A projection is a presentation decision, never permission to execute anything.
 export function project(spec, {profile, audience='shared', visibility, adaptation='adaptive',
-  start, activity, invoked=false, occupied=false, admitted, live={}, reducedMotion=false}) {
+  start, activity, invoked=false, occupied=false, admitted, live={}, reducedMotion=false,
+  composition, allowFeature=true}) {
   const {policy, profiles, activities} = spec;
   if (!Object.hasOwn(profiles,profile)) throw Error('Unknown role');
   const base = profiles[profile];
@@ -21,9 +29,16 @@ export function project(spec, {profile, audience='shared', visibility, adaptatio
   const ambient=visibility==='ambient' && invoked!==true;
   const vibe=base.vibe??spec.vibe??{};
   const appearance=appearanceFromVibe(vibe);
+  let arrangement=compositionFromVibe([composition]) ?? compositionFromVibe(vibe.keywords);
+  if (ambient) arrangement=null;
+  else if (arrangement && allowFeature!==true) arrangement=compositionFromVibe(['grid']);
   const interaction=interactionFromVibe(vibe.motion??[],
     ambient || reducedMotion!==false || base.accessibility?.reduced_motion===true);
+  const hints={};
+  if (appearance) hints.appearance=appearance;
+  if (interaction) hints.interaction=interaction;
+  if (arrangement) hints.composition=arrangement;
   return {rows,start:[start,target,base.start].find(k=>ids.includes(k))||ids[0],
-    ...(interaction || appearance ? {meta:{ozma_ir:{...(interaction && {interaction}),...(appearance && {appearance})}}} : {}),
+    ...(Object.keys(hints).length ? {meta:{ozma_ir:hints}} : {}),
     visibility:ambient?'ambient':'home',adaptation,glance:ambient?(policy.ambient||[]).filter(visible):[]};
 }

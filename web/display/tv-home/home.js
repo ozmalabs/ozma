@@ -41,13 +41,15 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   const status = root.querySelector('output');
   root.querySelector('header span').textContent = layout.room;
   root.dataset.design = design;
+  const gridOnly = layout.meta?.ozma_ir?.composition?.mode === 'grid';
+  root.dataset.composition = gridOnly ? 'grid' : 'feature';
   const appearance = baseline ? {} : layout.meta?.ozma_ir?.appearance ?? {};
   for (const name of ['material','density','typography','shape','palette']) {
     if (appearance[name]) root.setAttribute(`data-ozma-${name}`,appearance[name]);
     else root.removeAttribute(`data-ozma-${name}`);
   }
   root.dataset.motion = motion && design !== 'still' ? 'on' : 'off';
-  if (!baseline && layout.theme !== 'plain') {
+  if (!baseline && !gridOnly && layout.theme !== 'plain') {
     const scene = doc.querySelector('#landscape');
     if (scene) root.querySelector('.sky').append(scene.content.cloneNode(true));
   }
@@ -72,7 +74,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     hero.children[1].textContent = item?.label || 'Unavailable';
     hero.children[2].textContent = item?.detail || 'Choose another activity';
     hero.classList.toggle('changed', baseline && animate);
-    if (animate && !root.inert && !doc.querySelector('dialog[open]')) feedback.respond(hero, 'reveal');
+    if (animate && !gridOnly && !root.inert && !doc.querySelector('dialog[open]')) feedback.respond(hero, 'reveal');
   }
   hero.onanimationend = () => hero.classList.remove('changed');
   function focus(id) {

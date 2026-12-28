@@ -31,7 +31,9 @@ try { if(audience!=='guest') saved=JSON.parse(storage.getItem(storageKey))||{}; 
 const config=params.has('profile')?{profile:params.get('profile'),start:params.get('start'),
   sections:params.getAll('section')}:saved;
 const look=params.get('look')??config.look??'';
+const composition=params.get('composition')??config.composition??'';
 const layout=resolveLayout(spec,{...config,audience,look,activity:params.get('activity'),
+  composition,
   visibility:params.get('visibility')||config.visibility,adaptation:params.get('adaptation')||config.adaptation});
 const mode=layout.mode;
 let seconds = 252, percent = 68;
@@ -74,6 +76,7 @@ function edit() {
   first.value=config.sections?.[0] || 'mirror';second.value=config.sections?.[1] || 'gaming';
   visibility.value=layout.visibility;adaptation.value=layout.adaptation;
   form.elements.look.value=Object.hasOwn(spec.looks,look)?look:'';
+  form.elements.composition.value=['grid','feature'].includes(composition)?composition:'';
   remember.checked=preferences.enabled();
   choices();
   form.elements.still.checked = !motion;
@@ -86,11 +89,13 @@ form.onsubmit = event => {
   event.preventDefault();
   try {
     const settings={profile:preset.value,start:start.value,still:form.elements.still.checked,sections:[first.value,second.value],
-      visibility:visibility.value,adaptation:adaptation.value,look:form.elements.look.value};
+      visibility:visibility.value,adaptation:adaptation.value,look:form.elements.look.value,
+      composition:form.elements.composition.value};
     const query=new URLSearchParams({audience,variant,design});
     if (audience==='guest') {
       query.set('profile',settings.profile);query.set('start',settings.start);
       query.set('look',settings.look);
+      query.set('composition',settings.composition);
       query.set('visibility',settings.visibility);query.set('adaptation',settings.adaptation);
       for (const key of settings.sections) query.append('section',key);
       if(settings.still) query.set('motion','off');

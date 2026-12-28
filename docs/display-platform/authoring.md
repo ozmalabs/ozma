@@ -207,6 +207,8 @@ visual character, the relationship between input and feedback, interruption,
 and the still experience before choosing motion tokens.
 The [appearance presets](../interaction-design.md#authored-appearance-across-display-surfaces)
 support material, density, typography, shape and palette independently of motion.
+Use [composition keywords](../interaction-design.md#composition-follows-the-activity)
+to request a focused preview or a grid with larger targets.
 The [authored motion presets](../interaction-design.md#authored-motion-across-display-surfaces)
 map existing `vibe.motion` keywords to bounded Display timing hints. Set
 `accessibility.reduced_motion` to true to veto decorative motion for a scene.
