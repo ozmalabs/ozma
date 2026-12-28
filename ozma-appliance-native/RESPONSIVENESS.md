@@ -105,3 +105,29 @@ software rasterisation. `OZMA_GPU_RING=0` disables the shader. The optional
 `OZMA_EGL_BUFFER_AGE=1` path needs EGL_EXT_buffer_age (absent in this trial).
 Use `EGL_PLATFORM=surfaceless cargo test --locked --no-default-features
 --features vidaa,network offscreen_pq -- --ignored` for pixel comparison.
+## GPU qualification · 72851ff0b
+
+`--bench-home` retains the same 120 fixed deadlines regardless of the
+interactive scheduler. In ordinary use `Feedback::presented` adapts the
+next pulse to measured work plus 25% headroom (16–64 ms), with immediate
+backoff, gradual recovery and elapsed-time fade completion. New input
+interrupts pending animation. The release path renders the resting border
+into the texture. Only stable Home pulses use the scissored ring over a
+full base draw; no buffer-age assumption is needed.
+
+`OZMA_GPU_PROFILE=1` emits one `gpu-stage` JSON object per successful UI
+or pulse swap. `OZMA_GPU_FINISH=1` in that mode forces completion before
+swap and measures the wait separately. API durations include earlier driver
+work; the explicit barrier changes queueing. Do not interpret either run as
+isolated hardware shader time. `OZMA_SPARSE_UPLOAD=1` forces tile rectangles;
+`OZMA_SINGLE_UPLOAD=1` takes priority and forces their original bounding box.
+Default VIDAA uses at most four separate uploads when they cover at most
+half the bounding area. All transfers share one draw and swap. `region_bytes`
+is the animated-phase bounding estimate; use GPU stage `bytes` for uploads.
+
+Interactive canvas artwork uses a generation-scoped four-entry cache, one
+worker, one outstanding job and one replaceable request. Pending artwork
+bounds waits to 16 ms; previews remain synchronous. The GLES3 glyph atlas is
+an offscreen prototype in `vidaa/egl/glyph_atlas.rs`. Its warm pass reuses
+the texture, but the runtime still uses CPU glyph masks. RGB blending parity
+and TV performance must be qualified before enabling atlas text.

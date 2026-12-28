@@ -28,6 +28,7 @@ impl Video {
     }
 
     /// Upload rectangles (x, y, width, height) after `update` returns `Some`.
+    #[cfg(any(feature = "vidaa", test))]
     pub fn regions(&self) -> &[(usize, usize, usize, usize)] {
         self.encoder.regions()
     }
