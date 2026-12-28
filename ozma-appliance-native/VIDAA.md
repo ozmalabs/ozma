@@ -18,6 +18,17 @@ SystemUI library is `/basic/lib/directfb/libdirectfb-1.4.so.0.2.0`; verify the
 supervisor supplies this search directory and matching SONAME. Host tests do
 not verify the vendor ABI.
 
+## Standalone local dashboard
+
+`ozma-appliance-native --local` runs entirely in the foreground without
+pairing or a controller. The `vidaa`-only build above omits network features.
+Arrows and OK add one minute (up to 60) or reset the countdown. Expiry is
+visual only. Back/Home exits and discards the timer. Uptime and available
+memory come from `/proc` every five seconds, where readable. The local
+action handler only receives events from the built-in layout. No SSH or
+root access is needed by the app itself. This mode has no background service,
+autostart, or integration with the paired timer.
+
 ## Runtime contract
 
 The [Mali EGL presenter](ACCELERATION.md) is tried first. Use
