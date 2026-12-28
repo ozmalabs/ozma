@@ -141,7 +141,7 @@ fn main() -> Result<(), String> {
     if args == ["--local"] {
         return local::run(local::Mode::Home);
     }
-    #[cfg(feature="network")]
+    #[cfg(feature = "network")]
     if args == ["--check-queen"] {
         return local::run(local::Mode::PairCheck);
     }
@@ -193,6 +193,7 @@ fn main() -> Result<(), String> {
         return Err("Display connections require the network feature".into());
     }
     let (send, actions) = wake::channel(4)?;
+    canvas.enable_async_artwork();
     let (events, receive) = wake::channel(2)?;
     let mut window = Window::open()?;
     #[cfg(feature = "network")]
@@ -327,6 +328,7 @@ fn main() -> Result<(), String> {
             dirty = true;
         }
         dirty |= model.expire_peaks(input);
+        dirty |= canvas.poll_artwork();
         dirty |= feedback.deadline().is_some_and(|next| next <= input);
         if dirty {
             let shown = match &model.event {
@@ -354,6 +356,9 @@ fn main() -> Result<(), String> {
                     }
                 }
             };
+            if shown {
+                feedback.presented(input, Instant::now());
+            }
             stats.record(start, key.map(|_| input_start), shown, updates);
             dirty = false;
         }
@@ -372,7 +377,10 @@ fn main() -> Result<(), String> {
             end.saturating_duration_since(Instant::now())
                 .min(Duration::from_millis(250))
         });
-        window.wait_input(timeout, if connected { receive.wake_fd() } else { -1 })?;
+        window.wait_input(
+            canvas.artwork_timeout(timeout),
+            if connected { receive.wake_fd() } else { -1 },
+        )?;
     }
     Ok(())
 }

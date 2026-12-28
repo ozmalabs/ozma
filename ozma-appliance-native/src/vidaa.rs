@@ -302,6 +302,13 @@ impl Window {
         pixels: &[u32],
         region: (usize, usize, usize, usize),
     ) -> Result<(), String> {
+        self.present_regions(pixels, std::slice::from_ref(&region))
+    }
+    pub fn present_regions(
+        &mut self,
+        pixels: &[u32],
+        regions: &[(usize, usize, usize, usize)],
+    ) -> Result<(), String> {
         if pixels.len() != 1280 * 720 {
             return Err("expected 1280x720 ARGB frame".into());
         }
@@ -309,7 +316,11 @@ impl Window {
             return Err("window destroyed".into());
         }
         if let Some(gpu) = self.gpu.as_mut() {
-            match gpu.present(pixels, region) {
+            let result = match regions {
+                [single] => gpu.present(pixels, *single),
+                _ => gpu.present_regions(pixels, regions),
+            };
+            match result {
                 Ok(()) => return self.show(),
                 Err(e) if self.require_gpu => return Err(e),
                 Err(e) => {

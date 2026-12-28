@@ -2,18 +2,22 @@
 use crate::Event;
 use std::time::{Duration, Instant};
 
+const FRAME: Duration = Duration::from_millis(16);
+
 pub(crate) struct Feedback {
     focus: Duration,
     reveal: Duration,
     settle: Duration,
     pub press: Duration,
     pulse: Option<Pulse>,
+    interval: Duration,
 }
 
 struct Pulse {
     end: Instant,
     duration: Duration,
     next: Instant,
+    sampled: Option<Instant>,
 }
 
 impl Feedback {
@@ -24,6 +28,7 @@ impl Feedback {
             reveal: Duration::ZERO,
             settle: Duration::ZERO,
             pulse: None,
+            interval: FRAME,
         };
         if let Event::Display(s) = event {
             let hint = &s.definition["meta"]["ozma_ir"]["interaction"];
@@ -60,6 +65,7 @@ impl Feedback {
             end: now + duration,
             duration,
             next: now,
+            sampled: None,
         });
     }
 
@@ -74,9 +80,26 @@ impl Feedback {
             self.pulse = None;
             return 0;
         }
-        p.next = (now + Duration::from_millis(16)).min(p.end);
+        p.sampled = Some(now);
+        p.next = (now + self.interval).min(p.end);
         let remaining = (p.end - now).as_secs_f32() / p.duration.as_secs_f32();
         (160.0 * remaining * remaining).ceil() as u8
+    }
+
+    pub fn presented(&mut self, start: Instant, end: Instant) {
+        // Leave a quarter of the measured API time free between submissions.
+        // Back off immediately, then halve excess spacing on faster frames.
+        let cost = end.saturating_duration_since(start).min(FRAME * 4);
+        let target = (cost + cost / 4).clamp(FRAME, FRAME * 4);
+        self.interval = target + self.interval.saturating_sub(target) / 2;
+
+        // Only reschedule the sampled pulse. Fresh input is always due now.
+        if let Some(p) = &mut self.pulse {
+            if p.sampled == Some(start) {
+                p.next = (start + self.interval).min(p.end);
+                p.sampled = None;
+            }
+        }
     }
 }
 
@@ -108,14 +131,18 @@ mod tests {
         }
     }
 
-    #[test]
-    fn interrupts_skip_stale_frames_and_stop() {
-        let mut f = Feedback::new(
+    fn fluid() -> Feedback {
+        Feedback::new(
             &display(
                 json!({"mode":"fluid","durations":{"focus":160,"press":90,"reveal":200,"settle":220}}),
             ),
             false,
-        );
+        )
+    }
+
+    #[test]
+    fn interrupts_skip_stale_frames_and_stop() {
+        let mut f = fluid();
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         assert_eq!(f.press, Duration::from_millis(90));
@@ -136,6 +163,49 @@ mod tests {
         assert_eq!(f.highlight(at(500)), 40);
         assert_eq!(f.highlight(at(600)), 0);
         assert_eq!(f.deadline(), None);
+    }
+
+    #[test]
+    fn slow_submits_space_frames_without_stretching_the_fade() {
+        let mut f = fluid();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        f.input(start, true, false);
+        assert_eq!(f.highlight(start), 160);
+        f.presented(start, at(32));
+        assert_eq!(f.deadline(), Some(at(40)));
+        assert_eq!(f.highlight(at(40)), 90);
+        f.presented(at(40), at(44));
+        assert_eq!(f.deadline(), Some(at(68)));
+        assert_eq!(f.highlight(at(80)), 40);
+        f.presented(at(80), at(136));
+        assert_eq!(f.deadline(), Some(at(144)));
+        assert!(f.highlight(at(144)) > 0);
+        f.presented(at(144), at(180));
+        assert_eq!(f.deadline(), Some(at(160)));
+        assert_eq!(f.highlight(at(180)), 0);
+        f.presented(at(180), at(200));
+        assert_eq!(f.deadline(), None);
+    }
+
+    #[test]
+    fn submit_history_never_delays_first_feedback() {
+        let mut f = fluid();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        f.presented(start, at(100));
+        assert_eq!(f.deadline(), None);
+        f.input(at(100), true, false);
+        assert_eq!(f.deadline(), Some(at(100)));
+        assert_eq!(f.highlight(at(100)), 160);
+        assert_eq!(f.deadline(), Some(at(164)));
+        f.input(at(110), false, true);
+        f.presented(at(100), at(110));
+        assert_eq!(f.deadline(), Some(at(110)));
+        assert_eq!(f.highlight(at(110)), 160);
+        f.release(at(120));
+        assert_eq!(f.deadline(), Some(at(120)));
+        assert_eq!(f.highlight(at(120)), 160);
     }
 
     #[test]

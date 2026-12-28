@@ -15,6 +15,28 @@ use dashboard::dashboard;
 mod queen;
 pub(crate) mod video;
 
+pub(crate) fn submit(
+    window: &mut Window,
+    pixels: &[u32],
+    video: &video::Video,
+    region: (usize, usize, usize, usize),
+) -> Result<(), String> {
+    #[cfg(feature = "vidaa")]
+    if std::env::var_os("OZMA_SINGLE_UPLOAD").is_none() {
+        let rects = video.regions();
+        // Q0618 charges for each GL call. Use one transfer when a sparse
+        // batch has too many fragments or would save little bandwidth.
+        let sparse = rects.len() <= 4
+            && rects.iter().map(|r| r.2 * r.3).sum::<usize>() * 2 <= region.2 * region.3;
+        if sparse || std::env::var_os("OZMA_SPARSE_UPLOAD").is_some() {
+            return window.present_regions(pixels, rects);
+        }
+    }
+    #[cfg(not(feature = "vidaa"))]
+    let _ = video;
+    window.present_region(pixels, region)
+}
+
 const STEPS: [u64; 3] = [1, 5, 10];
 const APPS: [(&str, &str); 4] = [
     ("timer", "Timer"),
@@ -301,6 +323,7 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
     let mut next_key = Instant::now() + Duration::from_millis(500);
     let mut window = Window::open()?;
     let mut canvas = Canvas::new();
+    canvas.enable_async_artwork();
     let mut model = Model::default();
     let mut interaction = Interaction::new(&model);
     let mut video = video::Video::new()?;
@@ -327,30 +350,36 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
             snapshot
                 .values
                 .insert("feedback".into(), json!(state.feedback));
-            snapshot.values.insert(
-                "stats".into(),
-                json!(if video.tiles == 0 {
-                    "Ready".to_string()
-                } else {
-                    format!(
-                        "{} tiles / {} KiB equivalent",
-                        video.tiles,
-                        video.bytes.div_ceil(1024)
-                    )
-                }),
-            );
+            // Refresh diagnostics on their own page. Changing this widget on
+            // each D-pad event would invalidate otherwise stable card interiors.
+            if model.page() == Some("video") || !snapshot.values.contains_key("stats") {
+                snapshot.values.insert(
+                    "stats".into(),
+                    json!(if video.tiles == 0 {
+                        "Ready".to_string()
+                    } else {
+                        format!(
+                            "{} tiles / {} KiB equivalent",
+                            video.tiles,
+                            video.bytes.div_ceil(1024)
+                        )
+                    }),
+                );
+            }
             snapshot
                 .values
                 .insert("timer".into(), json!(state.timer(now)));
             interaction.update(&mut model, Event::Display(snapshot.clone()));
         }
         // Animation frames only repaint; rebuilding would also change video stats.
+        let art_ready = canvas.poll_artwork();
         #[cfg(feature = "vidaa")]
         let pulse_only = !dirty
+            && !art_ready
             && interaction.pressed.is_none()
             && interaction.feedback.deadline().is_some_and(|t| t <= now)
             && model.page() == Some("home");
-        if interaction.advance(&mut model, now) || dirty {
+        if interaction.advance(&mut model, now) || dirty || art_ready {
             #[cfg(feature = "vidaa")]
             let shown = if pulse_only {
                 let strength = interaction.feedback.highlight(now);
@@ -370,6 +399,9 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
                 interaction.draw(&mut canvas, &model, now);
                 false
             };
+            if shown {
+                interaction.feedback.presented(now, Instant::now());
+            }
             if let Some(damage) = canvas.damage().filter(|_| !shown) {
                 let encode_start = Instant::now();
                 if let Some(region) = video.update(canvas.presented(), damage)? {
@@ -380,7 +412,8 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
                             video.tiles, video.bytes,
                         );
                     }
-                    window.present_region(canvas.presented(), region)?;
+                    submit(&mut window, canvas.presented(), &video, region)?;
+                    interaction.feedback.presented(now, Instant::now());
                     if !check && std::env::var_os("OZMA_DFB_STATS").is_some() {
                         eprintln!("Local presented page={}", model.title);
                     }
@@ -444,7 +477,10 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
             .flatten()
             .min()
             .unwrap();
-            window.wait_input(until.saturating_duration_since(Instant::now()), -1)?;
+            window.wait_input(
+                canvas.artwork_timeout(until.saturating_duration_since(Instant::now())),
+                -1,
+            )?;
         }
     }
 }

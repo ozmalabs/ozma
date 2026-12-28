@@ -1,4 +1,6 @@
 //! Mali's EGL_PLATFORM_DFB_MALI takes an IDirectFBSurface as its native window.
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod glyph_atlas;
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr::{null, null_mut};
 use std::time::Instant;
@@ -13,6 +15,17 @@ const SCISSOR_TEST: u32 = 0x0c11;
 type Rect = (usize, usize, usize, usize);
 const FULL: Rect = (0, 0, W, H);
 const OUTPUT: Rect = (0, 0, 1920, 1080);
+
+fn union((x, y, w, h): Rect, (a, b, c, d): Rect) -> Rect {
+    let left = x.min(a);
+    let top = y.min(b);
+    (
+        left,
+        top,
+        (x + w).max(a + c) - left,
+        (y + h).max(b + d) - top,
+    )
+}
 
 // Age N needs this change plus the previous N-1 successful swaps. Full
 // sentinels prevent reuse across startup or a switch back from PQ video.
@@ -30,13 +43,11 @@ impl Damage {
         if age < 1 || age as usize > self.0.len() + 1 {
             return OUTPUT;
         }
-        let (mut left, mut top, mut right, mut bottom) = (x, y, x + w, y + h);
-        for &(x, y, w, h) in &self.0[..age as usize - 1] {
-            left = left.min(x);
-            top = top.min(y);
-            right = right.max(x + w);
-            bottom = bottom.max(y + h);
-        }
+        let (left, top, width, height) = self.0[..age as usize - 1]
+            .iter()
+            .copied()
+            .fold((x, y, w, h), union);
+        let (right, bottom) = (left + width, top + height);
         // Invert floor(p * 2 / 3) at both exclusive boundaries, then
         // convert top-down canvas coordinates to GL's bottom-left origin.
         let scale = |v: usize| (v * 3).div_ceil(2);
@@ -114,6 +125,7 @@ api!(Egl {
 });
 
 api!(Gl {
+    glFinish();
     glGetError() -> u32;
     glGetString(u32) -> *const c_char;
     glCreateShader(u32) -> u32;
@@ -284,10 +296,13 @@ impl Gl {
         inner: usize,
         rgb: u32,
     ) -> Result<(), String> {
+        // The simple base pass covers the unknown back buffer. Restrict the
+        // more expensive rounded-distance shader to the focused card.
+        self.draw_ui(OUTPUT)?;
         (self.glUseProgram)(program);
         (self.glUniform4i)(bounds, x as i32, y as i32, w as i32, h as i32);
         (self.glUniform4i)(style, outer as i32, inner as i32, rgb as i32, 0);
-        self.draw_ui(OUTPUT)
+        self.draw_ui(Damage::RESET.scissor(1, (x, y, w, h)))
     }
 
     unsafe fn draw_ui(&self, rect: Rect) -> Result<(), String> {
@@ -461,6 +476,8 @@ pub(super) struct Presenter {
     buffer_age: bool,
     damage: Option<Damage>,
     stats: bool,
+    profile: bool,
+    finish: bool,
     verify: bool,
 }
 
@@ -493,6 +510,8 @@ impl Presenter {
             buffer_age: false,
             damage: None,
             stats: std::env::var_os("OZMA_DFB_STATS").is_some(),
+            profile: std::env::var("OZMA_GPU_PROFILE").as_deref() == Ok("1"),
+            finish: std::env::var("OZMA_GPU_FINISH").as_deref() == Ok("1"),
             verify: std::env::var_os("OZMA_EGL_VERIFY").is_some(),
         };
         let e = &p.egl;
@@ -548,6 +567,41 @@ impl Presenter {
         Ok(p)
     }
 
+    // CPU API durations. Only the explicit diagnostic barrier waits for GL
+    // completion; keep optional first-frame readback outside all four stages.
+    unsafe fn swap_ui(
+        &self,
+        kind: &str,
+        upload_us: u128,
+        draw_us: u128,
+        bytes: u64,
+        verify: Option<&[u32]>,
+    ) -> Result<u128, String> {
+        let finish = self.profile && self.finish;
+        let wait_us = if finish {
+            let start = Instant::now();
+            (self.gl.glFinish)();
+            let us = start.elapsed().as_micros();
+            self.gl.check("glFinish")?;
+            us
+        } else {
+            0
+        };
+        if let Some(pixels) = verify {
+            self.gl.verify(pixels)?;
+        }
+        let start = (self.profile || self.stats).then(Instant::now);
+        let ok = (self.egl.eglSwapBuffers)(self.display, self.window) == 1;
+        let swap_us = start.map_or(0, |t| t.elapsed().as_micros());
+        self.egl.check(ok, "eglSwapBuffers")?;
+        if self.profile {
+            eprintln!(
+                r#"gpu-stage {{"kind":"{kind}","upload_us":{upload_us},"draw_us":{draw_us},"wait_us":{wait_us},"swap_us":{swap_us},"bytes":{bytes},"finish":{finish}}}"#
+            );
+        }
+        Ok(swap_us)
+    }
+
     pub(super) fn pulse(
         &mut self,
         rect: Rect,
@@ -566,13 +620,12 @@ impl Presenter {
             if (self.egl.eglGetCurrentContext)() != self.context {
                 return Err("EGL context lost".into());
             }
+            let start = self.profile.then(Instant::now);
             let draw = self.gl.draw_ring(ring, rect, outer, inner, rgb);
             (self.gl.glUseProgram)(self.ui_program);
             draw?;
-            self.egl.check(
-                (self.egl.eglSwapBuffers)(self.display, self.window) == 1,
-                "focus swap",
-            )?;
+            let draw_us = start.map_or(0, |t| t.elapsed().as_micros());
+            self.swap_ui("pulse", 0, draw_us, 0, None)?;
         }
         Ok(true)
     }
@@ -598,17 +651,32 @@ impl Presenter {
         pixels: &[u32],
         region: (usize, usize, usize, usize),
     ) -> Result<(), String> {
-        let (x, y, w, h) = region;
-        if pixels.len() != W * H || x > W || y > H || w > W - x || h > H - y {
+        self.present_regions(pixels, &[region])
+    }
+
+    pub(super) fn present_regions(
+        &mut self,
+        pixels: &[u32],
+        regions: &[Rect],
+    ) -> Result<(), String> {
+        // Validate the entire batch before changing the retained texture.
+        if pixels.len() != W * H
+            || regions
+                .iter()
+                .any(|&(x, y, w, h)| x > W || y > H || w > W - x || h > H - y)
+        {
             return Err("invalid EGL canvas or damage rectangle".into());
         }
-        let region = if self.first { FULL } else { region };
-        let (x, y, w, h) = region;
-        if w == 0 || h == 0 {
+        let regions = if self.first { &[FULL][..] } else { regions };
+        let uploads = regions
+            .iter()
+            .copied()
+            .filter(|&(_, _, w, h)| w != 0 && h != 0);
+        let Some(region) = uploads.clone().reduce(union) else {
             return Ok(());
-        }
+        };
         let g = &self.gl;
-        let start = Instant::now();
+        let start = self.stats.then(Instant::now);
         unsafe {
             if (self.egl.eglGetCurrentContext)() != self.context {
                 return Err("EGL context no longer current".into());
@@ -630,29 +698,36 @@ impl Presenter {
                 .damage
                 .as_ref()
                 .map_or(OUTPUT, |d| d.scissor(age, region));
-            let queried = if self.stats { Instant::now() } else { start };
-            (g.glTexSubImage2D)(
-                TEXTURE_2D,
-                0,
-                x as i32,
-                y as i32,
-                w as i32,
-                h as i32,
-                RGBA,
-                UNSIGNED_BYTE,
-                pixels[y * W + x..].as_ptr().cast(),
-            );
-            g.check("upload")?;
-            let uploaded = Instant::now();
-            g.draw_ui(clip)?;
-            let drawn = Instant::now();
-            if self.first && self.verify {
-                g.verify(pixels)?;
+            let timed = self.stats || self.profile;
+            let queried = timed.then(Instant::now);
+            let mut count = 0u64;
+            for (x, y, w, h) in uploads {
+                count += (w * h) as u64;
+                (g.glTexSubImage2D)(
+                    TEXTURE_2D,
+                    0,
+                    x as i32,
+                    y as i32,
+                    w as i32,
+                    h as i32,
+                    RGBA,
+                    UNSIGNED_BYTE,
+                    pixels[y * W + x..].as_ptr().cast(),
+                );
             }
-            let swap = Instant::now();
-            self.egl.check(
-                (self.egl.eglSwapBuffers)(self.display, self.window) == 1,
-                "eglSwapBuffers",
+            g.check("upload")?;
+            let uploaded = timed.then(Instant::now);
+            g.draw_ui(clip)?;
+            let draw_us = uploaded.map_or(0, |t| t.elapsed().as_micros());
+            let upload_us = uploaded
+                .zip(queried)
+                .map_or(0, |(end, start)| (end - start).as_micros());
+            let swap_us = self.swap_ui(
+                "ui",
+                upload_us,
+                draw_us,
+                count * 4,
+                (self.first && self.verify).then_some(pixels),
             )?;
             if self.buffer_age {
                 match &mut self.damage {
@@ -661,13 +736,13 @@ impl Presenter {
                 }
             }
             self.first = false;
-            if self.stats {
+            if let Some((start, queried)) = start.zip(queried) {
                 eprintln!(
                     "EGL upload_us={} draw_us={} swap_us={} pixels={} age={} draw_pixels={} prepare_us={}",
-                    (uploaded - queried).as_micros(),
-                    (drawn - uploaded).as_micros(),
-                    swap.elapsed().as_micros(),
-                    w * h,
+                    upload_us,
+                    draw_us,
+                    swap_us,
+                    count,
                     age,
                     clip.2 * clip.3,
                     (queried - start).as_micros()
@@ -742,6 +817,8 @@ fn offscreen_pq() {
             buffer_age: false,
             damage: None,
             stats: false,
+            profile: true,
+            finish: false,
             verify: false,
         };
         let e = &p.egl;
@@ -802,9 +879,9 @@ fn offscreen_pq() {
         }
         p.present_pq(&bytes).unwrap();
         p.verify = true;
-        p.present(&expected, (0, 0, W, H)).unwrap();
-        // A single-buffer pbuffer preserves the last draw. Simulate an age
-        // of one and compare every pixel after strided, odd-edged updates.
+        p.present_regions(&expected, &[(1, 1, 1, 1)]).unwrap(); // first must upload FULL
+                                                                // A single-buffer pbuffer preserves the last draw. Simulate an age
+                                                                // of one and compare every pixel after strided, odd-edged updates.
         unsafe extern "C" fn age_one(_: Ptr, _: Ptr, _: i32, age: *mut i32) -> u32 {
             *age = 1;
             1
@@ -818,6 +895,27 @@ fn offscreen_pq() {
             }
             p.present(&expected, (x, y, w, h)).unwrap();
         }
+        // Poison the gap: neither a rejected batch nor a bounding-box
+        // upload may change this texel. The draw must cover both updates.
+        let mut source = expected.clone();
+        source[20 * W + 20] ^= 0xffffff;
+        assert!(p
+            .present_regions(&source, &[(20, 20, 1, 1), (usize::MAX, 0, 1, 1)])
+            .is_err());
+        let batch = [(7, 9, 3, 5), (W, H, 0, 0), (37, 41, 2, 3)];
+        for (x, y, w, h) in batch {
+            for row in y..y + h {
+                let range = row * W + x..row * W + x + w;
+                source[range.clone()].fill(0xffabcdef);
+                expected[range].fill(0xffabcdef);
+            }
+        }
+        p.finish = true;
+        p.present_regions(&source, &batch).unwrap();
+        assert_eq!(
+            p.damage.as_ref().unwrap().0,
+            [(7, 9, 32, 35), (W - 3, H - 4, 3, 4), (1, 3, 7, 5)]
+        );
         (p.gl.glReadPixels)(
             0,
             0,
@@ -845,17 +943,14 @@ fn offscreen_pq() {
         let a = c.area;
         let pad = model.panels.pad(a);
         let rect = (a.x + pad, a.y + pad, a.w - 2 * pad, a.h - 2 * pad);
-        let ring = p.gl.ring_program().unwrap();
+        p.ring = Some(p.gl.ring_program().unwrap());
         for strength in [160, 63, 0] {
             let rgb = crate::view::focus_color(c.theme.accent, c.theme.foreground, strength);
-            p.gl.draw_ring(
-                ring,
-                rect,
-                model.panels.border_radius,
-                model.panels.radius,
-                rgb,
-            )
-            .unwrap();
+            p.finish = strength == 63;
+            assert!(p
+                .pulse(rect, model.panels.border_radius, model.panels.radius, rgb)
+                .unwrap());
+            assert!(p.damage.is_none());
             (p.gl.glReadPixels)(
                 0,
                 0,
@@ -877,6 +972,7 @@ fn offscreen_pq() {
                 );
             }
         }
+        glyph_atlas::verify(&p.gl);
     }
 }
 

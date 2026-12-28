@@ -6,6 +6,9 @@ use crate::live::{LiveEncoder, LiveError};
 const ID_BYTES: usize = 4;
 // Bound per-stream metadata and packet counts even for one-pixel tiles.
 const MAX_TILES: usize = 65_536;
+// Bound the number of texture uploads even for checkerboard damage.
+const MAX_REGIONS: usize = 16;
+type Region = (usize, usize, usize, usize);
 
 pub type TileOperations = Vec<(u32, Vec<u8>)>;
 
@@ -29,6 +32,10 @@ pub struct LocalTiles {
     height: usize,
     tile: usize,
     reference: Vec<u32>,
+    // One tile row of scratch bounds (left, top, right, bottom).
+    columns: Vec<Option<Region>>,
+    regions: [Region; MAX_REGIONS],
+    count: usize,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -47,12 +54,43 @@ impl LocalTiles {
         reference
             .try_reserve_exact((width * height) as usize)
             .map_err(|_| LiveError::Allocation)?;
+        let mut columns = Vec::new();
+        columns
+            .try_reserve_exact(width.div_ceil(tile) as usize)
+            .map_err(|_| LiveError::Allocation)?;
+        columns.resize(width.div_ceil(tile) as usize, None);
         Ok(Self {
             width: width as usize,
             height: height as usize,
             tile: tile as usize,
             reference,
+            columns,
+            regions: [(0, 0, 0, 0); MAX_REGIONS],
+            count: 0,
         })
+    }
+
+    /// Disjoint (x, y, width, height) uploads for the last update. Empty on
+    /// no change or error. Fragmented frames fall back to the legacy bounds.
+    pub fn regions(&self) -> &[(usize, usize, usize, usize)] {
+        &self.regions[..self.count]
+    }
+
+    fn push_run(&mut self, (x, y, w, h): Region) {
+        if self.count > MAX_REGIONS {
+            return;
+        }
+        for rect in &mut self.regions[..self.count] {
+            if rect.0 == x && rect.2 == w && rect.1 + rect.3 == y {
+                rect.3 += h;
+                return;
+            }
+        }
+        if self.count < MAX_REGIONS {
+            self.regions[self.count] = (x, y, w, h);
+        }
+        // MAX_REGIONS + 1 signals overflow until the final bounds are known.
+        self.count += 1;
     }
 
     /// Seed the whole first frame. Subsequently only pixels inside the supplied
@@ -62,6 +100,7 @@ impl LocalTiles {
         pixels: &[u32],
         damage: (usize, usize, usize, usize),
     ) -> Result<Option<LocalDamage>, LiveError> {
+        self.count = 0;
         let (width, height, tile) = (self.width, self.height, self.tile);
         if pixels.len() != width * height {
             return Err(LiveError::FrameLength);
@@ -69,6 +108,7 @@ impl LocalTiles {
         let overhead = ID_BYTES + crate::live::HEADER;
         if self.reference.is_empty() {
             self.reference.extend_from_slice(pixels);
+            self.push_run((0, 0, width, height));
             let tiles = width.div_ceil(tile) * height.div_ceil(tile);
             return Ok(Some(LocalDamage {
                 region: (0, 0, width, height),
@@ -83,31 +123,70 @@ impl LocalTiles {
         }
         let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
         let (mut tiles, mut seed_bytes) = (0, 0);
+        let cols = x / tile..end_x.div_ceil(tile);
         for ty in (y / tile * tile..end_y).step_by(tile) {
             let tile_bottom = (ty + tile).min(height);
             let (y0, y1) = (ty.max(y), tile_bottom.min(end_y));
-            for tx in (x / tile * tile..end_x).step_by(tile) {
-                let tile_right = (tx + tile).min(width);
-                let (x0, x1) = (tx.max(x), tile_right.min(end_x));
-                let mut changed = false;
-                for row in y0..y1 {
-                    let span = row * width + x0..row * width + x1;
+            // A single damage hint requires checking every declared pixel.
+            // Compare contiguous rows first to skip gaps between distant cards.
+            for row in y0..y1 {
+                let base = row * width;
+                let span = base + x..base + end_x;
+                if pixels[span.clone()] == self.reference[span] {
+                    continue;
+                }
+                for col in cols.clone() {
+                    let start = x.max(col * tile);
+                    let end = end_x.min((col + 1) * tile);
+                    let span = base + start..base + end;
                     let src = &pixels[span.clone()];
                     let dst = &mut self.reference[span];
-                    if dst != src {
-                        dst.copy_from_slice(src);
-                        changed = true;
+                    if src == dst {
+                        continue;
                     }
-                }
-                if changed {
-                    tiles += 1;
-                    seed_bytes += overhead + (tile_right - tx) * (tile_bottom - ty) * 4;
-                    left = left.min(x0);
-                    top = top.min(y0);
-                    right = right.max(x1);
-                    bottom = bottom.max(y1);
+                    let mut pairs = src.iter().zip(dst.iter());
+                    let first = pairs.position(|(a, b)| a != b).unwrap();
+                    let last = pairs
+                        .rposition(|(a, b)| a != b)
+                        .map_or(first, |i| first + 1 + i);
+                    dst[first..=last].copy_from_slice(&src[first..=last]);
+                    let (l, _, r, b) = self.columns[col].get_or_insert((end, row, start, row));
+                    *l = (*l).min(start + first);
+                    *r = (*r).max(start + last + 1);
+                    *b = row + 1;
                 }
             }
+            // Join touching tiles horizontally before extending matching runs
+            // vertically. Keep the original clipped tile bounds for accounting.
+            let mut run: Option<Region> = None;
+            for col in cols.clone() {
+                let Some((l, t, r, b)) = self.columns[col].take() else {
+                    continue;
+                };
+                let tx = col * tile;
+                let tile_right = (tx + tile).min(width);
+                tiles += 1;
+                seed_bytes += overhead + (tile_right - tx) * (tile_bottom - ty) * 4;
+                left = left.min(tx.max(x));
+                top = top.min(y0);
+                right = right.max(tile_right.min(end_x));
+                bottom = bottom.max(y1);
+                if let Some((rx, ry, rw, rh)) = run {
+                    if rx + rw == l && ry == t && ry + rh == b {
+                        run = Some((rx, ry, r - rx, rh));
+                        continue;
+                    }
+                    self.push_run((rx, ry, rw, rh));
+                }
+                run = Some((l, t, r - l, b - t));
+            }
+            if let Some(rect) = run {
+                self.push_run(rect);
+            }
+        }
+        if self.count > MAX_REGIONS {
+            self.count = 1;
+            self.regions[0] = (left, top, right - left, bottom - top);
         }
         Ok((tiles != 0).then(|| LocalDamage {
             region: (left, top, right - left, bottom - top),
@@ -272,6 +351,23 @@ mod tests {
     }
 
     #[test]
+    fn fragmented_damage_falls_back_then_recovers() {
+        let mut local = LocalTiles::new(32, 32, 1).unwrap();
+        let mut pixels = [0; 32 * 32];
+        let full = (0, 0, 32, 32);
+        local.update(&pixels, full).unwrap();
+        for (i, pixel) in pixels.iter_mut().enumerate() {
+            *pixel = ((i + i / 32) % 2) as u32;
+        }
+        let batch = local.update(&pixels, full).unwrap().unwrap();
+        assert_eq!(batch.tiles, 512);
+        assert_eq!(local.regions(), &[full]);
+        pixels[40] ^= 1;
+        local.update(&pixels, full).unwrap().unwrap();
+        assert_eq!(local.regions(), &[(8, 1, 1, 1)]);
+    }
+
+    #[test]
     fn randomized_local_damage_matches_packet_batches() {
         let mut state = 42u32;
         let mut pick = |limit: usize| {
@@ -283,6 +379,7 @@ mod tests {
             let mut wire = TiledEncoder::new(width, height, tile, 1).unwrap();
             let (width, height, tile) = (width as usize, height as usize, tile as usize);
             let mut pixels = vec![0u32; width * height];
+            let mut texture = pixels.clone();
             for i in 0..500 {
                 let (x, y) = if i == 0 {
                     (0, 0)
@@ -307,6 +404,21 @@ mod tests {
                     .unwrap()
                     .unwrap();
                 let actual = local.update(&pixels, damage).unwrap();
+                assert!(local.regions().len() <= MAX_REGIONS);
+                assert_eq!(local.regions().is_empty(), actual.is_none());
+                let mut covered = vec![false; pixels.len()];
+                for &(u, v, rw, rh) in local.regions() {
+                    assert!(rw > 0 && rh > 0 && u >= x && v >= y);
+                    assert!(u + rw <= x + w && v + rh <= y + h);
+                    for row in v..v + rh {
+                        for i in row * width + u..row * width + u + rw {
+                            assert!(!covered[i]);
+                            covered[i] = true;
+                            texture[i] = pixels[i];
+                        }
+                    }
+                }
+                assert_eq!(texture, pixels);
                 if ops.is_empty() {
                     assert_eq!(actual, None);
                     continue;

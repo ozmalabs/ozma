@@ -1,48 +1,221 @@
 use super::{composition::ART, highlight_color, Area, W};
 use serde_json::Value;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 
 const MAX_FILE: usize = 256 * 1024;
 
 // Per-canvas working set, bounded to four PNGs (640x360 RGB maximum each).
 // Only artwork already received for the active display is eligible for reuse.
 #[derive(Default)]
-pub(super) struct Cache(Vec<Arc<Source>>);
+pub(super) struct Cache {
+    entries: Vec<Arc<Source>>,
+    generation: Option<u64>,
+    worker: Option<Worker>,
+    wanted: Option<Arc<str>>,
+}
+
+// Only one decode may be outstanding (including an unread result). Focus
+// changes overwrite Cache::wanted instead of building up a work queue.
+struct Worker {
+    jobs: mpsc::SyncSender<Arc<str>>,
+    results: mpsc::Receiver<Source>,
+    busy: bool,
+}
+
+impl Worker {
+    fn start() -> Option<Self> {
+        let (jobs, requests) = mpsc::sync_channel::<Arc<str>>(1);
+        let (done, results) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("artwork".into())
+            .spawn(move || {
+                for encoded in requests {
+                    if done.send(Source::new(encoded)).is_err() {
+                        break;
+                    }
+                }
+            })
+            .ok()?;
+        Some(Self {
+            jobs,
+            results,
+            busy: false,
+        })
+    }
+}
 
 impl Cache {
-    fn get(&mut self, encoded: &str) -> Arc<Source> {
-        let source = if let Some(i) = self.0.iter().position(|s| &*s.encoded == encoded) {
-            self.0.remove(i)
-        } else {
-            if self.0.len() == 4 {
-                self.0.remove(0);
+    pub(super) fn enable_async(&mut self) {
+        if self.worker.is_none() {
+            self.worker = Worker::start();
+        }
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        self.worker.as_ref().is_some_and(|worker| worker.busy)
+    }
+
+    pub(super) fn set_generation(&mut self, generation: Option<u64>) {
+        if self.generation != generation {
+            self.generation = generation;
+            self.entries.clear();
+            self.wanted = None;
+        }
+    }
+
+    fn submit(&mut self) {
+        if let (Some(worker), Some(key)) = (&mut self.worker, &self.wanted) {
+            if !worker.busy {
+                worker.busy = worker.jobs.try_send(key.clone()).is_ok();
+                if !worker.busy {
+                    // A failed worker falls back to synchronous lookup.
+                    self.worker = None;
+                }
             }
-            Arc::new(Source {
-                encoded: encoded.into(),
-                image: decode(encoded),
-            })
+        }
+    }
+
+    pub(super) fn poll(&mut self) -> bool {
+        let Some(worker) = &mut self.worker else {
+            return false;
         };
-        self.0.push(source.clone());
+        let source = match worker.results.try_recv() {
+            Ok(source) => source,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.worker = None;
+                return self.wanted.take().is_some();
+            }
+        };
+        worker.busy = false;
+        // Allocation identity is a request token: even identical bytes after
+        // a display reset cannot match a previous generation's completion.
+        if self
+            .wanted
+            .as_ref()
+            .is_some_and(|key| Arc::ptr_eq(key, &source.encoded))
+        {
+            self.wanted = None;
+            let repaint = source.image.is_some();
+            self.insert(source);
+            return repaint;
+        }
+        self.submit();
+        self.worker.is_none() && self.wanted.take().is_some()
+    }
+
+    fn insert(&mut self, source: Source) -> Arc<Source> {
+        if self.entries.len() == 4 {
+            self.entries.remove(0);
+        }
+        let source = Arc::new(source);
+        self.entries.push(source.clone());
         source
+    }
+
+    fn get(&mut self, encoded: &str) -> Option<Arc<Source>> {
+        if let Some(i) = self.entries.iter().position(|s| &*s.encoded == encoded) {
+            self.wanted = None;
+            let source = self.entries.remove(i);
+            self.entries.push(source.clone());
+            return Some(source);
+        }
+        if self.worker.is_some() {
+            if self.wanted.as_deref() != Some(encoded) {
+                self.wanted = Some(encoded.into());
+            }
+            self.submit();
+            if self.worker.is_some() {
+                return None;
+            }
+            self.wanted = None;
+        }
+        Some(self.insert(Source::new(encoded.into())))
     }
 }
 
 #[test]
 fn reuse_across_focus_and_evict_lru() {
     let mut c = Cache::default();
-    let a = c.get("bad-a");
-    let b = c.get("bad-b");
+    let a = c.get("bad-a").unwrap();
+    let b = c.get("bad-b").unwrap();
     c.get("bad-c");
     c.get("bad-d");
-    assert!(Arc::ptr_eq(&a, &c.get("bad-a")));
+    assert!(Arc::ptr_eq(&a, &c.get("bad-a").unwrap()));
     c.get("bad-e");
-    assert!(!Arc::ptr_eq(&b, &c.get("bad-b")));
-    assert_eq!(c.0.len(), 4);
+    assert!(!Arc::ptr_eq(&b, &c.get("bad-b").unwrap()));
+    assert_eq!(c.entries.len(), 4);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8AARAAI/gH/xp559wAAAABJRU5ErkJggg==";
+
+    fn drain(cache: &mut Cache) -> usize {
+        let timeout = Instant::now() + Duration::from_secs(3);
+        let mut repaints = 0;
+        while cache.pending() {
+            assert!(Instant::now() < timeout);
+            repaints += usize::from(cache.poll());
+            std::thread::yield_now();
+        }
+        assert!(!cache.poll());
+        repaints
+    }
+
+    #[test]
+    fn latest_request_wins_and_failures_are_cached() {
+        let mut cache = Cache::default();
+        cache.enable_async();
+        for i in 0..100 {
+            assert!(cache.get(&i.to_string()).is_none());
+        }
+        assert!(cache.get(RED).is_none());
+        assert!(cache.get(RED).is_none());
+        assert_eq!(drain(&mut cache), 1);
+        assert_eq!(cache.entries.len(), 1);
+        assert!(cache.get(RED).unwrap().image.is_some());
+        assert!(cache.get("bad").is_none());
+        assert_eq!(drain(&mut cache), 0);
+        assert!(cache.get("bad").unwrap().image.is_none());
+        assert!(!cache.pending());
+    }
+
+    #[test]
+    fn reset_rejects_identical_in_flight_art_and_hidden_cancels() {
+        let mut cache = Cache::default();
+        cache.enable_async();
+        cache.set_generation(Some(1));
+        assert!(cache.get(RED).is_none());
+        let old = cache.wanted.clone().unwrap();
+        cache.set_generation(Some(2));
+        assert!(cache.get(RED).is_none());
+        assert_eq!(drain(&mut cache), 1);
+        assert!(!Arc::ptr_eq(&old, &cache.get(RED).unwrap().encoded));
+        cache.set_generation(None);
+        assert!(cache.entries.is_empty());
+        assert!(cache.get(RED).is_none());
+        assert!(Art::new(None, &mut cache).is_none());
+        assert_eq!(drain(&mut cache), 0);
+        assert!(cache.entries.is_empty());
+    }
 }
 
 struct Source {
-    encoded: Box<str>,
+    encoded: Arc<str>,
     image: Option<Image>,
+}
+
+impl Source {
+    fn new(encoded: Arc<str>) -> Self {
+        Self {
+            image: decode(&encoded),
+            encoded,
+        }
+    }
 }
 
 pub(crate) struct Image {
@@ -70,7 +243,9 @@ impl Art {
         self.source.image.is_some()
     }
 
-    pub(super) fn new(v: &Value, cache: &mut Cache) -> Option<Self> {
+    pub(super) fn new(media: Option<&Value>, cache: &mut Cache) -> Option<Self> {
+        let request = cache.wanted.take();
+        let v = media?;
         let encoded = v["artwork"]
             .as_str()?
             .strip_prefix("data:image/png;base64,")?;
@@ -89,7 +264,8 @@ impl Art {
             .and_then(|s| s.strip_prefix('#'))
             .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .and_then(|s| u32::from_str_radix(s, 16).ok());
-        let source = cache.get(encoded);
+        cache.wanted = request;
+        let source = cache.get(encoded)?;
         Some(Self {
             source,
             accent,

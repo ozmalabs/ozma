@@ -185,9 +185,14 @@ impl Frame {
         };
         let motif = m.motif();
         let media = m.focused_media();
-        let art = media
-            .filter(|_| motif != Some(crate::layout::Motif::Hidden))
-            .and_then(|v| super::media_art::Art::new(v, cache));
+        cache.set_generation(match &screen {
+            Screen::Display(generation, _) => Some(*generation),
+            _ => None,
+        });
+        let art = super::media_art::Art::new(
+            media.filter(|_| motif != Some(crate::layout::Motif::Hidden)),
+            cache,
+        );
         let caption = media
             .filter(|_| art.as_ref().is_some_and(|image| image.decoded()))
             .and_then(|v| v["caption"].as_str())
@@ -237,11 +242,13 @@ impl Frame {
             let art = super::composition::ART;
             dirty = Some(dirty.map_or(art, |a| a.union(art)));
         }
+        let mut widgets_changed = false;
         for ((new, prev), c) in self.widgets.iter().zip(&old.widgets).zip(&m.cards) {
             if new.bounds != prev.bounds || new.image != prev.image {
                 return Some(Dirty::Region(FULL));
             }
             if new != prev {
+                widgets_changed = true;
                 dirty = Some(dirty.map_or(c.area, |a: Area| a.union(c.area)));
             }
         }
@@ -249,11 +256,13 @@ impl Frame {
             let cards = [old.focus, self.focus].map(|i| i.and_then(|i| m.cards.get(i)));
             if let [Some(a), Some(b)] = cards {
                 // Image scaling depends on the focus inset, unlike text and plots.
-                if dirty.is_none() && a.image.is_none() && b.image.is_none() {
-                    return Some(Dirty::Borders([
-                        Some(a.area),
-                        (self.focus != old.focus).then_some(b.area),
-                    ]));
+                if !widgets_changed && a.image.is_none() && b.image.is_none() {
+                    // Only COPY/ART can be dirty here. Keep that damage separate
+                    // so the gap between header and borders stays untouched.
+                    return Some(Dirty::Borders(
+                        [Some(a.area), (self.focus != old.focus).then_some(b.area)],
+                        dirty,
+                    ));
                 }
             }
             for c in cards.into_iter().flatten() {
@@ -266,5 +275,34 @@ impl Frame {
 
 pub(super) enum Dirty {
     Region(Area),
-    Borders([Option<Area>; 2]),
+    Borders([Option<Area>; 2], Option<Area>),
+}
+
+#[test]
+fn feature_focus_splits_header_only_when_card_interiors_are_unchanged() {
+    use super::composition::{ART, COPY};
+    use serde_json::json;
+    let mut s = crate::load("examples/studio.json").unwrap();
+    s.definition["layout"] = json!({"type":"row","navigation":"spatial","children":[
+        {"text":"Film", "action_id":11}, {"text":"Audio", "action":"select"}
+    ]});
+    s.definition["meta"]["ozma_ir"]["composition"] = json!({
+        "mode":"feature", "anchor":"focus", "motifs":{"11":"cinema", "7":"audio"}
+    });
+    let mut m = Model::default();
+    m.update(Event::Display(s));
+    let mut cache = Default::default();
+    let old = Frame::new(&m, None, 0, &mut cache);
+    m.key(crate::Key::Right);
+    let next = Frame::new(&m, None, 0, &mut cache);
+    let Some(Dirty::Borders([Some(_), Some(_)], Some(header))) = next.dirty(&old, &m) else {
+        panic!("expected both borders and a feature header");
+    };
+    let expected = COPY.union(ART);
+    assert_eq!(
+        (header.x, header.y, header.w, header.h),
+        (expected.x, expected.y, expected.w, expected.h)
+    );
+    let pressed = Frame::new(&m, m.focus, 0, &mut cache);
+    assert!(matches!(pressed.dirty(&old, &m), Some(Dirty::Region(_))));
 }

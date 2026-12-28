@@ -175,7 +175,7 @@ pub fn home() -> Result<(), String> {
                 .update(canvas.presented(), damage)?
                 .ok_or("Lost Home damage")?;
             let encoded = Instant::now();
-            window.present_region(canvas.presented(), region)?;
+            local::submit(&mut window, canvas.presented(), &video, region)?;
             if animated {
                 bytes += (region.2 * region.3 * 4) as u64;
             }

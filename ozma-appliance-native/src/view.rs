@@ -168,10 +168,20 @@ impl Canvas {
     pub fn draw_interactive(&mut self, m: &Model, pressed: Option<usize>) -> &[u32] {
         self.draw_feedback(m, pressed, 0)
     }
-    pub fn draw_feedback(&mut self, m: &Model, pressed: Option<usize>, highlight: u8) -> &[u32] {
-        if !matches!(&m.event, Event::Display(s) if self.image_generation==Some(s.generation)) {
-            self.artwork = Default::default();
+    pub fn enable_async_artwork(&mut self) {
+        self.artwork.enable_async();
+    }
+    pub fn poll_artwork(&mut self) -> bool {
+        self.artwork.poll()
+    }
+    pub fn artwork_timeout(&self, timeout: std::time::Duration) -> std::time::Duration {
+        if self.artwork.pending() {
+            timeout.min(std::time::Duration::from_millis(16))
+        } else {
+            timeout
         }
+    }
+    pub fn draw_feedback(&mut self, m: &Model, pressed: Option<usize>, highlight: u8) -> &[u32] {
         let next = cache::Frame::new(m, pressed, highlight, &mut self.artwork);
         let first_frame = self.frame.is_none();
         let mut dirty = self
@@ -209,7 +219,10 @@ impl Canvas {
         self.clip = match dirty {
             _ if self.overflow => cache::FULL,
             cache::Dirty::Region(region) => region,
-            cache::Dirty::Borders(cards) => {
+            cache::Dirty::Borders(cards, header) => {
+                if let Some(area) = header {
+                    self.repaint(m, pressed, area);
+                }
                 for a in cards.into_iter().flatten() {
                     // Beyond the focused panel's rounded corners both states
                     // have identical backing. Replay overlays inside each strip.

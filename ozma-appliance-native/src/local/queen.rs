@@ -24,6 +24,7 @@ pub(super) fn screen(
     check: bool,
 ) -> Result<bool, String> {
     let (send, actions) = wake::channel(4)?;
+    canvas.enable_async_artwork();
     let (events, receive) = wake::channel(2)?;
     std::thread::Builder::new()
         .name("paired-display".into())
@@ -55,11 +56,13 @@ pub(super) fn screen(
         }
         let now = Instant::now();
         dirty |= interaction.advance(&mut model, now);
+        dirty |= canvas.poll_artwork();
         if dirty {
             interaction.draw(canvas, &model, now);
             if let Some(damage) = canvas.damage() {
                 if let Some(region) = video.update(canvas.presented(), damage)? {
-                    window.present_region(canvas.presented(), region)?;
+                    submit(window, canvas.presented(), video, region)?;
+                    interaction.feedback.presented(now, Instant::now());
                 }
             }
             dirty = false;
@@ -96,7 +99,7 @@ pub(super) fn screen(
                 .map_or(Duration::MAX, |end| {
                     end.saturating_duration_since(Instant::now())
                 });
-            window.wait_input(timeout, receive.wake_fd())?;
+            window.wait_input(canvas.artwork_timeout(timeout), receive.wake_fd())?;
         }
     }
 }
