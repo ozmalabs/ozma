@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Packed RGBA8 to one OVO1 operation per frame. Transport supplies authentication.
 
-const HEADER: usize = 41;
+pub(crate) const HEADER: usize = 41;
 const SEED: u8 = 0;
 const REPLACE: u8 = 1;
 const RESIDUAL: u8 = 2;

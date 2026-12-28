@@ -270,6 +270,33 @@ impl Window {
     pub fn present(&mut self, pixels: &[u32]) -> Result<(), String> {
         self.present_region(pixels, (0, 0, 1280, 720))
     }
+    /// Only for a stable local Home card, with the idle border in the texture.
+    pub fn pulse(&mut self, model: &crate::Model, strength: u8) -> Result<bool, String> {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return Ok(false);
+        };
+        if self.window.destroyed || model.page() != Some("home") {
+            return Ok(false);
+        }
+        let Some(c) = model.focus.and_then(|i| model.cards.get(i)) else {
+            return Ok(false);
+        };
+        let a = c.area;
+        let pad = model.panels.pad(a);
+        if a.w <= 2 * pad + 8 || a.h <= 2 * pad + 8 {
+            return Ok(false);
+        }
+        let rect = (a.x + pad, a.y + pad, a.w - 2 * pad, a.h - 2 * pad);
+        let color = crate::view::focus_color(c.theme.accent, c.theme.foreground, strength);
+        match gpu.pulse(rect, model.panels.border_radius, model.panels.radius, color) {
+            Err(error) if !self.require_gpu => {
+                eprintln!("GPU focus failed: {error}; restoring DirectFB");
+                self.gpu = None;
+                Ok(false)
+            }
+            result => result,
+        }
+    }
     pub fn present_region(
         &mut self,
         pixels: &[u32],

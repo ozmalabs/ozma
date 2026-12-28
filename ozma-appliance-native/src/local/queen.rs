@@ -33,24 +33,30 @@ pub(super) fn screen(
         .map_err(|e| e.to_string())?;
     let mut model = Model::default();
     model.update(Event::Status("Contacting Queen".into()));
+    let mut interaction = Interaction::new(&model);
     let deadline = Instant::now() + Duration::from_secs(9);
     let mut dirty = true;
     loop {
         receive.drain_wake();
+        // Draining the wake socket can consume notifications for both queue slots.
+        let mut pending = true;
         match receive.try_recv() {
             Ok(Event::Receipt(_)) => (),
+            Err(TryRecvError::Empty) => pending = false,
             Ok(Event::Scene(_)) | Err(TryRecvError::Disconnected) if !check => return Ok(true),
             Ok(Event::Scene(_)) | Err(TryRecvError::Disconnected) => {
                 return Err("Shared timer unavailable".into())
             }
             Ok(event) if model.event != event => {
-                model.update(event);
+                interaction.update(&mut model, event);
                 dirty = true;
             }
             _ => (),
         }
+        let now = Instant::now();
+        dirty |= interaction.advance(&mut model, now);
         if dirty {
-            canvas.draw(&model);
+            interaction.draw(canvas, &model, now);
             if let Some(damage) = canvas.damage() {
                 if let Some(region) = video.update(canvas.presented(), damage)? {
                     window.present_region(canvas.presented(), region)?;
@@ -65,7 +71,6 @@ pub(super) fn screen(
         if check && Instant::now() >= deadline {
             return Err("Queen pairing timeout".into());
         }
-        window.wait_input(Duration::from_millis(100), receive.wake_fd())?;
         if let Some(key) = window.poll()? {
             if check {
                 return Err("Pairing check interrupted".into());
@@ -74,7 +79,7 @@ pub(super) fn screen(
                 Key::Quit => return Ok(false),
                 Key::Back => return Ok(true),
                 _ => {
-                    if let Some(action) = crate::interact(&mut model, key) {
+                    if let Some(action) = interaction.input(&mut model, key, Instant::now()) {
                         if send.try_send(action).is_err() {
                             return Ok(true);
                         }
@@ -82,6 +87,16 @@ pub(super) fn screen(
                 }
             }
             dirty = true;
+        } else if !pending {
+            let timeout = interaction
+                .deadline(&model)
+                .into_iter()
+                .chain(check.then_some(deadline))
+                .min()
+                .map_or(Duration::MAX, |end| {
+                    end.saturating_duration_since(Instant::now())
+                });
+            window.wait_input(timeout, receive.wake_fd())?;
         }
     }
 }

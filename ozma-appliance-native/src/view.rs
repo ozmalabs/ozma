@@ -18,6 +18,7 @@ const FOCUS_INSET: usize = 4;
 
 pub struct Canvas {
     glyphs: cache::Glyphs,
+    artwork: media_art::Cache,
     frame: Option<cache::Frame>,
     adjustment: Option<String>,
     damage: Option<Area>,
@@ -34,6 +35,7 @@ impl Canvas {
     pub fn new() -> Self {
         Self {
             glyphs: Default::default(),
+            artwork: Default::default(),
             frame: None,
             adjustment: None,
             damage: None,
@@ -163,7 +165,10 @@ impl Canvas {
         self.draw_feedback(m, pressed, 0)
     }
     pub fn draw_feedback(&mut self, m: &Model, pressed: Option<usize>, highlight: u8) -> &[u32] {
-        let next = cache::Frame::new(m, pressed, highlight, self.frame.as_ref());
+        if !matches!(&m.event, Event::Display(s) if self.image_generation==Some(s.generation)) {
+            self.artwork = Default::default();
+        }
+        let next = cache::Frame::new(m, pressed, highlight, &mut self.artwork);
         let first_frame = self.frame.is_none();
         let mut dirty = self
             .frame
@@ -330,7 +335,7 @@ impl Canvas {
                             if down {
                                 t.foreground
                             } else if focus {
-                                highlight_color(
+                                focus_color(
                                     t.accent,
                                     t.foreground,
                                     self.frame.as_ref().unwrap().highlight,
@@ -508,6 +513,21 @@ fn highlight_color(accent: u32, foreground: u32, strength: u8) -> u32 {
         ((a * (255 - weight) + b * weight + 127) / 255) << shift
     };
     channel(16) | channel(8) | channel(0)
+}
+
+// Authored cards may intentionally use their accent as the label colour.
+// Keep focus feedback visible without changing text or artwork blending.
+pub(crate) fn focus_color(accent: u32, foreground: u32, strength: u8) -> u32 {
+    let target = if accent == foreground {
+        if accent == 0xffffff {
+            0x909090
+        } else {
+            0xffffff
+        }
+    } else {
+        foreground
+    };
+    highlight_color(accent, target, strength)
 }
 
 #[cfg(test)]

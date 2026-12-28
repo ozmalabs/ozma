@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 //! Local actions only exist in this foreground loop. Network layouts never enter it.
-use crate::{view::Canvas, Action, Event, Model, Snapshot, Window};
+use crate::{interaction::Feedback, view::Canvas, Action, Event, Model, Snapshot, Window};
 use serde_json::json;
 use std::{
     fs,
@@ -9,9 +9,11 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+mod dashboard;
+use dashboard::dashboard;
 #[cfg(feature = "network")]
 mod queen;
-mod video;
+pub(crate) mod video;
 
 const STEPS: [u64; 3] = [1, 5, 10];
 const APPS: [(&str, &str); 4] = [
@@ -118,12 +120,23 @@ impl Local {
         true
     }
 
+    fn remaining_seconds(end: Instant, now: Instant) -> u64 {
+        let remaining = end - now;
+        remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0)
+    }
+
+    fn next_tick(&self, now: Instant) -> Option<Instant> {
+        // Align to the countdown's end even after a delayed frame.
+        let end = self.deadline.filter(|end| *end > now)?;
+        Some(end - Duration::from_secs(Self::remaining_seconds(end, now) - 1))
+    }
+
     fn timer(&self, now: Instant) -> String {
         match self.deadline {
             None => "Ready".into(),
             Some(end) if end <= now => "Time's up".into(),
             Some(end) => {
-                let seconds = (end - now).as_millis().div_ceil(1000);
+                let seconds = Self::remaining_seconds(end, now);
                 format!("{:02}:{:02}", seconds / 60, seconds % 60)
             }
         }
@@ -147,54 +160,90 @@ fn status() -> String {
         .join("    /    ")
 }
 
-fn dashboard() -> Snapshot {
-    let tiles: Vec<_> = APPS
-        .iter()
-        .map(|(key, label)| json!({"type":"text","label":label,"navigate":key}))
-        .collect();
-    let fields: Vec<_> = [
-        "timer", "status", "gpu", "display", "step", "feedback", "stats",
-    ]
-    .iter()
-    .enumerate()
-    .map(|(i, k)| json!({"id":i+1,"key":k,"type":"string"}))
-    .collect();
-    let snapshot = Snapshot {
-        generation: 1,
-        values: Default::default(),
-        definition: json!({
-            "id":"ozma-local", "version":1,
-            "fields":fields,
-            "actions":[{"id":1,"key":"extend"},{"id":2,"key":"reset"},{"id":3,"key":"cycle"}],
-            "layout":{"start_page":"home","navigation":"spatial","pages":{
-                "home":{"name":"Home", "type":"column", "children":[
-                    {"type":"row","children":&tiles[..2]},
-                    {"type":"row","children":&tiles[2..]},
-                    {"type":"text","text":"Timer    {timer}"}]},
-                "timer":{"name":"Timer","type":"column","children":[
-                    {"type":"text","text":"{timer}"},
-                    {"type":"row","children":[{"type":"text","text":"Add {step} min","action":"extend"},
-                    {"type":"text","text":"Reset","action":"reset"}]},
-                    {"type":"text","text":"Runs until you exit Ozma"}]},
-                "hardware":{"name":"Hardware","type":"column","children":[
-                    {"type":"text","text":"{status}"},
-                    {"type":"text","text":"GPU    {gpu}"},
-                    {"type":"text","text":"Virtual framebuffer    {display}"},
-                    {"type":"text","label":"Home","navigate":{"back":true}}]},
-                "video":{"name":"OzmaVideo","type":"column","children":[
-                    {"type":"text","text":"Local RGBA    /    1280 x 720    /    OVO1"},
-                    {"type":"text","text":"Previous update    {stats}"},
-                    {"type":"text","label":"Home","navigate":{"back":true}}]},
-                "preferences":{"name":"Preferences","type":"column","children":[
-                    {"type":"text","text":"Timer step    {step} min","action":"cycle"},
-                    {"type":"text","text":"OK cycles 1, 5 and 10 minutes    {feedback}"},
-                    {"type":"text","label":"Home","navigate":{"back":true}}]}
-            }}
-        }),
-    };
-    #[cfg(feature = "network")]
-    let snapshot = queen::add_entry(snapshot);
-    snapshot
+pub(crate) fn benchmark_snapshot() -> Snapshot {
+    let mut s = dashboard();
+    for (k, v) in [
+        ("timer", "05:00"),
+        ("status", "Up 13h 42m / 650 MiB available"),
+        ("gpu", "Mali-G57"),
+        ("display", "1920 x 1080"),
+        ("step", "5"),
+        ("feedback", "Saved"),
+        ("stats", "4 tiles / 20000 bytes"),
+    ] {
+        s.values.insert(k.into(), json!(v));
+    }
+    s
+}
+
+struct Interaction {
+    reduced: bool,
+    feedback: Feedback,
+    pressed: Option<(usize, Instant)>,
+}
+
+impl Interaction {
+    fn new(model: &Model) -> Self {
+        let reduced = std::env::var("OZMA_REDUCED_MOTION").as_deref() == Ok("1");
+        Self {
+            reduced,
+            feedback: Feedback::new(&model.event, reduced),
+            pressed: None,
+        }
+    }
+
+    fn update(&mut self, model: &mut Model, event: Event) {
+        if !model.update(event) {
+            self.feedback = Feedback::new(&model.event, self.reduced);
+            self.pressed = None;
+        } else if self.pressed.map(|(i, _)| i) != model.focus {
+            self.pressed = None;
+        }
+    }
+
+    fn input(&mut self, model: &mut Model, key: crate::Key, now: Instant) -> Option<Action> {
+        let previous = model.focus;
+        let page = model.page().map(str::to_owned);
+        let action = crate::interact(model, key);
+        self.pressed = action
+            .as_ref()
+            .and(model.focus)
+            .map(|i| (i, now + self.feedback.press));
+        self.feedback.input(
+            now,
+            self.pressed.is_none() && model.focus.is_some() && model.focus != previous,
+            model.focus.is_some() && page.as_deref() != model.page(),
+        );
+        action
+    }
+
+    fn advance(&mut self, model: &mut Model, now: Instant) -> bool {
+        let mut dirty = model.expire_peaks(now);
+        if self.pressed.is_some_and(|(_, end)| end <= now) {
+            self.pressed = None;
+            self.feedback.release(now);
+            dirty = true;
+        }
+        dirty || self.feedback.deadline().is_some_and(|next| next <= now)
+    }
+
+    fn draw(&mut self, canvas: &mut Canvas, model: &Model, now: Instant) {
+        canvas.draw_feedback(
+            model,
+            self.pressed.map(|(i, _)| i),
+            self.feedback.highlight(now),
+        );
+    }
+
+    fn deadline(&self, model: &Model) -> Option<Instant> {
+        model
+            .cards
+            .iter()
+            .filter_map(|card| card.peak.map(|(_, end)| end))
+            .chain(self.pressed.map(|(_, end)| end))
+            .chain(self.feedback.deadline())
+            .min()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -253,12 +302,14 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
     let mut window = Window::open()?;
     let mut canvas = Canvas::new();
     let mut model = Model::default();
+    let mut interaction = Interaction::new(&model);
     let mut video = video::Video::new()?;
     let mut snapshot = dashboard();
     let (gpu, display) = tv.device_info();
     snapshot.values.insert("gpu".into(), json!(gpu));
     snapshot.values.insert("display".into(), json!(display));
     let mut next_status = Instant::now();
+    let mut next_tick = None;
     let mut dirty = true;
     loop {
         let now = Instant::now();
@@ -267,8 +318,9 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
             next_status = now + Duration::from_secs(5);
             dirty = true;
         }
-        let timer = state.timer(now);
-        if dirty || snapshot.values.get("timer").and_then(|v| v.as_str()) != Some(&timer) {
+        dirty |= next_tick.is_some_and(|tick| now >= tick);
+        if dirty {
+            next_tick = state.next_tick(now);
             snapshot
                 .values
                 .insert("step".into(), json!(STEPS[state.step].to_string()));
@@ -277,12 +329,48 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
                 .insert("feedback".into(), json!(state.feedback));
             snapshot.values.insert(
                 "stats".into(),
-                json!(format!("{} tiles / {} bytes", video.tiles, video.bytes)),
+                json!(if video.tiles == 0 {
+                    "Ready".to_string()
+                } else {
+                    format!(
+                        "{} tiles / {} KiB equivalent",
+                        video.tiles,
+                        video.bytes.div_ceil(1024)
+                    )
+                }),
             );
-            snapshot.values.insert("timer".into(), json!(timer));
-            model.update(Event::Display(snapshot.clone()));
-            canvas.draw(&model);
-            if let Some(damage) = canvas.damage() {
+            snapshot
+                .values
+                .insert("timer".into(), json!(state.timer(now)));
+            interaction.update(&mut model, Event::Display(snapshot.clone()));
+        }
+        // Animation frames only repaint; rebuilding would also change video stats.
+        #[cfg(feature = "vidaa")]
+        let pulse_only = !dirty
+            && interaction.pressed.is_none()
+            && interaction.feedback.deadline().is_some_and(|t| t <= now)
+            && model.page() == Some("home");
+        if interaction.advance(&mut model, now) || dirty {
+            #[cfg(feature = "vidaa")]
+            let shown = if pulse_only {
+                let strength = interaction.feedback.highlight(now);
+                // Publish the resting border back into the base texture at
+                // the end so unrelated later updates cannot revive the pulse.
+                let shown = strength != 0 && window.pulse(&model, strength)?;
+                if !shown {
+                    canvas.draw_feedback(&model, None, strength);
+                }
+                shown
+            } else {
+                interaction.draw(&mut canvas, &model, now);
+                false
+            };
+            #[cfg(not(feature = "vidaa"))]
+            let shown = {
+                interaction.draw(&mut canvas, &model, now);
+                false
+            };
+            if let Some(damage) = canvas.damage().filter(|_| !shown) {
                 let encode_start = Instant::now();
                 if let Some(region) = video.update(canvas.presented(), damage)? {
                     let encode_us = encode_start.elapsed().as_micros();
@@ -296,7 +384,7 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
                     if !check && std::env::var_os("OZMA_DFB_STATS").is_some() {
                         eprintln!("Local presented page={}", model.title);
                     }
-                    if check {
+                    if check && dirty {
                         eprintln!(
                             "Local check page={} step={} timer={} encode_us={encode_us}",
                             model.title,
@@ -308,7 +396,6 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
             }
             dirty = false;
         }
-        window.wait_input(Duration::from_millis(100), -1)?;
         let input = window.poll()?;
         if check && input.is_some() {
             return Err("Local check interrupted by input".into());
@@ -320,9 +407,10 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
             input
         };
         if let Some(key) = input {
-            let action = model.key(key);
+            let action = interaction.input(&mut model, key, Instant::now());
             #[cfg(feature = "network")]
             if matches!(action, Some(Action::Invoke { id: 4, .. })) {
+                interaction.pressed = None;
                 if !queen::screen(&mut window, &mut canvas, &mut video, check)? {
                     return Ok(());
                 }
@@ -345,6 +433,18 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
                 return Ok(());
             }
             dirty = true;
+        } else {
+            let until = [
+                Some(next_status),
+                next_tick,
+                check.then_some(next_key),
+                interaction.deadline(&model),
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap();
+            window.wait_input(until.saturating_duration_since(Instant::now()), -1)?;
         }
     }
 }
@@ -353,6 +453,59 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::Key;
+
+    #[test]
+    fn countdown_deadlines_skip_missed_ticks_and_stop() {
+        let t = Instant::now();
+        let mut state = Local::default();
+        assert_eq!(state.next_tick(t), None);
+        let end = t + Duration::from_secs(5);
+        state.deadline = Some(end);
+        assert_eq!(state.next_tick(t), Some(t + Duration::from_secs(1)));
+        assert_eq!(
+            state.next_tick(t + Duration::from_millis(3150)),
+            Some(end - Duration::from_secs(1))
+        );
+        let last = end - Duration::from_nanos(1);
+        assert_eq!(state.timer(last), "00:01");
+        assert_eq!(state.next_tick(last), Some(end));
+        assert_eq!(state.next_tick(end), None);
+    }
+
+    #[test]
+    fn feedback_survives_values_and_resets_on_replacement() {
+        let t = Instant::now();
+        for reduced in [false, true] {
+            let mut model = Model::default();
+            let mut ui = Interaction::new(&model);
+            ui.reduced = reduced;
+            let mut s = benchmark_snapshot();
+            s.definition["meta"]["ozma_ir"]["interaction"] = json!({
+                "mode":"fluid", "durations":{"focus":60,"reveal":80,"press":90,"settle":50}
+            });
+            ui.update(&mut model, Event::Display(s.clone()));
+            ui.input(&mut model, Key::Right, t);
+            assert_eq!(ui.deadline(&model), (!reduced).then_some(t));
+            ui.input(&mut model, Key::Left, t);
+            ui.input(&mut model, Key::Ok, t);
+            assert_eq!(model.title, "Timer");
+            assert_eq!(ui.deadline(&model), (!reduced).then_some(t));
+            assert!(matches!(
+                ui.input(&mut model, Key::Ok, t),
+                Some(Action::Invoke { id: 1, .. })
+            ));
+            s.values.insert("timer".into(), json!("10:00"));
+            ui.update(&mut model, Event::Display(s));
+            let release = t + Duration::from_millis(if reduced { 120 } else { 90 });
+            assert_eq!(ui.deadline(&model), Some(release));
+            assert!(ui.advance(&mut model, release));
+            assert!(ui.pressed.is_none());
+            assert_eq!(ui.deadline(&model), (!reduced).then_some(release));
+            ui.input(&mut model, Key::Ok, release);
+            ui.update(&mut model, Event::Status("Disconnected".into()));
+            assert_eq!(ui.deadline(&model), None);
+        }
+    }
 
     #[test]
     fn offline_remote_flow() {

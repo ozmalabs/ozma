@@ -101,6 +101,132 @@ pub fn benchmark(snapshot: crate::Snapshot, visible: bool) -> Result<(), String>
     Ok(())
 }
 
+/// Same deterministic load for the installed and candidate native Home builds.
+/// Stage times end at the presenter API; the panel may scan out later.
+pub fn home() -> Result<(), String> {
+    use crate::{local, view::Canvas, Event, Key, Model, Window};
+    use std::time::Duration;
+    let mut model = Model::default();
+    model.update(Event::Display(local::benchmark_snapshot()));
+    let mut window = Window::open()?;
+    let mut canvas = Canvas::new();
+    let mut video = local::video::Video::new()?;
+    let mut focus = Samples::default();
+    let mut page = Samples::default();
+    let mut frame = Samples::default();
+    let mut draw = Samples::default();
+    let mut tiles = Samples::default();
+    let mut present = Samples::default();
+    let mut missed = 0;
+    let mut animation = Instant::now();
+    let mut next = 0u64;
+    let mut inputs = Samples::default();
+    let mut bytes = 0u64;
+    let mut gpu_frames = 0u64;
+    // Warm up, then alternate focus and page changes at human cadence.
+    // The last two seconds interrupt the highlight every 10 display ticks.
+    const TICKS: u64 = 120;
+    let offset = |tick: u64| Duration::from_nanos(tick * 1_000_000_000 / 60);
+    for i in 0..=24 + TICKS {
+        let animated = i > 24;
+        if animated {
+            if i == 25 {
+                animation = Instant::now();
+            }
+            if next >= TICKS {
+                break;
+            }
+            std::thread::sleep(
+                (animation + offset(next)).saturating_duration_since(Instant::now()),
+            );
+        } else if i > 0 {
+            std::thread::sleep(Duration::from_millis(125));
+        }
+        if window.poll()?.is_some() {
+            return Err("Home benchmark interrupted".into());
+        }
+        let start = Instant::now();
+        let intensity = 160 - (next % 10) as u8 * 16;
+        #[cfg(feature = "vidaa")]
+        let gpu = animated && window.pulse(&model, intensity)?;
+        #[cfg(not(feature = "vidaa"))]
+        let gpu = false;
+        let (rendered, encoded) = if gpu {
+            gpu_frames += 1;
+            (start, start)
+        } else {
+            if animated {
+                // Explicit intensity also exercises the older static Home baseline.
+                canvas.draw_feedback(&model, None, intensity);
+            } else {
+                if i > 0 {
+                    model.key([Key::Back, Key::Right, Key::Left, Key::Ok][i as usize % 4]);
+                }
+                canvas.draw(&model);
+            }
+            let rendered = Instant::now();
+            let damage = canvas.damage().ok_or_else(|| {
+                format!(
+                    "No change i={i} tick={next} page={} focus={:?}",
+                    model.title, model.focus
+                )
+            })?;
+            let region = video
+                .update(canvas.presented(), damage)?
+                .ok_or("Lost Home damage")?;
+            let encoded = Instant::now();
+            window.present_region(canvas.presented(), region)?;
+            if animated {
+                bytes += (region.2 * region.3 * 4) as u64;
+            }
+            (rendered, encoded)
+        };
+        let end = Instant::now();
+        let us = (end - start).as_micros() as u64;
+        if animated {
+            frame.push(us);
+            draw.push((rendered - start).as_micros() as u64);
+            tiles.push((encoded - rendered).as_micros() as u64);
+            present.push((end - encoded).as_micros() as u64);
+            next += 1;
+            if end > animation + offset(next) {
+                missed += 1;
+            }
+            while next < TICKS && end >= animation + offset(next + 1) {
+                next += 1;
+                missed += 1;
+            }
+        } else if i > 0 {
+            inputs.push((encoded - rendered).as_micros() as u64);
+            if matches!(i % 4, 1 | 2) {
+                focus.push(us);
+            } else {
+                page.push(us);
+            }
+        }
+    }
+    let rss = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM:"))?
+                .split_whitespace()
+                .nth(1)?
+                .parse::<u64>()
+                .ok()
+        });
+    println!(
+        "ozma-home-bench {}",
+        serde_json::json!({
+            "focus_us":focus.summary(), "page_us":page.summary(), "navigation_video_us":inputs.summary(),
+            "animation_us":frame.summary(), "draw_us":draw.summary(),"video_us":tiles.summary(),
+            "present_us":present.summary(),"ticks":TICKS,"missed":missed,"submitted":frame.0.len(),
+        "gpu_frames":gpu_frames,"region_bytes":bytes,"peak_rss_kib":rss,"elapsed_us":animation.elapsed().as_micros() as u64
+        })
+    );
+    Ok(())
+}
+
 #[derive(Default)]
 struct Samples(VecDeque<u64>);
 impl Samples {

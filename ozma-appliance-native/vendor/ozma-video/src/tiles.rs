@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Exact packed RGBA8 frames split into independent, row-major OVO1 streams.
+//! Row-major OVO1 streams and retained damage for shared local canvases.
 
 use crate::live::{LiveEncoder, LiveError};
 
@@ -8,6 +8,114 @@ const ID_BYTES: usize = 4;
 const MAX_TILES: usize = 65_536;
 
 pub type TileOperations = Vec<(u32, Vec<u8>)>;
+
+fn tile_count(width: u32, height: u32, tile: u32) -> Result<usize, LiveError> {
+    LiveEncoder::new(width, height, 0)?;
+    if !(1..=8192).contains(&tile) {
+        return Err(LiveError::Dimensions);
+    }
+    let count = (width.div_ceil(tile) * height.div_ceil(tile)) as usize;
+    if count > MAX_TILES {
+        return Err(LiveError::Dimensions);
+    }
+    Ok(count)
+}
+
+/// In-process counterpart of `TiledEncoder::local_update`. The presenter reads
+/// the caller's pixels directly. Tile references share one canvas allocation
+/// in native pixel order; no wire sequence or packet buffers are required.
+pub struct LocalTiles {
+    width: usize,
+    height: usize,
+    tile: usize,
+    reference: Vec<u32>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct LocalDamage {
+    /// Bounds of changed tiles clipped to the supplied damage (x, y, w, h).
+    pub region: (usize, usize, usize, usize),
+    pub tiles: usize,
+    /// Equivalent full OVO1 seeds including tile IDs. No bytes are sent.
+    pub seed_bytes: usize,
+}
+
+impl LocalTiles {
+    pub fn new(width: u32, height: u32, tile: u32) -> Result<Self, LiveError> {
+        tile_count(width, height, tile)?;
+        let mut reference = Vec::new();
+        reference
+            .try_reserve_exact((width * height) as usize)
+            .map_err(|_| LiveError::Allocation)?;
+        Ok(Self {
+            width: width as usize,
+            height: height as usize,
+            tile: tile as usize,
+            reference,
+        })
+    }
+
+    /// Seed the whole first frame. Subsequently only pixels inside the supplied
+    /// rectangle are compared and retained, even for partially covered tiles.
+    pub fn update(
+        &mut self,
+        pixels: &[u32],
+        damage: (usize, usize, usize, usize),
+    ) -> Result<Option<LocalDamage>, LiveError> {
+        let (width, height, tile) = (self.width, self.height, self.tile);
+        if pixels.len() != width * height {
+            return Err(LiveError::FrameLength);
+        }
+        let overhead = ID_BYTES + crate::live::HEADER;
+        if self.reference.is_empty() {
+            self.reference.extend_from_slice(pixels);
+            let tiles = width.div_ceil(tile) * height.div_ceil(tile);
+            return Ok(Some(LocalDamage {
+                region: (0, 0, width, height),
+                tiles,
+                seed_bytes: tiles * overhead + pixels.len() * 4,
+            }));
+        }
+        let (x, y, w, h) = damage;
+        let (end_x, end_y) = (x.saturating_add(w), y.saturating_add(h));
+        if w == 0 || h == 0 || end_x > width || end_y > height {
+            return Err(LiveError::Dimensions);
+        }
+        let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
+        let (mut tiles, mut seed_bytes) = (0, 0);
+        for ty in (y / tile * tile..end_y).step_by(tile) {
+            let tile_bottom = (ty + tile).min(height);
+            let (y0, y1) = (ty.max(y), tile_bottom.min(end_y));
+            for tx in (x / tile * tile..end_x).step_by(tile) {
+                let tile_right = (tx + tile).min(width);
+                let (x0, x1) = (tx.max(x), tile_right.min(end_x));
+                let mut changed = false;
+                for row in y0..y1 {
+                    let span = row * width + x0..row * width + x1;
+                    let src = &pixels[span.clone()];
+                    let dst = &mut self.reference[span];
+                    if dst != src {
+                        dst.copy_from_slice(src);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    tiles += 1;
+                    seed_bytes += overhead + (tile_right - tx) * (tile_bottom - ty) * 4;
+                    left = left.min(x0);
+                    top = top.min(y0);
+                    right = right.max(x1);
+                    bottom = bottom.max(y1);
+                }
+            }
+        }
+        Ok((tiles != 0).then(|| LocalDamage {
+            region: (left, top, right - left, bottom - top),
+            tiles,
+            seed_bytes,
+        }))
+    }
+}
 
 pub struct TiledEncoder {
     width: usize,
@@ -19,15 +127,8 @@ pub struct TiledEncoder {
 impl TiledEncoder {
     /// Uses the live encoder's frame limits and at most 65,536 tiles.
     pub fn new(width: u32, height: u32, tile: u32, epoch: u64) -> Result<Self, LiveError> {
-        LiveEncoder::new(width, height, epoch)?;
-        if !(1..=8192).contains(&tile) {
-            return Err(LiveError::Dimensions);
-        }
+        let count = tile_count(width, height, tile)?;
         let (width, height, tile) = (width as usize, height as usize, tile as usize);
-        let count = width.div_ceil(tile) * height.div_ceil(tile);
-        if count > MAX_TILES {
-            return Err(LiveError::Dimensions);
-        }
         let mut streams = Vec::new();
         streams
             .try_reserve_exact(count)
@@ -135,6 +236,102 @@ fn regions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_clips_within_tiles_and_retains_only_declared_pixels() {
+        let mut local = LocalTiles::new(5, 3, 3).unwrap();
+        let mut pixels = [0; 15];
+        let one = (4, 2, 1, 1);
+        assert_eq!(
+            local.update(&pixels, one).unwrap().unwrap().region,
+            (0, 0, 5, 3)
+        );
+        pixels[14] = 1;
+        pixels[8] = 2;
+        assert_eq!(
+            local.update(&pixels[..14], one),
+            Err(LiveError::FrameLength)
+        );
+        for bad in [(1, 1, usize::MAX, 1), (0, 0, 0, 1), (4, 2, 1, 2)] {
+            assert_eq!(local.update(&pixels, bad), Err(LiveError::Dimensions));
+        }
+        assert_eq!(
+            local.update(&pixels, one).unwrap(),
+            Some(LocalDamage {
+                region: one,
+                tiles: 1,
+                seed_bytes: 45 + 2 * 3 * 4,
+            })
+        );
+        assert_eq!(local.update(&pixels, one).unwrap(), None);
+        assert_eq!(
+            local.update(&pixels, (2, 1, 3, 2)).unwrap().unwrap().region,
+            (3, 1, 2, 2)
+        );
+        assert_eq!(local.update(&pixels, (0, 0, 5, 3)).unwrap(), None);
+    }
+
+    #[test]
+    fn randomized_local_damage_matches_packet_batches() {
+        let mut state = 42u32;
+        let mut pick = |limit: usize| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 8) as usize % limit
+        };
+        for (width, height, tile) in [(17, 9, 4), (5, 6, 1), (7, 3, 10)] {
+            let mut local = LocalTiles::new(width, height, tile).unwrap();
+            let mut wire = TiledEncoder::new(width, height, tile, 1).unwrap();
+            let (width, height, tile) = (width as usize, height as usize, tile as usize);
+            let mut pixels = vec![0u32; width * height];
+            for i in 0..500 {
+                let (x, y) = if i == 0 {
+                    (0, 0)
+                } else {
+                    (pick(width), pick(height))
+                };
+                let (w, h) = if i == 0 {
+                    (width, height)
+                } else {
+                    (1 + pick(width - x), 1 + pick(height - y))
+                };
+                for _ in 0..pick(6) {
+                    pixels[(y + pick(h)) * width + x + pick(w)] ^= 1 << pick(32);
+                }
+                let rgba: Vec<_> = pixels
+                    .iter()
+                    .flat_map(|p| p.rotate_left(8).to_be_bytes())
+                    .collect();
+                let damage = (x, y, w, h);
+                let ops = wire
+                    .local_update(&rgba, damage, usize::MAX)
+                    .unwrap()
+                    .unwrap();
+                let actual = local.update(&pixels, damage).unwrap();
+                if ops.is_empty() {
+                    assert_eq!(actual, None);
+                    continue;
+                }
+                let (mut l, mut t, mut r, mut b) = (width, height, 0, 0);
+                for (id, packet) in &ops {
+                    let tx = *id as usize % width.div_ceil(tile) * tile;
+                    let ty = *id as usize / width.div_ceil(tile) * tile;
+                    let field = |n: usize| u16::from_be_bytes([packet[n], packet[n + 1]]) as usize;
+                    l = l.min(tx).max(x);
+                    t = t.min(ty).max(y);
+                    r = r.max(tx + field(33)).min(x + w);
+                    b = b.max(ty + field(35)).min(y + h);
+                }
+                assert_eq!(
+                    actual,
+                    Some(LocalDamage {
+                        region: (l, t, r - l, b - t),
+                        tiles: ops.len(),
+                        seed_bytes: ops.iter().map(|(_, p)| p.len() + 4).sum(),
+                    })
+                );
+            }
+        }
+    }
 
     #[test]
     fn local_batch_is_atomic_and_skips_unchanged_tiles() {

@@ -4,8 +4,42 @@ use std::sync::Arc;
 
 const MAX_FILE: usize = 256 * 1024;
 
-// Retain just the focused source, including failed decodes. A frame can
-// reuse it across caption, styling, focus and generation changes.
+// Per-canvas working set, bounded to four PNGs (640x360 RGB maximum each).
+// Only artwork already received for the active display is eligible for reuse.
+#[derive(Default)]
+pub(super) struct Cache(Vec<Arc<Source>>);
+
+impl Cache {
+    fn get(&mut self, encoded: &str) -> Arc<Source> {
+        let source = if let Some(i) = self.0.iter().position(|s| &*s.encoded == encoded) {
+            self.0.remove(i)
+        } else {
+            if self.0.len() == 4 {
+                self.0.remove(0);
+            }
+            Arc::new(Source {
+                encoded: encoded.into(),
+                image: decode(encoded),
+            })
+        };
+        self.0.push(source.clone());
+        source
+    }
+}
+
+#[test]
+fn reuse_across_focus_and_evict_lru() {
+    let mut c = Cache::default();
+    let a = c.get("bad-a");
+    let b = c.get("bad-b");
+    c.get("bad-c");
+    c.get("bad-d");
+    assert!(Arc::ptr_eq(&a, &c.get("bad-a")));
+    c.get("bad-e");
+    assert!(!Arc::ptr_eq(&b, &c.get("bad-b")));
+    assert_eq!(c.0.len(), 4);
+}
+
 struct Source {
     encoded: Box<str>,
     image: Option<Image>,
@@ -36,7 +70,7 @@ impl Art {
         self.source.image.is_some()
     }
 
-    pub(super) fn new(v: &Value, old: Option<&Self>) -> Option<Self> {
+    pub(super) fn new(v: &Value, cache: &mut Cache) -> Option<Self> {
         let encoded = v["artwork"]
             .as_str()?
             .strip_prefix("data:image/png;base64,")?;
@@ -55,13 +89,7 @@ impl Art {
             .and_then(|s| s.strip_prefix('#'))
             .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .and_then(|s| u32::from_str_radix(s, 16).ok());
-        let source = match old {
-            Some(a) if a.source.encoded.as_ref() == encoded => Arc::clone(&a.source),
-            _ => Arc::new(Source {
-                encoded: encoded.into(),
-                image: decode(encoded),
-            }),
-        };
+        let source = cache.get(encoded);
         Some(Self {
             source,
             accent,

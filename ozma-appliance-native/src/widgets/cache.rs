@@ -169,7 +169,12 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    pub fn new(m: &Model, pressed: Option<usize>, highlight: u8, old: Option<&Self>) -> Self {
+    pub fn new(
+        m: &Model,
+        pressed: Option<usize>,
+        highlight: u8,
+        cache: &mut super::media_art::Cache,
+    ) -> Self {
         let t = m.theme;
         let screen = match &m.event {
             Event::Display(s) => Screen::Display(s.generation, m.title.clone()),
@@ -182,7 +187,7 @@ impl Frame {
         let media = m.focused_media();
         let art = media
             .filter(|_| motif != Some(crate::layout::Motif::Hidden))
-            .and_then(|v| super::media_art::Art::new(v, old.and_then(|f| f.art.as_ref())));
+            .and_then(|v| super::media_art::Art::new(v, cache));
         let caption = media
             .filter(|_| art.as_ref().is_some_and(|image| image.decoded()))
             .and_then(|v| v["caption"].as_str())

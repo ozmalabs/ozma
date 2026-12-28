@@ -130,10 +130,13 @@ fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
         println!("Ozma Display\n  --display WSS_URL DEVICE_ID\n  --connect HTTPS_ORIGIN\n  --preview FILE.json\n  --bench-render FILE.json\n  --bench-ui FILE.json\n  --capabilities\n  --media LOCAL_FILE [--picture PLAN.json]\n  --kvma --offer FILE --cert FILE (requires a KVMA build)");
-        println!("  --local (offline Ozma Home)\n  --check-local (scripted local navigation with disposable preferences)\n  --check-local-storage write|read (isolated restart check)");
+        println!("  --local (offline Ozma Home)\n  --bench-home (local focus/page and paced frame timing)\n  --check-local (scripted local navigation with disposable preferences)\n  --check-local-storage write|read (isolated restart check)");
         #[cfg(feature = "vidaa")]
         println!("  --check-remote (30-second local navigation trial)");
         return Ok(());
+    }
+    if args == ["--bench-home"] {
+        return performance::home();
     }
     if args == ["--local"] {
         return local::run(local::Mode::Home);
