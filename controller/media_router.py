@@ -24,9 +24,11 @@ from urllib.parse import urlsplit
 import httpx
 
 if __package__:
+    from .ozma_media import MediaId, OzmaMedia
     from .jellyfin_auth import jellyfin_authorization_header
     from .picture_policy import plan as picture_plan
 else:
+    from ozma_media import MediaId, OzmaMedia
     from jellyfin_auth import jellyfin_authorization_header
     from picture_policy import plan as picture_plan
 
@@ -120,6 +122,14 @@ class MediaItem:
     match_evidence: dict[str, Any] | None = None
     selection_evidence: dict[str, Any] | None = None
     playback_evidence: dict[str, Any] | None = None
+    series_identity: MediaId | None = None
+
+    def ozma_media(self, *, associations=()) -> OzmaMedia:
+        """Build catalogue facts separately from the legacy playback response."""
+        year = self.raw.get('year') if self.source == 'kodi' and self.kind == 'episode' else self.year
+        return OzmaMedia.from_provider(MediaId(self.source, self.kind, self.id), self.title,
+                                       year, self.raw, series=self.series_identity,
+                                       associations=associations)
 
     def to_dict(self) -> dict[str, Any]:
         item = {
@@ -519,7 +529,7 @@ class MediaRouter:
                 id=item.get("Id", ""),
                 title=item.get("Name", ""),
                 year=item.get("ProductionYear"),
-                kind="series" if item.get("Type") == "Series" else "movie",
+                kind={"Series":"series", "Episode":"episode"}.get(item.get("Type"), "movie"),
                 source="jellyfin",
                 raw=item,
             )
@@ -751,6 +761,7 @@ class MediaRouter:
                     playcount=int(e.get("playcount") or 0),
                     resume_position=float((e.get("resume") or {}).get("position") or 0.0),
                     show_title=e.get("showtitle") or series.title,
+                    series_identity=MediaId(series.source, 'series', series.id),
                     season=int(e.get("season") or 0),
                     episode=int(e.get("episode") or 0),
                     raw=e,
