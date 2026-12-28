@@ -2823,6 +2823,7 @@ dependencies = [
  "ozma-playback",
  "ozma-protocol",
  "ozma-transport",
+ "ozma-video",
  "png",
  "prost",
  "raw-window-handle",
@@ -3186,6 +3187,10 @@ dependencies = [
  "serde",
  "thiserror 1.0.69",
 ]
+
+[[package]]
+name = "ozma-video"
+version = "0.1.0"
 
 [[package]]
 name = "p256"

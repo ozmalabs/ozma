@@ -4,12 +4,87 @@ use crate::{view::Canvas, Action, Event, Model, Snapshot, Window};
 use serde_json::json;
 use std::{
     fs,
+    io::{Read, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+mod video;
+
+const STEPS: [u64; 3] = [1, 5, 10];
+const APPS: [(&str, &str); 4] = [
+    ("timer", "Timer"),
+    ("hardware", "Hardware"),
+    ("video", "OzmaVideo"),
+    ("preferences", "Preferences"),
+];
+
+fn preferences() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|v| !v.is_empty())?;
+    Some(PathBuf::from(home).join(".ozma-timer-minutes"))
+}
+
+fn load_step(path: &Path) -> usize {
+    let mut text = String::new();
+    if fs::File::open(path)
+        .and_then(|f| f.take(32).read_to_string(&mut text))
+        .is_err()
+    {
+        return 0;
+    }
+    STEPS
+        .iter()
+        .position(|v| Some(*v) == text.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+fn save_step(path: &Path, step: usize) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let mut out = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    let result = (|| {
+        writeln!(out, "{}", STEPS[step])?;
+        out.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
+// Only read fixed device attributes accessible to the unprivileged app.
+trait Television {
+    fn device_info(&self) -> (String, String);
+    fn status(&self) -> String;
+}
+struct LinuxTv;
+impl Television for LinuxTv {
+    fn device_info(&self) -> (String, String) {
+        let gpu = fs::read_to_string("/sys/class/misc/mali0/device/gpuinfo")
+            .ok()
+            .and_then(|s| s.split_whitespace().next().map(str::to_owned))
+            .unwrap_or_else(|| "Unavailable".into());
+        let display = fs::read_to_string("/sys/class/graphics/fb0/virtual_size")
+            .ok()
+            .map(|s| s.trim().replace(',', " x "))
+            .unwrap_or_else(|| "Unavailable".into());
+        (gpu, display)
+    }
+    fn status(&self) -> String {
+        status()
+    }
+}
 
 #[derive(Default)]
 struct Local {
     deadline: Option<Instant>,
+    step: usize,
+    path: Option<PathBuf>,
+    feedback: &'static str,
 }
 
 impl Local {
@@ -18,10 +93,24 @@ impl Local {
             Some(Action::Quit) => return false,
             Some(Action::Invoke { id: 1, .. }) => {
                 let base = self.deadline.unwrap_or(now).max(now);
-                self.deadline =
-                    Some((base + Duration::from_secs(60)).min(now + Duration::from_secs(3600)));
+                self.deadline = Some(
+                    (base + Duration::from_secs(60 * STEPS[self.step]))
+                        .min(now + Duration::from_secs(3600)),
+                );
             }
             Some(Action::Invoke { id: 2, .. }) => self.deadline = None,
+            Some(Action::Invoke { id: 3, .. }) => {
+                self.step = (self.step + 1) % STEPS.len();
+                self.feedback = if self
+                    .path
+                    .as_ref()
+                    .is_some_and(|p| save_step(p, self.step).is_ok())
+                {
+                    "Saved"
+                } else {
+                    "Session only"
+                };
+            }
             _ => {}
         }
         true
@@ -57,47 +146,105 @@ fn status() -> String {
 }
 
 fn dashboard() -> Snapshot {
+    let tiles: Vec<_> = APPS
+        .iter()
+        .map(|(key, label)| json!({"type":"text","label":label,"navigate":key}))
+        .collect();
+    let fields: Vec<_> = [
+        "timer", "status", "gpu", "display", "step", "feedback", "stats",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, k)| json!({"id":i+1,"key":k,"type":"string"}))
+    .collect();
     Snapshot {
         generation: 1,
         values: Default::default(),
         definition: json!({
             "id":"ozma-local", "version":1,
-            "fields":[{"id":1,"key":"timer","type":"string"},{"id":2,"key":"status","type":"string"}],
-            "actions":[{"id":1,"key":"extend"},{"id":2,"key":"reset"}],
-            "layout":{"name":"Ozma    /    Local", "type":"column", "children":[
-                {"type":"text","text":"Timer    {timer}"},
-                {"type":"row","children":[
-                    {"type":"text","text":"Add one minute","action":"extend"},
+            "fields":fields,
+            "actions":[{"id":1,"key":"extend"},{"id":2,"key":"reset"},{"id":3,"key":"cycle"}],
+            "layout":{"start_page":"home","navigation":"spatial","pages":{
+                "home":{"name":"Home", "type":"column", "children":[
+                    {"type":"row","children":&tiles[..2]},
+                    {"type":"row","children":&tiles[2..]},
+                    {"type":"text","text":"Timer    {timer}"}]},
+                "timer":{"name":"Timer","type":"column","children":[
+                    {"type":"text","text":"{timer}"},
+                    {"type":"row","children":[{"type":"text","text":"Add {step} min","action":"extend"},
                     {"type":"text","text":"Reset","action":"reset"}]},
-                {"type":"text","text":"{status}"},
-                {"type":"text","text":"Arrows to move    /    OK to select    /    Back to exit"}
-            ]}
+                    {"type":"text","text":"Runs until you exit Ozma"}]},
+                "hardware":{"name":"Hardware","type":"column","children":[
+                    {"type":"text","text":"{status}"},
+                    {"type":"text","text":"GPU    {gpu}"},
+                    {"type":"text","text":"Virtual framebuffer    {display}"},
+                    {"type":"text","label":"Home","navigate":{"back":true}}]},
+                "video":{"name":"OzmaVideo","type":"column","children":[
+                    {"type":"text","text":"Local RGBA    /    1280 x 720    /    OVO1"},
+                    {"type":"text","text":"Previous update    {stats}"},
+                    {"type":"text","label":"Home","navigate":{"back":true}}]},
+                "preferences":{"name":"Preferences","type":"column","children":[
+                    {"type":"text","text":"Timer step    {step} min","action":"cycle"},
+                    {"type":"text","text":"OK cycles 1, 5 and 10 minutes    {feedback}"},
+                    {"type":"text","label":"Home","navigate":{"back":true}}]}
+            }}
         }),
     }
 }
 
 pub fn run() -> Result<(), String> {
+    run_with(&LinuxTv)
+}
+
+fn run_with(tv: &dyn Television) -> Result<(), String> {
     let mut window = Window::open()?;
     let mut canvas = Canvas::new();
     let mut model = Model::default();
-    let mut state = Local::default();
+    let mut video = video::Video::new()?;
+    let path = preferences();
+    let mut state = Local {
+        step: path.as_deref().map(load_step).unwrap_or_default(),
+        path,
+        ..Default::default()
+    };
     let mut snapshot = dashboard();
+    let (gpu, display) = tv.device_info();
+    snapshot.values.insert("gpu".into(), json!(gpu));
+    snapshot.values.insert("display".into(), json!(display));
     let mut next_status = Instant::now();
     let mut dirty = true;
     loop {
         let now = Instant::now();
         if now >= next_status {
-            snapshot.values.insert("status".into(), json!(status()));
+            snapshot.values.insert("status".into(), json!(tv.status()));
             next_status = now + Duration::from_secs(5);
             dirty = true;
         }
         let timer = state.timer(now);
         if dirty || snapshot.values.get("timer").and_then(|v| v.as_str()) != Some(&timer) {
+            snapshot
+                .values
+                .insert("step".into(), json!(STEPS[state.step].to_string()));
+            snapshot
+                .values
+                .insert("feedback".into(), json!(state.feedback));
+            snapshot.values.insert(
+                "stats".into(),
+                json!(format!("{} tiles / {} bytes", video.tiles, video.bytes)),
+            );
             snapshot.values.insert("timer".into(), json!(timer));
             model.update(Event::Display(snapshot.clone()));
             canvas.draw(&model);
-            if let Some(region) = canvas.damage() {
-                window.present_region(canvas.presented(), region)?;
+            if canvas.damage().is_some() {
+                if let Some(region) = video.update(canvas.presented())? {
+                    if std::env::var_os("OZMA_DFB_STATS").is_some() {
+                        eprintln!(
+                            "OzmaVideo OVO1 tiles={} bytes={} damage={region:?}",
+                            video.tiles, video.bytes
+                        );
+                    }
+                    window.present_region(canvas.presented(), region)?;
+                }
             }
             dirty = false;
         }
@@ -124,6 +271,7 @@ mod tests {
         let t = Instant::now();
         screen.values.insert("timer".into(), json!(state.timer(t)));
         model.update(Event::Display(screen.clone()));
+        assert!(state.apply(model.key(Key::Ok), t)); // open timer
         assert!(state.apply(model.key(Key::Ok), t));
         assert_eq!(state.timer(t), "01:00");
         assert_eq!(state.timer(t + Duration::from_secs(60)), "Time's up");
@@ -134,6 +282,42 @@ mod tests {
         model.update(Event::Display(screen));
         state.apply(model.key(Key::Ok), t);
         assert_eq!(state.timer(t), "Ready");
+        assert!(state.apply(model.key(Key::Back), t));
         assert!(!state.apply(model.key(Key::Back), t));
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn registry_and_saved_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("step");
+        let mut state = Local {
+            path: Some(path.clone()),
+            ..Default::default()
+        };
+        let mut model = Model::default();
+        model.update(Event::Display(dashboard()));
+        for (i, (_, title)) in APPS.into_iter().enumerate() {
+            model.key(Key::Ok);
+            assert_eq!(model.title, title);
+            if title == "Preferences" {
+                state.apply(model.key(Key::Ok), Instant::now());
+            }
+            model.key(Key::Back);
+            assert_eq!(model.title, "Home");
+            match i {
+                0 | 2 => {
+                    model.key(Key::Right);
+                }
+                1 => {
+                    model.key(Key::Down);
+                    model.key(Key::Left);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(STEPS[load_step(&path)], 5);
+        fs::write(&path, "invalid").unwrap();
+        assert_eq!(load_step(&path), 0);
     }
 }

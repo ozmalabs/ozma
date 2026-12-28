@@ -16,6 +16,7 @@ portable-kvma = ["network", "dep:ozma-client-core", "dep:ozma-transport", "dep:t
 network = ["dep:libc","dep:prost", "dep:ring", "dep:rustls", "dep:tungstenite", "dep:ureq", "dep:webpki-roots"]
 
 [dependencies]
+ozma-video = { path = "vendor/ozma-video" }
 raw-window-handle = {version="0.6",optional=true}
 ozma-client-core = {path="../ozma-client-core", optional=true}
 ozma-transport = {path="../ozma-transport", optional=true, default-features=false, features=["quic"]}

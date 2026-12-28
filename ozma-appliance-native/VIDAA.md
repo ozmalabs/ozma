@@ -22,12 +22,28 @@ not verify the vendor ABI.
 
 `ozma-appliance-native --local` runs entirely in the foreground without
 pairing or a controller. The `vidaa`-only build above omits network features.
-Arrows and OK add one minute (up to 60) or reset the countdown. Expiry is
-visual only. Back/Home exits and discards the timer. Uptime and available
-memory come from `/proc` every five seconds, where readable. The local
+Use the D-pad to open Timer, Hardware, OzmaVideo or Preferences. Back returns
+to the launcher; Back at the launcher or Home exits. Timer keeps counting
+across pages (60-minute maximum, visual expiry, discarded on exit). OK in
+Preferences cycles the step through 1, 5 and 10 minutes. Provide a private,
+writable app HOME for `.ozma-timer-minutes`; failed saves are session-only.
+The read-only Television interface reads Linux uptime and available memory
+every five seconds and GPU and virtual framebuffer information at launch.
+Unavailable fields do not require raising privileges. The local
 action handler only receives events from the built-in layout. No SSH or
 root access is needed by the app itself. This mode has no background service,
 autostart, or integration with the paired timer.
+
+The launcher uses the dependency-free OzmaVideo `live.rs` and `tiles.rs`
+snapshot from `ov-runtime/ozma/ozma-video/src` (29 December 2026, AGPL-3.0-only).
+Those sources were uncommitted in a separate checkout. Keep them byte-identical
+when updating and switch to the shared crate once available here. The app
+encodes changed 1280×720 canvases into exact 128-pixel OVO1 tiles. Their
+bounding union drives the native present call using the shared source pixels;
+there is no loopback decode. The OzmaVideo page displays previous operation
+counts and bytes, not network traffic or media playback. This adds CPU and
+memory costs; no 120 fps performance claim. Test with `cargo test --workspace
+--locked --no-default-features --features vidaa`.
 
 ## Runtime contract
 
