@@ -2,6 +2,30 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ozma · Lounge preview</title>
 <link rel="stylesheet" href="home.css">
+<template id="landscape">
+  <svg aria-hidden="true" viewBox="0 0 1600 560" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="air" x2="0" y2="1">
+        <stop stop-color="var(--night)"/><stop offset=".28" stop-color="var(--haze)"/>
+        <stop offset=".49" stop-color="var(--light)"/><stop offset=".5" stop-color="var(--haze)"/>
+        <stop offset=".83" stop-color="var(--night)"/>
+      </linearGradient>
+      <radialGradient id="halo">
+        <stop stop-color="var(--sun)"/><stop offset="1" stop-color="var(--light)" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <path fill="url(#air)" d="M0 0h1600v560H0z"/>
+    <ellipse cx="1180" cy="210" rx="386" ry="205" fill="url(#halo)"/>
+    <circle cx="1180" cy="191" r="63" fill="var(--sun)"/>
+    <path fill="var(--sun)" opacity=".42" d="M846 159l130-6 58 5 103 3zM1230 183l126-9 132 2zM1140 205l-179 4 64-7z"/>
+    <path fill="var(--far)" d="M0 165H720l107 25 61-19 65 23 40 4 65 24 44-4 76 18 33-3 57-20 38 3 72-27 33 6 89-34 100 8v110H0z"/>
+    <path fill="var(--middle)" d="M0 105H680l73 20 55 37 95 26 78 36 61 8 50 21 88 15 85-14 48-21 77-18 76-43 51 2 83-33v138H0z"/>
+    <path fill="var(--sun)" opacity=".66" d="M1120 279h134l-70 4zM1152 287h101l-75 3zM1100 296l102-4 24 4zM1140 303h64l-38 3zM1164 312h83l-57 3zM1102 323l98-4 12 4zM1167 333h58l-32 3z"/>
+    <path fill="var(--near)" d="M0 128H795l44 43 82 33 39 36 53 14 48 24 72 12-204 11L0 348zM1600 132l-65 13-43 34-64 23-47 45-61 19-42 24-66 9 388 24z"/>
+    <path fill="var(--base)" d="M0 84H590l130 81 64 19 87 72 53 37 110 24 109 40 114-16 107-40 79-17 68-43 89-33v352H0z"/>
+    <path fill="none" stroke="var(--near)" stroke-width="3" stroke-linecap="round" d="M983 125q10-2 17 5 5-9 15-10m20-16q8-1 12 4 5-6 11-6m-36 43q6-1 10 3 4-6 10-6"/>
+  </svg>
+</template>
 <main id="home"></main>
 <aside id="ambient" hidden><time></time><div class="row"></div></aside>
 <dialog aria-labelledby="caption"><form method="dialog">

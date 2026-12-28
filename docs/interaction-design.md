@@ -88,3 +88,62 @@ feedback connect these experiences even when the graphics differ.
 5. **Release:** reject lost input, misleading success, privacy leaks, a motion-only
    cue or an unavoidable delay. Record artistic judgement separately from test
    results. Trials require consent. No physical or household results are implied.
+
+## Executable browser comparison
+
+![Firefox captures: Home above Signal bench, baseline left and fluid at rest right](interaction-comparison.jpg)
+
+Home aims for a warm evening atmosphere. The landscape stays still; focus
+changes the tile immediately and a brief pause before the title changes keeps
+it legible during fast navigation. Signal bench aims for precision. A synthetic
+waveform follows direct input; its preview can change while an earlier request
+is pending. The confirmed value only changes after simulated success. The
+shared [feedback helper](../web/display/interaction-motion.js) retargets from
+the current visual pose and cancels on reduced motion or a hidden page.
+
+Serve `web/display` locally and open `tv-home/index.html?design=baseline`
+or `interaction-workbench/index.html?design=baseline`. Repeat with `still`
+and `fluid`. Compare the composition first, then repeat the same input sequence.
+The workbench uses a simple reference design; Home keeps its earlier treatment
+for comparison. Keep audience, viewport, content and discovery variant fixed.
+Compare equivalent states rather than changing the content to favour a design.
+Fluid is the default browser demonstration. A still request or system motion
+preference takes precedence over expressive effects.
+
+Run `python web/display/tv-home/review.py /tmp/opencode/interaction-review`
+in the [review environment](tv-home-experience.md#review-process) with a fresh
+output directory. Open the resulting `index.html` to inspect the six resting
+captures, two reveals sampled at 25% of their duration, and pending and rejected states.
+The [graph](tv-home-review.drawio) runs up to two checks concurrently. An
+Intent UI or motion failure blocks both surface branches. The automated report
+requires all branches and screenshots. It cannot authorise a human trial.
+
+`interaction.json` records 24 alternating directional inputs per Home design,
+one per animation frame, with synchronous event-to-DOM-focus time, frame
+intervals and concurrent animation counts. The 95th percentile uses nearest
+rank. Browser timers may be rounded to zero. Headless rendering, scheduling
+and concurrent checks affect these samples. They identify issues to inspect;
+they cannot rank designs or establish display refresh, missed frames or
+physical response times. Compare target hardware separately when authorised.
+
+### Optional consented review
+
+Use [reviewOrder](../web/display/interaction-review.js) with sequential slots
+0–5 for the six permutations. Use the second argument `true` on a return visit.
+Skip motion altogether for anyone who wants stillness. Run the same tasks:
+find an activity, reverse direction, open and return; adjust a preview, inspect
+a result and identify what actually changed. Ask about the experience before
+disclosing which design was intended to be more expressive.
+
+`summarizeDesigns` accepts manually provided, anonymous records like this
+synthetic example. It never reads browser events or stores observations:
+
+```json
+{"surface":"home","design":"still","visit":"first","success":true,
+ "wrongTurns":1,"interrupted":false,"appeal":4,"control":5,"comfort":4}
+```
+
+Use `null` for unknown success. Optional ratings of appeal, control, enjoyment
+and comfort run from 1 (low) to 5 (high). The summary preserves distributions
+by surface, visit and design. Keep missing responses missing. Record chosen
+preferences separately with consent. Never infer enjoyment from extra inputs.

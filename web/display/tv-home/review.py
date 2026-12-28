@@ -1,4 +1,5 @@
 """Run the editable TV Home review DAG. Only fixed local checks are executable."""
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from graphlib import TopologicalSorter
 import json
 from pathlib import Path
@@ -11,10 +12,12 @@ DISPLAY = ROOT / 'web/display'
 OUT = Path(sys.argv[1]).resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 commands = {
+    'motion': ['node','--test','interaction-motion.test.mjs'],
+    'workbench': [sys.executable,'-B','interaction-workbench/check.py',str(OUT)],
     'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner'],
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
     'catalog': ['node','--test', *sorted(p.name for p in DISPLAY.glob('appliance-*.test.mjs'))],
-    'outcomes': ['node','--test','tv-home/outcomes.test.mjs','tv-home/preferences.test.mjs'],
+    'outcomes': ['node','--test','tv-home/outcomes.test.mjs','tv-home/preferences.test.mjs','interaction-review.test.mjs'],
     'home': [sys.executable,'-B','tv-home/check.py',str(OUT)],
     'handoff': [sys.executable,'-B','appliance-catalog-demo/check_firefox.py'],
 }
@@ -27,26 +30,80 @@ for cell in cells:
         deps[cell.attrib['target']].add(cell.attrib['source'])
 if deps['trial'] != {'report'} or any('trial' in d for d in deps.values()):
     raise ValueError('Household trial must remain a manual terminal node')
+
+def run(stage):
+    with (OUT/f'{stage}.log').open('w') as log:
+        try:
+            if stage == 'home':
+                subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
+                               cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
+            subprocess.run(commands[stage],cwd=ROOT if stage=='intent' else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
+                           check=True,timeout=90)
+            return 'passed'
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(exc,file=log)
+            return 'failed'
+
+
+def report():
+    """A portable side-by-side review of synthetic fixtures; no network or scripts."""
+    contents = ['''<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Ozma · Interaction review</title><style>
+    body{margin:4vw;background:#101319;color:#f2f4f9;font:16px/1.5 system-ui}
+    main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:2vw}
+    img{width:100%;display:block}a{color:#8aebcf}h2{margin-top:2em}
+    </style><h1>Ozma · Interaction review</h1>
+    <p>Synthetic fixtures. Compare composition at rest. Still and fluid should share a resting design.
+    Open an image for full resolution.</p>''']
+    for surface in ('home','workbench'):
+        contents.append(f'<h2>{surface.title()}</h2><main>')
+        for design in ('baseline','still','fluid'):
+            file = f'{surface}-{design}.png'
+            if not (OUT/file).is_file():
+                print('Missing comparison image:',file)
+                return 'failed'
+            contents.append(f'<section><h3>{design.title()}</h3><a href="{file}"><img src="{file}" alt="{surface} {design}"></a></section>')
+        contents.append('</main>')
+    contents.append('<h2>Interaction details</h2><main>')
+    for name,label in [('home-reveal','Home · reveal'),('workbench-reveal','Workbench · reveal'),
+                       ('workbench-pending','Request pending'),('workbench-rejected','Request rejected')]:
+        if not (OUT/f'{name}.png').is_file():
+            return 'failed'
+        contents.append(f'<section><h3>{label}</h3><a href="{name}.png"><img src="{name}.png" alt="{label}"></a></section>')
+    contents.append('''</main><p><a href="interaction.json">Home focus and frame samples</a> ·
+    <a href="workbench-shared.png">Shared workbench</a> · <a href="review.json">Stage results</a></p>
+    <p>Browser scheduling samples do not measure physical display latency or user preference.</p></html>''')
+    if not all((OUT/name).is_file() for name in ('interaction.json','workbench-shared.png')):
+        return 'failed'
+    (OUT/'index.html').write_text('\n'.join(contents),encoding='utf-8')
+    return 'passed'
+
+
 status = {}
-for stage in TopologicalSorter(deps).static_order():
-    if any(status[k] != 'passed' for k in deps[stage]):
-        status[stage] = 'blocked'
-    elif stage == 'trial':
-        status[stage] = 'manual_only'
-    elif stage == 'report':
-        status[stage] = 'passed' if all(status.get(k)=='passed' for k in commands) else 'blocked'
-    else:
-        with (OUT/f'{stage}.log').open('w') as log:
-            try:
-                if stage == 'home':
-                    subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
-                                   cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
-                subprocess.run(commands[stage],cwd=ROOT if stage=='intent' else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
-                               check=True,timeout=90)
-                status[stage] = 'passed'
-            except (OSError, subprocess.SubprocessError) as exc:
-                print(exc,file=log)
-                status[stage] = 'failed'
-    print(stage,status[stage],flush=True)
+graph = TopologicalSorter(deps)
+graph.prepare()
+pending = {}
+def finish(stage,result):
+    status[stage] = result
+    print(stage,result,flush=True)
+    graph.done(stage)
+
+
+with ThreadPoolExecutor(max_workers=2) as pool:
+    while graph.is_active():
+        for stage in graph.get_ready():
+            if any(status[k] != 'passed' for k in deps[stage]):
+                finish(stage,'blocked')
+            elif stage == 'trial':
+                finish(stage,'manual_only')
+            elif stage == 'report':
+                finish(stage,report() if all(status.get(k)=='passed' for k in commands) else 'blocked')
+            else:
+                pending[pool.submit(run,stage)] = stage
+        if pending:
+            completed,_ = wait(pending,return_when=FIRST_COMPLETED)
+            for task in completed:
+                finish(pending.pop(task),task.result())
 (OUT/'review.json').write_text(json.dumps(status,indent=2)+'\n')
 sys.exit(int(status['report'] != 'passed'))

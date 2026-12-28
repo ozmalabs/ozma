@@ -1,5 +1,6 @@
 """Offline browser and D-pad checks. Optional destination for review screenshots."""
 from pathlib import Path
+import json
 import sys
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
@@ -8,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 FILES = {'/tv-home/' + name: HERE/name for name in ('index.html','home.css','home.js','demo.js','discovery.js')}
 FILES['/appliance-catalog.js'] = HERE.parent/'appliance-catalog.js'
 FILES['/mesh-hci.js'] = HERE.parent/'mesh-hci.js'
+FILES['/interaction-motion.js'] = HERE.parent/'interaction-motion.js'
 FILES.update({'/tv-home/'+name:HERE/name for name in ('layout.js','preferences.js','outcomes.js','profiles.json')})
 with sync_playwright() as pw:
     browser = pw.firefox.launch()
@@ -16,7 +18,7 @@ with sync_playwright() as pw:
     page.on('pageerror',lambda e: errors.append(str(e)))
     def serve(route):
         path = urlsplit(route.request.url).path
-        if path in FILES:
+        if urlsplit(route.request.url).netloc == 'fixture.invalid' and path in FILES:
             route.fulfill(path=FILES[path])
         else:
             route.abort()
@@ -152,6 +154,68 @@ with sync_playwright() as pw:
         expect(page.locator('main')).to_be_hidden()
         page.keyboard.press('Enter')
         focused(focus)
+    # Measure event-to-focus and animation-frame scheduling separately. Neither
+    # is a measurement of the time the pixels appear on a physical display.
+    page.emulate_media(reduced_motion='no-preference')
+    page.evaluate('localStorage.clear()')
+    samples = {}
+    for design in ('baseline','still','fluid'):
+        page.goto(url+'?profile=mixed&design='+design)
+        focused('film')
+        expect(page.locator('main')).to_have_attribute('data-design',design)
+        snap('home-'+design)
+        trace = page.evaluate('''async () => {
+          const frames=[], response=[], counts=[];
+          let last, start;
+          const frame = () => new Promise(resolve=>requestAnimationFrame(t=>{
+            if (last !== undefined) frames.push(t-last);
+            last=t;
+            resolve();
+          }));
+          document.addEventListener('focusin',()=>response.push(performance.now()-start),true);
+          await frame();
+          for(let i=0;i<24;i++) {
+            start=performance.now();
+            document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{
+              key:i%2?'ArrowLeft':'ArrowRight',bubbles:true,cancelable:true
+            }));
+            if(document.activeElement.dataset.id !== (i%2?'film':'music')) throw Error('Lost focus during reversal');
+            counts.push(document.getAnimations().length);
+            await frame();
+          }
+          return {frames,response,counts};
+        }''')
+        assert len(trace['response']) == 24
+        if design == 'still': assert not any(trace['counts']), trace
+        if design == 'fluid': assert any(trace['counts']), trace
+        page.wait_for_function('document.getAnimations().length === 0',timeout=2500)
+        focused('film')
+        def stats(values):
+            ordered=sorted(values)
+            return {k:round(ordered[i],3) for k,i in [('p50',11),('p95',22),('max',23)]}
+        samples[design] = dict(focus_ms=stats(trace['response']),frame_interval_ms=stats(trace['frames']),
+                               peak_animations=max(trace['counts']),reversals=len(trace['response']))
+    # Seek a deterministic mid-transition pose, independently of benchmark samples.
+    page.keyboard.press('ArrowRight')
+    focused('music')
+    page.wait_for_function('document.querySelector(".hero").getAnimations().length > 0',timeout=2000)
+    page.evaluate('''() => {
+      for(const animation of document.querySelector('.hero').getAnimations()) {
+        animation.pause(); animation.currentTime = animation.effect.getTiming().duration * .25;
+      }
+    }''')
+    if len(sys.argv)>1:
+        page.screenshot(path=Path(sys.argv[1])/'home-reveal.png')
+    page.keyboard.press('ArrowLeft')
+    focused('film')
+    page.keyboard.press('ArrowRight')
+    page.emulate_media(reduced_motion='reduce')
+    page.wait_for_function('document.getAnimations().length === 0',timeout=1500)
+    page.keyboard.press('ArrowLeft')
+    focused('film')
+    assert page.evaluate('document.getAnimations().length') == 0
+    if len(sys.argv)>1:
+        (Path(sys.argv[1])/'interaction.json').write_text(json.dumps(samples,indent=2)+'\n')
     assert not errors, errors
     browser.close()
     print('TV Home checks passed')

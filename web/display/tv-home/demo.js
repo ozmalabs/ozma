@@ -15,6 +15,7 @@ const sdk = {
 const catalog = createVidaaCatalog({sdk,allowlist,admitted:()=>true,
   source:{getCurrentAppSource:()=>({appId:active})},stockHome:()=>{active=null;return true;}});
 const params = new URLSearchParams(location.search);
+const design = ['baseline','still'].includes(params.get('design')) ? params.get('design') : 'fluid';
 const variant = params.get('variant') === 'stable' ? 'stable' : 'adaptive';
 const spec = await (await fetch('./profiles.json')).json();
 const audience = ['shared','guest'].includes(params.get('audience')) ? params.get('audience') : 'solo';
@@ -83,7 +84,7 @@ form.onsubmit = event => {
   try {
     const settings={profile:preset.value,start:start.value,still:form.elements.still.checked,sections:[first.value,second.value],
       visibility:visibility.value,adaptation:adaptation.value};
-    const query=new URLSearchParams({audience,variant});
+    const query=new URLSearchParams({audience,variant,design});
     if (audience==='guest') {
       query.set('profile',settings.profile);query.set('start',settings.start);
       query.set('visibility',settings.visibility);query.set('adaptation',settings.adaptation);
@@ -113,7 +114,7 @@ dialog.onkeydown = event => {
 const motion = params.get('motion')!=='off' && !saved.still;
 const root=document.querySelector('main');
 root.dataset.profile=mode;
-const home = mountHome(root, {catalog,activities,layout,motion});
+const home = mountHome(root, {catalog,activities,layout,motion,design});
 const ambient=document.querySelector('#ambient');
 const readings=new Map();
 if(layout.visibility==='ambient') {

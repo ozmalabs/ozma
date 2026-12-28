@@ -102,6 +102,8 @@ Treat missing answers as unknown. A short session, a quick exit, a long browse a
 The [editable graph](tv-home-review.drawio) is the runner's dependency source.
 The [Intent UI stage](intent-ui-integration.md) checks permissions, transfer
 and provider results before the browser Home checks.
+The [interaction comparison](interaction-design.md#executable-browser-comparison)
+adds shared motion tests, a non-TV workbench and a local `index.html` report.
 Blue nodes are unit checks, green nodes are browser checks and their combined
 report, and the dashed arrow requires a human decision. No graph node runs a
 TV command or starts a household study. Only fixed commands can execute.
