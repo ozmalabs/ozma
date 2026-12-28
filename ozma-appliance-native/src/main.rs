@@ -138,6 +138,10 @@ fn main() -> Result<(), String> {
     if args == ["--local"] {
         return local::run(local::Mode::Home);
     }
+    #[cfg(feature="network")]
+    if args == ["--check-queen"] {
+        return local::run(local::Mode::PairCheck);
+    }
     if args == ["--check-local"] {
         return local::run(local::Mode::Check);
     }

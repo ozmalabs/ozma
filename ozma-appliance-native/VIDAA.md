@@ -20,6 +20,16 @@ not verify the vendor ABI.
 
 ## Standalone local dashboard
 
+`bash package.sh --node` builds `target/ozma-node-home-armv7.tar.gz` with
+the same `--local` launch and an optional fifth Home entry, Queen / Shared
+timer. Down twice and OK opens the existing paired transport to the fixed
+lounge origin `https://ozma-tv.hrdwrbob.net`. Back drops its channels and
+returns to the local model. The pairing grant is session-only. The local
+timer remains separate and counts by monotonic deadline. `--check-queen`
+requests a pending pairing and returns after presenting the prompt; it does
+not approve a role. Neither mode implements a controller node listener.
+Use `bash package.sh --local` for the network-free fallback.
+
 `ozma-appliance-native --local` runs entirely in the foreground without
 pairing or a controller. The `vidaa`-only build above omits network features.
 Use the D-pad to open Timer, Hardware, OzmaVideo or Preferences. Back returns

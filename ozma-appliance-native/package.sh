@@ -9,7 +9,11 @@ export CC_armv7_unknown_linux_gnueabihf=${CC_armv7_unknown_linux_gnueabihf:-$PWD
 origin=${1:?provide --local, WSS display URL and device ID, or paired HTTPS origin}
 features=vidaa,network
 archive=target/ozma-armv7.tar.gz
-if [[ $origin == --local ]]; then
+if [[ $origin == --node ]]; then
+    [[ $# == 1 ]] || exit 2
+    origin=--local
+    archive=target/ozma-node-home-armv7.tar.gz
+elif [[ $origin == --local ]]; then
     [[ $# == 1 ]] || { echo '--local takes no endpoint' >&2; exit 2; }
     features=vidaa
     archive=target/ozma-home-armv7.tar.gz

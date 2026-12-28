@@ -9,6 +9,8 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+#[cfg(feature = "network")]
+mod queen;
 mod video;
 
 const STEPS: [u64; 3] = [1, 5, 10];
@@ -157,7 +159,7 @@ fn dashboard() -> Snapshot {
     .enumerate()
     .map(|(i, k)| json!({"id":i+1,"key":k,"type":"string"}))
     .collect();
-    Snapshot {
+    let snapshot = Snapshot {
         generation: 1,
         values: Default::default(),
         definition: json!({
@@ -189,11 +191,16 @@ fn dashboard() -> Snapshot {
                     {"type":"text","label":"Home","navigate":{"back":true}}]}
             }}
         }),
-    }
+    };
+    #[cfg(feature = "network")]
+    let snapshot = queen::add_entry(snapshot);
+    snapshot
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
+    #[cfg(feature = "network")]
+    PairCheck,
     Home,
     Check,
     Write,
@@ -208,6 +215,8 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
     use crate::Key::{Back, Down, Left, Ok as Select, Right, Up};
     let check = mode != Mode::Home;
     let path = match mode {
+        #[cfg(feature = "network")]
+        Mode::PairCheck => None,
         Mode::Home => preferences(),
         Mode::Check => None,
         Mode::Write | Mode::Read => {
@@ -230,6 +239,8 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
     }
     // Feed the model only. Never inject remote events into VIDAA.
     let keys: &[crate::Key] = match mode {
+        #[cfg(feature = "network")]
+        Mode::PairCheck => &[Down, Down, Select, Back],
         Mode::Read => &[Select, Select, Back, Back],
         Mode::Write => &[Down, Right, Select, Select, Back, Back],
         _ => &[
@@ -309,7 +320,20 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
             input
         };
         if let Some(key) = input {
-            if !state.apply(model.key(key), Instant::now()) {
+            let action = model.key(key);
+            #[cfg(feature = "network")]
+            if matches!(action, Some(Action::Invoke { id: 4, .. })) {
+                if !queen::screen(&mut window, &mut canvas, &mut video, check)? {
+                    return Ok(());
+                }
+                dirty = true;
+                continue;
+            }
+            if !state.apply(action, Instant::now()) {
+                #[cfg(feature = "network")]
+                if mode == Mode::PairCheck && script.len() == 0 {
+                    return Ok(());
+                }
                 let completed = if mode == Mode::Write {
                     state.feedback == "Saved"
                 } else {
