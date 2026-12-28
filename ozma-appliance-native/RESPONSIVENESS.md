@@ -85,3 +85,23 @@ The TV trial used `--bench-ui examples/pages.json` with a watchdog, 50 model
 focus changes and 50 page changes. `--bench-render` skips the window. No
 remote injection was used. These are synthetic software timings through Flip,
 not physical key-to-photon measurements. See [driver results](ACCELERATION.md).
+## Rich Home · Hisense Q0618 · 29 December 2026
+
+`--bench-home` opens a window without network or preference writes. It
+submits one seed, 12 focus and 12 page changes with 125 ms pauses, then
+schedules 120 highlight changes over two seconds. It skips elapsed ticks;
+`missed` counts skipped ticks plus submissions finishing after their own
+deadline. `submitted` counts API returns, not physical frames. The navigation
+workload measures model key handling through presentation on a fixed snapshot;
+real Home also reads and rebuilds live fields. The GPU-only phase measures a
+stable Home card. No UI text or base layer changes during the pulse.
+
+The committed rich Home candidate (23cf405dc) submitted 85 frames in 2.021 s
+with 0 bytes of texture upload in the animated phase. Focus/page p95 was
+18.71/28.12 ms, animation p95 33.58 ms. The 60 Hz target failed. A reset to
+the resting border and changes to live data use the regular retained texture
+path. Other pages and paired layouts use the same feedback scheduler with
+software rasterisation. `OZMA_GPU_RING=0` disables the shader. The optional
+`OZMA_EGL_BUFFER_AGE=1` path needs EGL_EXT_buffer_age (absent in this trial).
+Use `EGL_PLATFORM=surfaceless cargo test --locked --no-default-features
+--features vidaa,network offscreen_pq -- --ignored` for pixel comparison.

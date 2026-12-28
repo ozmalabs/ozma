@@ -47,9 +47,10 @@ autostart, or integration with the paired timer.
 The launcher uses the dependency-free OzmaVideo `live.rs` and `tiles.rs`
 snapshot from `ov-runtime/ozma/ozma-video/src` (29 December 2026, AGPL-3.0-only).
 Those sources were uncommitted in a separate checkout. Preserve the appliance
-extension to `tiles.rs` when refreshing: `local_update` scans only tiles
-intersecting canvas damage and seeds changed tiles, trading larger local
-packets for lower CPU cost. Normal wire encoding retains residual selection.
+extension to `tiles.rs` when refreshing: `LocalTiles` retains native pixels
+and scans only tiles intersecting canvas damage. Local byte counts estimate
+equivalent OVO1 seeds. No packets are allocated for local presentation.
+Normal wire encoding retains residual selection.
 The first update covers all 1280×720 pixels. The union of changed 128-pixel
 tiles clipped to canvas damage drives presentation using shared source pixels;
 there is no loopback decode. The OzmaVideo page displays previous operation
