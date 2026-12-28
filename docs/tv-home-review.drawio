@@ -1,4 +1,10 @@
-<mxfile><diagram name="TV Home review"><mxGraphModel defaultFontFamily="Inter" page="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxfile><diagram name="Mesh interaction review"><mxGraphModel defaultFontFamily="Inter" page="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="m" edge="1" parent="1" source="assets" target="motion" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="n" edge="1" parent="1" source="choices" target="intent" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="o" edge="1" parent="1" source="continuity" target="intent" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="assets" value="Preview assets&#xa;Scope, cache and expiry" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="860" y="-130" width="240" height="68" as="geometry"/></mxCell>
+<mxCell id="choices" value="OzmaMedia choices&#xa;Editions, tracks and offers" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="580" y="-130" width="240" height="68" as="geometry"/></mxCell>
+<mxCell id="continuity" value="Playback continuity&#xa;Progress and control transfer" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="300" y="-130" width="240" height="68" as="geometry"/></mxCell>
 <mxCell id="a" edge="1" parent="1" source="discovery" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
 <mxCell id="b" edge="1" parent="1" source="catalog" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
 <mxCell id="c" edge="1" parent="1" source="catalog" target="handoff" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>

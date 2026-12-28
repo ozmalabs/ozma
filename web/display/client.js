@@ -1354,6 +1354,7 @@ function normaliseActions(value) {
 }
 
 function disposeScene() {
+  for (const editor of state.scene?.editors ?? []) editor.dispose();
   state.scene?.motion?.dispose();
   state.scene?.feature?.dispose();
   state.scene?.clearAppearance?.();
@@ -1377,7 +1378,7 @@ function revealScene(root, motion, duration) {
   });
 }
 
-export function renderDefinition(definition, { reducedMotion = false } = {}) {
+export function renderDefinition(definition, { reducedMotion = false, resolvePreview } = {}) {
   disposeScene();
   for (const image of state.images) image.dispose();
   state.images.clear();
@@ -1391,7 +1392,8 @@ export function renderDefinition(definition, { reducedMotion = false } = {}) {
   const search = new URLSearchParams(globalThis.location?.search);
   const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
   if (appearance || fluid || feature || composition?.adjustments) {
-    state.scene = { motion: null, editors: [] };
+    state.scene = { motion: null, editors: [],
+      resolvePreview: composition?.artwork === false || search.get('artwork') === 'off' ? undefined : resolvePreview };
   }
 
   state.fieldById.clear();
@@ -2521,7 +2523,7 @@ function attachAction(card, action, node) {
     importOptional('./tv-home/manipulation.js').then(module=>{
       if (!module || scene!==state.scene) return;
       editor=module.displayAdjustment(card,action.action,adjustments[action.id],state.document,state.values,
-        params=>scene===state.scene && sendAction(action.id,params));
+        params=>scene===state.scene && sendAction(action.id,params),scene.resolvePreview);
       if (editor) { scene.editors.push(editor); card.dataset.adjustable='true'; }
     });
   }

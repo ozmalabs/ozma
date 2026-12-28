@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import argparse
 from graphlib import TopologicalSorter
 import json
+import os
+import tempfile
 from pathlib import Path
 import subprocess
 import sys
@@ -17,9 +19,12 @@ args = parser.parse_args()
 OUT = args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 commands = {
+    'assets': [sys.executable,'-B','-m','unittest','controller.tests.test_media_preview_assets'],
+    'choices': [sys.executable,'-B','-m','unittest','controller.tests.test_media_choices','controller.tests.test_ozma_media_representations'],
+    'continuity': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_manipulation'],
     'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs','interaction-composition.test.mjs','tv-home/manipulation.test.mjs'],
     'workbench': [sys.executable,'-B','interaction-workbench/check.py',str(OUT)],
-    'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner','controller.tests.test_mesh_manipulation','controller.tests.test_ozma_media','controller.tests.test_ozma_media_links','controller.tests.test_media_presentation','controller.tests.test_ozma_media_timeline','controller.tests.test_ozma_media_representations'],
+    'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner','controller.tests.test_ozma_media','controller.tests.test_ozma_media_links','controller.tests.test_media_presentation','controller.tests.test_ozma_media_timeline'],
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
     'catalog': ['node','--test', *sorted(p.name for p in DISPLAY.glob('appliance-*.test.mjs'))],
     'outcomes': ['node','--test','tv-home/outcomes.test.mjs','tv-home/preferences.test.mjs','interaction-review.test.mjs'],
@@ -51,6 +56,21 @@ def run(stage):
                         subprocess.run(['cargo','test','--offline','--locked','-j','1',*targets],
                                        cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
                     native = ROOT/'ozma-appliance-native'
+                    from PIL import Image
+                    with tempfile.TemporaryDirectory(dir=OUT) as temp:
+                        directory = Path(temp)
+                        for name,i in [('preview',3),('chapter',4)]:
+                            (directory/f'{name}.png').write_bytes((DISPLAY/f'tv-home/chapter-{i}.png').read_bytes())
+                        subprocess.run(['cargo','test','--offline','--locked','-j1','seek_preview_screenshots','--','--ignored'],
+                            cwd=native,env={**os.environ,'OZMA_SEEK_PREVIEW_DIR':temp},stdout=log,
+                            stderr=subprocess.STDOUT,check=True,timeout=180)
+                        frames=set()
+                        for name in ('live','fallback','preview','chapter','pending'):
+                            with Image.open(directory/f'{name}.ppm') as frame:
+                                if frame.size != (1280,720): return 'failed'
+                                frames.add(frame.tobytes())
+                                frame.save(OUT/f'native-seek-{name}.png')
+                        if len(frames)!=5: return 'failed'
                     build = subprocess.run(['cargo','build','--offline','--locked','-j','1','--message-format=json'],
                                            cwd=native,stdout=subprocess.PIPE,stderr=log,check=True,timeout=600,text=True)
                     binary = next(item['executable'] for item in map(json.loads,build.stdout.splitlines())
@@ -62,8 +82,9 @@ def run(stage):
                                cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
             # Intent includes durable SQLite catalogue and concurrent-writer
             # fixtures. Keep their disk budget separate from browser deadlines.
-            subprocess.run(commands[stage],cwd=ROOT if stage=='intent' else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
-                           check=True,timeout=240 if stage=='intent' else 90)
+            controller = stage in ('intent','choices','assets','continuity')
+            subprocess.run(commands[stage],cwd=ROOT if controller else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
+                           check=True,timeout=240 if controller else 90)
             return 'passed'
         except (OSError, subprocess.SubprocessError, ValueError, StopIteration) as exc:
             print(exc,file=log)
@@ -128,6 +149,10 @@ def report():
             name=f'{surface}-media-{key}'
             if not (OUT/f'{name}.png').is_file(): return 'failed'
             contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
+    contents.append('</main><h2>OzmaMedia · timeline and tracks</h2><main>')
+    for name in ['edition-tracks']+(['native-seek-'+k for k in ('live','fallback','preview','chapter','pending')] if args.rust else []):
+        if not (OUT/f'{name}.png').is_file(): return 'failed'
+        contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
     contents.append('</main><h2>Direct adjustment</h2><main>')
     for name in ('seek-preview','seek-confirmed','timer','adjust-preview','adjust-accepted','adjust-confirmed','adjust-rejected','adjust-uncertain'):
         if not (OUT/f'{name}.png').is_file(): return 'failed'

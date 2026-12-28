@@ -148,9 +148,8 @@ an activity with an explicitly granted `seek` capability. The host supplies
 surface. Use the identity of the exact timeline being played. The renderer
 receives up to 64 visible chapter titles and ranges and a whole-second
 position field. Audio and subtitle cues stay in the catalogue. A change of
-timeline identity drops outstanding claims. An intervening activity revision
-invalidates an open owner session, including an ordinary position update;
-the host must refresh the session before submitting against a newer revision.
+timeline identity drops outstanding claims. By default any newer owner
+revision invalidates the draft. See the explicit continuity option below.
 
 Try the offline Home fixture with `?profile=mixed&media=demo&seek=demo`.
 Enter opens the film timeline. Left and Right preview five-second steps;
@@ -161,3 +160,76 @@ previous and next chapter. Both wait for owner readback. Timing is stored in
 milliseconds; jumps round up to the first whole second inside a cue and skip
 cues without one. The example runs against a simulated, stationary player.
 No real seek, track switch or provider session is initiated by the demo.
+
+### Temporal artwork and asset delivery
+
+![Home preview, native timeline and the edition and track picker](ozma-media-controls.jpg)
+
+The examples use chapter illustrations. They are separate synthetic player
+fixtures with different durations. The active draft selects a still for the
+interval it occupies. Exiting the editor or applying the draft clears the
+still. The live position and original artwork remain independent.
+
+Create `MediaPreviewAssets(index, links, authorize=policy, read_asset=read)`
+on the trusted host. Both callbacks take `(scope, subject, chapter, image,
+source_revision)`. Prepare only for an admitted seek control:
+
+```python
+snapshot = mesh.surface(endpoint,
+    chapters_for=catalogue_chapters(index, links, scope),
+    previews_for=lambda subject, seconds: assets.prepare(scope, subject, seconds))
+```
+
+Only intervals and opaque handles travel in `adjustments[id].previews`.
+Bind the current authenticated viewer and exact timeline when calling
+`assets.resolve(scope, subject, handle)`. Each lookup rechecks access,
+revisions, cue and artwork links, even on cache hits. A handle grants no
+access. Wire returned PNG bytes to the generic browser's `resolvePreview`
+callback or the native model's `seek_preview_asset` / `set_seek_preview_png`
+pair. The host supplies the transport and must clear the view on access
+changes. The browser Home demo loads only fixed synthetic PNGs. Existing
+featured artwork still uses its original inline projection.
+
+The in-memory cache holds at most 16 images per viewer for 16 viewers, each
+at most 256 KiB, with five-minute expiry by default. Preparation considers
+the first 64 cues, up to 32 image attempts and the first eligible interval
+when chapters overlap. The repository currently reads the complete matching
+timeline before this limit. Missing or expired previews leave the timeline
+usable. Perform preparation outside the input loop.
+
+### Continuous progress and control transfer
+
+Owners that distinguish ordinary ticks from discontinuities can provide
+`SeekableMedia(identity, position, duration, timeline_epoch=epoch)` and open
+a `ManipulationSession` with `allow_progress=True`. Start against the exact
+current revision. A draft survives consecutive nondecreasing updates within
+the same timeline and duration. The owner must issue a new positive epoch
+on a jump, restart or seek, including forward jumps. Gaps and backward
+updates break continuity. Progress never renews the lease or deadline.
+Transferring seek control requires consent from the receiving seat; a
+read-only screen remains an independent presentation. Tests use simulated
+links, with no household connection.
+
+### Edition and track choices
+
+On the film tile in the seek demo, press **C** or select **Playback options**.
+Up/Down moves between fields; Left/Right changes the chosen value. Selecting
+an edition rebuilds its video and track choices. Escape closes without
+submitting. The browser fixture accepts local choices for demonstration.
+The review also mounts the same dialog against a temporary, scoped SQLite
+catalogue and checks rejection after a grant is revoked.
+
+Use one `MediaChoices` instance for projection and submission. Return
+`project(scope, subject, request)` to the UI. Submit exactly `edition_id`,
+`representation_id`, `audio_id`, `subtitle_id` to `submit` with the same
+scope, subject and request. Null disables subtitles or represents an absent
+audio list. A successful result is host-only. It carries the exact offer,
+grant and tracks; authorise again at delivery. Language, commentary and
+accessibility labels come from trusted metadata. Unknown tracks are numbered.
+This picker validates a choice; it has no provider activation or track-switch
+side effects.
+
+The [executable review DAG](tv-home-review.drawio) runs asset, continuity
+and choice tests before dependent rendering tests. `--rust` adds native
+captures at rest, without artwork, with two previews and pending readback.
+The final household trial remains manual.

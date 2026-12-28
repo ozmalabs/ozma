@@ -49,13 +49,20 @@ const scrub = params.get('media')==='demo' && params.get('seek')==='demo';
 const filmLength=6000;
 const chapters = ['First light','The crossing','Into the valley','The ascent','Above the clouds','Homeward']
   .map((title,i)=>({title,start_ms:i*1_000_000,end_ms:(i+1)*1_000_000}));
+const previews=chapters.map(({start_ms,end_ms},i)=>({start_ms,end_ms,asset:(i+1).toString(16).padStart(64,'0')}));
+async function resolvePreview(asset) {
+  const i=previews.findIndex(p=>p.asset===asset);
+  if (i<0 || !scrub || !artwork || audience!=='solo') return null;
+  const response=await fetch(`./chapter-${i}.png`,{credentials:'omit',cache:'no-store'});
+  return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+}
 // The fixture separates a receipt from the subsequent owner observation.
 // Only the observation changes the actual reading or countdown.
 function adjustment(id) {
   const seek=scrub && id==='film';
   if (!seek && id!=='lights' && id!=='timer') return;
   const timer=id==='timer';
-  const bounds=seek ? {min:0,max:filmLength,step:1,value:3720,unit:'s',chapters}
+  const bounds=seek ? {min:0,max:filmLength,step:1,value:3720,unit:'s',chapters,...(artwork?{previews,resolvePreview}:{})}
     : timer ? {min:1,max:60,step:1,value:duration/60,unit:'min'}
     : {min:0,max:100,step:5,value:brightness,unit:'%'};
   return {...bounds,async request(value) {
@@ -174,6 +181,28 @@ const root=document.querySelector('main');
 root.dataset.profile=mode;
 root.dataset.artwork=artwork?'on':'off';
 const home = mountHome(root, {catalog,activities,layout,motion,design});
+const filmTile=root.querySelector('[data-id="film"]');
+if (scrub && filmTile && audience==='solo') {
+  const {mountMediaOptions}=await import('./media-options.js');
+  // Local presentation sample only. The review harness also exercises the
+  // same picker with an actual MediaChoices projection and host validation.
+  const editions=['Theatrical','Extended'].map((label,i)=>({label,id:`cut-${i}`,
+    representations:(i?['1920 × 1080']:['1920 × 1080','3840 × 2160']).map((size,j)=>{
+      const id=`cut-${i}-${j}`;
+      const tracks=(type,labels)=>labels.map((label,k)=>({id:`${id}-${type}-${k}`,label}));
+      return {id,label:`Version ${j+1} · ${size}`,audio:tracks('audio',['English','French · Commentary','English · Audio description']),
+        subtitles:tracks('sub',['Spanish · SDH','English · Forced'])};
+    })}));
+  const dispose=mountMediaOptions(root,filmTile,{
+    project:()=>({editions}),
+    submit:choice=>{
+      const rep=editions.find(e=>e.id===choice.edition_id)?.representations.find(r=>r.id===choice.representation_id);
+      return !!rep && rep.audio.some(t=>t.id===choice.audio_id) &&
+        (choice.subtitle_id===null || rep.subtitles.some(t=>t.id===choice.subtitle_id));
+    },
+  });
+  window.addEventListener('pagehide',e=>{if(!e.persisted)dispose();});
+}
 const ambient=document.querySelector('#ambient');
 const readings=new Map();
 if(layout.visibility==='ambient') {

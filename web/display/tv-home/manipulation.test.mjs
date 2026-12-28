@@ -36,6 +36,55 @@ test('jump to the adjacent playable chapter, including from gaps and the end', (
   }
 });
 
+test('Display only publishes the current draft still and discards pending decodes on close', async t => {
+  const original = globalThis.document;
+  t.after(() => {
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
+  });
+  const decodes = [];
+  globalThis.document = {createElement:() => ({
+    style:{}, dataset:{}, focus(){}, setAttribute(){}, removeAttribute(){},
+    append(...children){ this.children=children; }, get valueAsNumber(){ return Number(this.value); },
+    prepend(node){ this.visible=node; node.remove=()=>delete this.visible; }, remove(){},
+    decode(){ return new Promise(resolve=>decodes.push(resolve)); },
+  })};
+  const still = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8AARAAI/gH/xp559wAAAABJRU5ErkJggg==','base64');
+  const action = {id:2,key:'film.seek',params_schema:{seek:'uint'}};
+  const assets = ['a'.repeat(64),'b'.repeat(64),'https://example.invalid','c'.repeat(64)];
+  const hint = {...movie,field:'film.position',param:'seek',previews:assets.map((asset,i)=>
+    ({asset,start_ms:i*10000,end_ms:(i+1)*10000}))};
+  const doc = {actions:[action],fields:[{key:hint.field,id:1,type:'uint'}]};
+  const calls = [];
+  let box;
+  const card = {after(node){ box=node; },focus(){}};
+  const control = displayAdjustment(card,action,hint,doc,new Map([[1,0]]),assert.fail,async asset=>{
+    calls.push(asset);
+    return asset === assets[3] ? new Uint8Array(256*1024+1) : still;
+  });
+  control.open();
+  const [header,input,,cancel] = box.children;
+  const [frame] = header.children;
+  const seek = n => { input.value=n; input.oninput(); };
+  await Promise.resolve();
+  seek(10);
+  await Promise.resolve();
+  decodes[1](); decodes[0]();
+  await Promise.resolve();
+  assert.equal(frame.visible.dataset.previewAsset, assets[1]);
+  seek(19); seek(20);
+  assert.equal(frame.visible,undefined);
+  seek(30);
+  await Promise.resolve();
+  assert.equal(decodes.length,2);
+  seek(0);
+  await Promise.resolve();
+  cancel.onclick(); decodes[2]();
+  await Promise.resolve();
+  assert.equal(frame.visible,undefined);
+  assert.deepEqual(calls,[assets[0],assets[1],assets[3],assets[0]]);
+});
+
 function fixture(request, options = {}) {
   const states = [];
   const editor = adjustment({min:0,max:100,step:5,value:40,request,...options}, state => states.push(state));

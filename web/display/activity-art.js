@@ -3,7 +3,7 @@ const maxBytes = 256 * 1024;
 
 // Check the container before assigning src. Reject animated PNGs even when
 // motion is enabled: these are still previews, outside playback controls.
-function stillPng(src) {
+export function stillPng(src) {
   if (typeof src !== 'string' || !src.startsWith(prefix) ||
       src.length > prefix.length + 4 * Math.ceil(maxBytes / 3)) return false;
   const payload = src.slice(prefix.length);

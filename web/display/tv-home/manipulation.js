@@ -1,3 +1,5 @@
+import {stillPng} from '../activity-art.js';
+
 // The editor owns a draft. Only an observation from Home can move the live mark.
 export function adjustment(spec, render) {
   const {min, max, step} = spec;
@@ -48,9 +50,65 @@ const messages = {
   rejected:'Declined', uncertain:'Result unknown', confirmed:'Confirmed', reconciled:'Updated by device',
 };
 
+// Reserve a slot independently of decode success. A new selection (including
+// returning to the same asset after a gap) owns a fresh image and request.
+function previewFrame(doc, {previews,max}, resolvePreview) {
+  if (typeof resolvePreview !== 'function' || !Array.isArray(previews)) return;
+  const ranges = previews.filter(p => Number.isSafeInteger(p?.start_ms) && Number.isSafeInteger(p.end_ms) &&
+    p.start_ms >= 0 && p.start_ms < p.end_ms && p.end_ms <= max * 1000 &&
+    typeof p.asset === 'string' && /^[0-9a-f]{64}$/.test(p.asset));
+  if (!ranges.length) return;
+  const frame = doc.createElement('b');
+  frame.className = 'scrub-frame';
+  frame.setAttribute('aria-hidden','true');
+  frame.style.cssText = `position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:.55em;
+    background:linear-gradient(145deg,#30394a,#101521);box-shadow:0 .18em .55em #0003;pointer-events:none`;
+  const badge = doc.createElement('b');
+  badge.textContent = 'Preview';
+  badge.style.cssText = `position:absolute;bottom:.5em;left:.55em;border-radius:.35em;padding:.28em .55em;
+    background:#090f19df;color:white;font:650 .65em/1.15 system-ui;letter-spacing:.09em;text-transform:uppercase`;
+  badge.hidden = true;
+  frame.append(badge);
+  let image;
+  function clear() {
+    image?.remove();
+    image?.removeAttribute('src');
+    image = undefined;
+    badge.hidden = true;
+  }
+  async function show({phase,draft}) {
+    const ms = draft * 1000;
+    const asset = phase === 'preview' ? ranges.find(p => p.start_ms <= ms && ms < p.end_ms)?.asset : undefined;
+    if (image?.dataset.previewAsset === asset) return;
+    clear();
+    if (!asset) return;
+    const next = doc.createElement('img');
+    image = next;
+    next.dataset.previewAsset = asset;
+    next.alt = '';
+    next.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+    try {
+      const bytes = await resolvePreview(asset);
+      if (image !== next || !(bytes instanceof Uint8Array) || bytes.length > 256 * 1024) return;
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
+      const src = 'data:image/png;base64,' + btoa(binary);
+      if (!stillPng(src)) return;
+      next.src = src;
+      await next.decode();
+      if (image !== next) return;
+      frame.prepend(next);
+      badge.hidden = false;
+    } catch {
+      if (image === next) next.removeAttribute('src');
+    }
+  }
+  return {frame,show,clear};
+}
+
 // Generic Display uses the same draft lifecycle with a native range control.
 // A successful socket write alone cannot establish receipt or execution.
-export function displayAdjustment(card, action, hint, doc, values, dispatch) {
+export function displayAdjustment(card, action, hint, doc, values, dispatch, resolvePreview) {
   const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
   if (!hint || typeof hint !== 'object' || !action || action.requires_confirmation ||
       !Array.isArray(doc.fields) || !Array.isArray(doc.actions)) return;
@@ -65,6 +123,7 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch) {
       !schema || Object.keys(schema).length!==1 || !Object.hasOwn(schema,param) || schema[param]!=='uint') return;
   const valid=n=>uint(n) && n>=min && n<=max;
   const timeline=chapterTimeline(hint);
+  const art=timeline && previewFrame(document,hint,resolvePreview);
   const input=document.createElement('input');
   input.type='range'; input.min=min; input.max=max; input.step=step;
   input.setAttribute('aria-label',action.label || action.key);
@@ -78,14 +137,22 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch) {
     box.dataset.scrubber='';
     output.style.cssText='white-space:pre-line;overflow-wrap:anywhere;font-variant-numeric:tabular-nums';
   }
-  box.append(output,input,apply,cancel);
+  if (art) {
+    const header=document.createElement('div');
+    header.style.cssText='display:grid;grid-template-columns:min(35%,12rem) minmax(0,1fr);gap:1rem;align-items:center';
+    art.frame.style.width='100%';
+    header.append(art.frame,output);
+    box.append(header,input,apply,cancel);
+  } else box.append(output,input,apply,cancel);
   let editor,phase;
-  function close() { editor?.close(); box.remove(); card.focus(); }
+  function dispose() { art?.clear(); editor?.close(); box.remove(); }
+  function close() { dispose(); card.focus(); }
   function open() {
     const value=values.get(source.id);
     if (!valid(value)) return;
     editor ??= adjustment({...hint,value,request:n=>({status:dispatch({[param]:n})?'uncertain':'rejected'})},state=>{
       phase=state.phase;
+      art?.show(state);
       box.dataset.manipulation=phase;
       input.value=state.draft;
       input.disabled=['request','uncertain','acknowledged'].includes(phase);
@@ -111,7 +178,7 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch) {
     if(e.key==='Escape') { e.preventDefault(); close(); }
     if(e.key==='Enter' && e.target===input) { e.preventDefault(); if(!e.repeat) editor.submit(); }
   };
-  return {open,update(items){
+  return {open,dispose,update(items){
     if (!editor || !items.some(i=>i.fieldId===source.id)) return;
     const actual=values.get(source.id);
     if (valid(actual)) editor.observe(actual);
@@ -156,6 +223,8 @@ export function chapterTimeline({unit,min,max,step,chapters}) {
 export function attachAdjustment(root, button, item, status) {
   const {min, max, step, unit = ''} = item.adjust;
   const timeline = chapterTimeline(item.adjust);
+  const art = timeline && root.dataset.artwork !== 'off' ?
+    previewFrame(root.ownerDocument,item.adjust,item.adjust.resolvePreview) : undefined;
   const format = timeline?.format ?? (n => `${n}${unit === '%' ? '' : ' '}${unit}`.trim());
   const percent = n => `${100 * (n - min) / (max - min)}%`;
   const hint = root.querySelector('footer').firstChild;
@@ -165,6 +234,7 @@ export function attachAdjustment(root, button, item, status) {
   panel.hidden = true;
   panel.innerHTML = '<b class="adjust-value"></b><b class="adjust-track"><b></b></b><b class="adjust-action"></b><b class="adjust-cancel">×</b>';
   button.lastChild.before(panel);
+  if (art) panel.before(art.frame);
   const [value, track, action, cancel] = panel.children;
   let phase, draft, pointer, originY, fineX, fineDraft;
   if (timeline) {
@@ -189,6 +259,7 @@ export function attachAdjustment(root, button, item, status) {
   const editor = adjustment(item.adjust, state => {
     if (panel.hidden) return;
     ({phase, draft} = state);
+    art?.show(state);
     root.dataset.manipulation = phase;
     if (timeline) {
       const live = reading(value.children[0],state.live);
@@ -219,6 +290,7 @@ export function attachAdjustment(root, button, item, status) {
     if (panel.hidden) return;
     stopDrag();
     panel.hidden = true;
+    art?.clear();
     editor.close();
     for (const attr of ['role','aria-label','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext']) button.removeAttribute(attr);
     delete root.dataset.manipulation;

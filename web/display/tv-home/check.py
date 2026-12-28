@@ -13,6 +13,10 @@ FILES['/interaction-motion.js'] = HERE.parent/'interaction-motion.js'
 FILES['/interaction-appearance.js'] = HERE.parent/'interaction-appearance.js'
 FILES['/activity-art.js'] = HERE.parent/'activity-art.js'
 FILES['/tv-home/manipulation.js'] = HERE/'manipulation.js'
+FILES['/tv-home/media-options.js'] = HERE/'media-options.js'
+FILES['/tv-home/media-options.css'] = HERE/'media-options.css'
+for i in range(6):
+    FILES[f'/tv-home/chapter-{i}.png'] = HERE/f'chapter-{i}.png'
 for name in ('film','music'):
     FILES[f'/tv-home/media-{name}.json'] = HERE/f'media-{name}.json'
 FILES.update({'/tv-home/'+name:HERE/name for name in ('layout.js','preferences.js','outcomes.js','profiles.json')})
@@ -24,7 +28,7 @@ with sync_playwright() as pw:
     page.on('pageerror',lambda e: errors.append(str(e)))
     def serve(route):
         path = urlsplit(route.request.url).path
-        if path.startswith('/tv-home/media-'): media_requests.append(path)
+        if path.startswith('/tv-home/media-') and path.endswith('.json'): media_requests.append(path)
         if urlsplit(route.request.url).netloc == 'fixture.invalid' and path in FILES:
             route.fulfill(path=FILES[path])
         else:
@@ -232,6 +236,7 @@ with sync_playwright() as pw:
     page.keyboard.press('PageDown')
     expect(film).to_have_attribute('aria-valuenow','4000')
     expect(page.locator('main')).to_contain_text('Above the clouds')
+    expect(page.locator('img[data-preview-asset]')).to_have_attribute('data-preview-asset','5'.zfill(64))
     expect(page.locator('.hero')).to_contain_text('38:00 left')
     snap('seek-preview')
     rail=film.locator('.adjust-track').bounding_box()
@@ -243,9 +248,11 @@ with sync_playwright() as pw:
     expect(film.locator('.adjust-track')).to_have_attribute('data-fine','true')
     page.mouse.up()
     assert 3000 < int(film.get_attribute('aria-valuenow')) <= 3013
+    expect(page.locator('img[data-preview-asset]')).to_have_attribute('data-preview-asset','4'.zfill(64))
     expect(page.locator('.hero')).to_contain_text('38:00 left')
     page.keyboard.press('Escape')
     focused('film')
+    expect(page.locator('img[data-preview-asset]')).to_have_count(0)
     page.keyboard.press('Enter')
     expect(film).to_have_attribute('aria-valuenow','3720')
     page.keyboard.press('ArrowRight')
@@ -259,6 +266,48 @@ with sync_playwright() as pw:
     snap('seek-confirmed')
     page.keyboard.press('Escape')
     focused('film')
+    page.keyboard.press('c')
+    expect(page.locator('#media-options')).to_be_visible()
+    page.keyboard.press('ArrowRight')
+    expect(page.locator('[name=representation_id] option')).to_have_count(1)
+    page.keyboard.press('Escape')
+    focused('film')
+    # Mount the same component against a viewer-scoped SQLite catalogue.
+    import tempfile
+    sys.path.insert(0,str(HERE.parents[2]))
+    from controller.tests.test_media_choices import offline_fixture, WORK, REQUEST, NOW, HD
+    page.goto(url+'?profile=mixed&design=still&media=demo')
+    focused('film')
+    with tempfile.TemporaryDirectory() as temp:
+        choices,index,_,_=offline_fixture(temp)
+        results=[]
+        def submit(payload):
+            results.append(choices.submit('alice',WORK,REQUEST,payload,at=NOW))
+            return results[-1] is not None
+        page.expose_function('validateFixture',submit)
+        view=choices.project('alice',WORK,REQUEST,at=NOW)
+        page.evaluate('''async view=>{
+          const {mountMediaOptions}=await import('./media-options.js');
+          window.removePicker=mountMediaOptions(document.querySelector('main'),document.querySelector('[data-id=film]'),
+            {project:()=>view,submit:window.validateFixture});
+        }''',view)
+        page.keyboard.press('c')
+        expect(page.locator('[name=edition_id]')).to_be_focused()
+        for key in ('ArrowDown','ArrowDown','ArrowRight','ArrowDown','ArrowRight'):
+            page.keyboard.press(key)
+        snap('edition-tracks')
+        page.locator('#media-options button[type=submit]').click()
+        expect(page.locator('#media-options')).to_be_hidden()
+        focused('film')
+        assert results[-1].representation==HD and results[-1].audio_track_id=='private-b'
+        assert results[-1].subtitle_track_id=='private-a'
+        page.keyboard.press('c')
+        index.revoke_offer_grant('alice','grant-'+HD.source,at=NOW)
+        page.locator('#media-options button[type=submit]').click()
+        expect(page.locator('#media-options output')).to_contain_text('unavailable')
+        assert results==[results[0],None]
+        page.keyboard.press('Escape')
+        page.evaluate('removePicker()')
     page.goto(url+'?profile=mixed&design=still')
     focused('film')
     page.locator('[data-id="lights"]').focus()

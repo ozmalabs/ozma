@@ -137,17 +137,29 @@ def check(browser):
     fixture.setup_link('film','seek')
     chapters=[dict(start_ms=0,end_ms=4000000,title='The ascent'),
               dict(start_ms=4000000,end_ms=6000000,title='Above the clouds')]
-    snapshot=fixture.mesh.surface('panel',chapters_for=lambda identity,duration: chapters)
+    from controller.media_preview_assets import review_fixture
+    from controller.ozma_media import MediaId
+    with review_fixture(subject=MediaId('fixture','movie','cut-a'),duration_seconds=6000) as (assets,scope,subject):
+        snapshot=fixture.mesh.surface('panel',chapters_for=lambda identity,duration: chapters,
+            previews_for=lambda identity,duration:assets.prepare(scope,identity,duration))
+        rows=snapshot['definition']['meta']['ozma_ir']['composition']['adjustments']['41']['previews']
+        assert len(rows)==3 and 'data:image' not in str(snapshot)
+        decoded={r['asset']:list(assets.resolve(scope,subject,r['asset'])) for r in rows}
+    page.evaluate('data=>window.fixtures=data',decoded)
     fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
-    page.evaluate('definition=>render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    page.evaluate('''definition=>render({definition,id:definition.id,version:definition.version},
+        {resolvePreview:async key=>new Uint8Array(window.fixtures[key])})''',snapshot['definition'])
     update(snapshot['values'])
     page.wait_for_selector('[data-adjustable]',timeout=3000)
     tile.press('Enter')
     assert slider.input_value()=='3720'
+    page.wait_for_selector(f'img[data-preview-asset="{rows[1]["asset"]}"]')
     slider.press('PageDown')
     assert slider.input_value()=='4000'
+    page.wait_for_selector(f'img[data-preview-asset="{rows[2]["asset"]}"]')
     assert 'Above the clouds' in page.locator('#screen').inner_text()
     slider.press('Escape')
+    assert not page.locator('img[data-preview-asset]').count()
     tile.press('Enter')
     assert slider.input_value()=='3720'
     present()

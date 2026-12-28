@@ -33,6 +33,41 @@ def landscape():
     return image
 
 
+def chapter_frame(index):
+    """A small set of distinct chapter illustrations, never decoded film frames."""
+    image = Image.new('RGB',(384,216))
+    draw = ImageDraw.Draw(image)
+    rng = Random(800+index)
+    sky, glow, stone, front = [
+        ('#69557e','#ffd199','#ba7582','#392d56'), ('#244866','#97e0da','#477c85','#12344a'),
+        ('#44777d','#ffe5ae','#669885','#193947'), ('#702d51','#ff995d','#b55348','#381f3b'),
+        ('#275993','#ffca9b','#778ab5','#2e385e'), ('#241f50','#bc7ca4','#664d85','#171934'),
+    ][index]
+    def rgb(color): return bytes.fromhex(color[1:])
+    def mix(a,b,t): return tuple(round(x+(y-x)*t) for x,y in zip(rgb(a),rgb(b)))
+    for y in range(216):
+        draw.line((0,y,383,y),mix(sky,glow,min(1,y/139)))
+    x,y = [(90,97),(270,85),(173,62),(110,85),(275,62),(226,46)][index]
+    draw.ellipse((x-29,y-29,x+29,y+29),'#fff0c8')
+    for layer in range(4):
+        color = mix(stone,front,layer/3)
+        ridge=[]
+        for x in range(384):
+            h = 110+layer*29 + 26*math.sin((x+index*80+layer*36)/54)+12*math.sin(x/19+index)+rng.randrange(4)
+            if layer==1: h-=max(0,95-abs(x-63-index*35)*.86)
+            ridge.append((x,h))
+        draw.polygon([*ridge,(383,216),(0,216)],color)
+        if layer==1 and index==4:
+            for _ in range(70):
+                x=rng.randrange(384);y=rng.randrange(131,169)
+                draw.ellipse((x-32,y-13,x+32,y+18),mix('#ffedcf','#a59ccc',(y-131)/38))
+        if layer==3:
+            for x,y in ridge[::4]:
+                h=rng.randrange(7,38)
+                draw.polygon([(x-6,y+3),(x,y-h),(x+6,y+3)],front)
+    return image
+
+
 def cover():
     image = Image.new('RGB',(360,360),'#072c3d')
     draw = ImageDraw.Draw(image)
@@ -65,6 +100,8 @@ if __name__ == '__main__':
     # PYTHONPATH=. .venv/bin/python web/display/tv-home/media_fixture.py
     import json
     from pathlib import Path
+    for i in range(6):
+        chapter_frame(i).save(Path(__file__).with_name(f'chapter-{i}.png'))
     for name in ('film','music'):
         Path(__file__).with_name(f'media-{name}.json').write_text(
             json.dumps(fixture(name),indent=2,ensure_ascii=False)+'\n')
