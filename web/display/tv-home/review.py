@@ -40,12 +40,12 @@ def run(stage):
     with (OUT/f'{stage}.log').open('w') as log:
         try:
             if stage == 'motion':
-                subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_mesh_presentation'],
+                subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_mesh_presentation','controller.tests.test_activity_readings'],
                                cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
-                subprocess.run([sys.executable,'-B','tv-home/check_projection.py'],cwd=DISPLAY,
+                subprocess.run([sys.executable,'-B','tv-home/check_projection.py',str(OUT)],cwd=DISPLAY,
                                stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
                 if args.rust:
-                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance','--test','interaction_composition','--test','activity_art']),
+                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance','--test','interaction_composition','--test','activity_art','--test','activity_readings']),
                                         (ROOT/'ozma-appliance-native',[])]:
                         subprocess.run(['cargo','test','--offline','--locked','-j','1',*targets],
                                        cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
@@ -110,7 +110,16 @@ def report():
                 return 'failed'
             label = f'{motif.title()} · {surface}'
             contents.append(f'<section><h3>{label}</h3><a href="{name}"><img src="{name}" alt="{label}"></a></section>')
-    contents.append('</main><h2>Composition and privacy</h2><main>')
+    contents.append('</main><h2>Typed activity readings</h2>')
+    for kind in ('remaining','brightness','progress'):
+        for surface in (('browser','native') if args.rust else ('browser',)):
+            contents.append(f'<h3>{kind.title()} · {surface}</h3><main>')
+            for value in (0,50,100):
+                name = f'{surface}-{kind}-{value}.png'
+                if not (OUT/name).is_file(): return 'failed'
+                contents.append(f'<section><h4>{value}%</h4><a href="{name}"><img src="{name}" alt="{kind} {value}%"></a></section>')
+            contents.append('</main>')
+    contents.append('<h2>Composition and privacy</h2><main>')
     for name,label in [('my-home','Composition settings'),('shared-selection','Shared selection')]:
         if not (OUT/f'{name}.png').is_file():
             return 'failed'

@@ -2,6 +2,13 @@ import {interactionFromVibe} from './interaction-motion.js';
 import {appearanceFromVibe} from './interaction-appearance.js';
 
 const artwork = ['cinema','audio','workspace','lighting','play','time'];
+export function readingFromVibe(keywords,motif) {
+  if (!Array.isArray(keywords)) return null;
+  const kinds={time:'remaining',lighting:'brightness',workspace:'progress'};
+  const words=new Set(keywords.filter(s=>typeof s==='string').map(s=>s.trim().toLowerCase()));
+  const matches=Object.values(kinds).filter(name=>words.has(`reading:${name}`));
+  return matches.length===1 && kinds[motif]===matches[0] ? matches[0] : null;
+}
 export function motifFromVibe(keywords) {
   if (!Array.isArray(keywords)) return null;
   const words=new Set(keywords.filter(s=>typeof s==='string').map(s=>s.trim().toLowerCase()));
@@ -50,7 +57,10 @@ export function project(spec, {profile, audience='shared', visibility, adaptatio
   const motifs=arrangement?.mode==='feature' && artwork===true ? Object.fromEntries(ids
     .filter(id=>!Object.hasOwn(live[id]??{},'available') || live[id].available===true)
     .map(id=>[id,motifFromVibe(activities[id].vibe?.keywords)]).filter(([,name])=>name)) : {};
+  const readings=Object.fromEntries(Object.entries(motifs)
+    .map(([id,motif])=>[id,readingFromVibe(activities[id].vibe?.keywords,motif)]).filter(([,kind])=>kind));
   return {rows,start:[start,target,base.start].find(k=>ids.includes(k))||ids[0],
+    ...(Object.keys(readings).length ? {readings} : {}),
     ...(Object.keys(motifs).length ? {motifs} : {}),
     ...(Object.keys(hints).length ? {meta:{ozma_ir:hints}} : {}),
     visibility:ambient?'ambient':'home',adaptation,glance:ambient?(policy.ambient||[]).filter(visible):[]};

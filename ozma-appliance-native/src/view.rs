@@ -519,6 +519,82 @@ mod tests {
     }
 
     #[test]
+    fn feature_readings_repaint_geometry_and_clear_to_static_art() {
+        use serde_json::json;
+        let mut s = crate::load("examples/studio.json").unwrap();
+        s.definition["layout"] =
+            json!({"type":"row","children":[{"text":"Focus","action":"select"}]});
+        s.definition["fields"][0]["key"] = json!("timer.level");
+        let mut m = Model::default();
+        let mut canvas = Canvas::new();
+        let a = composition::ART;
+        for (motif, kind) in [
+            ("time", "remaining"),
+            ("lighting", "brightness"),
+            ("workspace", "progress"),
+        ] {
+            s.definition["meta"]["ozma_ir"]["composition"] = json!({
+                "mode":"feature", "anchor":"focus", "motifs":{"7":motif},
+                "readings":{"7":{"field":"timer.level","kind":kind}}
+            });
+            s.values.remove("timer.level");
+            m.update(Event::Display(s.clone()));
+            let fallback = canvas.draw(&m).to_vec();
+            let mut shapes = Vec::new();
+            for n in [0, 50, 100] {
+                s.values.insert("timer.level".into(), json!(n));
+                m.update(Event::Display(s.clone()));
+                check(&mut canvas, &m, None);
+                let (x, y, w, h) = canvas.damage().unwrap();
+                assert!(x >= a.x && y >= a.y && x + w <= a.x + a.w && y + h <= a.y + a.h);
+                // Exclude the caption: each level must change the illustration itself.
+                let shape: Vec<_> = canvas
+                    .presented()
+                    .chunks_exact(W)
+                    .skip(a.y)
+                    .take(a.h)
+                    .flat_map(|row| &row[a.x..a.x + 320])
+                    .copied()
+                    .collect();
+                assert!(!shapes.contains(&shape));
+                shapes.push(shape);
+                canvas.draw(&m);
+                assert_eq!(canvas.damage(), None);
+            }
+            for bad in [
+                json!(101),
+                json!(-1),
+                json!(50.0),
+                json!(true),
+                json!("50"),
+                json!(null),
+            ] {
+                s.values.insert("timer.level".into(), bad);
+                m.update(Event::Display(s.clone()));
+                check(&mut canvas, &m, None);
+                assert!(canvas.presented() == fallback);
+            }
+            s.values.insert("timer.level".into(), json!(50));
+            for bad in [
+                json!({"07":{"field":"timer.level","kind":kind}}),
+                json!({"7":{"field":1,"kind":kind}}),
+                json!({"7":{"field":"timer.level","kind":if motif=="time" {"progress"} else {"remaining"}}}),
+                json!([kind]),
+                json!({"7":{"field":"timer.level","kind":kind,"extra":true}}),
+            ] {
+                let mut wrong = s.clone();
+                wrong.definition["meta"]["ozma_ir"]["composition"]["readings"] = bad;
+                m.update(Event::Display(wrong));
+                assert!(canvas.draw(&m) == fallback);
+            }
+            let mut wrong = s.clone();
+            wrong.definition["fields"][0]["type"] = json!("real");
+            m.update(Event::Display(wrong));
+            assert!(canvas.draw(&m) == fallback);
+        }
+    }
+
+    #[test]
     fn feature_art_tracks_wire_ids_even_with_identical_copy() {
         use crate::layout::Motif;
         use serde_json::json;

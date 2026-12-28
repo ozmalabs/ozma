@@ -33,6 +33,7 @@ class Activity:
     private: bool
     holder: str | None = None
     claim_token: object | None = None
+    level: int | None = None
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ class MeshActivities:
                 del self.offers[key]
         self._invalidate(name)
 
-    def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False, replaced=False):
+    def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False, replaced=False, level=None):
         self._expire()
         if key not in self.owners or self.owners[key] != owner:
             raise PermissionError('Wrong activity owner')
@@ -129,6 +130,8 @@ class MeshActivities:
         if (type(ttl) not in (int,float) or not 0 < ttl <= 3600 or type(private) is not bool
                 or type(ended) is not bool or type(replaced) is not bool or not isinstance(detail,str)):
             raise ValueError('Invalid activity update')
+        if level is not None and (type(level) is not int or not 0 <= level <= 100):
+            raise ValueError('Expected a whole percentage')
         if self.journal is not None:
             self.journal.observe(owner,key,revision)
         self.revisions[key] = revision
@@ -140,7 +143,7 @@ class MeshActivities:
         private = private or self.spec['activities'][key].get('private',False) is not False
         holder = previous.holder if previous and private == previous.private and not replaced else None
         token = previous.claim_token if holder is not None else None
-        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token)
+        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level)
         if replaced or not previous or private != previous.private:
             self._drop_claims(key=key)
             self._cancel_pending(key=key)
@@ -162,7 +165,7 @@ class MeshActivities:
     def surface(self, name, *, invoked=False, activity=None, adaptation='fixed', start=None):
         self._expire()
         endpoint = self.endpoints[name]
-        live = {k:dict(detail=v.detail,private=v.private) for k,v in self.activities.items()
+        live = {k:dict(detail=v.detail,private=v.private,level=v.level) for k,v in self.activities.items()
                 if self._can(name,k)}
         interactive = invoked is True or endpoint.visibility == 'home'
         ids = {key:i for i,key in enumerate(self.owners,1) if interactive and self._can(name,key,True)

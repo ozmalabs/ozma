@@ -1,5 +1,5 @@
 // Small cut-paper scenes. All geometry and paint references are local; the
-// document supplies only a key. No labels, live values or animation in the art.
+// only a validated percentage can vary the geometry. Labels stay outside SVG.
 let sequence = 0;
 const repeat = (count, draw) => Array.from({ length: count }, (_, i) => draw(i)).join('');
 const ink = 'var(--base)', light = 'var(--light)', sun = 'var(--sun)';
@@ -34,25 +34,29 @@ const scenes = {
     <path d="M336 48V126L292 158" stroke="${sun}" stroke-width="7" fill="none"/>
     <path d="M303 150 281 166" stroke="${light}" stroke-width="14"/>`,
 
-  workspace: paint => `
+  workspace: (paint, level) => `
     <path d="M35 183H438" stroke="${light}" stroke-width="4"/>
     <path d="M205 126H246L251 175H275V182H176V175H200Z" fill="${light}"/>
     <rect x="116" y="30" width="220" height="120" rx="10" fill="${ink}" stroke="${light}" stroke-width="3"/>
     <path d="M124 38H328V138H124Z" fill="${paint}"/>
-    <circle cx="264" cy="81" r="26" fill="${sun}"/>
+    ${level === undefined ? `<circle cx="264" cy="81" r="26" fill="${sun}"/>
     <path d="M124 98Q160 71 220 104T328 84V138H124Z" fill="var(--middle)"/>
-    <path d="M124 120Q167 139 235 110T328 119V138H124Z" fill="${ink}"/>
+    <path d="M124 120Q167 139 235 110T328 119V138H124Z" fill="${ink}"/>` : `
+    <rect x="137" y="72" width="178" height="32" rx="5" fill="${ink}"/>
+    <rect x="141" y="76" width="${170 * level / 100}" height="24" fill="${sun}"/>`}
     <path d="M76 155Q29 142 38 103Q79 114 76 155Q64 105 96 83Q111 124 76 155Z" fill="${light}"/>
     <path d="M52 146H102L95 181H59Z" fill="${paint}"/>
     <circle cx="389" cy="154" r="15" fill="none" stroke="${light}" stroke-width="6"/>
     <path d="M346 132H389V168Q389 182 375 182H360Q346 182 346 168Z" fill="${paint}"/>`,
 
-  lighting: paint => repeat(3, i => {
+  lighting: (paint, level) => repeat(3, i => {
     const x = [111,230,349][i], y = [68,118,48][i];
     return `<g transform="translate(${x} ${y})">
       <path d="M0 -130V0" stroke="${light}" stroke-width="3"/>
-      <path d="M-48 0 -104 173H104L48 0Z" fill="${paint}" opacity=".22"/>
-      <circle r="21" fill="${sun}"/>
+      ${level === undefined ? `<path d="M-48 0 -104 173H104L48 0Z" fill="${paint}" opacity=".22"/>
+      <circle r="21" fill="${sun}"/>` : `
+      <path d="M-48 0 -104 173H104L48 0Z" transform="scale(1 ${level / 100})" fill="${paint}" opacity="${level / 180}"/>
+      <circle r="21" fill="${ink}" stroke="${light}"/><circle r="${21 * level / 100}" fill="${sun}"/>`}
       <path d="M-50 0A50 50 0 0 1 50 0Z" fill="${paint}"/>
       <path d="M-50 0H50" stroke="${sun}" stroke-width="4"/>
     </g>`;
@@ -67,25 +71,43 @@ const scenes = {
       <circle cx="207" cy="125" r="12" fill="${ink}"/><circle cx="253" cy="125" r="12" fill="${ink}"/>
     </g>`,
 
-  time: paint => `
+  time: (paint, level) => `
     ${repeat(7, i => `<circle cx="230" cy="110" r="${86+i*17}" stroke="${light}" fill="none" opacity="${.42-i*.06}"/>`)}
     <path d="M168 26C168 93 212 90 212 110S168 127 168 194H292C292 127 248 130 248 110S292 93 292 26Z" fill="${ink}" stroke="${light}" stroke-width="3"/>
-    <path d="M185 65H275Q270 77 230 104Q190 77 185 65ZM177 186Q230 136 283 186Z" fill="${paint}"/>
-    <path d="M230 104V167" stroke="${sun}" stroke-dasharray="3 5" stroke-width="3"/>
+    ${level === undefined ? `<path d="M185 65H275Q270 77 230 104Q190 77 185 65ZM177 186Q230 136 283 186Z" fill="${paint}"/>
+    <path d="M230 104V167" stroke="${sun}" stroke-dasharray="3 5" stroke-width="3"/>` : sand(level)}
     <path d="M156 26H304M156 194H304" stroke="${sun}" stroke-width="9" stroke-linecap="round"/>`,
 };
+
+function sand(level) {
+  // Similar triangles: scale both dimensions by sqrt(area fraction).
+  const top = Math.sqrt(level / 100);
+  const bottom = Math.sqrt(1 - level / 100);
+  return `<path transform="translate(230 105) scale(${top})" d="M0 0L-53 -70H53Z" fill="${sun}"/>
+    <path transform="translate(230 185) scale(${bottom})" d="M-53 0L0 -70L53 0Z" fill="${light}"/>`;
+}
+
+const kinds = { time: 'remaining', lighting: 'brightness', workspace: 'progress' };
 
 export function activityArt(host, layer, motifs) {
   const id = `ozma-paint-${++sequence}`;
   delete host.dataset.motif;
-  return key => {
+  delete host.dataset.level;
+  let previous;
+  return (key, kind, value) => {
     const name = key != null && motifs && Object.hasOwn(motifs, key) ? motifs[key] : null;
     const motif = typeof name === 'string' && Object.hasOwn(scenes, name) ? name : undefined;
-    if (host.dataset.motif === motif) return;
+    const level = kind && kinds[motif] === kind && Number.isInteger(value) && value >= 0 && value <= 100
+      ? value : undefined;
+    const label = level === undefined ? '' : `${kind[0].toUpperCase()}${kind.slice(1)}: ${level}%`;
+    if (host.dataset.motif === motif && previous === level) return label;
+    previous = level;
+    if (level === undefined) delete host.dataset.level;
+    else host.dataset.level = String(level);
     if (!motif) {
       delete host.dataset.motif;
       layer.replaceChildren();
-      return;
+      return label;
     }
     host.dataset.motif = motif;
     layer.innerHTML = `<svg viewBox="0 0 460 220" aria-hidden="true" focusable="false">
@@ -93,7 +115,8 @@ export function activityArt(host, layer, motifs) {
         <stop stop-color="${sun}"/><stop offset=".48" stop-color="${light}"/>
         <stop offset="1" stop-color="var(--haze)"/>
       </linearGradient></defs>
-      ${scenes[motif](`url(#${id})`)}
+      ${scenes[motif](`url(#${id})`, level)}
     </svg>`;
+    return label;
   };
 }

@@ -7,7 +7,7 @@
     "targets":{"build":"build","mix":"monitor","review":"review"}
   },
   "activities":{
-    "build":{"label":"Build","detail":"Linking · 72%","vibe":{"keywords":["motif:workspace"]}},
+    "build":{"label":"Build","detail":"Linking · 72%","level":72,"vibe":{"keywords":["motif:workspace","reading:progress"]}},
     "temperature":{"label":"Workshop","detail":"21 °C"},
     "review":{"label":"Review changes","detail":"3 files","private":true},
     "monitor":{"label":"Audio monitor","detail":"Studio speakers","vibe":{"keywords":["motif:audio"]}},

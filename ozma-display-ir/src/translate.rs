@@ -134,7 +134,7 @@ pub fn widget_irs_to_definition_json(
     let mut meta = Map::new();
     meta.insert(
         "ozma_ir".to_owned(),
-        projection_with_actions(widgets, &actions),
+        projection_with_bindings(widgets, &actions, &fields),
     );
     document.insert("meta".to_owned(), Value::Object(meta));
     Value::Object(document)
@@ -146,10 +146,14 @@ pub fn widget_irs_to_definition_json(
 /// in the asset pack. The wire definition only carries identity, semantic
 /// binding, source hash, asset identifiers, and optional timing, appearance and composition.
 pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
-    projection_with_actions(widgets, &compile_actions(widgets))
+    projection_with_bindings(widgets, &compile_actions(widgets), &compile_fields(widgets))
 }
 
-fn projection_with_actions(widgets: &[WidgetIR], actions: &[CompiledAction]) -> Value {
+fn projection_with_bindings(
+    widgets: &[WidgetIR],
+    actions: &[CompiledAction],
+    fields: &[CompiledField],
+) -> Value {
     let mut projection = Map::new();
     projection.insert("schema".to_owned(), Value::String(IR_SCHEMA.to_owned()));
     projection.insert(
@@ -163,7 +167,7 @@ fn projection_with_actions(widgets: &[WidgetIR], actions: &[CompiledAction]) -> 
     if let Some(appearance) = compile_appearance(widgets) {
         projection.insert("appearance".to_owned(), appearance);
     }
-    if let Some(composition) = compile_composition(widgets, actions) {
+    if let Some(composition) = compile_composition(widgets, actions, fields) {
         projection.insert("composition".to_owned(), composition);
     }
     Value::Object(projection)
@@ -181,7 +185,11 @@ fn choose<'a>(
     })
 }
 
-fn compile_composition(widgets: &[WidgetIR], actions: &[CompiledAction]) -> Option<Value> {
+fn compile_composition(
+    widgets: &[WidgetIR],
+    actions: &[CompiledAction],
+    fields: &[CompiledField],
+) -> Option<Value> {
     let keywords = widgets
         .iter()
         .filter_map(|widget| widget.vibe.as_ref())
@@ -190,44 +198,96 @@ fn compile_composition(widgets: &[WidgetIR], actions: &[CompiledAction]) -> Opti
     let anchor = if mode == "feature" { "focus" } else { "none" };
     let mut composition = serde_json::json!({"mode": mode, "anchor": anchor});
     if mode == "feature" {
-        let motifs = compile_motifs(widgets, actions);
+        let (motifs, readings) = compile_motifs(widgets, actions, fields);
         if !motifs.is_empty() {
             composition["motifs"] = Value::Object(motifs);
+        }
+        if !readings.is_empty() {
+            composition["readings"] = Value::Object(readings);
         }
     }
     Some(composition)
 }
 
-fn compile_motifs(widgets: &[WidgetIR], actions: &[CompiledAction]) -> Map<String, Value> {
+#[derive(Default)]
+struct FeatureChoices<'a> {
+    motifs: BTreeSet<&'static str>,
+    readings: BTreeSet<(&'a str, &'static str)>,
+}
+
+fn sole_choice<T: Copy>(choices: &BTreeSet<T>) -> Option<T> {
+    let mut iter = choices.iter();
+    let choice = *iter.next()?;
+    iter.next().is_none().then_some(choice)
+}
+
+fn compile_motifs(
+    widgets: &[WidgetIR],
+    actions: &[CompiledAction],
+    fields: &[CompiledField],
+) -> (Map<String, Value>, Map<String, Value>) {
     // Resolve conflicts across all widgets sharing an action, regardless of order.
-    let mut choices: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    let mut choices: BTreeMap<&str, FeatureChoices> = BTreeMap::new();
     for widget in widgets {
         let Some(vibe) = &widget.vibe else { continue };
+        let mut local = FeatureChoices::default();
         for keyword in &vibe.keywords {
-            let motif = match keyword.trim().to_ascii_lowercase().as_str() {
-                "motif:cinema" => "cinema",
-                "motif:audio" => "audio",
-                "motif:workspace" => "workspace",
-                "motif:lighting" => "lighting",
-                "motif:play" => "play",
-                "motif:time" => "time",
+            let metric = widget.binding.metric.as_str();
+            match keyword.trim().to_ascii_lowercase().as_str() {
+                "motif:cinema" => local.motifs.insert("cinema"),
+                "motif:audio" => local.motifs.insert("audio"),
+                "motif:workspace" => local.motifs.insert("workspace"),
+                "motif:lighting" => local.motifs.insert("lighting"),
+                "motif:play" => local.motifs.insert("play"),
+                "motif:time" => local.motifs.insert("time"),
+                "reading:remaining" => local.readings.insert((metric, "remaining")),
+                "reading:brightness" => local.readings.insert((metric, "brightness")),
+                "reading:progress" => local.readings.insert((metric, "progress")),
                 _ => continue,
             };
-            for action in &widget.actions {
-                choices.entry(&action.key).or_default().insert(motif);
-            }
+        }
+        // A reading cannot borrow a motif from another widget sharing its action.
+        if local.motifs.is_empty() {
+            continue;
+        }
+        for action in &widget.actions {
+            let entry = choices.entry(&action.key).or_default();
+            entry.motifs.extend(&local.motifs);
+            entry.readings.extend(&local.readings);
         }
     }
     let mut motifs = Map::new();
+    let mut readings = Map::new();
+    let uint_fields: BTreeSet<_> = fields
+        .iter()
+        .filter(|f| f.value_type == "uint")
+        .map(|f| f.key.as_str())
+        .collect();
     for action in actions {
-        if let Some(options) = choices.get(action.key.as_str()) {
-            let mut options = options.iter();
-            if let (Some(&motif), None) = (options.next(), options.next()) {
-                motifs.insert(action.id.to_string(), Value::from(motif));
-            }
+        let Some(options) = choices.get(action.key.as_str()) else {
+            continue;
+        };
+        let Some(motif) = sole_choice(&options.motifs) else {
+            continue;
+        };
+        motifs.insert(action.id.to_string(), Value::from(motif));
+        let Some((field, kind)) = sole_choice(&options.readings) else {
+            continue;
+        };
+        if !field.trim().is_empty()
+            && uint_fields.contains(field)
+            && matches!(
+                (motif, kind),
+                ("time", "remaining") | ("lighting", "brightness") | ("workspace", "progress")
+            )
+        {
+            readings.insert(
+                action.id.to_string(),
+                serde_json::json!({"field":field, "kind":kind}),
+            );
         }
     }
-    motifs
+    (motifs, readings)
 }
 
 fn compile_appearance(widgets: &[WidgetIR]) -> Option<Value> {

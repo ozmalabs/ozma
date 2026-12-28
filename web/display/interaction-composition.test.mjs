@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mountFeature } from './interaction-composition.js';
+import { mountHome } from './tv-home/home.js';
 
 function card(id, label, value) {
   return {
     dataset: { actionId: String(id) },
     value,
+    getAttribute(name) { return this[name] ?? null; },
+    setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { delete this[name]; },
     contains(element) { return element === this; },
     closest() { return this; },
     querySelector(selector) {
@@ -80,6 +84,51 @@ test('existing focus wins over start; absent start falls back to first action on
   assert.equal(mountFeature(fixture([])), null);
 });
 
+test('Home uses level independently of progress, including with motion disabled', t => {
+  const buttons = [];
+  const doc = {
+    querySelector: () => null,
+    createElement(tag) {
+      const children = [{}, {}, {}];
+      const node = {
+        children, firstChild: children[0], lastChild: {append() {}}, dataset: {},
+        style: {setProperty() {}}, classList: {toggle() {}},
+        getAttribute(key) { return this[key]; },
+        setAttribute(key, val) { this[key] = val; },
+        focus() { doc.activeElement = this; this.onfocus(); },
+        replaceChildren() {},
+      };
+      if (tag === 'button') buttons.push(node);
+      return node;
+    },
+  };
+  const hero = doc.createElement('div');
+  const root = {
+    ...doc.createElement('main'), ownerDocument: doc,
+    querySelector: sel => sel === '.hero' ? hero : {append() {}},
+    append() {}, removeAttribute() {}, addEventListener() {}, removeEventListener() {},
+  };
+  const home = mountHome(root, {
+    motion: false, catalog: {read: () => ({entries: []})},
+    activities: [{id: 'one', label: 'Lamp', level: 0}, {id: 'two', label: 'Other'}],
+    layout: {rows: [{title: 'Room', items: ['one', 'two']}],
+      motifs: {one: 'lighting', two: 'lighting'}, readings: {one: 'brightness'}},
+  });
+  t.after(() => home.dispose());
+  assert.equal(root.dataset.level, '0');
+  home.update('one', {detail: 'On', progress: 25, level: 50});
+  assert.equal(hero.children[2].textContent, 'Brightness: 50% · On');
+  assert.equal(doc.activeElement, buttons[0]);
+  home.update('one', {detail: 'On', progress: 25});
+  assert.equal(root.dataset.level, undefined);
+  assert.equal(hero.children[2].textContent, 'On');
+  home.update('one', {level: 100});
+  assert.equal(root.dataset.level, '100');
+  buttons[1].focus();
+  assert.equal(root.dataset.level, undefined);
+  assert.doesNotMatch(hero.children[2].textContent, /%/);
+});
+
 test('appearance is bounded and the sheet is local to this feature', () => {
   const root = fixture([card(1, 'One', '')]);
   mountFeature(root, { appearance: {
@@ -121,3 +170,58 @@ test('action IDs select distinct static scenes; unknown or removed motifs clear 
   assert.equal(art.innerHTML, '');
   assert.equal(panel.dataset.motif, undefined);
 });
+
+for (const [motif, kind] of [['time', 'remaining'], ['lighting', 'brightness'], ['workspace', 'progress']]) {
+  test(`${motif} reads only the declared uint, reuses unchanged art and clears on focus`, () => {
+    const first = card(7, 'Activity', '99%');
+    const other = card(8, 'Other', '');
+    const root = fixture([first, other]);
+    const field = {id: 42, type: 'uint'};
+    const values = new Map([[7, 23]]);
+    const hint = {field: 'timer.level', kind};
+    const feature = mountFeature(root, {
+      motifs: {7: motif, 8: motif}, readings: {7: hint},
+      fieldByKey: new Map([[hint.field, field]]), values,
+    });
+    const {panel} = root;
+    const [, detail, art] = panel.children;
+    const plain = art.innerHTML;
+    const scenes = new Set([plain]);
+    for (const level of [0, 50, 100]) {
+      values.set(42, level);
+      feature.refresh();
+      assert.equal(panel.dataset.level, String(level));
+      assert.equal(first['aria-description'].toLowerCase(), `${kind}: ${level}%`);
+      assert.equal(detail.textContent, `${first['aria-description']} · 99%`);
+      scenes.add(art.innerHTML);
+      art.innerHTML = 'unchanged';
+      feature.refresh();
+      assert.equal(art.innerHTML, 'unchanged');
+    }
+    assert.equal(scenes.size, 4);
+    for (const bad of [undefined, null, false, '50', 1.5, -1, 101, NaN, Infinity]) {
+      values.set(42, bad);
+      feature.refresh();
+      assert.equal(panel.dataset.level, undefined);
+      assert.equal(art.innerHTML, plain);
+      assert.equal(first['aria-description'], undefined);
+      assert.equal(detail.textContent, '99%');
+    }
+    values.set(42, 50);
+    field.type = 'int';
+    feature.refresh();
+    assert.equal(panel.dataset.level, undefined);
+    field.type = 'uint';
+    hint.kind = kind === 'remaining' ? 'progress' : 'remaining';
+    feature.refresh();
+    assert.equal(panel.dataset.level, undefined);
+    hint.kind = kind;
+    feature.refresh();
+    assert.equal(panel.dataset.level, '50');
+    root.listeners.get('focusin')({target: other});
+    assert.equal(panel.dataset.level, undefined);
+    assert.equal(art.innerHTML, plain);
+    assert.equal(first['aria-description'], undefined);
+    assert.equal(detail.textContent, '');
+  });
+}

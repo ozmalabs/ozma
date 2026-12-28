@@ -44,4 +44,21 @@ def observe_job(mesh, owner, key, revision, *, phase, percent=None, ttl=30, priv
     if phase not in labels or (percent is not None and (type(percent) is not int or not 0 <= percent <= 100)):
         raise ValueError('Invalid job observation')
     detail = labels[phase] + (f' · {percent}%' if percent is not None and phase=='running' else '')
-    mesh.observe(owner,key,revision,detail=detail,private=private,ttl=ttl,ended=phase=='removed',replaced=replaced)
+    mesh.observe(owner,key,revision,detail=detail,private=private,ttl=ttl,ended=phase=='removed',replaced=replaced,
+                 level=percent if phase=='running' else None)
+
+
+def observe_timer(mesh, owner, key, revision, *, remaining, duration, private=True, ttl=30):
+    """Seconds from one owner snapshot. Round up so an active timer never shows zero."""
+    if type(remaining) is not int or type(duration) is not int or not 0 <= remaining <= duration or duration <= 0:
+        raise ValueError('Expected a valid timer interval')
+    detail = f'{remaining//60}:{remaining%60:02d} remaining' if remaining else 'Ready'
+    mesh.observe(owner,key,revision,detail=detail,private=private,ttl=ttl,
+                 level=(remaining*100+duration-1)//duration)
+
+
+def observe_brightness(mesh, owner, key, revision, *, percent, private=True, ttl=30):
+    """Use confirmed brightness only; never promote a requested setpoint."""
+    if type(percent) is not int or not 0 <= percent <= 100:
+        raise ValueError('Expected a confirmed whole percentage')
+    mesh.observe(owner,key,revision,detail=f'Brightness · {percent}%',level=percent,private=private,ttl=ttl)

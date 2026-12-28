@@ -2,6 +2,15 @@
 from zlib import crc32
 
 
+def reading_from_vibe(keywords, motif):
+    if not isinstance(keywords, (tuple, list)):
+        return None
+    words = {s.strip().lower() for s in keywords if isinstance(s, str)}
+    kinds = {'time':'remaining','lighting':'brightness','workspace':'progress'}
+    matches = [name for name in kinds.values() if 'reading:' + name in words]
+    return matches[0] if len(matches) == 1 and matches[0] == kinds.get(motif) else None
+
+
 def motif_from_vibe(keywords):
     if not isinstance(keywords, (tuple, list)):
         return None
@@ -106,13 +115,19 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
     if composition and composition['mode'] == 'feature' and artwork is not True:
         composition['artwork'] = False
     elif composition and composition['mode'] == 'feature':
-        motifs = {}
+        motifs, readings = {}, {}
         for key in ids:
-            motif = motif_from_vibe(spec['activities'][key].get('vibe',{}).get('keywords'))
+            keywords = spec['activities'][key].get('vibe',{}).get('keywords')
+            motif = motif_from_vibe(keywords)
             if motif and live.get(key,{}).get('available',True) is True:
                 motifs[key] = motif
+                kind = reading_from_vibe(keywords,motif)
+                if kind:
+                    readings[key] = kind
         if motifs:
             view['motifs'] = motifs
+        if readings:
+            view['readings'] = readings
     hints = {k:v for k,v in [('interaction',interaction),('appearance',appearance),('composition',composition)] if v}
     if hints:
         view['meta'] = {'ozma_ir': hints}
@@ -132,12 +147,22 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
     numbers = [*action_ids.values(), *capability_ids.values()]
     if any(type(i) is not int or not 0 < i <= 0xFFFFFFFF for i in numbers) or len(set(numbers)) != len(numbers):
         raise ValueError('Invalid or duplicate action IDs')
-    fields, values, actions, motifs = {}, {}, [], {}
+    fields, values, actions, motifs, readings = {}, {}, [], {}, {}
 
     def bind(key, entry):
         actions.append(entry)
         if key in view.get('motifs', {}):
             motifs[str(entry['id'])] = view['motifs'][key]
+        # Keep the state table stable when only the presentation changes.
+        keywords = spec['activities'][key].get('vibe',{}).get('keywords')
+        kind = reading_from_vibe(keywords,motif_from_vibe(keywords))
+        level = live.get(key,{}).get('level')
+        if kind and type(level) is int and 0 <= level <= 100 and view['visibility']=='home':
+            name = key+'.level'
+            fields[name] = dict(key=name,id=crc32(name.encode()),type='uint',unit='%')
+            values[name] = level
+            if key in view.get('readings',{}):
+                readings[str(entry['id'])] = dict(field=name,kind=kind)
 
     def field(key, value):
         if not isinstance(value,str):
@@ -203,4 +228,6 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
         definition['meta'] = view['meta']
     if motifs:
         definition['meta']['ozma_ir']['composition']['motifs'] = motifs
+    if readings:
+        definition['meta']['ozma_ir']['composition']['readings'] = readings
     return dict(definition=definition,values=values)

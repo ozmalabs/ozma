@@ -1450,6 +1450,9 @@ export function renderDefinition(definition, { reducedMotion = false } = {}) {
         scene.feature = module.mountFeature(root, {
           startActionId: layout.start_action_id,
           motifs: composition.artwork === false ? undefined : composition.motifs,
+          readings: composition.readings,
+          fieldByKey: state.fieldByKey,
+          values: state.values,
           appearance: explicitTheme ? null : appearance,
           reveal: element => scene.motion?.respond(element, 'reveal'),
         });

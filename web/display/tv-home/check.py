@@ -195,6 +195,16 @@ with sync_playwright() as pw:
         illustrations.add(page.screenshot(clip={'x':825,'y':72,'width':375,'height':155}))
         snap('home-art-'+motif)
     assert len(illustrations)==7, f'Only {len(illustrations)} distinct browser illustrations'
+    page.locator('[data-id="lights"]').focus()
+    expect(page.locator('main')).to_have_attribute('data-level','35')
+    for value in ('15','85','35'):
+        page.keyboard.press('Enter')
+        expect(page.locator('main')).to_have_attribute('data-level',value)
+        expect(page.locator('.hero p')).to_have_text(f'Brightness: {value}% · Warm')
+        focused('lights')
+    page.locator('[data-id="desk"]').focus()
+    expect(page.locator('.hero h1')).to_have_text('Studio desktop')
+    assert page.locator('main').get_attribute('data-level') is None
     page.goto(url+'?profile=mixed&artwork=off')
     focused('film')
     expect(page.locator('.hero')).to_be_visible()

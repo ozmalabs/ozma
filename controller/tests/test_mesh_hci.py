@@ -36,7 +36,9 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(panel['definition']['layout']['start_page'],'ambient')
         desk = build_surface(SPEC,'desktop',live=SPEC['activities'],action_ids={'build':9},
                              audience='solo',invoked=True,admitted={'build'})
-        self.assertEqual(set(desk['values']),{'build.label','build.detail'})
+        self.assertEqual(set(desk['values']),{'build.label','build.detail','build.level'})
+        self.assertEqual(desk['values']['build.level'],72)
+        self.assertNotIn('build.level',panel['values'])
         self.assertEqual(desk['values']['build.detail'],panel['values']['build.detail'])
         self.assertEqual(desk['definition']['actions'],[{'key':'build','id':9}])
 

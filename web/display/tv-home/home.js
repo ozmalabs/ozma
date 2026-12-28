@@ -1,6 +1,10 @@
 import {createDisplayMotion} from '../interaction-motion.js';
 import {activityArt} from '../activity-art.js';
 
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
 // Single-stroke pictograms leave the label and live value as the accessible name.
 const symbols = {
   film:'M5 3h14v18H5z M5 8h14M5 16h14M9 3v5m6-5v5M9 16v5m6-5v5',
@@ -51,6 +55,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   }
   root.dataset.motion = motion && design !== 'still' ? 'on' : 'off';
   delete root.dataset.motif;
+  delete root.dataset.level;
   let illustrate;
   if (!baseline && !gridOnly && layout.theme !== 'plain' && root.dataset.artwork !== 'off') {
     const scene = doc.querySelector('#landscape');
@@ -77,10 +82,12 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   }
   function show(id, animate = false) {
     const item = describe(id);
-    illustrate?.(id);
-    hero.children[0].textContent = item?.category || tiles.get(id).title;
-    hero.children[1].textContent = item?.label || 'Unavailable';
-    hero.children[2].textContent = item?.detail || 'Choose another activity';
+    const kind = layout.readings && Object.hasOwn(layout.readings, id) ? layout.readings[id] : undefined;
+    const reading = illustrate?.(id, kind, item?.level);
+    setText(hero.children[0], item?.category || tiles.get(id).title);
+    setText(hero.children[1], item?.label || 'Unavailable');
+    const detail = reading ? item?.readingContext ?? item?.detail : item?.detail;
+    setText(hero.children[2], [reading, detail].filter(Boolean).join(' · ') || 'Choose another activity');
     hero.classList.toggle('changed', baseline && animate);
     if (animate && !gridOnly && !root.inert && !doc.querySelector('dialog[open]')) feedback.respond(hero, 'reveal');
   }
@@ -93,15 +100,17 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     for (const t of tiles.values()) t.button.tabIndex = t.button === button ? 0 : -1;
     clearTimeout(timer);
     if (moved && !root.inert) feedback.respond(button, 'focus');
-    if (!hero.children[1].textContent || (!baseline && !moved)) show(id);
+    if (moved && root.dataset.level !== undefined) show(id, true);
+    else if (!hero.children[1].textContent || (!baseline && !moved)) show(id);
     else timer = setTimeout(() => show(id, true), 135);
   }
   function paint(id) {
     const {button} = tiles.get(id);
     const item = describe(id);
-    button.firstChild.textContent = item?.label || 'Unavailable';
-    button.children[1].textContent = item?.detail || 'Unavailable';
-    button.setAttribute('aria-disabled', String(typeof item?.run !== 'function'));
+    setText(button.firstChild, item?.label || 'Unavailable');
+    setText(button.children[1], item?.detail || 'Unavailable');
+    const disabled = String(typeof item?.run !== 'function');
+    if (button.getAttribute('aria-disabled') !== disabled) button.setAttribute('aria-disabled', disabled);
     const progress = item?.progress;
     button.lastChild.hidden = !Number.isFinite(progress);
     if (Number.isFinite(progress)) button.style.setProperty('--progress', `${Math.min(100,Math.max(0,progress))}%`);
@@ -182,16 +191,20 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   };
   resume();
   return {refresh, resume,
-    update(id, {detail, progress}) {
+    update(id, {detail, progress, level}) {
       if (disposed || !bindings.has(id) || !tiles.has(id)) return;
-      bindings.set(id, {...bindings.get(id), detail, progress});
-      paint(id);
+      const previous = bindings.get(id);
+      const tileChanged = detail !== previous.detail || progress !== previous.progress;
+      if (!tileChanged && level === previous.level) return;
+      bindings.set(id, {...previous, detail, progress, level});
+      if (tileChanged) paint(id);
       if (current === id) show(id);
     },
     dispose() {
       disposed = true;
       feedback.dispose();
       delete root.dataset.motif;
+      delete root.dataset.level;
       clearInterval(interval); clearTimeout(timer);
       root.removeEventListener('keydown',key); root.replaceChildren();
     }};

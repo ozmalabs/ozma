@@ -39,6 +39,7 @@ header span,footer{color:#ccd5e1;font-size:1.28vw}
 h1{font-size:4.7vw;line-height:1.2;letter-spacing:-.055em;margin:.3vw 0}
 .hero p,h1,button strong,button span,output{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .hero p{margin:0;color:#e0e6ee}
+#home[data-level] .hero p{font-variant-numeric:tabular-nums}
 section{display:grid;gap:2.8vh}
 h2{margin:0 0 1.35vh;font-size:1.43vw;font-weight:560;color:#c5d1dd}
 .row{gap:1.15vw}

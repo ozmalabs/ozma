@@ -1,0 +1,15 @@
+[
+  {"keywords":["reading:remaining"],"motif":"time","expected":"remaining"},
+  {"keywords":["  ReAdInG:BrIgHtNeSs\t"],"motif":"lighting","expected":"brightness"},
+  {"keywords":["reading:progress","READING:PROGRESS"],"motif":"workspace","expected":"progress"},
+  {"keywords":["reading:progress","reading:remaining"],"motif":"time","expected":null},
+  {"keywords":["reading:remaining","reading:progress"],"motif":"workspace","expected":null},
+  {"keywords":[],"motif":"time","expected":null},
+  {"keywords":["reading:remaining:other.field","reading: remaining","xreading:remaining","remaining"],"motif":"time","expected":null},
+  {"keywords":["reading:brightneſs"],"motif":"lighting","expected":null},
+  {"keywords":["reading:volume"],"motif":"audio","expected":null},
+  {"keywords":["reading:progress"],"motif":"cinema","expected":null},
+  {"keywords":["reading:remaining"],"motif":"lighting","expected":null},
+  {"keywords":["reading:brightness"],"motif":"workspace","expected":null},
+  {"keywords":["reading:progress"],"motif":"time","expected":null}
+]

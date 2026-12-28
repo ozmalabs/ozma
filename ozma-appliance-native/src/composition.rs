@@ -70,6 +70,7 @@ impl Canvas {
                 bg: t.background,
                 accent: t.accent,
                 ink: t.foreground,
+                shift: 0,
             }
             .draw(motif);
             return;
@@ -112,6 +113,7 @@ struct Illustration<'a> {
     bg: u32,
     accent: u32,
     ink: u32,
+    shift: usize,
 }
 
 impl Illustration<'_> {
@@ -120,6 +122,7 @@ impl Illustration<'_> {
     }
 
     fn block(&mut self, x: usize, y: usize, w: usize, h: usize, radius: usize, color: u32) {
+        let x = x - self.shift;
         debug_assert!(x + w <= ART.w && y + h <= ART.h);
         self.canvas.rect(ART.x + x, ART.y + y, w, h, radius, color);
     }
@@ -129,10 +132,31 @@ impl Illustration<'_> {
     }
 
     fn draw(&mut self, motif: Motif) {
+        let reading = match motif {
+            Motif::Time(Some(n)) => Some(("Remaining", n)),
+            Motif::Lighting(Some(n)) => Some(("Brightness", n)),
+            Motif::Workspace(Some(n)) => Some(("Progress", n)),
+            _ => None,
+        };
+        if let Some((label, n)) = reading {
+            self.shift = 68;
+            for (text, y, size) in [(label, 78., 24.), (&format!("{n}%"), 124., 48.)] {
+                self.canvas.glyph_line(
+                    text,
+                    point(ART.x as f32 + 326., ART.y as f32 + y),
+                    size.into(),
+                    0.,
+                    self.ink,
+                );
+            }
+        }
         for (r, level) in [(92, 12), (78, 22)] {
             self.disc(230, 92, r, self.tint(level));
         }
         for (x, y, r) in [(72, 110, 2), (112, 36, 3), (337, 138, 2), (389, 60, 3)] {
+            if reading.is_some() && x == 389 {
+                continue;
+            }
             self.block(x - r * 2, y - 1, r * 4, 2, 1, self.tint(142));
             self.block(x - 1, y - r * 2, 2, r * 4, 1, self.tint(142));
         }
@@ -140,10 +164,10 @@ impl Illustration<'_> {
             Motif::Hidden => (),
             Motif::Cinema => self.cinema(),
             Motif::Audio => self.audio(),
-            Motif::Workspace => self.workspace(),
-            Motif::Lighting => self.lighting(),
+            Motif::Workspace(n) => self.workspace(n),
+            Motif::Lighting(n) => self.lighting(n),
             Motif::Play => self.play(),
-            Motif::Time => self.time(),
+            Motif::Time(n) => self.time(n),
         }
     }
 
@@ -192,18 +216,25 @@ impl Illustration<'_> {
         self.block(244, 124, 20, 13, 4, self.accent);
     }
 
-    fn workspace(&mut self) {
+    fn workspace(&mut self, progress: Option<u8>) {
         self.block(75, 151, 310, 5, 2, self.tint(116));
         self.block(194, 120, 34, 29, 3, self.tint(134));
         self.block(164, 145, 94, 6, 3, self.ink);
         self.block(119, 27, 184, 101, 10, self.ink);
         self.block(125, 33, 172, 82, 5, self.bg);
-        self.disc(245, 64, 18, self.accent);
-        for i in 0usize..162 {
-            let h = 52usize
-                .saturating_sub(i.abs_diff(50))
-                .max(37usize.saturating_sub(i.abs_diff(110)));
-            self.block(130 + i, 110 - h, 1, h, 0, self.tint(110));
+        if let Some(n) = progress {
+            self.block(136, 59, 150, 30, 4, self.tint(64));
+            if n > 0 {
+                self.block(136, 59, 150 * usize::from(n) / 100, 30, 0, self.accent);
+            }
+        } else {
+            self.disc(245, 64, 18, self.accent);
+            for i in 0usize..162 {
+                let h = 52usize
+                    .saturating_sub(i.abs_diff(50))
+                    .max(37usize.saturating_sub(i.abs_diff(110)));
+                self.block(130 + i, 110 - h, 1, h, 0, self.tint(110));
+            }
         }
         // A small succulent on the desk.
         self.block(337, 83, 8, 50, 4, self.tint(150));
@@ -213,10 +244,11 @@ impl Illustration<'_> {
         self.block(320, 119, 42, 8, 4, self.ink);
     }
 
-    fn lighting(&mut self) {
+    fn lighting(&mut self, brightness: Option<u8>) {
+        let level = usize::from(brightness.unwrap_or(100));
         for (x, y, r) in [(122, 79, 26), (338, 66, 26), (230, 96, 40)] {
             self.block(x - 2, 8, 4, y - 8, 2, self.tint(126));
-            for i in 0..72 {
+            for i in 0..72 * level / 100 {
                 let half = r + i / 3;
                 self.block(
                     x - half,
@@ -224,10 +256,18 @@ impl Illustration<'_> {
                     half * 2,
                     1,
                     0,
-                    self.tint((144 - 2 * i) as u8),
+                    self.tint(match brightness {
+                        None => (144 - 2 * i) as u8,
+                        Some(_) => ((240 - 2 * i) * level / 100) as u8,
+                    }),
                 );
             }
-            self.disc(x, y, r / 2, self.ink);
+            self.disc(
+                x,
+                y,
+                r / 2,
+                mix(self.bg, self.ink, (255 * level / 100) as u8),
+            );
             self.block(x - 8, y - r - 6, 16, 16, 4, self.tint(164));
             for i in 0..r {
                 let half = ((r * r - i * i) as f32).sqrt() as usize;
@@ -259,13 +299,31 @@ impl Illustration<'_> {
         }
     }
 
-    fn time(&mut self) {
-        // An hourglass avoids suggesting a live clock reading.
+    fn time(&mut self, remaining: Option<u8>) {
+        // Each row transfers between mirrored chambers. Weight by width so
+        // half remaining divides the sand equally despite the narrow neck.
+        let half_width = |i: usize| 6 + (i * i / 64).min(47);
+        let sand_width = |i| half_width(i).saturating_sub(7).max(1);
+        let target = remaining.map(|n| (0..61).map(sand_width).sum::<usize>() * usize::from(n));
+        let mut filled = 0;
         for i in 0..63 {
-            let half = 6 + (i * i / 64).min(47);
+            let half = half_width(i);
             for y in [92 - i, 92 + i] {
                 self.block(230 - half, y, half * 2, 1, 0, self.ink);
                 self.block(234 - half, y, half * 2 - 8, 1, 0, self.bg);
+            }
+            if let Some(target) = target {
+                if i < 61 {
+                    let sand = sand_width(i);
+                    let y = if filled + 50 * sand <= target {
+                        92 - i
+                    } else {
+                        92 + i
+                    };
+                    self.block(230 - sand, y, sand * 2, 1, 0, self.accent);
+                    filled += 100 * sand;
+                }
+                continue;
             }
             if i < 44 {
                 let sand = half.saturating_sub(7).max(1);
@@ -276,8 +334,10 @@ impl Illustration<'_> {
                 self.block(230 - sand, 92 + i, sand * 2, 1, 0, self.accent);
             }
         }
-        for y in [99, 109, 119] {
-            self.disc(230, y, 2, self.accent);
+        if remaining.is_none() {
+            for y in [99, 109, 119] {
+                self.disc(230, y, 2, self.accent);
+            }
         }
         for y in [21, 153] {
             self.block(165, y, 130, 11, 5, self.tint(185));

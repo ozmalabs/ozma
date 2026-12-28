@@ -53,7 +53,7 @@ function styles(scope) {
     }`;
 }
 
-export function mountFeature(root, { startActionId, appearance, reveal, motifs } = {}) {
+export function mountFeature(root, { startActionId, appearance, reveal, motifs, readings, fieldByKey, values } = {}) {
   const selector = '.widget.has-action';
   const cards = root.matches(selector) ? [root] : Array.from(root.querySelectorAll(selector));
   if (!cards.length) return null;
@@ -83,17 +83,30 @@ export function mountFeature(root, { startActionId, appearance, reveal, motifs }
   art.className = 'activity-art';
   panel.append(title, detail, art);
   const illustrate = activityArt(panel, art, motifs);
+  let described;
 
   function refresh() {
-    illustrate(current?.dataset.actionId);
-    // Read only public, rendered content after bindings have run. Never retain
-    // a previous value when a field clears or a different card has no detail.
+    const id = current?.dataset.actionId;
+    const hint = readings && !Array.isArray(readings) && /^(0|[1-9]\d*)$/.test(id) && Object.hasOwn(readings, id)
+      ? readings[id] : null;
+    const field = typeof hint?.field === 'string' && hint.field.trim() && Object.keys(hint).length===2
+      ? fieldByKey?.get(hint.field) : null;
+    const reading = illustrate(id, hint?.kind, field?.type === 'uint' ? values?.get(field.id) : undefined);
+    // The preview is decorative; expose its extra information on the action.
+    if (described && (described !== current || !reading)) {
+      described.removeAttribute('aria-description');
+      described = null;
+    }
+    if (reading && current.getAttribute('aria-description') !== reading) {
+      current.setAttribute('aria-description', reading);
+      described = current;
+    }
     const label = current?.querySelector('.widget-label')?.textContent.trim() || '';
     const value = current?.querySelector(
       '.widget-value, .gauge-host text:last-of-type, .ozma-sparkline-value, .ozma-chart-last-value, .ozma-vu-value',
     )?.textContent.trim() || '';
     const heading = label || value;
-    const description = value === heading ? '' : value;
+    const description = [reading, value === heading ? '' : value].filter(Boolean).join(' · ');
     if (title.textContent !== heading) title.textContent = heading;
     if (detail.textContent !== description) detail.textContent = description;
   }

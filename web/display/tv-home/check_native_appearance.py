@@ -72,6 +72,24 @@ def compare(binary, out):
     region = b''.join(rgb[(y*1280+760)*3:(y*1280+1220)*3] for y in range(12,196))
     assert region == region[:3]*(len(region)//3), 'Artwork veto must suppress fallback too'
     print('Native activity artwork: six motifs plus fallback are visually distinct')
+    for key,kind in [('timer','remaining'),('lights','brightness'),('job','progress')]:
+        regions = set()
+        definition = None
+        for value in (0,50,100):
+            live = {**activities,key:{'level':value,'detail':'Fixture'}}
+            snapshot = build_tv_home('mixed',action_ids=actions,audience='solo',start=key,
+                                     live=live,reduced_motion=True)
+            if definition is None: definition = snapshot['definition']
+            assert snapshot['definition']==definition
+            fixture = out/f'native-{kind}-{value}.json'
+            fixture.write_text(json.dumps(snapshot))
+            pixels = subprocess.check_output([binary,'--preview',fixture],timeout=15)
+            (out/f'native-{kind}-{value}.png').write_bytes(png(pixels))
+            rgb = pixels.split(b'\n',3)[3]
+            # Exclude the exact percentage printed on the right.
+            regions.add(b''.join(rgb[(y*1280+760)*3:(y*1280+1050)*3] for y in range(12,196)))
+        assert len(regions)==3, f'Static native {kind} artwork'
+    print('Native readings: distinct 0/50/100 artwork for each of three unchanged definitions')
 
 
 if __name__ == '__main__':

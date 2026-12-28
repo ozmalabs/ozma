@@ -84,6 +84,32 @@ def check(browser):
     present(composition='grid',reduced_motion=True)
     assert not page.locator('.ozma-feature').count()
     assert 'Studio PC' not in page.locator('#screen').inner_text()
+    page.add_style_tag(content='''body{margin:0;background:#10151f;--bg-panel:#141c2b;--border:#303947;
+      --text:#fff;--text-muted:#c9cdda;--accent:#fdc48c;--radius:16px;font-family:system-ui}''')
+    keys = {'timer':73,'lights':18,'job':91,'stock':2}
+    snapshot = build_tv_home('mixed',audience='solo',action_ids=keys,live={k:{'level':0} for k in keys},
+                             reduced_motion=True,start='timer')
+    fields = {f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.evaluate('definition => render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    page.wait_for_selector('.ozma-feature',state='attached')
+    update(snapshot['values'])
+    for key,kind in [('timer','remaining'),('lights','brightness'),('job','progress')]:
+        tile = page.locator(f'[data-action-id="{keys[key]}"]')
+        tile.focus()
+        regions = set()
+        for value in (0,50,100):
+            update({key+'.level':value})
+            assert panel.get_attribute('data-level') == str(value), (kind,value,panel.inner_text())
+            assert tile.evaluate('el=>document.activeElement===el')
+            regions.add(panel.locator('.activity-art svg').screenshot())
+            if len(sys.argv)>1:
+                panel.screenshot(path=Path(sys.argv[1])/f'browser-{kind}-{value}.png')
+        assert len(regions)==3, f'Static browser {kind} artwork'
+        for bad in (None,False,'50',-1,101,0.5):
+            update({key+'.level':bad})
+            assert panel.get_attribute('data-level') is None
+    page.locator('[data-action-id="2"]').focus()
+    assert panel.get_attribute('data-level') is None
     assert not errors, errors
     print('Controller → browser Display reveal, focus, press and replacement veto passed')
 

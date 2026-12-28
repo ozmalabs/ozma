@@ -170,6 +170,35 @@ from changing text and focus. The native pass also requires a blank artwork
 region with the switch off. Inspect each capture in the review gallery; pixel
 differences alone cannot establish legibility or preference.
 
+### Typed activity readings
+
+![Timer, brightness and job progress at 0, 50 and 100 percent](activity-readings.jpg)
+
+Each pair shows a Firefox artwork crop above the native CPU preview. The
+browser prints the exact reading beside the title, outside this crop. The
+controller supplies synthetic observations for these comparisons.
+
+In a featured Widget IR scene, pair `motif:time` with `reading:remaining`,
+`motif:lighting` with `reading:brightness`, or `motif:workspace` with
+`reading:progress`. Bind the widget metric to a `uint` whole percentage.
+The compiler uses the compiled metric key and action ID to emit, for example,
+`composition.readings = {"73":{"field":"timer.level","kind":"remaining"}}`.
+Only include fields the audience may read. Hiding artwork is a display
+preference; it does not revoke read access or remove the underlying state.
+
+The mesh adapters accept seconds remaining and duration from one timer
+observation, confirmed brightness, or a running job's reported percentage.
+Timer percentages round up so the final second still shows a positive value.
+Expiry removes the observation from subsequent projections. Missing, invalid
+or incompatible readings restore the category illustration and clear the
+percentage. Renderers never infer a reading from text or run a countdown
+independently. The Home demo simulates the owner locally.
+
+The review exercises [shared binding cases](../tests/fixtures/display_ir/activity_readings.json),
+checks focus through data updates and compares illustration regions without
+the printed numbers. The geometry is illustrative; use the numeric label
+for the exact reported percentage.
+
 ## Authored appearance across Display surfaces
 
 ![Earlier appearance comparison before native feature support: Evening, Studio and Arcade.](appearance-comparison.jpg)

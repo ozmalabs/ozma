@@ -110,10 +110,26 @@ pub(crate) enum Motif {
     Hidden,
     Cinema,
     Audio,
-    Workspace,
-    Lighting,
+    Workspace(Option<u8>),
+    Lighting(Option<u8>),
     Play,
-    Time,
+    Time(Option<u8>),
+}
+
+fn reading(s: &Snapshot, binding: &Value, kind: &str) -> Option<u8> {
+    let key = binding["field"].as_str()?;
+    if binding.as_object()?.len() != 2 || binding["kind"] != kind || key.trim().is_empty() {
+        return None;
+    }
+    let mut fields = s.definition["fields"]
+        .as_array()?
+        .iter()
+        .filter(|f| f["key"] == key);
+    if fields.next()?["type"] != "uint" || fields.next().is_some() {
+        return None;
+    }
+    let value = s.values.get(key)?.as_u64()?;
+    (value <= 100).then_some(value as u8)
 }
 
 pub struct Model {
@@ -445,14 +461,16 @@ impl Model {
         else {
             return None;
         };
-        let motifs = &s.definition["meta"]["ozma_ir"]["composition"]["motifs"];
-        Some(match motifs.as_object()?.get(&id.to_string())?.as_str()? {
+        let composition = &s.definition["meta"]["ozma_ir"]["composition"];
+        let key = id.to_string();
+        let level = |kind| reading(s, &composition["readings"][&key], kind);
+        Some(match composition["motifs"].get(&key)?.as_str()? {
             "cinema" => Motif::Cinema,
             "audio" => Motif::Audio,
-            "workspace" => Motif::Workspace,
-            "lighting" => Motif::Lighting,
+            "workspace" => Motif::Workspace(level("progress")),
+            "lighting" => Motif::Lighting(level("brightness")),
             "play" => Motif::Play,
-            "time" => Motif::Time,
+            "time" => Motif::Time(level("remaining")),
             _ => return None,
         })
     }

@@ -37,16 +37,20 @@ const layout=resolveLayout(spec,{...config,audience,look,activity:params.get('ac
   composition,artwork,
   visibility:params.get('visibility')||config.visibility,adaptation:params.get('adaptation')||config.adaptation});
 const mode=layout.mode;
-let seconds = 252, percent = 68;
+let seconds = 252, duration = 300, percent = 68, brightness = 35;
 const activities=layout.rows.flatMap(row=>row.items).map(id=>({id,...spec.activities[id],
+  readingContext:{lights:'Warm',job:''}[id],
   color:{film:'#684455',music:'#234d53',desk:'#394570',discover:'#5b3c51',job:'#24434b'}[id],
   progress:{film:62,job:68}[id],category:{timer:'Add a minute',film:'Continue in Moonfin',desk:'Return to desktop'}[id],
   run:['weather','calendar','room'].includes(id)?null:()=>{
     if (id === 'custom') {edit(); return 'acknowledged';}
     if (id === 'discover') {openDiscovery(); return 'acknowledged';}
-    if (id === 'timer') {seconds+=60; updateTimer(); return 'acknowledged';}
+    if (id === 'timer') {if (!seconds) duration=0; duration+=60; seconds+=60; updateTimer(); return 'acknowledged';}
     if (id === 'film') return catalog.launch('moonfin');
-    if (id === 'lights') {home.update('lights',{detail:'Warm · 15%'});return 'acknowledged';}
+    if (id === 'lights') {
+      brightness=brightness===35?15:brightness===15?85:35;
+      home.update('lights',{detail:`Warm · ${brightness}%`,level:brightness});return 'acknowledged';
+    }
     home.update(id,{detail:'Selected · Simulation'});return 'acknowledged';
   }}));
 const dialog = document.querySelector('dialog');
@@ -159,7 +163,7 @@ window.addEventListener('keydown',event=>{
 });
 function updateTimer() {
   const detail=seconds ? `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining` : 'Ready';
-  home.update('timer',{detail});
+  home.update('timer',{detail,level:Math.ceil(seconds*100/duration)});
   if(readings.has('timer')) readings.get('timer').textContent=detail;
 }
 setInterval(()=>{
@@ -167,7 +171,7 @@ setInterval(()=>{
   seconds=Math.max(0,seconds-1);
   updateTimer();
   percent=Math.min(100,percent+1);
-  home.update('job',{detail:percent===100?'Complete':`${percent}% complete`,progress:percent});
+  home.update('job',{detail:percent===100?'Complete':`${percent}% complete`,progress:percent,level:percent});
 },1000);
 window.addEventListener('pageshow',home.resume);
 
