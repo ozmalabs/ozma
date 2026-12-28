@@ -5,7 +5,8 @@ import unittest
 
 from controller.display_protocol import action_pb2, decode_action_invoke
 from controller.intent_fulfillment import Declaration, Intent, Operation, Result, Status
-from controller.mesh_activity import Endpoint, MeshActivities
+from controller.mesh_activity import Endpoint, MeshActivities, SeekableMedia
+from controller.ozma_media import MediaId
 from controller.mesh_activity_owner import ActivityLink, ComposedOwner, Seat
 from controller.mesh_manipulation import ManipulationAction, ManipulationSession
 from controller.tv_home import SPEC
@@ -33,7 +34,8 @@ class Manipulations(unittest.IsolatedAsyncioTestCase):
         self.endpoint = Endpoint('mixed', 'solo', 'home', {key}, {key}, {'touch', 'keyboard'},
                                  occupied=False, capabilities={(key, scope, 'touch')})
         self.mesh.bind('panel', self.endpoint)
-        self.mesh.observe('room', key, 1, level=35, duration=300 if key == 'timer' else None)
+        self.mesh.observe('room', key, 1, level=35, duration=300 if key == 'timer' else None,
+                          media=SeekableMedia(MediaId('fixture','movie','cut-a'),3720,6000) if scope=='seek' else None)
         op = Operation(contract='fixture', name=scope, revision='1')
         intent = Intent(scope='room', outcome='adjust', subject=key, evidence='accepted')
         declarations = [Declaration(**intent.model_dump(exclude_none=True), operation=op,
@@ -89,6 +91,50 @@ class Manipulations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.observed, (2, 76))
         self.assertEqual(session.ack.status, Status.FULFILLED)
         self.assertEqual(self.calls, [('one', 100)])
+
+    async def test_seek_is_bound_to_the_observed_cut(self):
+        self.setup_link('film','seek')
+        session = self.start()
+        self.assertEqual(session.observed,(1,3720))
+        for invalid in (-1,6001,True,2.5,'0'):
+            self.assertFalse(session.preview(invalid))
+        self.assertTrue(session.preview(0))
+        self.assertEqual(self.calls,[])
+        result = await session.dispatch_invoke(invoke(b'{"seek":4000}'),sequence=1)
+        self.assertEqual(result.status, Status.FULFILLED)
+        self.assertEqual(session.observed,(1,3720))
+        self.mesh.observe('room','film',2,media=SeekableMedia(MediaId('fixture','movie','cut-a'),3999,6000))
+        self.assertEqual(session.observed,(2,3999))
+        pending = self.start(revision=2)
+        pending.preview(15)
+        self.mesh.observe('room','film',3,media=SeekableMedia(MediaId('fixture','movie','cut-b'),0,6000))
+        self.assertEqual((await pending.commit(sequence=2)).status,Status.REJECTED)
+        self.assertEqual(self.calls,[('one',4000)])
+        self.assertIsNone(session.observed)
+
+    def test_seek_projection(self):
+        self.setup_link('film','seek')
+        chapters=[dict(start_ms=0,end_ms=6000000,title='Climb')]
+        snapshot=self.mesh.surface('panel',chapters_for=lambda identity,duration: chapters)
+        compile_example(snapshot)
+        self.assertEqual(snapshot['values']['film.position'],3720)
+        hint=snapshot['definition']['meta']['ozma_ir']['composition']['adjustments']['41']
+        self.assertEqual(hint,dict(field='film.position',param='seek',min=0,max=6000,step=1,unit='s',chapters=chapters))
+        self.assertNotIn('cut-a',str(snapshot))
+        self.assertFalse(self.mesh.surface('panel')['definition']['actions'][0]['params_schema'].get('duration'))
+
+    async def test_seek_rechecks_revision_and_requires_media(self):
+        self.setup_link('film','seek')
+        session = self.start()
+        self.assertTrue(session.preview(4000))
+        self.mesh.observe('room','film',2,media=SeekableMedia(MediaId('fixture','movie','cut-a'),3721,6000))
+        self.assertEqual((await session.commit(sequence=1)).status,Status.REJECTED)
+        self.assertEqual(self.calls,[])
+        self.mesh.observe('room','film',3,detail='Unavailable')
+        self.assertEqual(self.mesh.surface('panel')['definition']['actions'],[])
+        for position,duration in [(0,0),(True,5),(1,1.5),(16,15),(-1,30),(1,2**32)]:
+            with self.assertRaises(ValueError):
+                SeekableMedia(MediaId('fixture','movie','cut-a'),position,duration)
 
     async def test_timer_duration_is_not_remaining_percentage(self):
         self.setup_link('timer', 'duration')

@@ -45,12 +45,18 @@ if (params.get('media')==='demo' && artwork && layout.visibility==='home' &&
   layout.media=Object.fromEntries(samples.filter(s=>s.status==='fulfilled').map(s=>s.value));
 }
 let seconds = 252, duration = 300, percent = 68, brightness = 35;
+const scrub = params.get('media')==='demo' && params.get('seek')==='demo';
+const filmLength=6000;
+const chapters = ['First light','The crossing','Into the valley','The ascent','Above the clouds','Homeward']
+  .map((title,i)=>({title,start_ms:i*1_000_000,end_ms:(i+1)*1_000_000}));
 // The fixture separates a receipt from the subsequent owner observation.
 // Only the observation changes the actual reading or countdown.
 function adjustment(id) {
-  if (id!=='lights' && id!=='timer') return;
+  const seek=scrub && id==='film';
+  if (!seek && id!=='lights' && id!=='timer') return;
   const timer=id==='timer';
-  const bounds=timer ? {min:1,max:60,step:1,value:duration/60,unit:'min'}
+  const bounds=seek ? {min:0,max:filmLength,step:1,value:3720,unit:'s',chapters}
+    : timer ? {min:1,max:60,step:1,value:duration/60,unit:'min'}
     : {min:0,max:100,step:5,value:brightness,unit:'%'};
   return {...bounds,async request(value) {
     await new Promise(resolve=>setTimeout(resolve,110));
@@ -59,7 +65,11 @@ function adjustment(id) {
     const result=params.get('simulate');
     if (result==='rejected' || result==='uncertain') return {status:result};
     setTimeout(()=>{
-      if (timer) {
+      if (seek) {
+        const remaining=filmLength-value;
+        home.update(id,{detail:`Simulation · ${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,'0')} left`,
+          progress:100*value/filmLength,adjustValue:value});
+      } else if (timer) {
         const elapsed=seconds ? duration-seconds : 0;
         duration=value*60;
         seconds=Math.max(0,duration-elapsed);
@@ -76,7 +86,8 @@ const activities=layout.rows.flatMap(row=>row.items).map(id=>({id,...spec.activi
   adjust:adjustment(id),
   readingContext:{lights:'Warm',job:''}[id],
   color:{film:'#684455',music:'#234d53',desk:'#394570',discover:'#5b3c51',job:'#24434b'}[id],
-  progress:{film:62,job:68}[id],category:{timer:'Adjust duration',lights:'Adjust brightness',film:'Continue in Moonfin',desk:'Return to desktop'}[id],
+  ...(scrub && id==='film'?{detail:'Simulation · 38:00 left'}:{}),
+  progress:{film:62,job:68}[id],category:{timer:'Adjust duration',lights:'Adjust brightness',film:scrub?'Seek · Simulation':'Continue in Moonfin',desk:'Return to desktop'}[id],
   run:['weather','calendar','room'].includes(id)?null:()=>{
     if (id === 'custom') {edit(); return 'acknowledged';}
     if (id === 'discover') {openDiscovery(); return 'acknowledged';}

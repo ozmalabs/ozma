@@ -19,7 +19,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 commands = {
     'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs','interaction-composition.test.mjs','tv-home/manipulation.test.mjs'],
     'workbench': [sys.executable,'-B','interaction-workbench/check.py',str(OUT)],
-    'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner','controller.tests.test_mesh_manipulation','controller.tests.test_ozma_media','controller.tests.test_ozma_media_links','controller.tests.test_media_presentation'],
+    'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner','controller.tests.test_mesh_manipulation','controller.tests.test_ozma_media','controller.tests.test_ozma_media_links','controller.tests.test_media_presentation','controller.tests.test_ozma_media_timeline','controller.tests.test_ozma_media_representations'],
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
     'catalog': ['node','--test', *sorted(p.name for p in DISPLAY.glob('appliance-*.test.mjs'))],
     'outcomes': ['node','--test','tv-home/outcomes.test.mjs','tv-home/preferences.test.mjs','interaction-review.test.mjs'],
@@ -60,8 +60,10 @@ def run(stage):
             if stage == 'home':
                 subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
                                cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
+            # Intent includes durable SQLite catalogue and concurrent-writer
+            # fixtures. Keep their disk budget separate from browser deadlines.
             subprocess.run(commands[stage],cwd=ROOT if stage=='intent' else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
-                           check=True,timeout=90)
+                           check=True,timeout=240 if stage=='intent' else 90)
             return 'passed'
         except (OSError, subprocess.SubprocessError, ValueError, StopIteration) as exc:
             print(exc,file=log)
@@ -127,7 +129,7 @@ def report():
             if not (OUT/f'{name}.png').is_file(): return 'failed'
             contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
     contents.append('</main><h2>Direct adjustment</h2><main>')
-    for name in ('timer','adjust-preview','adjust-accepted','adjust-confirmed','adjust-rejected','adjust-uncertain'):
+    for name in ('seek-preview','seek-confirmed','timer','adjust-preview','adjust-accepted','adjust-confirmed','adjust-rejected','adjust-uncertain'):
         if not (OUT/f'{name}.png').is_file(): return 'failed'
         contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
     contents.append('</main><h2>Composition and privacy</h2><main>')

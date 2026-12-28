@@ -134,6 +134,22 @@ def check(browser):
     slider.press('Enter')
     page.wait_for_selector('[data-manipulation=rejected]',timeout=2000)
     assert panel.get_attribute('data-level')=='35'
+    fixture.setup_link('film','seek')
+    chapters=[dict(start_ms=0,end_ms=4000000,title='The ascent'),
+              dict(start_ms=4000000,end_ms=6000000,title='Above the clouds')]
+    snapshot=fixture.mesh.surface('panel',chapters_for=lambda identity,duration: chapters)
+    fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.evaluate('definition=>render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    update(snapshot['values'])
+    page.wait_for_selector('[data-adjustable]',timeout=3000)
+    tile.press('Enter')
+    assert slider.input_value()=='3720'
+    slider.press('PageDown')
+    assert slider.input_value()=='4000'
+    assert 'Above the clouds' in page.locator('#screen').inner_text()
+    slider.press('Escape')
+    tile.press('Enter')
+    assert slider.input_value()=='3720'
     present()
     assert not slider.count()
     snapshot=build_tv_home('mixed',audience='solo',action_ids={'film':7,'music':9,'stock':1},

@@ -27,6 +27,9 @@ class ManipulationAction(IntentAction):
     The normal parameterless ActivityLink route cannot commit a gesture.
     """
     def adjustment(self, slot, item):
+        if slot[1] == 'seek' and item.media is not None:
+            return dict(field=slot[0]+'.position', param='seek', min=0, max=item.media.duration,
+                        step=1, unit='s', value=item.media.position)
         if slot not in _LIMITS:
             return None
         low, high = _LIMITS[slot]
@@ -68,7 +71,7 @@ class ManipulationSession:
     def __init__(self, link, *, generation, action_id, modality, revision, ttl=10):
         owner = link.authority
         self._slot = owner.key, owner.scope
-        if (self._slot not in _LIMITS or not isinstance(owner.operation, ManipulationAction)
+        if ((self._slot not in _LIMITS and owner.scope != 'seek') or not isinstance(owner.operation, ManipulationAction)
                 or type(ttl) is not int or not 1 <= ttl <= 60):
             raise ValueError('Expected a bounded manipulation action and 1..60 second lifetime')
         self._link = link
@@ -82,9 +85,12 @@ class ManipulationSession:
         self._deadline = owner.clock() + ttl
         self._draft = self._ack = None
         self._state = 'open'
-        if (type(revision) is not int or action_id != self._action.number
-                or not self._current() or self._action.adjustment(self._slot, self._activity()) is None):
+        if type(revision) is not int or action_id != self._action.number or not self._current():
             raise PermissionError('Stale or unavailable manipulation')
+        hint = self._action.adjustment(self._slot, self._activity())
+        if hint is None:
+            raise PermissionError('Missing observation')
+        self._limits = hint['min'], hint['max']
 
     def _activity(self):
         link, owner = self._link, self._owner
@@ -110,6 +116,8 @@ class ManipulationSession:
         """Latest admitted (revision, value), including conflicting observations."""
         item = self._activity()
         if item is not None:
+            if self._slot[1] == 'seek':
+                return (item.revision, item.media.position) if item.media else None
             value = item.duration if self._slot[1] == 'duration' else item.level
             if value is not None:
                 return item.revision, value
@@ -131,7 +139,7 @@ class ManipulationSession:
         return self._draft if self.state == 'open' else None
 
     def preview(self, value):
-        low, high = _LIMITS[self._slot]
+        low, high = self._limits
         if self.state != 'open' or type(value) is not int or not low <= value <= high:
             return False
         self._draft = value

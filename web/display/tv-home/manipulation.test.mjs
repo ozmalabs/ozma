@@ -1,6 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adjustment} from './manipulation.js';
+import {adjustment, chapterTimeline, displayAdjustment} from './manipulation.js';
+
+const movie = {min:0,max:7200,step:1,unit:'s',chapters:[
+  {start_ms:60500,end_ms:120000,title:'Scene two'},
+  {start_ms:0,end_ms:60500,title:'Opening'},
+  {start_ms:120001,end_ms:120500,title:'Flash'},
+  {start_ms:150000,end_ms:7200000,title:'  '},
+]};
+
+test('only chapter-bearing whole-second ranges opt in', () => {
+  for (const patch of [{unit:'%'},{min:1},{max:12.5},{step:5},{chapters:undefined}]) {
+    assert.equal(chapterTimeline({...movie,...patch}),undefined);
+  }
+  assert.equal(chapterTimeline({...movie,max:3599}).format(85),'1:25');
+});
+
+test('timestamps use stable hours and chapter labels respect half-open millisecond intervals', () => {
+  const t = chapterTimeline(movie);
+  assert.equal(t.format(60),'0:01:00');
+  assert.equal(t.format(3665),'1:01:05');
+  assert.equal(t.label(60),'Opening');
+  assert.equal(t.label(60.5),'Scene two');
+  assert.equal(t.label(120),'No chapter');
+  assert.equal(t.label(150),'Chapter 4');
+  assert.equal(t.label(7200),'End');
+  assert.equal(movie.chapters[0].title,'Scene two');
+});
+
+test('jump to the adjacent playable chapter, including from gaps and the end', () => {
+  const t = chapterTimeline(movie);
+  for (const [from,previous,next] of [[5,5,61],[61,0,150],[90,0,150],[120,61,150],[150,61,150],[7200,150,7200]]) {
+    assert.equal(t.adjacent(from,-1),previous);
+    assert.equal(t.adjacent(from,1),next);
+  }
+});
 
 function fixture(request, options = {}) {
   const states = [];
@@ -8,6 +42,43 @@ function fixture(request, options = {}) {
   editor.open();
   return {editor, state:() => states.at(-1)};
 }
+
+test('Display previews chapters on its native range and rejects a closed socket only on Apply', async t => {
+  const original = globalThis.document;
+  t.after(() => {
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
+  });
+  globalThis.document = {createElement:() => ({
+    style:{}, dataset:{}, focus(){}, setAttribute(key,value){ this[key]=value; },
+    append(...children){ this.children=children; }, get valueAsNumber(){ return Number(this.value); },
+  })};
+  let box;
+  const card = {after(node){ box=node; }};
+  const action = {id:2,key:'film.seek',params_schema:{seek:'uint'}};
+  const hint = {...movie,max:6000,field:'film.position',param:'seek'};
+  const doc = {actions:[action],fields:[{key:hint.field,id:1,type:'uint'}]};
+  const sent = [];
+  const values = new Map([[1,10]]);
+  const control = displayAdjustment(card,action,hint,doc,values,payload=>{ sent.push(payload); return false; });
+  control.open();
+  const [output,input,apply] = box.children;
+  const page = key => box.onkeydown({key,target:input,preventDefault(){},stopPropagation(){}});
+  assert.equal(input.type,'range');
+  page('PageDown');
+  assert.equal(input.valueAsNumber,61);
+  assert.match(output.textContent,/Preview 0:01:01 .*Scene two\nLive 0:00:10 · Opening/);
+  page('PageUp');
+  assert.equal(input.valueAsNumber,0);
+  input.value='160'; input.oninput();
+  values.set(1,11); control.update([{fieldId:1}]);
+  assert.match(input['aria-valuetext'],/0:02:40 .*Chapter 4/);
+  assert.deepEqual(sent,[]);
+  await apply.onclick();
+  assert.deepEqual(sent,[{seek:160}]);
+  assert.equal(box.dataset.manipulation,'rejected');
+  assert.match(output.textContent,/Declined .*\nLive 0:00:11/);
+});
 
 test('preview snaps and clamps, live updates preserve draft until cancel', () => {
   let calls = 0;

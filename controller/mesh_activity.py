@@ -4,6 +4,21 @@ from time import monotonic
 from math import isfinite
 
 from .mesh_hci import build_surface, project
+from .ozma_media import MediaId
+
+
+@dataclass(frozen=True)
+class SeekableMedia:
+    """Owner observation for one specific playable timeline, in whole seconds."""
+    identity: MediaId
+    position: int
+    duration: int
+
+    def __post_init__(self):
+        if (not isinstance(self.identity, MediaId) or type(self.position) is not int
+                or type(self.duration) is not int or not 0 < self.duration <= 0xffffffff
+                or not 0 <= self.position <= self.duration):
+            raise ValueError('Invalid media timeline')
 
 
 @dataclass(frozen=True)
@@ -35,6 +50,7 @@ class Activity:
     claim_token: object | None = None
     level: int | None = None
     duration: int | None = None  # Timer seconds; level is percent remaining.
+    media: SeekableMedia | None = None
 
 
 @dataclass(frozen=True)
@@ -123,7 +139,7 @@ class MeshActivities:
         self._invalidate(name)
 
     def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False, replaced=False, level=None,
-                duration=None):
+                duration=None, media=None):
         self._expire()
         if key not in self.owners or self.owners[key] != owner:
             raise PermissionError('Wrong activity owner')
@@ -136,10 +152,14 @@ class MeshActivities:
             raise ValueError('Expected a whole percentage')
         if duration is not None and (key != 'timer' or type(duration) is not int or duration <= 0):
             raise ValueError('Expected positive timer seconds')
+        if media is not None and not isinstance(media, SeekableMedia):
+            raise ValueError('Expected a seekable owner observation')
         if self.journal is not None:
             self.journal.observe(owner,key,revision)
         self.revisions[key] = revision
         previous = self.activities.get(key)
+        if previous and (previous.media and previous.media.identity) != (media and media.identity):
+            replaced = True
         if ended:
             if previous:
                 self._remove(key)
@@ -147,7 +167,7 @@ class MeshActivities:
         private = private or self.spec['activities'][key].get('private',False) is not False
         holder = previous.holder if previous and private == previous.private and not replaced else None
         token = previous.claim_token if holder is not None else None
-        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level,duration)
+        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level,duration,media)
         if replaced or not previous or private != previous.private:
             self._drop_claims(key=key)
             self._cancel_pending(key=key)
@@ -166,7 +186,8 @@ class MeshActivities:
             return False
         return not control or (key not in self.read_only and key in endpoint.control and bool(endpoint.inputs))
 
-    def surface(self, name, *, invoked=False, activity=None, adaptation='fixed', start=None, media_for=None):
+    def surface(self, name, *, invoked=False, activity=None, adaptation='fixed', start=None, media_for=None,
+                chapters_for=None):
         self._expire()
         endpoint = self.endpoints[name]
         live = {k:dict(detail=v.detail,private=v.private,level=v.level) for k,v in self.activities.items()
@@ -188,6 +209,9 @@ class MeshActivities:
                     del claims[slot], refs[slot]
                     continue
                 adjustments[slot] = hint
+                if slot[1] == 'seek':
+                    timeline = self.activities[slot[0]].media
+                    hint['chapters'] = chapters_for(timeline.identity,timeline.duration) if chapters_for else []
                 refs[slot]['params_schema'] = {hint['param']:'uint'}
         capabilities = {slot:ref['id'] for slot,ref in refs.items()}
         reserved = set(capabilities.values())

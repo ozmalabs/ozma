@@ -101,3 +101,63 @@ is limited to 640 × 360, 256 KiB per PNG, eight entries and an estimated
 pipeline remains responsible for HDR conversion. No HDR output qualification
 is implied by these SDR catalogue previews. This integration supplies no live
 provider fetcher or public edit endpoint.
+
+## Editions and representations
+
+An `edition` link identifies a particular cut of the work. A `representation`
+link identifies a rendition of that edition or, when editions are unnecessary,
+of the work itself. Model the theatrical and extended cuts separately even
+when they share a title. A 1080p file and a UHD file of one cut may share its
+timeline. Do not infer the timeline from resolution or title alone.
+
+```python
+from controller.ozma_media_representations import MediaRepresentations
+
+choices = MediaRepresentations(index, links)
+cuts = choices.editions(scope, movie)
+files = choices.representations(scope, movie, edition=cut)
+eligible = choices.select(scope, movie, file, request, edition=cut)
+```
+
+The host supplies the `OfferRequest` and viewer scope. Listing a reviewed link
+does not promise playback. Selection narrows `MediaIndex.select_delivery_offer`
+to the requested provider, item, revision and optional rendition before the
+existing compatibility and grant checks rank offers. It returns a visible
+association or `None`. The caller must authorise playback again at execution.
+The API does not expose a provider URL, grant or offer to the renderer.
+
+## Timeline and seeking
+
+![The offline player shows its current position alongside a draft in the next chapter](ozma-media-seek.jpg)
+
+At 1:02:00 the owner still reports “The ascent”. The draft points to
+“Above the clouds” at 1:06:40. The original position remains marked on the
+track while the user explores a new one.
+
+The repository accepts `add_cue(scope, source, link_id, start_ms=...,
+end_ms=..., kind=...)`. A `chapter` refers to a reviewed `related` link;
+`audio` and `subtitle` refer to links of the corresponding kind. Time ranges
+include their start and exclude their end. Overlapping cues are valid.
+`timeline(scope, source, position_ms=...)` returns matching cues in start,
+end and link order. Omit `position_ms` to list them all. Revoking a link
+also removes its cues. A stale catalogue revision hides them until review.
+
+An owner can observe `media=SeekableMedia(identity, position, duration)` on
+an activity with an explicitly granted `seek` capability. The host supplies
+`chapters_for=catalogue_chapters(index, links, scope)` when projecting its
+surface. Use the identity of the exact timeline being played. The renderer
+receives up to 64 visible chapter titles and ranges and a whole-second
+position field. Audio and subtitle cues stay in the catalogue. A change of
+timeline identity drops outstanding claims. An intervening activity revision
+invalidates an open owner session, including an ordinary position update;
+the host must refresh the session before submitting against a newer revision.
+
+Try the offline Home fixture with `?profile=mixed&media=demo&seek=demo`.
+Enter opens the film timeline. Left and Right preview five-second steps;
+Page Up and Page Down select adjacent chapters. Drag away from the track
+vertically to make finer horizontal adjustments. Escape cancels an unsent
+draft. Enter applies it once. The native receiver uses Up and Down for
+previous and next chapter. Both wait for owner readback. Timing is stored in
+milliseconds; jumps round up to the first whole second inside a cue and skip
+cues without one. The example runs against a simulated, stationary player.
+No real seek, track switch or provider session is initiated by the demo.

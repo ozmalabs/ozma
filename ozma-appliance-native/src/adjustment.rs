@@ -10,6 +10,48 @@ pub struct Control {
     step: u32,
     unit: String,
     actual: u32,
+    chapters: Vec<(u64, u64, String)>,
+}
+
+impl Control {
+    fn is_seek(&self) -> bool {
+        self.param == "seek" && self.unit == "s" && self.min == 0 && self.step == 1
+    }
+
+    fn chapter(&self, position: u32) -> &str {
+        let ms = u64::from(position) * 1000;
+        self.chapters
+            .iter()
+            .find(|(start, end, _)| *start <= ms && ms < *end)
+            .map_or("", |(_, _, title)| title.as_str())
+    }
+
+    fn jump(&self, position: u32, forward: bool) -> u32 {
+        let starts = self.chapters.iter().filter_map(|(start, end, _)| {
+            let second = start.div_ceil(1000);
+            (second * 1000 < *end).then_some(second as u32)
+        });
+        if forward {
+            starts.filter(|s| *s > position).min().unwrap_or(position)
+        } else {
+            let ms = u64::from(position) * 1000;
+            let current = self
+                .chapters
+                .iter()
+                .find(|(start, end, _)| *start <= ms && ms < *end)
+                .map_or(position, |(start, _, _)| start.div_ceil(1000) as u32);
+            starts.filter(|s| *s < current).max().unwrap_or(position)
+        }
+    }
+}
+
+fn timestamp(seconds: u32) -> String {
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
 }
 
 pub(super) struct Edit {
@@ -35,7 +77,7 @@ pub(super) fn control(
     let field = hint["field"].as_str()?;
     let param = hint["param"].as_str()?;
     let unit = hint["unit"].as_str()?;
-    if hint.as_object()?.len() != 6
+    if hint.as_object()?.len() != 6 + usize::from(hint.get("chapters").is_some())
         || field.trim().is_empty()
         || param.is_empty()
         || !param
@@ -126,6 +168,26 @@ pub(super) fn control(
             }
         }
     }
+    let mut chapters = Vec::new();
+    if let Some(cues) = hint.get("chapters") {
+        let cues = cues.as_array()?;
+        if param != "seek" || unit != "s" || min != 0 || step != 1 || cues.len() > 64 {
+            return None;
+        }
+        for cue in cues {
+            let start = cue["start_ms"].as_u64()?;
+            let end = cue["end_ms"].as_u64()?;
+            let title = cue["title"].as_str()?.trim();
+            if start >= end
+                || end > u64::from(max) * 1000
+                || title.is_empty()
+                || title.chars().any(char::is_control)
+            {
+                return None;
+            }
+            chapters.push((start, end, title.chars().take(32).collect()));
+        }
+    }
     Some(Control {
         id,
         param: param.into(),
@@ -134,6 +196,7 @@ pub(super) fn control(
         step,
         unit: unit.into(),
         actual,
+        chapters,
     })
 }
 
@@ -177,6 +240,13 @@ impl Model {
         }
         if !edit.waiting {
             match key {
+                Key::Up | Key::Down if c.is_seek() && !c.chapters.is_empty() => {
+                    edit.preview = c.jump(edit.preview, key == Key::Down);
+                }
+                Key::Right if c.is_seek() => {
+                    edit.preview = edit.preview.saturating_add(5).min(c.max)
+                }
+                Key::Left if c.is_seek() => edit.preview = edit.preview.saturating_sub(5),
                 Key::Right | Key::Up => {
                     edit.preview = edit.preview.saturating_add(c.step).min(c.max)
                 }
@@ -208,6 +278,30 @@ impl Model {
 
     pub(crate) fn adjustment_footer(&self) -> Option<String> {
         let c = self.control()?;
+        if c.is_seek() {
+            let live = timestamp(c.actual);
+            return Some(match &self.edit {
+                None => format!(
+                    "Live {live} / {}   ·   {}   ·   OK to seek",
+                    timestamp(c.max),
+                    c.chapter(c.actual)
+                ),
+                Some(e) if e.waiting => format!(
+                    "Live {live}   ·   Waiting for {}   ·   Back to dismiss",
+                    timestamp(e.preview)
+                ),
+                Some(e) => format!(
+                    "Live {live}   ·   Preview {}   {}   ·   {}OK apply",
+                    timestamp(e.preview),
+                    c.chapter(e.preview),
+                    if c.chapters.is_empty() {
+                        ""
+                    } else {
+                        "Up/Down chapters   ·   "
+                    }
+                ),
+            });
+        }
         let actual = format!("Actual {}{}", c.actual, c.unit);
         Some(match &self.edit {
             None => format!("{actual}     ·     OK to adjust     ·     Arrows to select     ·     Back to exit"),
@@ -237,6 +331,38 @@ mod tests {
                 }}}
             }),
         }
+    }
+
+    #[test]
+    fn chapter_seek_stays_local_until_ok() {
+        let mut s = snapshot();
+        s.definition["actions"][0]["params_schema"] = json!({"seek":"uint"});
+        s.definition["meta"]["ozma_ir"]["composition"]["adjustments"]["73"] = json!({
+            "field":"lights.level","param":"seek","min":0,"max":6000,"step":1,"unit":"s",
+            "chapters":[{"start_ms":0,"end_ms":50000,"title":"Opening"},
+                        {"start_ms":50001,"end_ms":6000000,"title":"Climb"}]
+        });
+        let mut m = Model::default();
+        m.update(Event::Display(s));
+        assert!(m.adjustment_footer().unwrap().contains("Opening"));
+        for key in [Key::Ok, Key::Down, Key::Right] {
+            assert_eq!(m.key(key), None);
+        }
+        let footer = m.adjustment_footer().unwrap();
+        assert!(
+            footer.contains("Live 0:00:47")
+                && footer.contains("Preview 0:00:56")
+                && footer.contains("Climb")
+        );
+        assert_eq!(
+            m.key(Key::Ok),
+            Some(Action::Invoke {
+                id: 73,
+                generation: 91,
+                params: json!({"seek":56})
+            })
+        );
+        assert_eq!(m.key(Key::Ok), None);
     }
 
     #[test]
