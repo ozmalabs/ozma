@@ -14,6 +14,7 @@ def check(browser):
     origin = 'https://projection.invalid/'
     resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js','activity-art.js')}
     errors = []
+    resources[origin+'tv-home/manipulation.js'] = DISPLAY/'tv-home/manipulation.js'
     page.on('pageerror',lambda error: errors.append(str(error)))
     page.on('websocket',lambda _: errors.append('Unexpected socket'))
 
@@ -110,6 +111,30 @@ def check(browser):
             assert panel.get_attribute('data-level') is None
     page.locator('[data-action-id="2"]').focus()
     assert panel.get_attribute('data-level') is None
+    from controller.tests.test_mesh_manipulation import Manipulations
+    fixture = Manipulations()
+    fixture.setUp()
+    snapshot = fixture.mesh.surface('panel')
+    fields = {f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.evaluate('definition => render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    update(snapshot['values'])
+    tile=page.locator('[data-action-id="41"]')
+    page.wait_for_selector('[data-adjustable]',timeout=3000)
+    tile.press('Enter')
+    slider=page.locator('input[type=range]')
+    assert slider.input_value()=='35'
+    slider.press('ArrowRight')
+    assert slider.input_value()=='36' and panel.get_attribute('data-level')=='35'
+    slider.press('Escape')
+    assert tile.evaluate('el=>el===document.activeElement')
+    tile.press('Enter')
+    assert slider.input_value()=='35'
+    slider.press('ArrowRight')
+    slider.press('Enter')
+    page.wait_for_selector('[data-manipulation=rejected]',timeout=2000)
+    assert panel.get_attribute('data-level')=='35'
+    present()
+    assert not slider.count()
     assert not errors, errors
     print('Controller → browser Display reveal, focus, press and replacement veto passed')
 

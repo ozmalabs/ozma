@@ -1390,8 +1390,8 @@ export function renderDefinition(definition, { reducedMotion = false } = {}) {
   const feature = composition?.mode === 'feature' && composition.anchor === 'focus';
   const search = new URLSearchParams(globalThis.location?.search);
   const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
-  if (appearance || fluid || feature) {
-    state.scene = { motion: null };
+  if (appearance || fluid || feature || composition?.adjustments) {
+    state.scene = { motion: null, editors: [] };
   }
 
   state.fieldById.clear();
@@ -2513,8 +2513,20 @@ function attachAction(card, action, node) {
 
   const scene = state.scene;
   if (scene) card.addEventListener('focus', () => scene.motion?.respond(card, 'focus'));
+  const adjustments=state.document.meta?.ozma_ir?.composition?.adjustments;
+  const adjustable=adjustments && Object.hasOwn(adjustments,action.id);
+  let editor;
+  if (adjustable && !Array.isArray(adjustments) && !Object.keys(actionParams(node)).length) {
+    importOptional('./tv-home/manipulation.js').then(module=>{
+      if (!module || scene!==state.scene) return;
+      editor=module.displayAdjustment(card,action.action,adjustments[action.id],state.document,state.values,
+        params=>scene===state.scene && sendAction(action.id,params));
+      if (editor) { scene.editors.push(editor); card.dataset.adjustable='true'; }
+    });
+  }
   const invoke = (event) => {
     event.preventDefault();
+    if (adjustable) { if (!event.repeat) editor?.open(); return; }
     sendAction(action.id, actionParams(node));
     scene?.motion?.respond(card, 'press');
   };
@@ -2551,6 +2563,7 @@ function sendAction(actionId, params) {
   });
   ws.send(encodeFrame(TAG_ACTION_INVOKE, payload));
   log(`→ ActionInvoke #${actionId} ${JSON.stringify(params)}`, 'action');
+  return true;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -2581,6 +2594,7 @@ export function applyDataUpdate(update) {
 
   updateTextBindings();
   state.scene?.feature?.refresh();
+  for (const editor of state.scene?.editors ?? []) editor.update(update.values);
   state.lastUpdate = new Date();
 }
 

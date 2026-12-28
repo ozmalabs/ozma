@@ -135,7 +135,7 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
 
 
 def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, reduced_motion=False,
-                  prefix='mesh-home-', capability_ids=None, capability_refs=None, **options):
+                  prefix='mesh-home-', capability_ids=None, capability_refs=None, adjustments=None, **options):
     """Compile only permitted fields. Display action numbers come from the host."""
     live = live or {}
     view = project(spec,role,live=live,reduced_motion=reduced_motion,**options)
@@ -198,6 +198,15 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
                     or entry['id'] != number or any(a['key']==entry['key'] for a in actions)):
                 raise ValueError('Ambiguous capability')
             bind(key,entry)
+            adjustment = (adjustments or {}).get((key,scope))
+            if adjustment:
+                hint = dict(adjustment)
+                name = hint['field']
+                values[name] = hint.pop('value')
+                fields[name] = dict(key=name,id=crc32(name.encode()),type='uint',unit=hint['unit'])
+                ir = view.setdefault('meta',{}).setdefault('ozma_ir',{})
+                composition = ir.setdefault('composition',{'mode':'grid','anchor':'none'})
+                composition.setdefault('adjustments',{})[str(number)] = hint
             yield dict(type='text',label=base['label'],text=entry.get('label',scope.replace('_',' ').capitalize()),action_id=number)
 
     rows = [dict(type='row',name=r['title'],children=[c for k in r['items'] for c in cards(k)]) for r in view['rows']]

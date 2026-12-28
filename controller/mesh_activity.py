@@ -34,6 +34,7 @@ class Activity:
     holder: str | None = None
     claim_token: object | None = None
     level: int | None = None
+    duration: int | None = None  # Timer seconds; level is percent remaining.
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,8 @@ class MeshActivities:
                 del self.offers[key]
         self._invalidate(name)
 
-    def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False, replaced=False, level=None):
+    def observe(self, owner, key, revision, *, detail='', ttl=30, private=False, ended=False, replaced=False, level=None,
+                duration=None):
         self._expire()
         if key not in self.owners or self.owners[key] != owner:
             raise PermissionError('Wrong activity owner')
@@ -132,6 +134,8 @@ class MeshActivities:
             raise ValueError('Invalid activity update')
         if level is not None and (type(level) is not int or not 0 <= level <= 100):
             raise ValueError('Expected a whole percentage')
+        if duration is not None and (key != 'timer' or type(duration) is not int or duration <= 0):
+            raise ValueError('Expected positive timer seconds')
         if self.journal is not None:
             self.journal.observe(owner,key,revision)
         self.revisions[key] = revision
@@ -143,7 +147,7 @@ class MeshActivities:
         private = private or self.spec['activities'][key].get('private',False) is not False
         holder = previous.holder if previous and private == previous.private and not replaced else None
         token = previous.claim_token if holder is not None else None
-        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level)
+        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level,duration)
         if replaced or not previous or private != previous.private:
             self._drop_claims(key=key)
             self._cancel_pending(key=key)
@@ -176,6 +180,15 @@ class MeshActivities:
         claims = {slot:claim for slot,(holder,claim) in sorted(self._claims.items())
                   if interactive and holder == name and slot[0] in live}
         refs = {slot:c.action.definition() for slot,c in claims.items() if c.action is not None}
+        adjustments = {}
+        for slot, claim in list(claims.items()):
+            if hasattr(claim.action, 'adjustment'):
+                hint = claim.action.adjustment(slot, self.activities[slot[0]])
+                if hint is None:
+                    del claims[slot], refs[slot]
+                    continue
+                adjustments[slot] = hint
+                refs[slot]['params_schema'] = {hint['param']:'uint'}
         capabilities = {slot:ref['id'] for slot,ref in refs.items()}
         reserved = set(capabilities.values())
         number = len(self.owners)+1
@@ -189,7 +202,7 @@ class MeshActivities:
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
                              reduced_motion=endpoint.reduced_motion,start=start,allow_feature=endpoint.allow_feature,
                              artwork=endpoint.artwork,
-                             capability_ids=capabilities,capability_refs=refs,
+                             capability_ids=capabilities,capability_refs=refs,adjustments=adjustments,
                              audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
                              occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)
         shown = {}

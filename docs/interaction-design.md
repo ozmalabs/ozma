@@ -199,6 +199,44 @@ checks focus through data updates and compares illustration regions without
 the printed numbers. The geometry is illustrative; use the numeric label
 for the exact reported percentage.
 
+### Direct manipulation
+
+![Lighting preview, receipt, confirmed observation and timer editing](manipulation.jpg)
+
+In the offline Home fixture select Lighting or Oven timer and press Enter.
+Use arrows, a wheel or a pointer on the track. Enter applies; Escape discards
+an unsent draft. The live mark and featured illustration follow observations.
+The thumb follows the draft. A receipt leaves the live mark in place. A fresh
+observation can confirm the requested value or show a different result.
+Closing after submission only dismisses the editor. A lost response requires
+reconciliation before another request. The synthetic timer edits total minutes,
+preserving elapsed time; the owner contract uses whole seconds.
+
+Register a `ManipulationAction` with the existing `ComposedOwner` capability
+and bind it through `ActivityLink`. The controller emits a single declared
+`uint` parameter and an adjustment hint under `meta.ozma_ir.composition`
+only for a bound, visible control with a current reading. The hint carries a
+field, parameter, unit, step and bounds. The receiver never chooses a provider.
+Brightness accepts 0–100; duration accepts 1–86400 seconds.
+
+The trusted host creates a `ManipulationSession` against the displayed
+revision, generation, seat, modality and lease. Use `dispatch_invoke` with
+the decoded Display action and stream sequence. The owner checks the route
+again on commit and consumes one sequence. The handler receives a typed
+declaration and the bounded value. After an attempted dispatch no alternate
+provider is tried. Observation and acknowledgement remain independent.
+The controller session is in-memory; its default deadline is ten seconds.
+
+The generic browser uses a range input and treats a sent frame as uncertain
+until readback. The native receiver uses its footer, arrows, OK and Back;
+matching readback ends the wait. Neither has a separate transport receipt.
+The Home fixture demonstrates richer receipt and failure states locally.
+Production stream hosts must associate gestures with the displayed revision
+and route to the bound session. These tests use synthetic owners only.
+
+Media selection can draw on [OzmaMedia](ozma-media.md) for viewer-filtered
+facts and associations. Selecting a record does not start playback.
+
 ## Authored appearance across Display surfaces
 
 ![Earlier appearance comparison before native feature support: Evening, Studio and Arcade.](appearance-comparison.jpg)

@@ -38,19 +38,43 @@ const layout=resolveLayout(spec,{...config,audience,look,activity:params.get('ac
   visibility:params.get('visibility')||config.visibility,adaptation:params.get('adaptation')||config.adaptation});
 const mode=layout.mode;
 let seconds = 252, duration = 300, percent = 68, brightness = 35;
+// The fixture separates a receipt from the subsequent owner observation.
+// Only the observation changes the actual reading or countdown.
+function adjustment(id) {
+  if (id!=='lights' && id!=='timer') return;
+  const timer=id==='timer';
+  const bounds=timer ? {min:1,max:60,step:1,value:duration/60,unit:'min'}
+    : {min:0,max:100,step:5,value:brightness,unit:'%'};
+  return {...bounds,async request(value) {
+    await new Promise(resolve=>setTimeout(resolve,110));
+    if (!Number.isInteger(value) || value<bounds.min || value>bounds.max || (value-bounds.min)%bounds.step)
+      return {status:'rejected'};
+    const result=params.get('simulate');
+    if (result==='rejected' || result==='uncertain') return {status:result};
+    setTimeout(()=>{
+      if (timer) {
+        const elapsed=seconds ? duration-seconds : 0;
+        duration=value*60;
+        seconds=Math.max(0,duration-elapsed);
+        updateTimer({adjustValue:value});
+      } else {
+        brightness=value;
+        home.update(id,{detail:`Warm · ${value}%`,level:value,adjustValue:value});
+      }
+    },450);
+    return {status:'acknowledged'};
+  }};
+}
 const activities=layout.rows.flatMap(row=>row.items).map(id=>({id,...spec.activities[id],
+  adjust:adjustment(id),
   readingContext:{lights:'Warm',job:''}[id],
   color:{film:'#684455',music:'#234d53',desk:'#394570',discover:'#5b3c51',job:'#24434b'}[id],
-  progress:{film:62,job:68}[id],category:{timer:'Add a minute',film:'Continue in Moonfin',desk:'Return to desktop'}[id],
+  progress:{film:62,job:68}[id],category:{timer:'Adjust duration',lights:'Adjust brightness',film:'Continue in Moonfin',desk:'Return to desktop'}[id],
   run:['weather','calendar','room'].includes(id)?null:()=>{
     if (id === 'custom') {edit(); return 'acknowledged';}
     if (id === 'discover') {openDiscovery(); return 'acknowledged';}
-    if (id === 'timer') {if (!seconds) duration=0; duration+=60; seconds+=60; updateTimer(); return 'acknowledged';}
+    if (id === 'timer' || id === 'lights') return 'rejected';
     if (id === 'film') return catalog.launch('moonfin');
-    if (id === 'lights') {
-      brightness=brightness===35?15:brightness===15?85:35;
-      home.update('lights',{detail:`Warm · ${brightness}%`,level:brightness});return 'acknowledged';
-    }
     home.update(id,{detail:'Selected · Simulation'});return 'acknowledged';
   }}));
 const dialog = document.querySelector('dialog');
@@ -156,14 +180,14 @@ function rest() {
 }
 rest();
 window.addEventListener('keydown',event=>{
-  if (document.querySelector('dialog[open]')) return;
+  if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
   if (root.inert && event.key==='Enter' && !event.repeat) {
     event.preventDefault();ambient.hidden=true;root.inert=false;delete root.dataset.rest;home.resume();
   } else if (event.key==='Escape') rest();
 });
-function updateTimer() {
+function updateTimer(observation={}) {
   const detail=seconds ? `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining` : 'Ready';
-  home.update('timer',{detail,level:Math.ceil(seconds*100/duration)});
+  home.update('timer',{detail,level:Math.ceil(seconds*100/duration),...observation});
   if(readings.has('timer')) readings.get('timer').textContent=detail;
 }
 setInterval(()=>{

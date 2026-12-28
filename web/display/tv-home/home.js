@@ -1,5 +1,6 @@
 import {createDisplayMotion} from '../interaction-motion.js';
 import {activityArt} from '../activity-art.js';
+import {attachAdjustment} from './manipulation.js';
 
 function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
@@ -109,7 +110,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     const item = describe(id);
     setText(button.firstChild, item?.label || 'Unavailable');
     setText(button.children[1], item?.detail || 'Unavailable');
-    const disabled = String(typeof item?.run !== 'function');
+    const disabled = String(!tiles.get(id).editor && typeof item?.run !== 'function');
     if (button.getAttribute('aria-disabled') !== disabled) button.setAttribute('aria-disabled', disabled);
     const progress = item?.progress;
     button.lastChild.hidden = !Number.isFinite(progress);
@@ -127,6 +128,8 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     if (busy || disposed || root.inert) return;
     if (!baseline) { clearTimeout(timer); show(id); }
     const item = describe(id);
+    const {editor} = tiles.get(id);
+    if (editor) return editor.activate();
     if (!item?.run) { status.textContent = 'Unavailable'; return; }
     feedback.respond(tiles.get(id).button, 'press');
     busy = true;
@@ -155,15 +158,23 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
       button.dataset.id = id;
       button.style.setProperty('--tile', bindings.get(id)?.color || (id.startsWith('app:') ? '#403654' : '#284258'));
       button.onfocus = () => focus(id);
+      const item = bindings.get(id);
+      const editor = item?.adjust && attachAdjustment(root, button, item, status);
       button.onclick = () => activate(id);
       group.lastChild.append(button);
-      tiles.set(id, {button, title, row});
+      tiles.set(id, {button, title, row, editor});
     }
     root.querySelector('section').append(group);
   }
   function key(event) {
     if (event.repeat && ['Enter',' '].includes(event.key)) { event.preventDefault(); return; }
     const id = event.target.dataset.id;
+    if (disposed || root.inert) return;
+    if (root.dataset.manipulation) return tiles.get(id)?.editor?.key(event);
+    if (event.key === 'Enter' && tiles.get(id)?.editor) {
+      event.preventDefault();
+      return activate(id);
+    }
     if (!tiles.has(id) || !['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     const {row,button} = tiles.get(id);
@@ -191,9 +202,14 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   };
   resume();
   return {refresh, resume,
-    update(id, {detail, progress, level}) {
+    update(id, patch) {
       if (disposed || !bindings.has(id) || !tiles.has(id)) return;
       const previous = bindings.get(id);
+      const {detail, progress} = {...previous, ...patch};
+      // A fresh status without a reading clears stale artwork. A control-only
+      // observation (e.g. timer duration) leaves the independent reading alone.
+      const level = 'detail' in patch || 'progress' in patch || 'level' in patch ? patch.level : previous.level;
+      tiles.get(id).editor?.observe(patch.adjustValue);
       const tileChanged = detail !== previous.detail || progress !== previous.progress;
       if (!tileChanged && level === previous.level) return;
       bindings.set(id, {...previous, detail, progress, level});
@@ -202,6 +218,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     },
     dispose() {
       disposed = true;
+      tiles.get(current)?.editor?.close();
       feedback.dispose();
       delete root.dataset.motif;
       delete root.dataset.level;

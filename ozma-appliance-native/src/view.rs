@@ -17,6 +17,7 @@ const FOCUS_INSET: usize = 4;
 pub struct Canvas {
     glyphs: cache::Glyphs,
     frame: Option<cache::Frame>,
+    adjustment: Option<String>,
     damage: Option<Area>,
     clip: Area,
     card_bounds: Option<Area>,
@@ -32,6 +33,7 @@ impl Canvas {
         Self {
             glyphs: Default::default(),
             frame: None,
+            adjustment: None,
             damage: None,
             clip: cache::FULL,
             card_bounds: None,
@@ -161,12 +163,26 @@ impl Canvas {
     pub fn draw_feedback(&mut self, m: &Model, pressed: Option<usize>, highlight: u8) -> &[u32] {
         let next = cache::Frame::new(m, pressed, highlight);
         let first_frame = self.frame.is_none();
-        let dirty = self
+        let mut dirty = self
             .frame
             .as_ref()
             .map_or(Some(cache::Dirty::Region(cache::FULL)), |old| {
                 next.dirty(old, m)
             });
+        let adjustment = m.adjustment_footer();
+        if self.adjustment != adjustment {
+            self.adjustment = adjustment;
+            dirty = Some(cache::Dirty::Region(if dirty.is_some() {
+                cache::FULL
+            } else {
+                Area {
+                    x: 0,
+                    y: 620,
+                    w: W,
+                    h: H - 620,
+                }
+            }));
+        }
         self.damage = None;
         let Some(dirty) = dirty else {
             return &self.presented;
@@ -457,8 +473,11 @@ impl Canvas {
             }
             _ => {}
         }
+        let adjustment = m.adjustment_footer();
         self.text(
-            if m.focus.is_none() {
+            if let Some(footer) = &adjustment {
+                footer
+            } else if m.focus.is_none() {
                 "Back   ·   Exit"
             } else {
                 "Arrows   ·   Select          OK   ·   Confirm          Back   ·   Exit"

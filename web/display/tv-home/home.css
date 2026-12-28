@@ -218,3 +218,48 @@ footer{min-height:2em}output{margin-left:auto;color:var(--accent);max-width:52vw
   #home:not([data-design=baseline]) footer {flex-wrap:wrap}
   #home:not([data-design=baseline]) output {max-width:100%;margin:0}
 }
+
+/* The same tile opens along its row. Keep the icon and title anchored. */
+#home section .row button[role=slider] {
+  flex-grow:3.6; transform:none; cursor:default; font-variant-numeric:tabular-nums;
+}
+#home button[role=slider] :is(span,i) {display:none}
+#home button[role=slider] strong {max-width:55%}
+.adjustment:not([hidden]) {
+  display:flex; align-items:center; gap:1em; height:2.3em;
+  font-size:.92em; user-select:none;
+}
+.adjust-value {position:absolute;right:1em;top:calc(50% - 1.61em);font-size:1.2em;letter-spacing:-.04em}
+.adjust-track {
+  flex:1; height:100%; position:relative; touch-action:none; cursor:ew-resize;
+  margin-inline:.5em; display:flex; align-items:center;
+  background:linear-gradient(to right,currentColor var(--draft),transparent 0) center / 100% .32em no-repeat;
+}
+.adjust-track:before {
+  content:'';position:absolute;inset:0 -.5em;opacity:.21;
+  background:linear-gradient(currentColor,currentColor) center / calc(100% - 1em) .32em no-repeat;
+}
+.adjust-track:after {
+  content:'';position:absolute;left:var(--draft);transform:translateX(-50%);
+  width:.94em;height:.94em;background:currentColor;border-radius:50%;box-shadow:0 .12em .3em #0003;
+}
+.adjust-track > b {position:absolute;left:var(--live);width:.14em;height:1em;background:currentColor;opacity:.6}
+.adjust-action,.adjust-cancel {
+  cursor:pointer; display:grid; place-items:center; min-width:2em;height:2em;
+  border:1px solid currentColor; border-radius:2em; font-weight:600;
+}
+.adjust-action {padding-inline:.9em;background:var(--ink,#112735);color:var(--paper,#fff)}
+.adjust-cancel {font-weight:400}
+#home:is([data-manipulation=request],[data-manipulation=acknowledged],[data-manipulation=uncertain]) .adjust-track:after {
+  box-sizing:border-box;background:var(--paper,#112735);border:.17em solid currentColor;
+}
+#home:is([data-manipulation=uncertain],[data-manipulation=rejected]) output {color:#ffb8a8}
+@media (prefers-reduced-motion:no-preference) and (min-aspect-ratio:4/3) {
+  #home[data-design=fluid][data-motion=on] section .row:has([role=slider]) button {
+    transition:flex-grow 190ms cubic-bezier(.2,.8,.3,1);
+  }
+}
+@media (max-aspect-ratio:4/3) {
+  #home section .row button[role=slider] {grid-column:1/-1}
+  .adjustment:not([hidden]) {font-size:.95rem;gap:.65rem;margin-top:.3rem}
+}

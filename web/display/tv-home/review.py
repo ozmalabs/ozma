@@ -17,9 +17,9 @@ args = parser.parse_args()
 OUT = args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 commands = {
-    'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs','interaction-composition.test.mjs'],
+    'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs','interaction-composition.test.mjs','tv-home/manipulation.test.mjs'],
     'workbench': [sys.executable,'-B','interaction-workbench/check.py',str(OUT)],
-    'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner'],
+    'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner','controller.tests.test_mesh_manipulation','controller.tests.test_ozma_media'],
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
     'catalog': ['node','--test', *sorted(p.name for p in DISPLAY.glob('appliance-*.test.mjs'))],
     'outcomes': ['node','--test','tv-home/outcomes.test.mjs','tv-home/preferences.test.mjs','interaction-review.test.mjs'],
@@ -45,7 +45,8 @@ def run(stage):
                 subprocess.run([sys.executable,'-B','tv-home/check_projection.py',str(OUT)],cwd=DISPLAY,
                                stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
                 if args.rust:
-                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance','--test','interaction_composition','--test','activity_art','--test','activity_readings']),
+                    for cwd,targets in [(ROOT,['-p','ozma-media']), (ROOT,['-p','ozma-api','--test','ozma_media']),
+                                        (ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance','--test','interaction_composition','--test','activity_art','--test','activity_readings']),
                                         (ROOT/'ozma-appliance-native',[])]:
                         subprocess.run(['cargo','test','--offline','--locked','-j','1',*targets],
                                        cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
@@ -119,7 +120,11 @@ def report():
                 if not (OUT/name).is_file(): return 'failed'
                 contents.append(f'<section><h4>{value}%</h4><a href="{name}"><img src="{name}" alt="{kind} {value}%"></a></section>')
             contents.append('</main>')
-    contents.append('<h2>Composition and privacy</h2><main>')
+    contents.append('<h2>Direct adjustment</h2><main>')
+    for name in ('timer','adjust-preview','adjust-accepted','adjust-confirmed','adjust-rejected','adjust-uncertain'):
+        if not (OUT/f'{name}.png').is_file(): return 'failed'
+        contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
+    contents.append('</main><h2>Composition and privacy</h2><main>')
     for name,label in [('my-home','Composition settings'),('shared-selection','Shared selection')]:
         if not (OUT/f'{name}.png').is_file():
             return 'failed'

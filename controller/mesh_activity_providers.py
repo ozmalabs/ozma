@@ -54,7 +54,7 @@ def observe_timer(mesh, owner, key, revision, *, remaining, duration, private=Tr
         raise ValueError('Expected a valid timer interval')
     detail = f'{remaining//60}:{remaining%60:02d} remaining' if remaining else 'Ready'
     mesh.observe(owner,key,revision,detail=detail,private=private,ttl=ttl,
-                 level=(remaining*100+duration-1)//duration)
+                 level=(remaining*100+duration-1)//duration,duration=duration)
 
 
 def observe_brightness(mesh, owner, key, revision, *, percent, private=True, ttl=30):

@@ -7,6 +7,8 @@ use style::{color, Theme};
 #[path = "appearance.rs"]
 mod appearance;
 pub(crate) use appearance::Panels;
+#[path = "adjustment.rs"]
+mod adjustment;
 
 // Keep the wire definition authoritative for field/action IDs. The IR translator
 // assigns synthetic IDs when hints are missing, which may differ from the wire.
@@ -93,8 +95,18 @@ pub struct Card {
 #[derive(Clone, PartialEq)]
 pub enum Target {
     Wire(Action),
+    Adjust(adjustment::Control),
     Page(String),
     Back,
+}
+impl Target {
+    fn wire_id(&self) -> Option<u32> {
+        match self {
+            Self::Wire(Action::Invoke { id, .. }) => Some(*id),
+            Self::Adjust(c) => Some(c.id),
+            _ => None,
+        }
+    }
 }
 
 const HISTORY_LIMIT: usize = 16;
@@ -140,6 +152,7 @@ pub struct Model {
     pub cards: Vec<Card>,
     pub title: String,
     pub focus: Option<usize>,
+    edit: Option<adjustment::Edit>,
     page: Option<String>,
     history: std::collections::VecDeque<(String, usize)>,
 }
@@ -153,6 +166,7 @@ impl Default for Model {
             cards: vec![],
             title: String::new(),
             focus: None,
+            edit: None,
             page: None,
             history: Default::default(),
         }
@@ -227,6 +241,19 @@ fn bind(n: &Value, s: &Snapshot) -> Option<Target> {
     if a["requires_confirmation"] == true {
         return None;
     }
+    let id: u32 = a["id"].as_u64()?.try_into().ok()?;
+    if let Some(map) = s.definition["meta"]["ozma_ir"]["composition"].get("adjustments") {
+        let entries = map.as_object()?;
+        if entries.keys().any(|k| {
+            k.parse::<u32>()
+                .map_or(true, |v| v == 0 || v.to_string() != *k)
+        }) {
+            return None;
+        }
+        if let Some(hint) = entries.get(&id.to_string()) {
+            return adjustment::control(s, n, a, id, hint).map(Target::Adjust);
+        }
+    }
     let mut params = n
         .get("params")
         .or_else(|| n.get("action_params"))
@@ -243,7 +270,7 @@ fn bind(n: &Value, s: &Snapshot) -> Option<Target> {
         }
     }
     Some(Target::Wire(Action::Invoke {
-        id: a["id"].as_u64()?.try_into().ok()?,
+        id,
         generation: s.generation,
         params,
     }))
@@ -456,11 +483,7 @@ impl Model {
         if s.definition["meta"]["ozma_ir"]["composition"]["artwork"] == false {
             return Some(Motif::Hidden);
         }
-        let Target::Wire(Action::Invoke { id, .. }) =
-            self.cards.get(self.focus?)?.action.as_ref()?
-        else {
-            return None;
-        };
+        let id = self.cards.get(self.focus?)?.action.as_ref()?.wire_id()?;
         let composition = &s.definition["meta"]["ozma_ir"]["composition"];
         let key = id.to_string();
         let level = |kind| reading(s, &composition["readings"][&key], kind);
@@ -611,8 +634,7 @@ impl Model {
                 };
                 let start = s.definition["layout"]["start_action_id"].as_u64()?;
                 self.cards.iter().position(|c| {
-                    matches!(&c.action,
-                    Some(Target::Wire(Action::Invoke {id,..})) if u64::from(*id)==start)
+                    c.action.as_ref().and_then(Target::wire_id).map(u64::from) == Some(start)
                 })
             })
             .or_else(|| self.cards.iter().position(|c| c.action.is_some()));
@@ -625,6 +647,7 @@ impl Model {
                 let hint = &s.definition["meta"]["ozma_ir"]["composition"];
                 hint["mode"] == "feature" && hint["anchor"] == "focus"
             });
+        self.refresh_edit(same);
         if self.feature {
             for c in &mut self.cards {
                 c.area.y += 54;
@@ -643,8 +666,13 @@ impl Model {
 
     pub fn activate(&mut self, index: usize) -> Option<Action> {
         let target = self.cards.get(index)?.action.clone()?;
+        self.edit = None;
         self.focus = Some(index);
         match target {
+            Target::Adjust(c) => {
+                self.begin_edit(index, &c);
+                None
+            }
             Target::Wire(action) => Some(action),
             Target::Back => self.back(),
             Target::Page(page) => {
@@ -659,6 +687,9 @@ impl Model {
         }
     }
     pub fn key(&mut self, key: Key) -> Option<Action> {
+        if self.edit.is_some() && key != Key::Quit {
+            return self.edit_key(key);
+        }
         if key == Key::Back {
             return self.back();
         }
