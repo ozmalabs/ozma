@@ -30,7 +30,39 @@ function choreography(kind, effect, current, opacity) {
   return [current ?? {}, { composite: 'add', scale: effect.scale }, {}];
 }
 
-export function createMotion({ mode = 'fluid', reducedMotion = false } = {}) {
+export function interactionFromVibe(motion = [], reducedMotion = false) {
+  const words = new Set((Array.isArray(motion) ? motion : [])
+    .filter(word => typeof word === 'string').map(word => word.trim().toLowerCase()));
+  if (reducedMotion || words.has('still') || words.has('reduced')) {
+    return { mode: 'still', durations: { focus: 0, press: 0, reveal: 0, settle: 0 } };
+  }
+  if (words.has('precise')) {
+    return { mode: 'fluid', durations: { focus: 110, press: 90, reveal: 140, settle: 150 } };
+  }
+  if (words.has('expressive')) {
+    return { mode: 'fluid', durations: { focus: 180, press: 130, reveal: 260, settle: 280 } };
+  }
+  if (!words.has('fluid')) return null;
+  const durations = Object.fromEntries(Array.from(responses, ([kind, effect]) => [kind, effect.duration]));
+  return { mode: 'fluid', durations };
+}
+
+export function createDisplayMotion(definition, { reducedMotion = false } = {}) {
+  const interaction = definition?.meta?.ozma_ir?.interaction;
+  const durations = interaction?.durations;
+  if (reducedMotion || interaction?.mode !== 'fluid' || !durations || Array.isArray(durations)) {
+    return createMotion({ mode: 'still' });
+  }
+  const timings = {};
+  for (const kind of responses.keys()) {
+    const ms = durations[kind];
+    if (!Number.isInteger(ms) || ms < 0 || ms > 300) return createMotion({ mode: 'still' });
+    timings[kind] = ms;
+  }
+  return createMotion({ durations: timings });
+}
+
+export function createMotion({ mode = 'fluid', reducedMotion = false, durations } = {}) {
   if (mode !== 'fluid' || reducedMotion) return { respond() {}, dispose() {} };
 
   const page = globalThis.document;
@@ -69,7 +101,7 @@ export function createMotion({ mode = 'fluid', reducedMotion = false } = {}) {
     previous?.cancel();
     active.delete(element);
 
-    const { duration = effect.duration } = options;
+    const { duration = durations?.[kind] ?? effect.duration } = options;
     if (!Number.isFinite(duration) || duration <= 0) return;
     const frames = choreography(kind, effect, current, style?.opacity);
     const animation = element.animate(frames, {

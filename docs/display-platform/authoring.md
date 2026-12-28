@@ -205,6 +205,9 @@ define:
 Use the [interaction design review](../interaction-design.md) to describe
 visual character, the relationship between input and feedback, interruption,
 and the still experience before choosing motion tokens.
+The [authored motion presets](../interaction-design.md#authored-motion-across-display-surfaces)
+map existing `vibe.motion` keywords to bounded Display timing hints. Set
+`accessibility.reduced_motion` to true to veto decorative motion for a scene.
 
 Widgets should consume tokens and expose only intentional overrides. A pack
 that hard-codes a complete visual style is harder to make coherent and harder

@@ -18,6 +18,7 @@ mod capabilities;
 mod vidaa;
 #[cfg(feature = "vidaa")]
 use vidaa::Window;
+mod interaction;
 mod kvma;
 mod layout;
 mod local;
@@ -152,9 +153,9 @@ fn main() -> Result<(), String> {
         if flag == "--kvma" {
             return kvma::run(rest, &mut Window::open()?);
         }
-        if let [file,option,plan]=rest {
-            if flag=="--media" && option=="--picture" {
-                return media::play_with_picture(file,plan,&mut Window::open()?);
+        if let [file, option, plan] = rest {
+            if flag == "--media" && option == "--picture" {
+                return media::play_with_picture(file, plan, &mut Window::open()?);
             }
         }
         if flag == "--media" && rest.len() == 1 {
@@ -205,6 +206,8 @@ fn main() -> Result<(), String> {
         ));
     });
     let mut dirty = true;
+    let reduced = std::env::var("OZMA_REDUCED_MOTION").as_deref() == Ok("1");
+    let mut feedback = interaction::Feedback::new(&model.event, reduced);
     let mut pressed: Option<(usize, Instant, Option<u64>, Instant)> = None;
     let mut connected = true;
     let mut stats = performance::Stats::new();
@@ -230,7 +233,9 @@ fn main() -> Result<(), String> {
                     {
                         pressed = None;
                     }
-                    model.update(event);
+                    if !model.update(event) {
+                        feedback = interaction::Feedback::new(&model.event, reduced);
+                    }
                     dirty = true;
                     updates += 1;
                 }
@@ -252,6 +257,8 @@ fn main() -> Result<(), String> {
         #[cfg(not(feature = "vidaa"))]
         let input_start = input;
         if let Some(k) = key {
+            let previous = model.focus;
+            let page = model.page().map(str::to_owned);
             pressed = None;
             match interact(&mut model, k) {
                 Some(Action::Quit) => {
@@ -274,13 +281,13 @@ fn main() -> Result<(), String> {
                                 (
                                     i,
                                     input
-                                        + Duration::from_millis(if token.is_some() {
-                                            750
+                                        + if token.is_some() {
+                                            Duration::from_millis(750)
                                         } else {
-                                            120
-                                        }),
+                                            feedback.press
+                                        },
                                     token,
-                                    input + Duration::from_millis(120),
+                                    input + feedback.press,
                                 )
                             })
                         }
@@ -289,13 +296,22 @@ fn main() -> Result<(), String> {
                 }
                 None => (),
             }
+            feedback.input(
+                input,
+                pressed.is_none() && model.focus.is_some() && previous != model.focus,
+                model.focus.is_some() && page.as_deref() != model.page(),
+            );
             dirty = true;
         }
         if pressed.is_some_and(|(_, end, _, _)| end <= input) {
+            if pressed.map(|(i, ..)| i) == model.focus {
+                feedback.release(input);
+            }
             pressed = None;
             dirty = true;
         }
         dirty |= model.expire_peaks(input);
+        dirty |= feedback.deadline().is_some_and(|next| next <= input);
         if dirty {
             let shown = match &model.event {
                 #[cfg(feature = "network")]
@@ -305,7 +321,11 @@ fn main() -> Result<(), String> {
                     true
                 }
                 _ => {
-                    canvas.draw_interactive(&model, pressed.map(|(i, ..)| i));
+                    canvas.draw_feedback(
+                        &model,
+                        pressed.map(|(i, ..)| i),
+                        feedback.highlight(input),
+                    );
                     if full {
                         window.present(canvas.presented())?;
                         full = false;
@@ -330,6 +350,7 @@ fn main() -> Result<(), String> {
             .iter()
             .filter_map(|c| c.peak.map(|(_, end, ..)| end))
             .chain(pressed.map(|(_, end, ..)| end))
+            .chain(feedback.deadline())
             .min();
         let timeout = until.map_or(Duration::from_millis(250), |end| {
             end.saturating_duration_since(Instant::now())

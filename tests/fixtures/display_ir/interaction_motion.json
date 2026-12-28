@@ -1,0 +1,15 @@
+[
+  {"motion": [], "reduced_motion": false, "expected": null},
+  {"motion": ["fluidish", "unknown"], "reduced_motion": false, "expected": null},
+  {"motion": ["fluid"], "reduced_motion": false, "expected": {"mode": "fluid", "durations": {"focus": 160, "press": 120, "reveal": 200, "settle": 220}}},
+  {"motion": ["expressive"], "reduced_motion": false, "expected": {"mode": "fluid", "durations": {"focus": 180, "press": 130, "reveal": 260, "settle": 280}}},
+  {"motion": ["precise"], "reduced_motion": false, "expected": {"mode": "fluid", "durations": {"focus": 110, "press": 90, "reveal": 140, "settle": 150}}},
+  {"motion": ["still"], "reduced_motion": false, "expected": {"mode": "still", "durations": {"focus": 0, "press": 0, "reveal": 0, "settle": 0}}},
+  {"motion": ["reduced"], "reduced_motion": false, "expected": {"mode": "still", "durations": {"focus": 0, "press": 0, "reveal": 0, "settle": 0}}},
+  {"motion": ["fluid", " ExPrEsSiVe ", "unknown"], "reduced_motion": false, "expected": {"mode": "fluid", "durations": {"focus": 180, "press": 130, "reveal": 260, "settle": 280}}},
+  {"motion": ["expressive", " PRECISE ", "fluid"], "reduced_motion": false, "expected": {"mode": "fluid", "durations": {"focus": 110, "press": 90, "reveal": 140, "settle": 150}}},
+  {"motion": ["precise", " STILL ", "expressive"], "reduced_motion": false, "expected": {"mode": "still", "durations": {"focus": 0, "press": 0, "reveal": 0, "settle": 0}}},
+  {"motion": [" ReDuCeD ", "precise"], "reduced_motion": false, "expected": {"mode": "still", "durations": {"focus": 0, "press": 0, "reveal": 0, "settle": 0}}},
+  {"motion": [], "reduced_motion": true, "expected": {"mode": "still", "durations": {"focus": 0, "press": 0, "reveal": 0, "settle": 0}}},
+  {"motion": ["precise", "expressive", "fluid"], "reduced_motion": true, "expected": {"mode": "still", "durations": {"focus": 0, "press": 0, "reveal": 0, "settle": 0}}}
+]

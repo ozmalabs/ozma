@@ -11,6 +11,8 @@ on:
       - 'controller/intent_fulfillment.py'
       - 'controller/tests/test_mesh_intent.py'
       - 'tests/fixtures/display_ir/mesh_intent.json'
+      - 'tests/fixtures/display_ir/interaction_motion.json'
+      - 'controller/tests/test_mesh_presentation.py'
       - 'controller/mesh_activity*.py'
       - 'controller/tests/test_mesh_recovery.py'
       - 'controller/tests/test_mesh_owner.py'

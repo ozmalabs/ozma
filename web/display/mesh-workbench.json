@@ -14,10 +14,10 @@
     "timer":{"label":"Bench timer","detail":"04:15"}
   },
   "profiles":{
-    "panel":{"label":"Workshop panel","start":"timer","rows":[
+    "panel":{"label":"Workshop panel","vibe":{"motion":["fluid"]},"start":"timer","rows":[
       {"title":"Workbench","items":["timer","build","temperature"]},
       {"title":"Studio","items":["monitor","review"]}]},
-    "desktop":{"label":"Workspace","start":"review","rows":[
+    "desktop":{"label":"Workspace","vibe":{"motion":["precise"]},"start":"review","rows":[
       {"title":"Work","items":["review","build","monitor"]}]}
   }
 }

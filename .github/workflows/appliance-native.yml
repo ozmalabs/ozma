@@ -4,6 +4,7 @@ on:
     paths: &native_paths
       - '.github/workflows/appliance-native.yml'
       - 'ozma-appliance-native/**'
+      - 'tests/fixtures/display_ir/interaction_motion.json'
       - 'ozma-display-*/**'
       - 'ozma-client*/**'
       - 'controller/screen_*.py'

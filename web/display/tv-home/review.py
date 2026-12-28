@@ -1,5 +1,6 @@
 """Run the editable TV Home review DAG. Only fixed local checks are executable."""
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+import argparse
 from graphlib import TopologicalSorter
 import json
 from pathlib import Path
@@ -9,7 +10,11 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
 DISPLAY = ROOT / 'web/display'
-OUT = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('output',type=Path)
+parser.add_argument('--rust',action='store_true',help='Include offline IR compiler and native receiver tests in the motion gate')
+args = parser.parse_args()
+OUT = args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 commands = {
     'motion': ['node','--test','interaction-motion.test.mjs'],
@@ -34,6 +39,16 @@ if deps['trial'] != {'report'} or any('trial' in d for d in deps.values()):
 def run(stage):
     with (OUT/f'{stage}.log').open('w') as log:
         try:
+            if stage == 'motion':
+                subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_mesh_presentation'],
+                               cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
+                subprocess.run([sys.executable,'-B','tv-home/check_projection.py'],cwd=DISPLAY,
+                               stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
+                if args.rust:
+                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion']),
+                                        (ROOT/'ozma-appliance-native',[])]:
+                        subprocess.run(['cargo','test','--offline','--locked','-j','1',*targets],
+                                       cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
             if stage == 'home':
                 subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
                                cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
@@ -56,6 +71,8 @@ def report():
     </style><h1>Ozma · Interaction review</h1>
     <p>Synthetic fixtures. Compare composition at rest. Still and fluid should share a resting design.
     Open an image for full resolution.</p>''']
+    contents.append('<p>Motion gate: controller and browser' +
+                    (' plus Rust IR and native receiver tests.' if args.rust else ' only. Rust checks omitted.') + '</p>')
     for surface in ('home','workbench'):
         contents.append(f'<h2>{surface.title()}</h2><main>')
         for design in ('baseline','still','fluid'):

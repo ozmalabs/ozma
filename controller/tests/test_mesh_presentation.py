@@ -1,0 +1,74 @@
+"""Exercise authored motion, endpoint vetoes and continuity without any device."""
+from dataclasses import replace
+import json
+import subprocess
+import unittest
+
+from controller.appliance_publish import compile_example
+from controller.mesh_activity import Endpoint, MeshActivities
+from controller.mesh_activity_owner import ActivityLink, ComposedOwner, Seat
+from controller.mesh_hci import interaction_from_vibe
+from controller.tests.test_mesh_hci import ROOT, SPEC
+from controller.tv_home import build_tv_home
+
+
+class Presentation(unittest.TestCase):
+    def test_ir_reference_vectors(self):
+        vectors = json.loads((ROOT/'tests/fixtures/display_ir/interaction_motion.json').read_text())
+        js = '''import {interactionFromVibe} from './web/display/interaction-motion.js';
+            import {readFileSync} from 'node:fs';
+            const cases=JSON.parse(readFileSync(0,'utf8'));
+            console.log(JSON.stringify(cases.map(v=>interactionFromVibe(v.motion,v.reduced_motion))));'''
+        browser = json.loads(subprocess.check_output(['node','--input-type=module','-e',js],
+            cwd=ROOT,input=json.dumps(vectors),text=True))
+        for vector, actual in zip(vectors,browser,strict=True):
+            with self.subTest(vector=vector):
+                self.assertEqual(actual,vector['expected'])
+                self.assertEqual(interaction_from_vibe(vector['motion'],vector['reduced_motion']),actual)
+
+    def test_presentation_cannot_add_actions_or_override_accessibility(self):
+        args = dict(action_ids={'stock':1,'hdmi':2},live={'hdmi':{'vibe':{'motion':['expressive']}}})
+        normal = build_tv_home('gaming',**args)
+        still = build_tv_home('gaming',reduced_motion=True,**args)
+        for result,expected in [(normal,'precise'),(still,'still')]:
+            compile_example(result)
+            metadata = result['definition'].pop('meta')
+            self.assertEqual(metadata['ozma_ir']['interaction'],interaction_from_vibe([expected]))
+        self.assertEqual(normal,still)
+        self.assertIsNone(build_tv_home('gaming',occupied=True,**args))
+
+    def test_transfer_preserves_identity_but_adopts_destination_style(self):
+        mesh = MeshActivities(SPEC,{'timer':'clock','build':'worker','review':'editor'})
+        for key,owner in mesh.owners.items():
+            mesh.observe(owner,key,1,detail='confidential' if key=='review' else '72%')
+        keys = frozenset(mesh.owners)
+        desktop = Endpoint('desktop','solo','home',keys,keys,{'keyboard'},occupied=False,
+                           capabilities={('build','progress','keyboard')})
+        panel = Endpoint('panel','shared','ambient',keys,keys,{'touch'},occupied=False,
+                         capabilities={('build','progress','touch')})
+        mesh.bind('a',desktop)
+        mesh.bind('b',panel)
+        authority = ComposedOwner('worker','build','instance',lambda *args:True,{'progress':lambda:True})['progress']
+        a,b = [ActivityLink(mesh,Seat('local',key),authority) for key in ('a','b')]
+        self.assertTrue(a.attach(authority.acquire(a.seat,consent=True),consent=True))
+        source = mesh.surface('a',start='build')
+        self.assertIn('confidential',str(source))
+        self.assertEqual(source['definition']['meta']['ozma_ir']['interaction'],interaction_from_vibe(['precise']))
+        offer = authority.prepare(a.seat,a.binding,b.seat)
+        self.assertTrue(b.attach(authority.accept(b.seat,offer,ready=True,consent=True),consent=True))
+        ambient = mesh.surface('b')
+        self.assertEqual(ambient['definition']['meta']['ozma_ir']['interaction']['mode'],'still')
+        self.assertFalse(ambient['definition']['actions'])
+        self.assertTrue(mesh.claim('b','timer',consent=True))
+        destination = mesh.surface('b',invoked=True,start='build')
+        compile_example(destination)
+        self.assertNotIn('confidential',str(destination))
+        self.assertEqual(source['values']['build.detail'],destination['values']['build.detail'])
+        definition = destination['definition']
+        self.assertEqual(definition['meta']['ozma_ir']['interaction'],interaction_from_vibe(['fluid']))
+        actions = {a['key']:a['id'] for a in definition['actions']}
+        self.assertEqual(definition['layout']['start_action_id'],actions['build:progress'])
+        mesh.bind('b',replace(panel,reduced_motion=True))
+        after = mesh.surface('b',invoked=True)
+        self.assertEqual(after['definition']['meta']['ozma_ir']['interaction']['mode'],'still')
+        self.assertEqual(b.dispatch(definition['version'],actions['build:progress'],'touch',1),'denied')

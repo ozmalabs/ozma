@@ -159,11 +159,12 @@ pub(super) struct Frame {
     screen: Screen,
     colors: [u32; 5],
     focus: Option<usize>,
+    pub highlight: u8,
     widgets: Vec<Widget>,
 }
 
 impl Frame {
-    pub fn new(m: &Model, pressed: Option<usize>) -> Self {
+    pub fn new(m: &Model, pressed: Option<usize>, highlight: u8) -> Self {
         let t = m.theme;
         let screen = match &m.event {
             Event::Display(s) => Screen::Display(s.generation, m.title.clone()),
@@ -176,6 +177,7 @@ impl Frame {
             screen,
             colors: [t.background, t.foreground, t.muted, t.accent, t.track],
             focus: m.focus,
+            highlight,
             widgets: m
                 .cards
                 .iter()
@@ -202,12 +204,15 @@ impl Frame {
                 dirty = Some(dirty.map_or(c.area, |a: Area| a.union(c.area)));
             }
         }
-        if self.focus != old.focus {
+        if self.focus != old.focus || self.highlight != old.highlight {
             let cards = [old.focus, self.focus].map(|i| i.and_then(|i| m.cards.get(i)));
             if let [Some(a), Some(b)] = cards {
                 // Image scaling depends on the focus inset, unlike text and plots.
                 if dirty.is_none() && a.image.is_none() && b.image.is_none() {
-                    return Some(Dirty::Borders([a.area, b.area]));
+                    return Some(Dirty::Borders([
+                        Some(a.area),
+                        (self.focus != old.focus).then_some(b.area),
+                    ]));
                 }
             }
             for c in cards.into_iter().flatten() {
@@ -220,5 +225,5 @@ impl Frame {
 
 pub(super) enum Dirty {
     Region(Area),
-    Borders([Area; 2]),
+    Borders([Option<Area>; 2]),
 }

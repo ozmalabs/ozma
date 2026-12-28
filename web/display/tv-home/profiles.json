@@ -1,4 +1,5 @@
 {
+  "vibe":{"motion":["fluid"]},
   "policy": {
     "ambient":["weather","calendar","room","timer"],
     "visibility":{"home":"Show my home","quiet":"Only when asked","ambient":"Mirror when idle"},
@@ -29,11 +30,11 @@
     "room":{"label":"Lounge","detail":"21 °C · 45% humidity"}
   },
   "profiles":{
-    "mixed":{"label":"Lounge","start":"film","rows":[
+    "mixed":{"label":"Lounge","vibe":{"motion":["expressive"]},"start":"film","rows":[
       {"title":"Continue & explore","items":["film","music","desk","discover"]},
       {"title":"Apps & inputs","items":["app:moonfin","app:youtube","app:kodi","hdmi","stock","custom"]},
       {"title":"Room & tasks","items":["timer","job","lights","audio"]}]},
-    "desk":{"label":"Studio","start":"desk","rows":[
+    "desk":{"label":"Studio","vibe":{"motion":["precise"]},"start":"desk","rows":[
       {"title":"Room & tasks","items":["timer","job","lights","audio"]},
       {"title":"Continue & explore","items":["film","music","desk","discover"]},
       {"title":"Apps & inputs","items":["app:moonfin","app:youtube","app:kodi","hdmi","stock","custom"]}]},
@@ -46,7 +47,7 @@
       {"title":"Quick access","items":["app:moonfin","live","hdmi","stock","custom"]}]},
     "tv":{"label":"TV only","start":"live","rows":[
       {"title":"Television","items":["live","guide","stock","custom"]}]},
-    "gaming":{"label":"Gaming","start":"hdmi","rows":[
+    "gaming":{"label":"Gaming","vibe":{"motion":["precise"]},"start":"hdmi","rows":[
       {"title":"Play","items":["hdmi","pc","desk"]},
       {"title":"Controls","items":["audio","stock","custom"]}]}
   }

@@ -43,7 +43,7 @@ path { vector-effect:non-scaling-stroke; stroke-width:1.4; mix-blend-mode:screen
 #details h2 { margin-bottom:10px }
 #difference { color:var(--mint); font-size:14px }
 @media (prefers-reduced-motion:no-preference) {
-  .animate #details { transition:transform 240ms cubic-bezier(.22,.7,.25,1) }
+  .animate #details { transition:transform var(--reveal-time,0ms) cubic-bezier(.22,.7,.25,1) }
 }
 .control { margin-top:16px; font-weight:550 }
 #reset { background:none; border:none; padding:0 5px; color:var(--muted); text-decoration:underline; text-underline-offset:4px }

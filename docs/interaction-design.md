@@ -89,6 +89,55 @@ feedback connect these experiences even when the graphics differ.
    cue or an unavoidable delay. Record artistic judgement separately from test
    results. Trials require consent. No physical or household results are implied.
 
+## Authored motion across Display surfaces
+
+Use `vibe.motion` on an existing Widget IR object or a trusted mesh profile.
+For example, `{"vibe":{"motion":["precise"]}}` gives a workstation a short
+response. A profile overrides its catalogue default. The compiler reduces the
+keywords across all widgets to one optional presentation hint for the scene.
+This is a local Ozma rendering convention. No SDK schema or intent changes.
+
+| Priority (highest first) | Focus | Press | Reveal | Settle |
+|---|---:|---:|---:|---:|
+| `still`, `reduced` or accessibility veto | 0 | 0 | 0 | 0 |
+| `precise` | 110 | 90 | 140 | 150 |
+| `expressive` | 180 | 130 | 260 | 280 |
+| `fluid` | 160 | 120 | 200 | 220 |
+
+Values are milliseconds. Whitespace and case are ignored. Unrecognised words
+alone produce no hint. The optional `meta.ozma_ir.interaction` has a `mode`
+of `still` or `fluid` and a `durations` object with those four keys. Fluid
+requires all four integer durations in 0–300. Defaults are hypotheses for
+review. They express relative pacing across devices; displacement, colour and
+frame rate are renderer choices.
+
+- **Browser:** generic Display loads the optional helper on demand for reveal,
+  focus and press. Home and Signal bench derive the same timing from the
+  projected role. The workbench also uses settle on local input release.
+  `?motion=off`, host reduction and system reduced motion suppress animation.
+- **Native:** [receiver feedback](../ozma-appliance-native/RESPONSIVENESS.md)
+  changes the focused border colour and keeps the existing pressed indicator.
+  A page change can reveal the new focus, and release settles the highlight.
+  No content is moved. Native keeps at least 40 ms of pressed feedback and
+  retains the original static indicator when motion is off. Set
+  `OZMA_REDUCED_MOTION=1` before startup to suppress fades.
+- **Transfer:** after a consented transfer, call `surface(..., invoked=True,
+  start=activity_key)` when the recipient explicitly asks for controls.
+  Project fresh authorised data, preserve activity identity, and choose a
+  destination action from its own table. An ambient view remains still. No
+  animation state, source screen capture, private thumbnail or grant travels
+  with the focus hint. The host still owns authority and lifecycle decisions.
+
+The [shared vectors](../tests/fixtures/display_ir/interaction_motion.json)
+exercise Rust compilation, Python and JavaScript mapping, and native parsing.
+The [browser integration check](../web/display/tv-home/check_projection.py)
+passes a controller-generated definition into the actual Display client in
+Firefox, checks its timing and replaces it with a reduced-motion view. Run
+`python web/display/tv-home/review.py /tmp/opencode/motion-review --rust`
+with both locked Cargo dependency sets cached to include the Rust checks in
+the motion gate. Without `--rust` the browser workflow runs the controller
+and browser checks; separate Rust workflows exercise the two crates.
+
 ## Executable browser comparison
 
 ![Firefox captures: Home above Signal bench, baseline left and fluid at rest right](interaction-comparison.jpg)

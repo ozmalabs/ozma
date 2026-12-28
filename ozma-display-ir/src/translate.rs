@@ -141,7 +141,7 @@ pub fn widget_irs_to_definition_json(
 ///
 /// This is intentionally small: full source, parsed documents, and assets stay
 /// in the asset pack. The wire definition only carries identity, semantic
-/// binding, source hash, and asset identifiers.
+/// binding, source hash, asset identifiers, and optional interaction timing.
 pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
     let mut projection = Map::new();
     projection.insert("schema".to_owned(), Value::String(IR_SCHEMA.to_owned()));
@@ -150,7 +150,52 @@ pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
         Value::Array(widgets.iter().map(compact_widget).collect()),
     );
     projection.insert("lossless".to_owned(), Value::Bool(true));
+    if let Some(interaction) = compile_interaction(widgets) {
+        projection.insert("interaction".to_owned(), interaction);
+    }
     Value::Object(projection)
+}
+
+fn compile_interaction(widgets: &[WidgetIR]) -> Option<Value> {
+    // Declaration order defines precedence across both keywords and widgets.
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    enum Motion {
+        Fluid,
+        Expressive,
+        Precise,
+        Still,
+    }
+
+    let mut motion = None;
+    for widget in widgets {
+        if widget.accessibility.as_ref().and_then(|a| a.reduced_motion) == Some(true) {
+            motion = Some(Motion::Still);
+            break;
+        }
+        if let Some(vibe) = &widget.vibe {
+            for keyword in &vibe.motion {
+                let preset = match keyword.trim().to_ascii_lowercase().as_str() {
+                    "still" | "reduced" => Motion::Still,
+                    "precise" => Motion::Precise,
+                    "expressive" => Motion::Expressive,
+                    "fluid" => Motion::Fluid,
+                    _ => continue,
+                };
+                motion = motion.max(Some(preset));
+            }
+        }
+    }
+
+    let (mode, [focus, press, reveal, settle]) = match motion? {
+        Motion::Still => ("still", [0; 4]),
+        Motion::Precise => ("fluid", [110, 90, 140, 150]),
+        Motion::Expressive => ("fluid", [180, 130, 260, 280]),
+        Motion::Fluid => ("fluid", [160, 120, 200, 220]),
+    };
+    Some(serde_json::json!({
+        "mode": mode,
+        "durations": {"focus": focus, "press": press, "reveal": reveal, "settle": settle},
+    }))
 }
 
 /// Definition document for one widget.

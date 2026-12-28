@@ -1,19 +1,21 @@
 import { project } from '../mesh-hci.js';
-import { createMotion } from '../interaction-motion.js';
+import { createDisplayMotion } from '../interaction-motion.js';
 
 const $ = selector => document.querySelector(selector);
 const params = new URLSearchParams(location.search);
 const mode = ['baseline', 'still'].includes(params.get('design')) ? params.get('design') : 'fluid';
 const reducedMotion = params.get('motion') === 'off';
-const motion = createMotion({mode, reducedMotion});
 document.body.dataset.design = mode;
-document.body.classList.toggle('animate', mode === 'fluid' && !reducedMotion);
 
 const audience = params.get('audience') === 'shared' ? 'shared' : 'solo';
 const profile = audience === 'shared' ? 'panel' : 'desktop';
 const spec = await (await fetch('../mesh-workbench.json')).json();
-const view = project(spec, {profile, audience, activity:'mix', invoked:true});
+const view = project(spec, {profile, audience, activity:'mix', invoked:true, reducedMotion});
 if (view?.start !== 'monitor') throw Error('Monitor unavailable');
+const motion = createDisplayMotion(view,{reducedMotion:mode !== 'fluid'});
+const interaction = view.meta?.ozma_ir?.interaction;
+document.body.classList.toggle('animate',mode === 'fluid' && interaction?.mode === 'fluid');
+if (interaction) document.body.style.setProperty('--reveal-time',`${interaction.durations.reveal}ms`);
 $('#profile').textContent = `${spec.profiles[profile].label} · ${audience}`;
 for (const row of view.rows) {
   const heading = document.createElement('small');

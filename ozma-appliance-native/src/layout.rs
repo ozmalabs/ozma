@@ -425,7 +425,12 @@ impl Model {
         }
         dirty
     }
-    pub fn update(&mut self, event: Event) {
+    pub fn page(&self) -> Option<&str> {
+        self.page.as_deref()
+    }
+
+    /// Returns whether the previous definition and local navigation survived.
+    pub fn update(&mut self, event: Event) -> bool {
         let same = matches!((&self.event, &event), (Event::Display(last), Event::Display(s))
             if last.generation == s.generation && last.definition == s.definition);
         if !same {
@@ -437,6 +442,7 @@ impl Model {
         }
         self.event = event;
         self.rebuild(same, None);
+        same
     }
 
     fn rebuild(&mut self, same: bool, restore: Option<usize>) {

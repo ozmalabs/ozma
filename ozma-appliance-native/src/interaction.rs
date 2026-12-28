@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+use crate::Event;
+use std::time::{Duration, Instant};
+
+pub(crate) struct Feedback {
+    focus: Duration,
+    reveal: Duration,
+    settle: Duration,
+    pub press: Duration,
+    pulse: Option<Pulse>,
+}
+
+struct Pulse {
+    end: Instant,
+    duration: Duration,
+    next: Instant,
+}
+
+impl Feedback {
+    pub fn new(event: &Event, reduced: bool) -> Self {
+        let mut feedback = Self {
+            press: Duration::from_millis(120),
+            focus: Duration::ZERO,
+            reveal: Duration::ZERO,
+            settle: Duration::ZERO,
+            pulse: None,
+        };
+        if let Event::Display(s) = event {
+            let hint = &s.definition["meta"]["ozma_ir"]["interaction"];
+            if !reduced && hint["mode"] == "fluid" {
+                let timings = ["focus", "press", "reveal", "settle"]
+                    .map(|key| hint["durations"][key].as_u64().filter(|ms| *ms <= 300));
+                if let [Some(focus), Some(press), Some(reveal), Some(settle)] = timings {
+                    feedback.focus = Duration::from_millis(focus);
+                    feedback.reveal = Duration::from_millis(reveal);
+                    feedback.settle = Duration::from_millis(settle);
+                    feedback.press = Duration::from_millis(press.max(40));
+                }
+            }
+        }
+        feedback
+    }
+
+    // Only one ring animates. A new input supersedes even an unfinished fade.
+    pub fn input(&mut self, now: Instant, moved: bool, page_changed: bool) {
+        self.pulse = None;
+        if page_changed {
+            self.start(now, self.reveal);
+        } else if moved {
+            self.start(now, self.focus);
+        }
+    }
+
+    pub fn release(&mut self, now: Instant) {
+        self.start(now, self.settle);
+    }
+
+    fn start(&mut self, now: Instant, duration: Duration) {
+        self.pulse = (!duration.is_zero()).then_some(Pulse {
+            end: now + duration,
+            duration,
+            next: now,
+        });
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.pulse.as_ref().map(|p| p.next)
+    }
+
+    // Sample elapsed time, skipping missed frames on slow displays.
+    pub fn highlight(&mut self, now: Instant) -> u8 {
+        let Some(p) = &mut self.pulse else { return 0 };
+        if now >= p.end {
+            self.pulse = None;
+            return 0;
+        }
+        p.next = (now + Duration::from_millis(16)).min(p.end);
+        let remaining = (p.end - now).as_secs_f32() / p.duration.as_secs_f32();
+        (160.0 * remaining * remaining).ceil() as u8
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn display(hint: serde_json::Value) -> Event {
+        let mut s = crate::load("examples/studio.json").unwrap();
+        s.definition["meta"]["ozma_ir"]["interaction"] = hint;
+        Event::Display(s)
+    }
+
+    #[test]
+    fn static_by_default_and_host_veto_wins() {
+        let now = Instant::now();
+        for (mode, veto) in [("still", false), ("unknown", false), ("fluid", true)] {
+            let mut f = Feedback::new(
+                &display(json!({"mode":mode,"durations":{"press":300}})),
+                veto,
+            );
+            f.input(now, true, false);
+            assert_eq!(f.deadline(), None);
+            f.release(now);
+            assert_eq!(f.highlight(now), 0);
+            assert_eq!(f.deadline(), None);
+            assert_eq!(f.press, Duration::from_millis(120));
+        }
+    }
+
+    #[test]
+    fn interrupts_skip_stale_frames_and_stop() {
+        let mut f = Feedback::new(
+            &display(
+                json!({"mode":"fluid","durations":{"focus":160,"press":90,"reveal":200,"settle":220}}),
+            ),
+            false,
+        );
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(f.press, Duration::from_millis(90));
+        f.input(start, true, false);
+        assert_eq!(f.highlight(start), 160);
+        assert_eq!(f.deadline(), Some(at(16)));
+        assert_eq!(f.highlight(at(80)), 40);
+        f.input(at(81), true, false);
+        assert_eq!(f.highlight(at(81)), 160);
+        f.input(at(82), false, false);
+        assert_eq!(f.deadline(), None);
+        f.release(at(172));
+        assert!(f.highlight(at(390)) > 0);
+        assert_eq!(f.deadline(), Some(at(392)));
+        assert_eq!(f.highlight(at(392)), 0);
+        assert_eq!(f.deadline(), None);
+        f.input(at(400), false, true);
+        assert_eq!(f.highlight(at(500)), 40);
+        assert_eq!(f.highlight(at(600)), 0);
+        assert_eq!(f.deadline(), None);
+    }
+
+    #[test]
+    fn bounded_and_tolerant_of_bad_hints() {
+        let mut f = Feedback::new(
+            &display(
+                json!({"mode":"fluid","durations":{"focus":0,"press":u64::MAX,"settle":"bad"}}),
+            ),
+            false,
+        );
+        let now = Instant::now();
+        assert_eq!(f.press, Duration::from_millis(120));
+        f.input(now, true, false);
+        assert_eq!(f.deadline(), None);
+        f.release(now);
+        assert_eq!(f.deadline(), None);
+        assert_eq!(f.highlight(now + Duration::from_millis(220)), 0);
+        assert_eq!(f.deadline(), None);
+    }
+
+    #[test]
+    fn shared_ir_presets_reach_native_feedback() {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../tests/fixtures/display_ir/interaction_motion.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let hint = &case["expected"];
+            let f = Feedback::new(&display(hint.clone()), false);
+            if hint["mode"] == "fluid" {
+                for (key, duration) in [
+                    ("focus", f.focus),
+                    ("press", f.press),
+                    ("reveal", f.reveal),
+                    ("settle", f.settle),
+                ] {
+                    assert_eq!(
+                        Some(duration.as_millis() as u64),
+                        hint["durations"][key].as_u64()
+                    );
+                }
+            } else {
+                assert_eq!(f.focus + f.reveal + f.settle, Duration::ZERO);
+            }
+        }
+    }
+}

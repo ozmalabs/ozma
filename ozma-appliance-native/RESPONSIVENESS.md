@@ -48,6 +48,19 @@ the decimal idempotency key after dispatch. An unrelated receipt cannot clear
 the highlight. Without a matching receipt it expires at 750 ms. `--connect`
 uses the short flash. A receipt does not imply successful execution.
 
+For `--display` and `--connect`, `definition.meta.ozma_ir.interaction.mode`
+can opt into `fluid` feedback. The focused border starts tinted toward the
+foreground and returns to its accent over `durations.focus` (160 ms),
+`reveal` on local page changes (200 ms), or `settle` after release (220 ms).
+`press` replaces the 120 ms minimum above. These are integer milliseconds,
+all four required in 0–300 ms with a 40 ms minimum for press visibility. Invalid
+sets retain static feedback, matching the browser's motion veto. Zero disables
+an individual fade. The 750 ms receipt timeout is unchanged. New input
+interrupts the fade immediately. Only a running fade schedules extra frames,
+at roughly 16 ms intervals, skipping missed frames. No page contents move.
+`still`, absent or unknown modes, and `OZMA_REDUCED_MOTION=1` at startup
+keep the original static ring and press feedback.
+
 The TV trial used `--bench-ui examples/pages.json` with a watchdog, 50 model
 focus changes and 50 page changes. `--bench-render` skips the window. No
 remote injection was used. These are synthetic software timings through Flip,

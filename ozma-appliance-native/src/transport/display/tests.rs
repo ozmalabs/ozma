@@ -173,6 +173,38 @@ fn select(generation: u64) -> Action {
 }
 
 #[test]
+fn wire_definition_opts_into_local_feedback() {
+    use crate::interaction::Feedback;
+    use std::time::{Duration, Instant};
+    let mut definition = crate::load("examples/studio.json").unwrap().definition;
+    for hinted in [false, true] {
+        let mut display = Display::default();
+        if hinted {
+            definition["meta"]["ozma_ir"]["interaction"] = json!({
+                "mode":"fluid", "durations":{"focus":110,"press":90,"reveal":140,"settle":150}
+            });
+        }
+        let doc =
+            ozma_display_definition::DisplayDefinitionDocument::parse_str(&definition.to_string())
+                .unwrap();
+        let frame = DisplayMessage::Definition(doc.to_proto().unwrap())
+            .encode()
+            .unwrap();
+        let event = Event::Display(snapshot(&mut display, &frame));
+        let mut feedback = Feedback::new(&event, false);
+        let now = Instant::now();
+        feedback.input(now, true, false);
+        assert_eq!(feedback.deadline().is_some(), hinted);
+        assert_eq!(
+            feedback.press,
+            Duration::from_millis(if hinted { 90 } else { 120 })
+        );
+        assert_eq!(feedback.highlight(now + Duration::from_millis(110)), 0);
+        assert_eq!(feedback.deadline(), None);
+    }
+}
+
+#[test]
 fn python_definition_and_deltas_round_trip_input() {
     let mut display = Display::default();
     let first = snapshot(&mut display, LIBRARY);

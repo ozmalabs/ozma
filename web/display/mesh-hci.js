@@ -1,6 +1,8 @@
+import {interactionFromVibe} from './interaction-motion.js';
+
 // A projection is a presentation decision, never permission to execute anything.
 export function project(spec, {profile, audience='shared', visibility, adaptation='adaptive',
-  start, activity, invoked=false, occupied=false, admitted, live={}}) {
+  start, activity, invoked=false, occupied=false, admitted, live={}, reducedMotion=false}) {
   const {policy, profiles, activities} = spec;
   if (!Object.hasOwn(profiles,profile)) throw Error('Unknown role');
   const base = profiles[profile];
@@ -16,6 +18,9 @@ export function project(spec, {profile, audience='shared', visibility, adaptatio
   if (!ids.length) return null;
   const target=['context','adaptive'].includes(adaptation) && policy.targets[activity];
   const ambient=visibility==='ambient' && invoked!==true;
+  const interaction=interactionFromVibe((base.vibe??spec.vibe)?.motion??[],
+    ambient || reducedMotion!==false || base.accessibility?.reduced_motion===true);
   return {rows,start:[start,target,base.start].find(k=>ids.includes(k))||ids[0],
+    ...(interaction ? {meta:{ozma_ir:{interaction}}} : {}),
     visibility:ambient?'ambient':'home',adaptation,glance:ambient?(policy.ambient||[]).filter(visible):[]};
 }

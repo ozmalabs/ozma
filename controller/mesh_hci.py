@@ -2,7 +2,26 @@
 from zlib import crc32
 
 
-def project(spec, role, *, audience='shared', visibility=None, adaptation='adaptive',
+def interaction_from_vibe(motion=(), reduced_motion=False):
+    """Same bounded presentation hints as the Widget IR compiler. No action data."""
+    if not isinstance(motion, (tuple, list)) or not all(isinstance(s, str) for s in motion):
+        motion = ()
+    words = {s.strip().lower() for s in motion}
+    if reduced_motion is not False or words.intersection(('still', 'reduced')):
+        durations = (0, 0, 0, 0)
+    elif 'precise' in words:
+        durations = (110, 90, 140, 150)
+    elif 'expressive' in words:
+        durations = (180, 130, 260, 280)
+    elif 'fluid' in words:
+        durations = (160, 120, 200, 220)
+    else:
+        return None
+    return dict(mode='fluid' if any(durations) else 'still',
+                durations=dict(zip(('focus', 'press', 'reveal', 'settle'), durations)))
+
+
+def project(spec, role, *, audience='shared', visibility=None, adaptation='adaptive', reduced_motion=False,
             activity=None, start=None, invoked=False, occupied=False, live=None, admitted=None):
     policy = spec['policy']
     preset = spec['profiles'][role]
@@ -28,15 +47,22 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
     focus = next((k for k in (start,target,preset.get('start')) if k in ids), ids[0])
     ambient = visibility == 'ambient' and invoked is not True
     glance = [k for k in policy.get('ambient',[]) if visible(k)] if ambient else []
-    return dict(rows=rows, start=focus, visibility='ambient' if ambient else 'home',
+    view = dict(rows=rows, start=focus, visibility='ambient' if ambient else 'home',
                 adaptation=adaptation, glance=glance)
+    vibe = preset.get('vibe', spec.get('vibe', {}))
+    veto = (reduced_motion is not False or ambient
+            or preset.get('accessibility', {}).get('reduced_motion', False) is not False)
+    interaction = interaction_from_vibe(vibe.get('motion', ()), veto)
+    if interaction:
+        view['meta'] = {'ozma_ir': {'interaction': interaction}}
+    return view
 
 
-def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None,
+def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, reduced_motion=False,
                   prefix='mesh-home-', capability_ids=None, capability_refs=None, **options):
     """Compile only permitted fields. Display action numbers come from the host."""
     live = live or {}
-    view = project(spec,role,live=live,**options)
+    view = project(spec,role,live=live,reduced_motion=reduced_motion,**options)
     if view is None:
         return None
     if type(version) is not int or not 0 < version <= 0xFFFFFFFF:
@@ -88,7 +114,12 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None,
         raise ValueError('Required escape action unavailable')
     controls = dict(name=spec['profiles'][role]['label'],type='column',children=rows,navigation='spatial')
     if actions:
-        controls['start_action_id'] = next((a['id'] for a in actions if a['key']==view['start']),actions[0]['id'])
+        # A transferred capability may be the only control for a read-only card.
+        # Use the destination's own action table, never a source endpoint ID.
+        preferred = next((number for (key,_),number in capability_ids.items()
+                          if key == view['start'] and any(a['id']==number for a in actions)), None)
+        controls['start_action_id'] = next((a['id'] for a in actions if a['key']==view['start']),
+                                           preferred or actions[0]['id'])
     layout = controls
     if view['visibility']=='ambient':
         clock = live.get('clock',{})
@@ -102,4 +133,6 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None,
     if len({v['id'] for v in fields.values()}) != len(fields):
         raise ValueError('Duplicate Display field ID')
     definition = dict(id=prefix+role,version=version,layout=layout,fields=list(fields.values()),actions=actions)
+    if 'meta' in view:
+        definition['meta'] = view['meta']
     return dict(definition=definition,values=values)

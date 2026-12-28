@@ -19,6 +19,7 @@ class Endpoint:
     online: bool = True
     # Explicit (activity, capability, input modality) grants for composed controls.
     capabilities: frozenset[tuple[str, str, str]] = frozenset()
+    reduced_motion: bool = False
 
 
 @dataclass(frozen=True)
@@ -156,7 +157,7 @@ class MeshActivities:
             return False
         return not control or (key not in self.read_only and key in endpoint.control and bool(endpoint.inputs))
 
-    def surface(self, name, *, invoked=False, activity=None, adaptation='fixed'):
+    def surface(self, name, *, invoked=False, activity=None, adaptation='fixed', start=None):
         self._expire()
         endpoint = self.endpoints[name]
         live = {k:dict(detail=v.detail,private=v.private) for k,v in self.activities.items()
@@ -181,6 +182,7 @@ class MeshActivities:
                 number += 1
         self._invalidate(name)
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
+                             reduced_motion=endpoint.reduced_motion,start=start,
                              capability_ids=capabilities,capability_refs=refs,
                              audience=endpoint.audience,visibility=endpoint.visibility,invoked=invoked,
                              occupied=endpoint.occupied,action_ids=ids,activity=activity,adaptation=adaptation)

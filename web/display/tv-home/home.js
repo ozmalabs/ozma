@@ -1,4 +1,4 @@
-import {createMotion} from '../interaction-motion.js';
+import {createDisplayMotion} from '../interaction-motion.js';
 
 // Single-stroke pictograms leave the label and live value as the accessible name.
 const symbols = {
@@ -28,7 +28,7 @@ const symbols = {
 export function mountHome(root, {catalog, activities, layout, motion = true, design = 'fluid'}) {
   const doc = root.ownerDocument;
   const baseline = design === 'baseline';
-  const feedback = createMotion({mode:design, reducedMotion:!motion});
+  const feedback = createDisplayMotion(layout, {reducedMotion:!motion || design !== 'fluid'});
   const bindings = new Map(activities.map(item => [item.id, item]));
   let apps, foreground, current, busy = false, disposed = false, timer;
   const tiles = new Map();

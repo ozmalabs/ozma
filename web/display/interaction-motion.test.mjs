@@ -1,6 +1,62 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMotion } from './interaction-motion.js';
+import { createDisplayMotion, createMotion, interactionFromVibe } from './interaction-motion.js';
+
+test('vibe keywords are exact, normalized, and order independent', () => {
+  assert.equal(interactionFromVibe(), null);
+  assert.equal(interactionFromVibe([null, 'fluidity', 'unknown']), null);
+  const words = [' Fluid ', 'unknown'];
+  for (const [keyword, focus, press, reveal, settle] of [
+    ['', 160, 120, 200, 220], ['EXPRESSIVE', 180, 130, 260, 280],
+    [' Precise ', 110, 90, 140, 150],
+  ]) {
+    words.push(keyword);
+    const expected = { mode: 'fluid', durations: { focus, press, reveal, settle } };
+    assert.deepEqual(interactionFromVibe(words), expected);
+    assert.deepEqual(interactionFromVibe([...words].reverse()), expected);
+  }
+  const still = { mode: 'still', durations: { focus: 0, press: 0, reveal: 0, settle: 0 } };
+  assert.deepEqual(interactionFromVibe(words, true), still);
+  assert.deepEqual(interactionFromVibe(undefined, true), still);
+  for (const word of [' Still ', 'REDUCED']) assert.deepEqual(interactionFromVibe([word, ...words]), still);
+});
+
+const definition = interaction => ({ meta: { ozma_ir: { interaction } } });
+
+test('display requires a complete valid fluid hint and respects host veto', t => {
+  const { listeners } = browser(t);
+  const element = target();
+  const fluid = interactionFromVibe(['fluid']);
+  for (const hint of [undefined, null, {}, { mode: 'fluid' }, { ...fluid, mode: 'still' },
+    { ...fluid, mode: 'fast' }, ...[undefined, null, '1', true, -1, 0.5, 301, NaN].map(settle =>
+      ({ ...fluid, durations: { ...fluid.durations, settle } }))]) {
+    const motion = createDisplayMotion(definition(hint));
+    motion.respond(element, 'focus');
+    assert.equal(listeners.size, 0);
+    motion.dispose();
+  }
+  const vetoed = createDisplayMotion(definition(fluid), { reducedMotion: true });
+  vetoed.respond(element, 'press');
+  vetoed.dispose();
+  assert.equal(element.animations.length, 0);
+});
+
+test('display snapshots bounded timings and follows system changes', t => {
+  const { listeners, preference } = browser(t);
+  const element = target();
+  const durations = { focus: 300, press: 0, reveal: 1, settle: 230 };
+  const motion = createDisplayMotion(definition({ mode: 'fluid', durations }));
+  durations.press = 999;
+  for (const kind of Object.keys(durations)) motion.respond(element, kind);
+  assert.deepEqual(element.animations.map(a => a.timing.duration), [300, 1, 230]);
+  preference.matches = true;
+  listeners.get('change')();
+  assert.equal(element.animations.at(-1).cancels, 1);
+  motion.respond(element, 'focus');
+  assert.equal(element.animations.length, 3);
+  motion.dispose();
+  assert.equal(listeners.size, 0);
+});
 
 function browser(t, legacy = false) {
   const listeners = new Map();

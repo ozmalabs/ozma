@@ -136,7 +136,10 @@ impl Canvas {
         &self.presented
     }
     pub fn draw_interactive(&mut self, m: &Model, pressed: Option<usize>) -> &[u32] {
-        let next = cache::Frame::new(m, pressed);
+        self.draw_feedback(m, pressed, 0)
+    }
+    pub fn draw_feedback(&mut self, m: &Model, pressed: Option<usize>, highlight: u8) -> &[u32] {
+        let next = cache::Frame::new(m, pressed, highlight);
         let first_frame = self.frame.is_none();
         let dirty = self
             .frame
@@ -154,7 +157,7 @@ impl Canvas {
             _ if self.overflow => cache::FULL,
             cache::Dirty::Region(region) => region,
             cache::Dirty::Borders(cards) => {
-                for a in cards {
+                for a in cards.into_iter().flatten() {
                     // Beyond the focused panel's rounded corners both states
                     // have identical backing. Replay overlays inside each strip.
                     let side = card_pad(a) + FOCUS_INSET;
@@ -283,7 +286,11 @@ impl Canvas {
                             if down {
                                 t.foreground
                             } else if focus {
-                                t.accent
+                                highlight_color(
+                                    t.accent,
+                                    t.foreground,
+                                    self.frame.as_ref().unwrap().highlight,
+                                )
                             } else {
                                 t.track
                             },
@@ -446,6 +453,16 @@ impl Canvas {
     }
 }
 
+fn highlight_color(accent: u32, foreground: u32, strength: u8) -> u32 {
+    let weight = u32::from(strength);
+    let channel = |shift: u32| {
+        let a = (accent >> shift) & 255;
+        let b = (foreground >> shift) & 255;
+        ((a * (255 - weight) + b * weight + 127) / 255) << shift
+    };
+    channel(16) | channel(8) | channel(0)
+}
+
 fn card_pad(a: Area) -> usize {
     if a.h < 56 {
         1
@@ -459,10 +476,14 @@ mod tests {
     use super::*;
 
     fn check(canvas: &mut Canvas, m: &Model, pressed: Option<usize>) {
+        check_feedback(canvas, m, pressed, 0);
+    }
+
+    fn check_feedback(canvas: &mut Canvas, m: &Model, pressed: Option<usize>, highlight: u8) {
         let before = canvas.presented().to_vec();
-        canvas.draw_interactive(m, pressed);
+        canvas.draw_feedback(m, pressed, highlight);
         let mut fresh = Canvas::new();
-        let expected = fresh.draw_interactive(m, pressed);
+        let expected = fresh.draw_feedback(m, pressed, highlight);
         assert!(canvas.presented() == expected);
         let mut changed = None;
         for (i, (old, new)) in before.iter().zip(expected).enumerate() {
@@ -477,6 +498,33 @@ mod tests {
             }
         }
         assert_eq!(canvas.damage(), changed.map(|a| (a.x, a.y, a.w, a.h)));
+    }
+
+    #[test]
+    fn interrupted_highlight_and_press_match_full_damage() {
+        let mut canvas = Canvas::new();
+        let mut m = Model::default();
+        m.update(Event::Display(crate::load("examples/studio.json").unwrap()));
+        check(&mut canvas, &m, None);
+        let initial = canvas.presented().to_vec();
+        let first = m.focus;
+        assert_eq!(m.key(crate::Key::Right), None);
+        assert_ne!(first, m.focus);
+        check_feedback(&mut canvas, &m, None, 160);
+        check_feedback(&mut canvas, &m, None, 40);
+        assert!(canvas.damage().is_some());
+        check_feedback(&mut canvas, &m, None, 40);
+        assert_eq!(canvas.damage(), None);
+        assert!(matches!(
+            m.key(crate::Key::Ok),
+            Some(crate::Action::Invoke { .. })
+        ));
+        check(&mut canvas, &m, m.focus);
+        check_feedback(&mut canvas, &m, None, 160);
+        m.focus = first;
+        check_feedback(&mut canvas, &m, None, 160);
+        check(&mut canvas, &m, None);
+        assert!(canvas.presented() == initial);
     }
 
     #[test]

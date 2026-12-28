@@ -92,6 +92,7 @@ const state = {
   reconnectAttempt: 0,
   reconnectTimer: null,
   definition: null,
+  scene: null,
   document: null,
   frameCount: 0,
   updateCount: 0,
@@ -1350,13 +1351,24 @@ function normaliseActions(value) {
   return [];
 }
 
-export function renderDefinition(definition) {
+function disposeScene() {
+  state.scene?.motion?.dispose();
+  state.scene = null;
+}
+
+export function renderDefinition(definition, { reducedMotion = false } = {}) {
+  disposeScene();
   for (const image of state.images) image.dispose();
   state.images.clear();
   teardownSandboxFrames('definition');
   const documentData = definition.definition || {};
   state.definition = definition;
   state.document = documentData;
+  // Appliance hosts can serve the base client without the optional motion module.
+  if (documentData.meta?.ozma_ir?.interaction?.mode === 'fluid' && !reducedMotion &&
+      new URLSearchParams(globalThis.location?.search).get('motion') !== 'off') {
+    state.scene = { motion: null };
+  }
 
   state.fieldById.clear();
   state.fieldByKey.clear();
@@ -1405,6 +1417,14 @@ export function renderDefinition(definition) {
   const root = renderNode(layout);
   if (root) {
     els.screen.append(root);
+    const scene = state.scene;
+    if (scene) {
+      importOptional('./interaction-motion.js').then(module => {
+        if (!module || state.scene !== scene) return;
+        scene.motion = module.createDisplayMotion(documentData);
+        scene.motion.respond(root, 'reveal');
+      });
+    }
   } else {
     const message = document.createElement('p');
     message.className = 'muted';
@@ -2442,9 +2462,12 @@ function attachAction(card, action, node) {
     `${action.action?.label || action.action?.key || 'Action'} ${action.id}`,
   );
 
+  const scene = state.scene;
+  if (scene) card.addEventListener('focus', () => scene.motion?.respond(card, 'focus'));
   const invoke = (event) => {
     event.preventDefault();
     sendAction(action.id, actionParams(node));
+    scene?.motion?.respond(card, 'press');
   };
 
   card.addEventListener('click', invoke);
@@ -2681,6 +2704,7 @@ function bootAdapter() {
   });
   window.addEventListener('beforeunload', () => {
     state.manualClose = true;
+    disposeScene();
     teardownSandboxFrames('unload');
     for (const image of state.images) image.dispose();
     state.images.clear();

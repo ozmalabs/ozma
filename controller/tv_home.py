@@ -28,7 +28,7 @@ def build_tv_home(
     sections: tuple[str, ...] = ('mirror','gaming'),
     start: str | None = None,
     visibility=None, adaptation='adaptive', activity=None, occupied=False, admitted=None,
-    version: int = 1,
+    version: int = 1, reduced_motion: bool = False,
 ) -> dict | None:
     """Return {definition, values}, or None to leave quiet mode off screen.
 
@@ -57,7 +57,7 @@ def build_tv_home(
     return build_surface(spec,profile,action_ids=action_ids,live=live,version=version,
                          escape='stock',prefix='tv-home-',audience=audience,invoked=invoked,
                          start=start,visibility=visibility,adaptation=adaptation,activity=activity,
-                         occupied=occupied,admitted=admitted)
+                         occupied=occupied,admitted=admitted,reduced_motion=reduced_motion)
 
 
 class HomeSession:

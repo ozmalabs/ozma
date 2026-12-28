@@ -221,6 +221,13 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(WSServerHandshakeError):
             await self.register(client, "display")
 
+    async def test_motion_asset(self):
+        client = self.client()
+        self.operator.grant(await self.pair(client), 'display', 60)
+        async with client.get('/interaction-motion.js', ssl=self.trust) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn('export function createDisplayMotion', await response.text())
+
     async def test_diagnostics_access(self):
         client = self.client()
 
