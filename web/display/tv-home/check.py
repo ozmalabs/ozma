@@ -10,6 +10,7 @@ FILES = {'/tv-home/' + name: HERE/name for name in ('index.html','home.css','hom
 FILES['/appliance-catalog.js'] = HERE.parent/'appliance-catalog.js'
 FILES['/mesh-hci.js'] = HERE.parent/'mesh-hci.js'
 FILES['/interaction-motion.js'] = HERE.parent/'interaction-motion.js'
+FILES['/interaction-appearance.js'] = HERE.parent/'interaction-appearance.js'
 FILES.update({'/tv-home/'+name:HERE/name for name in ('layout.js','preferences.js','outcomes.js','profiles.json')})
 with sync_playwright() as pw:
     browser = pw.firefox.launch()
@@ -75,7 +76,7 @@ with sync_playwright() as pw:
           const r = b.getBoundingClientRect(); return r.left>0 && r.right<innerWidth && r.bottom<innerHeight;
         })''')
     page.locator('[data-id="custom"]').focus()
-    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*5,'Enter']:
+    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*6,'Enter']:
         page.keyboard.press(key)
     expect(page.locator('main button')).to_have_count(6)
     focused('app:youtube')
@@ -130,9 +131,11 @@ with sync_playwright() as pw:
     page.select_option('[name=first]','tv')
     page.select_option('[name=second]','gaming')
     page.select_option('[name=start]','pc')
+    page.select_option('[name=look]','evening')
     page.check('[name=remember]')
     page.click('[value=save]')
     focused('pc')
+    expect(page.locator('main')).to_have_attribute('data-ozma-palette','warm')
     expect(page.locator('[data-id="live"]')).to_have_count(1)
     page.goto(url+'?profile=mixed')
     page.locator('[data-id="discover"]').click()
@@ -158,6 +161,15 @@ with sync_playwright() as pw:
     # is a measurement of the time the pixels appear on a physical display.
     page.emulate_media(reduced_motion='no-preference')
     page.evaluate('localStorage.clear()')
+    reference = None
+    for look in ('evening','studio','arcade'):
+        page.goto(url+f'?profile=mixed&design=still&look={look}')
+        focused('film')
+        keys = page.locator('main button').evaluate_all('nodes => nodes.map(n=>n.dataset.id)')
+        if reference is None: reference = keys
+        assert reference == keys
+        expect(page.locator('main')).to_have_attribute('data-ozma-material','matte' if look=='studio' else 'luminous')
+        snap('look-'+look)
     samples = {}
     for design in ('baseline','still','fluid'):
         page.goto(url+'?profile=mixed&design='+design)

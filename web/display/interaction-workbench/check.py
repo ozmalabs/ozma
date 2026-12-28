@@ -12,7 +12,7 @@ FILES = {
     ROOT + path: HERE.parent / path for path in (
         'interaction-workbench/index.html', 'interaction-workbench/style.css',
         'interaction-workbench/workbench.js', 'mesh-workbench.json',
-        'mesh-hci.js', 'interaction-motion.js',
+        'mesh-hci.js', 'interaction-motion.js', 'interaction-appearance.js',
     )
 }
 

@@ -1,4 +1,5 @@
 import {interactionFromVibe} from './interaction-motion.js';
+import {appearanceFromVibe} from './interaction-appearance.js';
 
 // A projection is a presentation decision, never permission to execute anything.
 export function project(spec, {profile, audience='shared', visibility, adaptation='adaptive',
@@ -18,9 +19,11 @@ export function project(spec, {profile, audience='shared', visibility, adaptatio
   if (!ids.length) return null;
   const target=['context','adaptive'].includes(adaptation) && policy.targets[activity];
   const ambient=visibility==='ambient' && invoked!==true;
-  const interaction=interactionFromVibe((base.vibe??spec.vibe)?.motion??[],
+  const vibe=base.vibe??spec.vibe??{};
+  const appearance=appearanceFromVibe(vibe);
+  const interaction=interactionFromVibe(vibe.motion??[],
     ambient || reducedMotion!==false || base.accessibility?.reduced_motion===true);
   return {rows,start:[start,target,base.start].find(k=>ids.includes(k))||ids[0],
-    ...(interaction ? {meta:{ozma_ir:{interaction}}} : {}),
+    ...(interaction || appearance ? {meta:{ozma_ir:{...(interaction && {interaction}),...(appearance && {appearance})}}} : {}),
     visibility:ambient?'ambient':'home',adaptation,glance:ambient?(policy.ambient||[]).filter(visible):[]};
 }

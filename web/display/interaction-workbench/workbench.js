@@ -14,6 +14,11 @@ const view = project(spec, {profile, audience, activity:'mix', invoked:true, red
 if (view?.start !== 'monitor') throw Error('Monitor unavailable');
 const motion = createDisplayMotion(view,{reducedMotion:mode !== 'fluid'});
 const interaction = view.meta?.ozma_ir?.interaction;
+if (mode !== 'baseline') {
+  for (const [key,value] of Object.entries(view.meta?.ozma_ir?.appearance??{})) {
+    document.body.setAttribute(`data-ozma-${key}`,value);
+  }
+}
 document.body.classList.toggle('animate',mode === 'fluid' && interaction?.mode === 'fluid');
 if (interaction) document.body.style.setProperty('--reveal-time',`${interaction.durations.reveal}ms`);
 $('#profile').textContent = `${spec.profiles[profile].label} · ${audience}`;

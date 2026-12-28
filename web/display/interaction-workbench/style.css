@@ -62,6 +62,13 @@ footer { border-top:1px solid var(--line); padding-top:22px; margin-top:28px; fl
 [data-design=baseline] :is(button,.scope) { border-radius:3px }
 [data-design=baseline] .scope { background:#12171c }
 [data-design=baseline] :is(h1,output) { font-size:32px; letter-spacing:normal }
+[data-ozma-palette=warm] { --mint:#ffca92; --paper:#fff2e3; --muted:#ddc6b8; --line:#57463f; background:#201c1b }
+[data-ozma-material=matte] .scope { background:#292526; border-color:#665851 }
+[data-ozma-material=matte] #details { background:#342d2b }
+[data-ozma-typography=editorial] h1 { font-family:Georgia,'Liberation Serif',serif }
+[data-ozma-typography=technical] output { font-family:ui-monospace,monospace }
+[data-ozma-shape=square] :is(button,.scope) { border-radius:6px }
+[data-ozma-density=compact] aside p { padding-block:10px }
 @media (max-width:850px) {
   main { display:flex; flex-direction:column-reverse; gap:40px }
   #activities { display:flex; gap:18px; flex-wrap:wrap }

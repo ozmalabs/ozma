@@ -7,12 +7,37 @@ import unittest
 from controller.appliance_publish import compile_example
 from controller.mesh_activity import Endpoint, MeshActivities
 from controller.mesh_activity_owner import ActivityLink, ComposedOwner, Seat
-from controller.mesh_hci import interaction_from_vibe
+from controller.mesh_hci import appearance_from_vibe, interaction_from_vibe
 from controller.tests.test_mesh_hci import ROOT, SPEC
 from controller.tv_home import build_tv_home
 
 
 class Presentation(unittest.TestCase):
+    def test_appearance_vectors(self):
+        vectors = json.loads((ROOT/'tests/fixtures/display_ir/interaction_appearance.json').read_text())
+        js = '''import {appearanceFromVibe} from './web/display/interaction-appearance.js';
+            import {readFileSync} from 'node:fs';
+            const cases=JSON.parse(readFileSync(0,'utf8'));
+            console.log(JSON.stringify(cases.map(v=>appearanceFromVibe(v.vibe))));'''
+        browser = json.loads(subprocess.check_output(['node','--input-type=module','-e',js],
+            cwd=ROOT,input=json.dumps(vectors),text=True))
+        for vector, actual in zip(vectors,browser,strict=True):
+            with self.subTest(vector=vector):
+                self.assertEqual(actual,vector['expected'])
+                self.assertEqual(appearance_from_vibe(vector['vibe']),actual)
+
+    def test_appearance_choice_keeps_motion_and_authority(self):
+        baseline = None
+        for look,palette,material in [('evening','warm','luminous'),('studio','cool','matte'),('arcade','cool','luminous')]:
+            snapshot = build_tv_home('mixed',look=look,action_ids={'stock':1,'hdmi':2},reduced_motion=True)
+            compile_example(snapshot)
+            appearance = snapshot['definition']['meta']['ozma_ir'].pop('appearance')
+            self.assertEqual((appearance['palette'],appearance['material']),(palette,material))
+            self.assertEqual(snapshot['definition']['meta']['ozma_ir']['interaction']['mode'],'still')
+            if baseline is None:
+                baseline = snapshot
+            self.assertEqual(snapshot,baseline)
+
     def test_ir_reference_vectors(self):
         vectors = json.loads((ROOT/'tests/fixtures/display_ir/interaction_motion.json').read_text())
         js = '''import {interactionFromVibe} from './web/display/interaction-motion.js';
@@ -34,6 +59,7 @@ class Presentation(unittest.TestCase):
             compile_example(result)
             metadata = result['definition'].pop('meta')
             self.assertEqual(metadata['ozma_ir']['interaction'],interaction_from_vibe([expected]))
+            self.assertEqual(metadata['ozma_ir']['appearance']['palette'],'cool')
         self.assertEqual(normal,still)
         self.assertIsNone(build_tv_home('gaming',occupied=True,**args))
 
@@ -66,6 +92,8 @@ class Presentation(unittest.TestCase):
         self.assertEqual(source['values']['build.detail'],destination['values']['build.detail'])
         definition = destination['definition']
         self.assertEqual(definition['meta']['ozma_ir']['interaction'],interaction_from_vibe(['fluid']))
+        self.assertEqual(source['definition']['meta']['ozma_ir']['appearance']['material'],'luminous')
+        self.assertEqual(definition['meta']['ozma_ir']['appearance']['material'],'matte')
         actions = {a['key']:a['id'] for a in definition['actions']}
         self.assertEqual(definition['layout']['start_action_id'],actions['build:progress'])
         mesh.bind('b',replace(panel,reduced_motion=True))

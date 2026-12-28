@@ -11,7 +11,6 @@ use std::io::{self, Write};
 const W: usize = 1280;
 const H: usize = 720;
 const FOCUS_INSET: usize = 4;
-const PANEL_RADIUS: usize = 8;
 
 pub struct Canvas {
     glyphs: cache::Glyphs,
@@ -160,8 +159,8 @@ impl Canvas {
                 for a in cards.into_iter().flatten() {
                     // Beyond the focused panel's rounded corners both states
                     // have identical backing. Replay overlays inside each strip.
-                    let side = card_pad(a) + FOCUS_INSET;
-                    let edge = side + PANEL_RADIUS;
+                    let side = m.panels.pad(a) + FOCUS_INSET;
+                    let edge = side + m.panels.radius;
                     if a.w <= side * 2 || a.h <= edge * 2 {
                         self.repaint(m, pressed, a);
                         continue;
@@ -275,14 +274,14 @@ impl Canvas {
                     let down = pressed == Some(i) && c.action.is_some();
                     let focus = m.focus == Some(i) || down;
                     let t = c.theme;
-                    let pad = card_pad(a);
+                    let pad = m.panels.pad(a);
                     if c.action.is_some() {
                         self.rect(
                             a.x + pad,
                             a.y + pad,
                             a.w - pad * 2,
                             a.h - pad * 2,
-                            10,
+                            m.panels.border_radius,
                             if down {
                                 t.foreground
                             } else if focus {
@@ -309,7 +308,7 @@ impl Canvas {
                         a.y + pad,
                         a.w - pad * 2,
                         a.h - pad * 2,
-                        PANEL_RADIUS,
+                        m.panels.radius,
                         if down { t.track } else { t.panel },
                     );
                     if let Some(name) = &c.image {
@@ -463,14 +462,6 @@ fn highlight_color(accent: u32, foreground: u32, strength: u8) -> u32 {
     channel(16) | channel(8) | channel(0)
 }
 
-fn card_pad(a: Area) -> usize {
-    if a.h < 56 {
-        1
-    } else {
-        6
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,6 +489,68 @@ mod tests {
             }
         }
         assert_eq!(canvas.damage(), changed.map(|a| (a.x, a.y, a.w, a.h)));
+    }
+
+    #[test]
+    fn appearance_changes_and_focus_match_full_damage() {
+        use serde_json::json;
+        let mut canvas = Canvas::new();
+        let mut m = Model::default();
+        let original = crate::load("examples/studio.json").unwrap();
+        m.update(Event::Display(original.clone()));
+        check(&mut canvas, &m, None);
+        let baseline = canvas.presented().to_vec();
+        let mut snapshot = original.clone();
+        for hints in [
+            json!({"material":true,"density":-1,"shape":"circle","palette":"#fff","typography":{}}),
+            json!({"shape":"rounded"}),
+            json!({"density":"comfortable","shape":"rounded"}),
+            json!({"density":"compact","shape":"square","material":"matte","typography":"technical","palette":"warm"}),
+            json!({"material":"luminous","typography":"editorial","palette":"cool"}),
+        ] {
+            snapshot.definition["meta"]["ozma_ir"]["appearance"] = hints.clone();
+            m.update(Event::Display(snapshot.clone()));
+            check(&mut canvas, &m, None);
+            if hints["material"] == true {
+                assert!(canvas.presented() == baseline);
+                assert_eq!(canvas.damage(), None);
+                continue;
+            }
+            assert!(canvas.presented() != baseline);
+            assert_eq!(m.key(crate::Key::Right), None);
+            check_feedback(&mut canvas, &m, None, 128);
+            check(&mut canvas, &m, m.focus);
+            check(&mut canvas, &m, None);
+        }
+        m.update(Event::Display(original));
+        check(&mut canvas, &m, None);
+        assert!(canvas.presented() == baseline);
+    }
+
+    #[test]
+    fn appearance_supplies_defaults_below_explicit_theme_layers() {
+        use serde_json::json;
+        let mut s = crate::load("examples/studio.json").unwrap();
+        s.definition["meta"]["ozma_ir"]["appearance"] = json!({
+            "material":"luminous", "palette":"warm", "typography":"technical"
+        });
+        s.definition["theme"] = json!({"colors":{"accent":"#65f1c2"}});
+        s.definition["layout"]["children"][1]["style"] = json!({
+            "surface":"#123456", "typography":{"tracking":0,"size_px":30}
+        });
+        let mut m = Model::default();
+        m.update(Event::Display(s.clone()));
+        assert_eq!(m.theme.accent, 0x65f1c2);
+        assert_eq!(m.theme.panel, 0x453127);
+        assert_eq!(m.cards[0].theme.tracking, 1.5);
+        let t = m.cards[3].theme;
+        assert_eq!(t.panel, 0x123456);
+        assert_eq!(t.tracking, 0.);
+        assert_eq!(t.size, Some(30.));
+        s.definition["layout"]["theme"] = json!("light");
+        m.update(Event::Display(s));
+        assert_eq!(m.theme.panel, 0xffffff);
+        assert_eq!(m.theme.accent, 0x006952);
     }
 
     #[test]

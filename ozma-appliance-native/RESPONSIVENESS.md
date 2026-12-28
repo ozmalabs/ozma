@@ -17,6 +17,26 @@ over application state. A press means local receipt, never remote success.
    ARM targets and run emulated previews. Hardware acceleration, decoder speed,
    panel latency and physical remote verification require separate qualification.
 
+## Optional native appearance
+
+The native display reads `definition.meta.ozma_ir.appearance` once per model
+rebuild. Each key is optional. Unknown names, invalid types and missing values
+leave that setting at its original default.
+
+| Key | Values | Native effect |
+|---|---|---|
+| `palette` | `warm`, `cool` | Dark background, panel, track and accent colours |
+| `material` | `matte`, `luminous` | Darker or brighter solid panel within the palette |
+| `typography` | `technical`, `editorial` | 1.5 or 0.5 px tracking in the bundled font |
+| `density` | `compact`, `comfortable` | 3 or 8 px card inset; short rows retain 1 px |
+| `shape` | `square`, `rounded` | 0 or 16 px panel radius, clamped to fit |
+
+Explicit theme and widget styles apply after these defaults. The light theme
+resets colours and tracking. The presets leave hit areas, accessible labels,
+focus thickness and motion unchanged. They load no assets and schedule no new
+frames. Changes to panel geometry invalidate the full composition. Focus-only
+updates use the current inset and radius to repaint the affected strips.
+
 ## Execution · 27 December 2026
 
 `cargo build --release --locked`, then from this directory run

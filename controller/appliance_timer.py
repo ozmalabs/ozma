@@ -245,6 +245,7 @@ def create_app(
         "diagnostics-link.js": "appliances/diagnostics-link.js",
         "client.js": "client.js",
         "interaction-motion.js": "interaction-motion.js",
+        "interaction-appearance.js": "interaction-appearance.js",
         "protocol.js": "protocol.js",
     }
 

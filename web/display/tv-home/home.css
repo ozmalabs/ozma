@@ -132,6 +132,19 @@ footer{min-height:2em}output{margin-left:auto;color:var(--accent);max-width:52vw
 #home:not([data-design=baseline]) button:active {background:var(--accent);color:var(--ink)}
 #home:not([data-design=baseline]) footer {color:#b7bccd;font-size:min(1.18vw,2.3vh)}
 
+#home[data-ozma-typography=technical] h1 {
+  font-family:system-ui,sans-serif;font-weight:620;letter-spacing:-.05em;font-size:min(4.8vw,9vh);
+}
+#home[data-ozma-typography=technical] :is(.hero small,time) {font-family:ui-monospace,monospace}
+#home[data-ozma-shape=square] section button {border-radius:.3vw}
+#home[data-ozma-material=matte] section button:not(:focus) {background:#192636;border-color:#314358}
+#home[data-ozma-material=luminous] section button:focus {
+  box-shadow:0 0 1.5vw color-mix(in srgb,var(--accent) 25%,transparent);
+}
+@media (min-aspect-ratio:4/3) {
+  #home[data-ozma-density=compact] section .row {gap:.68vw}
+  #home[data-ozma-density=compact] section button {height:11.5vh}
+}
 /* Dialogs are siblings of main; keep comparison styling scoped to this page. */
 #home:not([data-design=baseline]) ~ dialog {
   --accent:#ffcf9c;background:#191e2d;border-color:#ffffff30;box-shadow:0 2vh 8vh #0008;

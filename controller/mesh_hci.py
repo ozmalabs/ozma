@@ -2,6 +2,29 @@
 from zlib import crc32
 
 
+def appearance_from_vibe(vibe):
+    """Resolve known presentation values only; never forward raw theme strings."""
+    appearance = {}
+    for field, output, choices in (
+        ('material', 'material', ('matte', 'luminous')),
+        ('density', 'density', ('compact', 'comfortable')),
+        ('typography', 'typography', ('technical', 'editorial')),
+        ('form', 'shape', ('square', 'rounded')),
+        ('color', 'palette', ('warm', 'cool')),
+    ):
+        values = vibe.get(field)
+        if field == 'density':
+            values = [values]
+        if not isinstance(values, list):
+            continue
+        words = {s.strip().lower() for s in values if isinstance(s, str)}
+        for choice in choices:
+            if choice in words:
+                appearance[output] = choice
+                break
+    return appearance or None
+
+
 def interaction_from_vibe(motion=(), reduced_motion=False):
     """Same bounded presentation hints as the Widget IR compiler. No action data."""
     if not isinstance(motion, (tuple, list)) or not all(isinstance(s, str) for s in motion):
@@ -53,8 +76,10 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
     veto = (reduced_motion is not False or ambient
             or preset.get('accessibility', {}).get('reduced_motion', False) is not False)
     interaction = interaction_from_vibe(vibe.get('motion', ()), veto)
-    if interaction:
-        view['meta'] = {'ozma_ir': {'interaction': interaction}}
+    appearance = appearance_from_vibe(vibe)
+    hints = {k:v for k,v in [('interaction',interaction),('appearance',appearance)] if v}
+    if hints:
+        view['meta'] = {'ozma_ir': hints}
     return view
 
 

@@ -1,5 +1,10 @@
 {
   "vibe":{"motion":["fluid"]},
+  "looks":{
+    "evening":{"label":"Evening","from":"mixed"},
+    "studio":{"label":"Studio","from":"desk"},
+    "arcade":{"label":"Arcade","from":"gaming"}
+  },
   "policy": {
     "ambient":["weather","calendar","room","timer"],
     "visibility":{"home":"Show my home","quiet":"Only when asked","ambient":"Mirror when idle"},
@@ -30,11 +35,11 @@
     "room":{"label":"Lounge","detail":"21 °C · 45% humidity"}
   },
   "profiles":{
-    "mixed":{"label":"Lounge","vibe":{"motion":["expressive"]},"start":"film","rows":[
+    "mixed":{"label":"Lounge","vibe":{"motion":["expressive"],"material":["luminous"],"color":["warm"],"form":["rounded"],"density":"comfortable","typography":["editorial"]},"start":"film","rows":[
       {"title":"Continue & explore","items":["film","music","desk","discover"]},
       {"title":"Apps & inputs","items":["app:moonfin","app:youtube","app:kodi","hdmi","stock","custom"]},
       {"title":"Room & tasks","items":["timer","job","lights","audio"]}]},
-    "desk":{"label":"Studio","vibe":{"motion":["precise"]},"start":"desk","rows":[
+    "desk":{"label":"Studio","vibe":{"motion":["precise"],"material":["matte"],"color":["cool"],"form":["square"],"density":"compact","typography":["technical"]},"start":"desk","rows":[
       {"title":"Room & tasks","items":["timer","job","lights","audio"]},
       {"title":"Continue & explore","items":["film","music","desk","discover"]},
       {"title":"Apps & inputs","items":["app:moonfin","app:youtube","app:kodi","hdmi","stock","custom"]}]},
@@ -47,7 +52,7 @@
       {"title":"Quick access","items":["app:moonfin","live","hdmi","stock","custom"]}]},
     "tv":{"label":"TV only","start":"live","rows":[
       {"title":"Television","items":["live","guide","stock","custom"]}]},
-    "gaming":{"label":"Gaming","vibe":{"motion":["precise"]},"start":"hdmi","rows":[
+    "gaming":{"label":"Gaming","vibe":{"motion":["precise"],"material":["luminous"],"color":["cool"],"form":["square"],"density":"comfortable","typography":["technical"]},"start":"hdmi","rows":[
       {"title":"Play","items":["hdmi","pc","desk"]},
       {"title":"Controls","items":["audio","stock","custom"]}]}
   }

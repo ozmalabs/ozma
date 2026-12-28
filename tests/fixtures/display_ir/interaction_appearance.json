@@ -1,0 +1,27 @@
+[
+  {"vibe": {}, "expected": null},
+  {
+    "vibe": {"material": [], "density": null, "typography": [], "form": [], "color": [], "motion": ["fluid"]},
+    "expected": null
+  },
+  {
+    "vibe": {"material": ["matte finish", "warm"], "density": "ultracompact", "typography": ["technİcal"], "form": ["rounded corners"], "color": ["cooler", "matte"]},
+    "expected": null
+  },
+  {
+    "vibe": {"material": ["metal", " MaTTe "], "density": "\tCOMPACT ", "typography": [" Technical"], "form": ["SQUARE "], "color": [" Warm\n"]},
+    "expected": {"material": "matte", "density": "compact", "typography": "technical", "shape": "square", "palette": "warm"}
+  },
+  {
+    "vibe": {"material": ["luminous"], "density": "comfortable", "typography": ["editorial"], "form": ["rounded"], "color": ["cool"]},
+    "expected": {"material": "luminous", "density": "comfortable", "typography": "editorial", "shape": "rounded", "palette": "cool"}
+  },
+  {
+    "vibe": {"material": ["luminous", "matte"], "typography": ["editorial", "technical"], "form": ["rounded", "square"], "color": ["cool", "warm"]},
+    "expected": {"material": "matte", "typography": "technical", "shape": "square", "palette": "warm"}
+  },
+  {
+    "vibe": {"material": ["glass"], "density": "airy", "form": [" Rounded "], "color": ["neutral", "COOL"]},
+    "expected": {"shape": "rounded", "palette": "cool"}
+  }
+]

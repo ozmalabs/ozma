@@ -89,6 +89,51 @@ feedback connect these experiences even when the graphics differ.
    cue or an unavoidable delay. Record artistic judgement separately from test
    results. Trials require consent. No physical or household results are implied.
 
+## Authored appearance across Display surfaces
+
+![Evening, Studio and Arcade, top to bottom. Browser Home on the left, native previews on the right.](appearance-comparison.jpg)
+
+These are synthetic captures of the same Lounge activities. Evening and
+Studio differ in type treatment, palette and shape. Studio and Arcade share
+their typography and palette; compare the spacing and surface brightness.
+Browser Home supplies its own landscape, icons and title. Native uses a
+compact card view. Neither image establishes a preference or physical latency.
+
+The same activity can have a different visual character on each endpoint.
+The Rust compiler, browser and controller recognise a small set of existing
+`VibeProfile` terms. Only recognised values enter `meta.ozma_ir.appearance`.
+This optional convention adds no execution bindings or required SDK fields.
+
+| Authoring field | Compiled key | Values in priority order |
+|---|---|---|
+| `material` list | `material` | `matte`, `luminous` |
+| `density` string | `density` | `compact`, `comfortable` |
+| `typography` list | `typography` | `technical`, `editorial` |
+| `form` list | `shape` | `square`, `rounded` |
+| `color` list | `palette` | `warm`, `cool` |
+
+Each property is optional. The first recognised value in the table wins
+when widgets disagree. Case and surrounding whitespace do not matter.
+Unrecognised words remain in the authored source. They never become arbitrary
+CSS or drawing commands. The [shared fixtures](../tests/fixtures/display_ir/interaction_appearance.json)
+test the compiler, browser and controller against the same decisions.
+
+Use **My home → Appearance** to keep the selected layout and change its
+presentation. `?profile=mixed&look=evening`, `look=studio` and `look=arcade`
+are reproducible previews. Each borrows only the appearance of an authored
+profile. Motion, control grants, visibility, audience and discovery stay
+independent. Guest choices remain in the URL. The native controller accepts
+the same keys as `build_tv_home(..., look='studio')`.
+
+Generic browser Display uses scoped styles, suppresses them for explicitly
+selected themes and leaves forced colours and contrast preferences in control.
+Groups of 2–12 children reveal together with slightly different finish times;
+larger groups use one reveal. A replacement cancels active feedback and clears
+the old styles. In the native receiver, palette and material choose solid
+colours, shape and density affect panel corners and gaps, and typography adjusts
+tracking in the bundled font. Explicit native theme values take precedence.
+The endpoints share direction while retaining local rendering techniques.
+
 ## Authored motion across Display surfaces
 
 Use `vibe.motion` on an existing Widget IR object or a trusted mesh profile.
@@ -135,7 +180,10 @@ passes a controller-generated definition into the actual Display client in
 Firefox, checks its timing and replaces it with a reduced-motion view. Run
 `python web/display/tv-home/review.py /tmp/opencode/motion-review --rust`
 with both locked Cargo dependency sets cached to include the Rust checks in
-the motion gate. Without `--rust` the browser workflow runs the controller
+the motion gate. This builds the native receiver, writes three synthetic
+snapshots and renders each with `--preview`. The gate checks that the image
+bytes differ while the definitions and values outside appearance are identical.
+Without `--rust` the browser workflow runs the controller
 and browser checks; separate Rust workflows exercise the two crates.
 
 ## Executable browser comparison

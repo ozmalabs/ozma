@@ -41,12 +41,18 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   const status = root.querySelector('output');
   root.querySelector('header span').textContent = layout.room;
   root.dataset.design = design;
+  const appearance = baseline ? {} : layout.meta?.ozma_ir?.appearance ?? {};
+  for (const name of ['material','density','typography','shape','palette']) {
+    if (appearance[name]) root.setAttribute(`data-ozma-${name}`,appearance[name]);
+    else root.removeAttribute(`data-ozma-${name}`);
+  }
   root.dataset.motion = motion && design !== 'still' ? 'on' : 'off';
   if (!baseline && layout.theme !== 'plain') {
     const scene = doc.querySelector('#landscape');
     if (scene) root.querySelector('.sky').append(scene.content.cloneNode(true));
   }
-  root.dataset.theme = layout.theme;
+  root.dataset.theme = layout.theme==='plain' ? 'plain' :
+    ({warm:'dusk',cool:'cool'}[appearance.palette] ?? layout.theme);
   const clock = () => {root.querySelector('time').textContent = new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});};
   clock();
   const interval = setInterval(clock, 30000);

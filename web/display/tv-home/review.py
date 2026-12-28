@@ -17,7 +17,7 @@ args = parser.parse_args()
 OUT = args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 commands = {
-    'motion': ['node','--test','interaction-motion.test.mjs'],
+    'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs'],
     'workbench': [sys.executable,'-B','interaction-workbench/check.py',str(OUT)],
     'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner'],
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
@@ -45,17 +45,24 @@ def run(stage):
                 subprocess.run([sys.executable,'-B','tv-home/check_projection.py'],cwd=DISPLAY,
                                stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
                 if args.rust:
-                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion']),
+                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance']),
                                         (ROOT/'ozma-appliance-native',[])]:
                         subprocess.run(['cargo','test','--offline','--locked','-j','1',*targets],
                                        cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
+                    native = ROOT/'ozma-appliance-native'
+                    build = subprocess.run(['cargo','build','--offline','--locked','-j','1','--message-format=json'],
+                                           cwd=native,stdout=subprocess.PIPE,stderr=log,check=True,timeout=600,text=True)
+                    binary = next(item['executable'] for item in map(json.loads,build.stdout.splitlines())
+                                  if item.get('executable') and item['target']['name']=='ozma-appliance-native')
+                    subprocess.run([sys.executable,'-B','tv-home/check_native_appearance.py',binary,str(OUT)],
+                                   cwd=DISPLAY,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60)
             if stage == 'home':
                 subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
                                cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
             subprocess.run(commands[stage],cwd=ROOT if stage=='intent' else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
                            check=True,timeout=90)
             return 'passed'
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError, ValueError, StopIteration) as exc:
             print(exc,file=log)
             return 'failed'
 
@@ -82,7 +89,20 @@ def report():
                 return 'failed'
             contents.append(f'<section><h3>{design.title()}</h3><a href="{file}"><img src="{file}" alt="{surface} {design}"></a></section>')
         contents.append('</main>')
-    contents.append('<h2>Interaction details</h2><main>')
+    contents.append('<h2>Same activities, different appearance</h2><main>')
+    for look in ('evening','studio','arcade'):
+        name = f'look-{look}.png'
+        if not (OUT/name).is_file():
+            return 'failed'
+        contents.append(f'<section><h3>{look.title()}</h3><a href="{name}"><img src="{name}" alt="{look}"></a></section>')
+    if args.rust:
+        contents.append('</main><h2>Native receiver · same activity layout</h2><main>')
+        for look in ('evening','studio','arcade'):
+            name = f'native-{look}.png'
+            if not (OUT/name).is_file():
+                return 'failed'
+            contents.append(f'<section><h3>{look.title()}</h3><a href="{name}"><img src="{name}" alt="{look}"></a></section>')
+    contents.append('</main><h2>Interaction details</h2><main>')
     for name,label in [('home-reveal','Home · reveal'),('workbench-reveal','Workbench · reveal'),
                        ('workbench-pending','Request pending'),('workbench-rejected','Request rejected')]:
         if not (OUT/f'{name}.png').is_file():

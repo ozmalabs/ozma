@@ -227,6 +227,9 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         async with client.get('/interaction-motion.js', ssl=self.trust) as response:
             self.assertEqual(response.status, 200)
             self.assertIn('export function createDisplayMotion', await response.text())
+        async with client.get('/interaction-appearance.js', ssl=self.trust) as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn('appearanceFromVibe', await response.text())
 
     async def test_diagnostics_access(self):
         client = self.client()

@@ -141,7 +141,7 @@ pub fn widget_irs_to_definition_json(
 ///
 /// This is intentionally small: full source, parsed documents, and assets stay
 /// in the asset pack. The wire definition only carries identity, semantic
-/// binding, source hash, asset identifiers, and optional interaction timing.
+/// binding, source hash, asset identifiers, and optional timing and appearance.
 pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
     let mut projection = Map::new();
     projection.insert("schema".to_owned(), Value::String(IR_SCHEMA.to_owned()));
@@ -153,7 +153,57 @@ pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
     if let Some(interaction) = compile_interaction(widgets) {
         projection.insert("interaction".to_owned(), interaction);
     }
+    if let Some(appearance) = compile_appearance(widgets) {
+        projection.insert("appearance".to_owned(), appearance);
+    }
     Value::Object(projection)
+}
+
+fn compile_appearance(widgets: &[WidgetIR]) -> Option<Value> {
+    // Search in preset priority order, independent of widget and keyword order.
+    fn choose<'a>(
+        keywords: impl Iterator<Item = &'a String> + Clone,
+        presets: [&'static str; 2],
+    ) -> Option<&'static str> {
+        presets.into_iter().find(|preset| {
+            keywords
+                .clone()
+                .any(|word| word.trim().eq_ignore_ascii_case(preset))
+        })
+    }
+
+    let vibes = || widgets.iter().filter_map(|widget| widget.vibe.as_ref());
+    let mut appearance = Map::new();
+    for (key, preset) in [
+        (
+            "material",
+            choose(vibes().flat_map(|v| &v.material), ["matte", "luminous"]),
+        ),
+        (
+            "density",
+            choose(vibes().flat_map(|v| &v.density), ["compact", "comfortable"]),
+        ),
+        (
+            "typography",
+            choose(
+                vibes().flat_map(|v| &v.typography),
+                ["technical", "editorial"],
+            ),
+        ),
+        (
+            "shape",
+            choose(vibes().flat_map(|v| &v.form), ["square", "rounded"]),
+        ),
+        (
+            "palette",
+            choose(vibes().flat_map(|v| &v.color), ["warm", "cool"]),
+        ),
+    ] {
+        if let Some(value) = preset {
+            appearance.insert(key.to_owned(), Value::from(value));
+        }
+    }
+    (!appearance.is_empty()).then_some(Value::Object(appearance))
 }
 
 fn compile_interaction(widgets: &[WidgetIR]) -> Option<Value> {

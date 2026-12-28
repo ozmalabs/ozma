@@ -30,7 +30,8 @@ let saved = {};
 try { if(audience!=='guest') saved=JSON.parse(storage.getItem(storageKey))||{}; } catch {}
 const config=params.has('profile')?{profile:params.get('profile'),start:params.get('start'),
   sections:params.getAll('section')}:saved;
-const layout=resolveLayout(spec,{...config,audience,activity:params.get('activity'),
+const look=params.get('look')??config.look??'';
+const layout=resolveLayout(spec,{...config,audience,look,activity:params.get('activity'),
   visibility:params.get('visibility')||config.visibility,adaptation:params.get('adaptation')||config.adaptation});
 const mode=layout.mode;
 let seconds = 252, percent = 68;
@@ -51,6 +52,7 @@ const preset = form.elements.profile;
 const start = form.elements.start;
 const {first,second,remember}=form.elements;
 const {visibility,adaptation}=form.elements;
+for (const [key,item] of Object.entries(spec.looks)) form.elements.look.add(new Option(item.label,key));
 for (const field of [visibility,adaptation]) {
   for (const [value,label] of Object.entries(spec.policy[field.name])) field.add(new Option(label,value));
 }
@@ -71,6 +73,7 @@ function edit() {
   preset.value=mode;
   first.value=config.sections?.[0] || 'mirror';second.value=config.sections?.[1] || 'gaming';
   visibility.value=layout.visibility;adaptation.value=layout.adaptation;
+  form.elements.look.value=Object.hasOwn(spec.looks,look)?look:'';
   remember.checked=preferences.enabled();
   choices();
   form.elements.still.checked = !motion;
@@ -83,10 +86,11 @@ form.onsubmit = event => {
   event.preventDefault();
   try {
     const settings={profile:preset.value,start:start.value,still:form.elements.still.checked,sections:[first.value,second.value],
-      visibility:visibility.value,adaptation:adaptation.value};
+      visibility:visibility.value,adaptation:adaptation.value,look:form.elements.look.value};
     const query=new URLSearchParams({audience,variant,design});
     if (audience==='guest') {
       query.set('profile',settings.profile);query.set('start',settings.start);
+      query.set('look',settings.look);
       query.set('visibility',settings.visibility);query.set('adaptation',settings.adaptation);
       for (const key of settings.sections) query.append('section',key);
       if(settings.still) query.set('motion','off');

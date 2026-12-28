@@ -9,9 +9,9 @@ import json
 from collections.abc import Mapping
 from pathlib import Path
 if __package__:
-    from .mesh_hci import build_surface
+    from .mesh_hci import appearance_from_vibe, build_surface
 else:
-    from mesh_hci import build_surface
+    from mesh_hci import appearance_from_vibe, build_surface
 
 
 SPEC = Path(__file__).resolve().parents[1] / 'web/display/tv-home/profiles.json'
@@ -28,7 +28,7 @@ def build_tv_home(
     sections: tuple[str, ...] = ('mirror','gaming'),
     start: str | None = None,
     visibility=None, adaptation='adaptive', activity=None, occupied=False, admitted=None,
-    version: int = 1, reduced_motion: bool = False,
+    version: int = 1, reduced_motion: bool = False, look: str | None = None,
 ) -> dict | None:
     """Return {definition, values}, or None to leave quiet mode off screen.
 
@@ -54,10 +54,14 @@ def build_tv_home(
         spec['profiles']['combine'] = dict(label='My mix',rows=combined,start=combined[0]['items'][0])
     if profile not in spec['profiles']:
         raise ValueError('unknown profile')
-    return build_surface(spec,profile,action_ids=action_ids,live=live,version=version,
+    snapshot = build_surface(spec,profile,action_ids=action_ids,live=live,version=version,
                          escape='stock',prefix='tv-home-',audience=audience,invoked=invoked,
                          start=start,visibility=visibility,adaptation=adaptation,activity=activity,
                          occupied=occupied,admitted=admitted,reduced_motion=reduced_motion)
+    if snapshot and look in spec['looks']:
+        source = spec['profiles'][spec['looks'][look]['from']]
+        snapshot['definition']['meta']['ozma_ir']['appearance'] = appearance_from_vibe(source['vibe'])
+    return snapshot
 
 
 class HomeSession:

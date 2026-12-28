@@ -4,6 +4,9 @@ use std::time::Instant;
 #[path = "widgets/style.rs"]
 mod style;
 use style::{color, Theme};
+#[path = "appearance.rs"]
+mod appearance;
+pub(crate) use appearance::Panels;
 
 // Keep the wire definition authoritative for field/action IDs. The IR translator
 // assigns synthetic IDs when hints are missing, which may differ from the wire.
@@ -103,6 +106,7 @@ fn start_page(layout: &Value) -> Option<&str> {
 }
 
 pub struct Model {
+    pub(crate) panels: Panels,
     pub theme: Theme,
     pub event: Event,
     pub cards: Vec<Card>,
@@ -115,6 +119,7 @@ impl Default for Model {
     fn default() -> Self {
         Self {
             theme: Theme::default(),
+            panels: Panels::default(),
             event: Event::Status("Connecting…".into()),
             cards: vec![],
             title: String::new(),
@@ -452,9 +457,11 @@ impl Model {
             .and_then(|i| self.cards.get(i)?.action.clone());
         let old = std::mem::take(&mut self.cards);
         self.theme = Theme::default();
+        self.panels = Panels::default();
         self.title.clear();
         if let Event::Display(s) = &self.event {
             let shell = &s.definition["layout"];
+            (self.theme, self.panels) = appearance::defaults(&s.definition);
             self.theme = self.theme.styled(&s.definition, s);
             let raw = if let Some(page) = &self.page {
                 self.theme = self.theme.styled(shell, s);

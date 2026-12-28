@@ -12,7 +12,7 @@ from controller.tv_home import build_tv_home
 def check(browser):
     page = browser.new_page(service_workers='block')
     origin = 'https://projection.invalid/'
-    resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js')}
+    resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js')}
     errors = []
     page.on('pageerror',lambda error: errors.append(str(error)))
     page.on('websocket',lambda _: errors.append('Unexpected socket'))
@@ -47,14 +47,18 @@ def check(browser):
         page.evaluate('definition => render({definition, id: definition.id, version: definition.version})',definition)
 
     present()
-    page.wait_for_function('observed.length === 1',timeout=3000)
+    page.wait_for_function('observed.length === 3 && document.querySelector("[data-ozma-palette=cool]")',timeout=3000)
     card = page.locator('[data-action-id="1"]')
+    assert card.evaluate('el=>getComputedStyle(el).borderRadius') == '2px'
     card.focus()
     card.press('Enter')
-    assert page.evaluate('observed.map(a=>a.effect.getTiming().duration)') == [140,110,90]
-    present(reduced_motion=True)
+    assert page.evaluate('observed.map(a=>a.effect.getTiming().duration)') == [112,126,140,110,90]
+    present(reduced_motion=True,look='evening')
+    page.wait_for_selector('[data-ozma-palette=warm]',state='attached')
+    assert card.evaluate('el=>getComputedStyle(el).borderRadius') == '16px'
+    assert not page.locator('[data-ozma-palette=cool]').count()
     card.focus()
-    assert page.evaluate('observed.length === 3 && observed.every(a=>a.playState==="idle")')
+    assert page.evaluate('observed.length === 5 && observed.every(a=>a.playState==="idle")')
     assert not errors, errors
     print('Controller → browser Display reveal, focus, press and replacement veto passed')
 

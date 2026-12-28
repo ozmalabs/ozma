@@ -1174,6 +1174,7 @@ function connect() {
 
   ws.addEventListener('close', (event) => {
     if (state.ws !== ws) return;
+    disposeScene();
     state.connected = false;
     state.ws = null;
     const reason = event.reason ? ` (${event.reason})` : '';
@@ -1190,6 +1191,7 @@ function connect() {
 }
 
 function disconnect() {
+  disposeScene();
   state.manualClose = true;
   clearReconnect();
   const ws = state.ws;
@@ -1353,7 +1355,25 @@ function normaliseActions(value) {
 
 function disposeScene() {
   state.scene?.motion?.dispose();
+  state.scene?.clearAppearance?.();
   state.scene = null;
+}
+
+function revealScene(root, motion, duration) {
+  // Start siblings together, with a slight progression in their finish times.
+  // Large grids share one animation. No delayed work can outlive the scene.
+  const count = root.childElementCount;
+  if (!root.classList.contains('node-container') || count < 2 || count > 12 ||
+      !Number.isInteger(duration) || duration <= 0 || duration > 300) {
+    motion.respond(root, 'reveal');
+    return;
+  }
+  const spread = Math.min(48, duration * 0.2);
+  Array.from(root.children).forEach((child, index) => {
+    motion.respond(child, 'reveal', {
+      duration: Math.round(duration - spread * (count - 1 - index) / (count - 1)),
+    });
+  });
 }
 
 export function renderDefinition(definition, { reducedMotion = false } = {}) {
@@ -1364,9 +1384,11 @@ export function renderDefinition(definition, { reducedMotion = false } = {}) {
   const documentData = definition.definition || {};
   state.definition = definition;
   state.document = documentData;
-  // Appliance hosts can serve the base client without the optional motion module.
-  if (documentData.meta?.ozma_ir?.interaction?.mode === 'fluid' && !reducedMotion &&
-      new URLSearchParams(globalThis.location?.search).get('motion') !== 'off') {
+  // Appliance hosts can serve the base client without the optional modules.
+  const { appearance, interaction } = documentData.meta?.ozma_ir || {};
+  const search = new URLSearchParams(globalThis.location?.search);
+  const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
+  if (appearance || fluid) {
     state.scene = { motion: null };
   }
 
@@ -1418,11 +1440,19 @@ export function renderDefinition(definition, { reducedMotion = false } = {}) {
   if (root) {
     els.screen.append(root);
     const scene = state.scene;
-    if (scene) {
+    if (appearance) {
+      importOptional('./interaction-appearance.js').then(module => {
+        if (!module || state.scene !== scene) return;
+        const explicitTheme = search.get('theme')?.trim() || document.documentElement?.dataset?.theme ||
+          document.body?.dataset?.theme;
+        scene.clearAppearance = module.applyAppearance(root, appearance, { explicitTheme });
+      });
+    }
+    if (fluid) {
       importOptional('./interaction-motion.js').then(module => {
         if (!module || state.scene !== scene) return;
         scene.motion = module.createDisplayMotion(documentData);
-        scene.motion.respond(root, 'reveal');
+        revealScene(root, scene.motion, interaction.durations?.reveal);
       });
     }
   } else {

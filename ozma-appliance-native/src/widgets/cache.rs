@@ -156,6 +156,7 @@ impl Widget {
 }
 
 pub(super) struct Frame {
+    panels: crate::layout::Panels,
     screen: Screen,
     colors: [u32; 5],
     focus: Option<usize>,
@@ -175,6 +176,7 @@ impl Frame {
         };
         Self {
             screen,
+            panels: m.panels,
             colors: [t.background, t.foreground, t.muted, t.accent, t.track],
             focus: m.focus,
             highlight,
@@ -189,6 +191,7 @@ impl Frame {
 
     pub fn dirty(&self, old: &Self, m: &Model) -> Option<Dirty> {
         if self.screen != old.screen
+            || self.panels != old.panels
             || self.colors != old.colors
             || self.focus.is_some() != old.focus.is_some()
             || self.widgets.len() != old.widgets.len()
