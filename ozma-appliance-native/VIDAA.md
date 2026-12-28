@@ -63,6 +63,12 @@ and saves five minutes there. The second requires that value and starts the
 timer. Both exit through Back. The harness owns cleanup of this diagnostic
 file; neither mode touches the regular `.ozma-timer-minutes` preference.
 
+During an observed `--local` trial, `OZMA_DFB_STATS=1` logs mapped VIDAA
+navigation actions and presented page names. Scripted navigation bypasses
+the remote reader. On Q0618 the physical sequence Right, OK, Back, Down, OK,
+Back, Back opened Hardware and Preferences and returned cleanly to the
+previous screen. No input grab is used. Home and standby remain unqualified.
+
 ## Runtime contract
 
 The [Mali EGL presenter](ACCELERATION.md) is tried first. Use

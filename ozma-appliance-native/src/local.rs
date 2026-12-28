@@ -282,6 +282,9 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
                         );
                     }
                     window.present_region(canvas.presented(), region)?;
+                    if !check && std::env::var_os("OZMA_DFB_STATS").is_some() {
+                        eprintln!("Local presented page={}", model.title);
+                    }
                     if check {
                         eprintln!(
                             "Local check page={} step={} timer={} encode_us={encode_us}",

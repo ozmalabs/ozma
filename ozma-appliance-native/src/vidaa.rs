@@ -358,7 +358,13 @@ impl Window {
                 return Ok(Some(Key::Quit));
             }
         }
-        Ok(self.remote.poll())
+        let key = self.remote.poll();
+        if self.profile {
+            if let Some(key) = key {
+                eprintln!("VIDAA remote key={key:?}");
+            }
+        }
+        Ok(key)
     }
     pub fn input_age(&self) -> Option<Duration> {
         self.remote.input_age
