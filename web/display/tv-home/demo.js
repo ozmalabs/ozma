@@ -32,8 +32,9 @@ const config=params.has('profile')?{profile:params.get('profile'),start:params.g
   sections:params.getAll('section')}:saved;
 const look=params.get('look')??config.look??'';
 const composition=params.get('composition')??config.composition??'';
+const artwork=params.has('artwork')?params.get('artwork')!=='off':config.artwork!==false;
 const layout=resolveLayout(spec,{...config,audience,look,activity:params.get('activity'),
-  composition,
+  composition,artwork,
   visibility:params.get('visibility')||config.visibility,adaptation:params.get('adaptation')||config.adaptation});
 const mode=layout.mode;
 let seconds = 252, percent = 68;
@@ -77,6 +78,7 @@ function edit() {
   visibility.value=layout.visibility;adaptation.value=layout.adaptation;
   form.elements.look.value=Object.hasOwn(spec.looks,look)?look:'';
   form.elements.composition.value=['grid','feature'].includes(composition)?composition:'';
+  form.elements.artwork.checked=artwork;
   remember.checked=preferences.enabled();
   choices();
   form.elements.still.checked = !motion;
@@ -90,12 +92,13 @@ form.onsubmit = event => {
   try {
     const settings={profile:preset.value,start:start.value,still:form.elements.still.checked,sections:[first.value,second.value],
       visibility:visibility.value,adaptation:adaptation.value,look:form.elements.look.value,
-      composition:form.elements.composition.value};
+      composition:form.elements.composition.value,artwork:form.elements.artwork.checked};
     const query=new URLSearchParams({audience,variant,design});
     if (audience==='guest') {
       query.set('profile',settings.profile);query.set('start',settings.start);
       query.set('look',settings.look);
       query.set('composition',settings.composition);
+      if (!settings.artwork) query.set('artwork','off');
       query.set('visibility',settings.visibility);query.set('adaptation',settings.adaptation);
       for (const key of settings.sections) query.append('section',key);
       if(settings.still) query.set('motion','off');
@@ -123,6 +126,7 @@ dialog.onkeydown = event => {
 const motion = params.get('motion')!=='off' && !saved.still;
 const root=document.querySelector('main');
 root.dataset.profile=mode;
+root.dataset.artwork=artwork?'on':'off';
 const home = mountHome(root, {catalog,activities,layout,motion,design});
 const ambient=document.querySelector('#ambient');
 const readings=new Map();

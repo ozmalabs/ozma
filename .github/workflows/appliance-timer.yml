@@ -14,6 +14,7 @@ on:
       - 'tests/fixtures/display_ir/interaction_motion.json'
       - 'tests/fixtures/display_ir/interaction_appearance.json'
       - 'tests/fixtures/display_ir/interaction_composition.json'
+      - 'tests/fixtures/display_ir/activity_art.json'
       - 'controller/tests/test_mesh_presentation.py'
       - 'controller/mesh_activity*.py'
       - 'controller/tests/test_mesh_recovery.py'

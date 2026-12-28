@@ -519,6 +519,76 @@ mod tests {
     }
 
     #[test]
+    fn feature_art_tracks_wire_ids_even_with_identical_copy() {
+        use crate::layout::Motif;
+        use serde_json::json;
+        let mut s = crate::load("examples/studio.json").unwrap();
+        s.definition["layout"] = json!({"type":"row","navigation":"spatial","children":[
+            {"text":"Audio", "action_id":11}, {"text":"Audio", "action":"select"}
+        ]});
+        s.definition["meta"]["ozma_ir"]["composition"] = json!({"mode":"feature","anchor":"focus"});
+        let mut m = Model::default();
+        let mut canvas = Canvas::new();
+        m.update(Event::Display(s.clone()));
+        let landscape = canvas.draw(&m).to_vec();
+        let motifs = &mut s.definition["meta"]["ozma_ir"]["composition"]["motifs"];
+        *motifs = json!({"11":"cinema", "7":"audio"});
+        m.update(Event::Display(s.clone()));
+        assert_eq!(m.motif(), Some(Motif::Cinema));
+        check(&mut canvas, &m, None);
+        assert!(canvas.presented() != landscape);
+        assert_eq!(m.key(crate::Key::Right), None);
+        assert_eq!(m.motif(), Some(Motif::Audio));
+        check(&mut canvas, &m, None);
+        assert!(canvas.damage().unwrap().1 < 200);
+
+        // A changed definition resets navigation. Hold focus on the second
+        // action to isolate artwork damage from the focus border.
+        s.definition["layout"]["start_action_id"] = json!(7);
+        let art = composition::ART;
+        let mut seen = Vec::new();
+        for name in [
+            "cinema",
+            "audio",
+            "workspace",
+            "lighting",
+            "play",
+            "time",
+            "TIME",
+        ] {
+            s.definition["meta"]["ozma_ir"]["composition"]["motifs"]["7"] = json!(name);
+            m.update(Event::Display(s.clone()));
+            check(&mut canvas, &m, None);
+            let (x, y, w, h) = canvas.damage().unwrap();
+            assert!(x >= art.x && y >= art.y && x + w <= art.x + art.w && y + h <= art.y + art.h);
+            let image: Vec<_> = canvas
+                .presented()
+                .chunks_exact(W)
+                .skip(art.y)
+                .take(art.h)
+                .flat_map(|row| &row[art.x..art.x + art.w])
+                .copied()
+                .collect();
+            assert!(!seen.contains(&image));
+            seen.push(image);
+            canvas.draw(&m);
+            assert_eq!(canvas.damage(), None);
+        }
+        assert_eq!(m.motif(), None);
+        assert!(canvas.presented()[..200 * W] == landscape[..200 * W]);
+        for bad in [
+            json!(["audio"]),
+            json!({"07":"audio"}),
+            json!({"7":true}),
+            json!({"7":" audio"}),
+        ] {
+            s.definition["meta"]["ozma_ir"]["composition"]["motifs"] = bad;
+            m.update(Event::Display(s.clone()));
+            assert_eq!(m.motif(), None);
+        }
+    }
+
+    #[test]
     fn feature_follows_focus_and_live_text_without_new_targets() {
         use serde_json::json;
         let mut s = crate::load("examples/studio.json").unwrap();

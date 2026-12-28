@@ -7,12 +7,40 @@ import unittest
 from controller.appliance_publish import compile_example
 from controller.mesh_activity import Endpoint, MeshActivities
 from controller.mesh_activity_owner import ActivityLink, ComposedOwner, Seat
-from controller.mesh_hci import appearance_from_vibe, composition_from_vibe, interaction_from_vibe
+from controller.mesh_hci import appearance_from_vibe, composition_from_vibe, interaction_from_vibe, motif_from_vibe
 from controller.tests.test_mesh_hci import ROOT, SPEC
 from controller.tv_home import build_tv_home
 
 
 class Presentation(unittest.TestCase):
+    def test_artwork_vectors(self):
+        vectors = json.loads((ROOT/'tests/fixtures/display_ir/activity_art.json').read_text())
+        js = '''import {motifFromVibe} from './web/display/mesh-hci.js';
+            import {readFileSync} from 'node:fs';
+            const cases=JSON.parse(readFileSync(0,'utf8'));
+            console.log(JSON.stringify(cases.map(v=>motifFromVibe(v.keywords))));'''
+        browser = json.loads(subprocess.check_output(['node','--input-type=module','-e',js],
+            cwd=ROOT,input=json.dumps(vectors),text=True))
+        for vector,actual in zip(vectors,browser,strict=True):
+            self.assertEqual(actual,vector['expected'])
+            self.assertEqual(motif_from_vibe(vector['keywords']),actual)
+
+    def test_only_bound_visible_actions_get_art(self):
+        args = dict(action_ids={'stock':1,'film':87,'music':33,'timer':6,'lights':10},
+                    live={'music':{'available':False},'lights':{'private':True},
+                          'timer':{'label':'Film','vibe':{'keywords':['motif:cinema']}}})
+        for audience in ('solo','shared','guest'):
+            snapshot = build_tv_home('mixed',audience=audience,**args)
+            compile_example(snapshot)
+            doc = snapshot['definition']
+            expected = {'6':'time'}
+            if audience=='solo':
+                expected.update({'87':'cinema','10':'lighting'})
+            self.assertEqual(doc['meta']['ozma_ir']['composition']['motifs'],expected)
+            self.assertEqual({a['id'] for a in doc['actions']},{1,*map(int,expected)})
+        for options in ({'composition':'grid'},{'visibility':'ambient'},{'allow_feature':False},{'artwork':False}):
+            self.assertNotIn('motifs',str(build_tv_home('mixed',**options,**args)))
+
     def test_composition_vectors(self):
         vectors = json.loads((ROOT/'tests/fixtures/display_ir/interaction_composition.json').read_text())
         js = '''import {compositionFromVibe} from './web/display/mesh-hci.js';
@@ -104,6 +132,9 @@ class Presentation(unittest.TestCase):
         a,b = [ActivityLink(mesh,Seat('local',key),authority) for key in ('a','b')]
         self.assertTrue(a.attach(authority.acquire(a.seat,consent=True),consent=True))
         source = mesh.surface('a',start='build')
+        source_action = str(source['definition']['layout']['start_action_id'])
+        self.assertEqual(source['definition']['meta']['ozma_ir']['composition']['motifs'],
+                         {source_action:'workspace'})
         self.assertIn('confidential',str(source))
         self.assertEqual(source['definition']['meta']['ozma_ir']['interaction'],interaction_from_vibe(['precise']))
         offer = authority.prepare(a.seat,a.binding,b.seat)
@@ -118,6 +149,7 @@ class Presentation(unittest.TestCase):
         self.assertEqual(source['values']['build.detail'],destination['values']['build.detail'])
         definition = destination['definition']
         self.assertEqual(definition['meta']['ozma_ir']['interaction'],interaction_from_vibe(['fluid']))
+        self.assertNotIn('composition',definition['meta']['ozma_ir'])
         self.assertEqual(source['definition']['meta']['ozma_ir']['appearance']['material'],'luminous')
         self.assertEqual(definition['meta']['ozma_ir']['appearance']['material'],'matte')
         actions = {a['key']:a['id'] for a in definition['actions']}

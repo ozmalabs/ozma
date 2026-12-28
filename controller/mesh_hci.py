@@ -2,6 +2,15 @@
 from zlib import crc32
 
 
+def motif_from_vibe(keywords):
+    if not isinstance(keywords, (tuple, list)):
+        return None
+    words = {s.strip().lower() for s in keywords if isinstance(s, str)}
+    matches = [name for name in ('cinema','audio','workspace','lighting','play','time')
+               if 'motif:' + name in words]
+    return matches[0] if len(matches) == 1 else None
+
+
 def composition_from_vibe(keywords):
     if not isinstance(keywords, (tuple, list)):
         return None
@@ -56,7 +65,7 @@ def interaction_from_vibe(motion=(), reduced_motion=False):
 
 
 def project(spec, role, *, audience='shared', visibility=None, adaptation='adaptive', reduced_motion=False,
-            composition=None, allow_feature=True,
+            composition=None, allow_feature=True, artwork=True,
             activity=None, start=None, invoked=False, occupied=False, live=None, admitted=None):
     policy = spec['policy']
     preset = spec['profiles'][role]
@@ -94,6 +103,16 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
         composition = None
     elif composition and allow_feature is not True:
         composition = composition_from_vibe(['grid'])
+    if composition and composition['mode'] == 'feature' and artwork is not True:
+        composition['artwork'] = False
+    elif composition and composition['mode'] == 'feature':
+        motifs = {}
+        for key in ids:
+            motif = motif_from_vibe(spec['activities'][key].get('vibe',{}).get('keywords'))
+            if motif and live.get(key,{}).get('available',True) is True:
+                motifs[key] = motif
+        if motifs:
+            view['motifs'] = motifs
     hints = {k:v for k,v in [('interaction',interaction),('appearance',appearance),('composition',composition)] if v}
     if hints:
         view['meta'] = {'ozma_ir': hints}
@@ -113,7 +132,12 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
     numbers = [*action_ids.values(), *capability_ids.values()]
     if any(type(i) is not int or not 0 < i <= 0xFFFFFFFF for i in numbers) or len(set(numbers)) != len(numbers):
         raise ValueError('Invalid or duplicate action IDs')
-    fields, values, actions = {}, {}, []
+    fields, values, actions, motifs = {}, {}, [], {}
+
+    def bind(key, entry):
+        actions.append(entry)
+        if key in view.get('motifs', {}):
+            motifs[str(entry['id'])] = view['motifs'][key]
 
     def field(key, value):
         if not isinstance(value,str):
@@ -130,7 +154,7 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
         detail = state.get('detail','') if available else 'Unavailable'
         result = dict(type='text',label=field(key+'.label',label),text=field(key+'.detail',detail))
         if not passive and available and key in action_ids:
-            actions.append(dict(key=key,id=action_ids[key]))
+            bind(key,dict(key=key,id=action_ids[key]))
             result['action_id'] = action_ids[key]
         else:
             result['disabled'] = True
@@ -148,7 +172,7 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
             if (not scope.isidentifier() or entry['key'] in spec['activities'] or key in action_ids
                     or entry['id'] != number or any(a['key']==entry['key'] for a in actions)):
                 raise ValueError('Ambiguous capability')
-            actions.append(entry)
+            bind(key,entry)
             yield dict(type='text',label=base['label'],text=entry.get('label',scope.replace('_',' ').capitalize()),action_id=number)
 
     rows = [dict(type='row',name=r['title'],children=[c for k in r['items'] for c in cards(k)]) for r in view['rows']]
@@ -177,4 +201,6 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
     definition = dict(id=prefix+role,version=version,layout=layout,fields=list(fields.values()),actions=actions)
     if 'meta' in view:
         definition['meta'] = view['meta']
+    if motifs:
+        definition['meta']['ozma_ir']['composition']['motifs'] = motifs
     return dict(definition=definition,values=values)

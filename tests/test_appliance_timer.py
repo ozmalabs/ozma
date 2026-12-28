@@ -232,6 +232,8 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn('appearanceFromVibe', await response.text())
         async with client.get('/interaction-composition.js', ssl=self.trust) as response:
             self.assertEqual(response.status, 200)
+        async with client.get('/activity-art.js', ssl=self.trust) as response:
+            self.assertEqual(response.status, 200)
 
     async def test_diagnostics_access(self):
         client = self.client()

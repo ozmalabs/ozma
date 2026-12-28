@@ -11,6 +11,7 @@ FILES['/appliance-catalog.js'] = HERE.parent/'appliance-catalog.js'
 FILES['/mesh-hci.js'] = HERE.parent/'mesh-hci.js'
 FILES['/interaction-motion.js'] = HERE.parent/'interaction-motion.js'
 FILES['/interaction-appearance.js'] = HERE.parent/'interaction-appearance.js'
+FILES['/activity-art.js'] = HERE.parent/'activity-art.js'
 FILES.update({'/tv-home/'+name:HERE/name for name in ('layout.js','preferences.js','outcomes.js','profiles.json')})
 with sync_playwright() as pw:
     browser = pw.firefox.launch()
@@ -76,7 +77,7 @@ with sync_playwright() as pw:
           const r = b.getBoundingClientRect(); return r.left>0 && r.right<innerWidth && r.bottom<innerHeight;
         })''')
     page.locator('[data-id="custom"]').focus()
-    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*7,'Enter']:
+    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*8,'Enter']:
         page.keyboard.press(key)
     expect(page.locator('main button')).to_have_count(6)
     focused('app:youtube')
@@ -133,6 +134,7 @@ with sync_playwright() as pw:
     page.select_option('[name=start]','pc')
     page.select_option('[name=look]','evening')
     page.select_option('[name=composition]','grid')
+    page.uncheck('[name=artwork]')
     snap('my-home')
     page.check('[name=remember]')
     page.click('[value=save]')
@@ -142,6 +144,7 @@ with sync_playwright() as pw:
     page.reload()
     focused('pc')
     expect(page.locator('main')).to_have_attribute('data-composition','grid')
+    expect(page.locator('main')).to_have_attribute('data-artwork','off')
     expect(page.locator('[data-id="live"]')).to_have_count(1)
     page.goto(url+'?profile=mixed')
     page.locator('[data-id="discover"]').click()
@@ -176,6 +179,28 @@ with sync_playwright() as pw:
         assert reference == keys
         expect(page.locator('main')).to_have_attribute('data-ozma-material','matte' if look=='studio' else 'luminous')
         snap('look-'+look)
+    page.goto(url+'?profile=mixed&design=still')
+    focused('film')
+    illustrations = set()
+    for key,motif in [('film','cinema'),('music','audio'),('desk','workspace'),('lights','lighting'),
+                      ('hdmi','play'),('timer','time'),('stock','fallback')]:
+        tile = page.locator(f'[data-id="{key}"]')
+        tile.focus()
+        expect(page.locator('.hero h1')).to_have_text(tile.locator('strong').inner_text())
+        if motif!='fallback':
+            expect(page.locator('main')).to_have_attribute('data-motif',motif)
+        else:
+            assert page.locator('main').get_attribute('data-motif') in (None,'','fallback')
+        assert page.evaluate('document.getAnimations().length')==0
+        illustrations.add(page.screenshot(clip={'x':825,'y':72,'width':375,'height':155}))
+        snap('home-art-'+motif)
+    assert len(illustrations)==7, f'Only {len(illustrations)} distinct browser illustrations'
+    page.goto(url+'?profile=mixed&artwork=off')
+    focused('film')
+    expect(page.locator('.hero')).to_be_visible()
+    expect(page.locator('.sky')).to_be_hidden()
+    expect(page.locator('.activity-art')).to_have_count(0)
+    snap('home-text-only')
     page.goto(url+'?profile=mixed&design=still&composition=grid')
     focused('film')
     expect(page.locator('.hero')).to_be_hidden()
@@ -187,6 +212,7 @@ with sync_playwright() as pw:
     page.goto(url+'?profile=mixed&composition=feature&audience=shared&start=film')
     focused('music')
     expect(page.locator('.hero h1')).to_have_text('Evening radio')
+    expect(page.locator('main')).to_have_attribute('data-motif','audio')
     expect(page.locator('main')).not_to_contain_text('Beyond the ridge')
     page.keyboard.press('ArrowRight')
     focused('discover')
@@ -224,6 +250,8 @@ with sync_playwright() as pw:
         if design == 'fluid': assert any(trace['counts']), trace
         page.wait_for_function('document.getAnimations().length === 0',timeout=2500)
         focused('film')
+        if design != 'baseline':
+            expect(page.locator('main')).to_have_attribute('data-motif','cinema')
         def stats(values):
             ordered=sorted(values)
             return {k:round(ordered[i],3) for k,i in [('p50',11),('p95',22),('max',23)]}

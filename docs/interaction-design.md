@@ -127,6 +127,49 @@ comparison also verifies that changing presentation leaves actions, field
 bindings, values and initial focus intact. Human review should compare the
 cost of finding a known control with the benefit of a richer selection preview.
 
+### Activity-specific illustration
+
+![Cropped Home and native preview headers: cinema, audio, workspace, lighting, play, time, fallback and artwork off](activity-art.jpg)
+
+Browser Home is on the left and the Rust receiver on the right. The synthetic
+browser timer advances while selecting cards; native previews use fixed values.
+
+Give a visible activity a `vibe` such as `{"keywords":["motif:audio"]}`.
+For an authored Widget IR scene, also include `feature` in the scene's
+keywords. The controller selects art after audience filtering. The Display
+compiler resolves the final numeric action IDs before writing the optional
+`meta.ozma_ir.composition.motifs` map, e.g. `{"41":"audio"}`. A host must
+filter the source widgets and actions before compiling a shared definition.
+Home resolves the same vocabulary against its filtered tile IDs. Live titles,
+file paths and arbitrary strings never become illustration instructions.
+
+| Keyword suffix | Local illustration | Example |
+|---|---|---|
+| `cinema` | Projector | Continue a film |
+| `audio` | Turntable | Music or audio monitoring |
+| `workspace` | Workstation | Desktop or build |
+| `lighting` | Pendant lights | Room lighting |
+| `play` | Controller | Console or gaming PC |
+| `time` | Hourglass | Timer |
+
+These are category illustrations. They do not sample media, reflect actual
+sound levels or claim the application is running. Details and progress retain
+their own evidence. Ambiguous or absent motifs fall back to the renderer's
+ordinary feature treatment. Only the focused item's art is active. No
+animation loop is needed. Native damage tracking includes the artwork even
+if two actions have identical labels and values.
+
+**My home → Show artwork** and `?artwork=off` retain the title without the
+illustration. A controller endpoint can also specify `artwork=False`. This
+removes motif bindings and suppresses fallback art. Grid and ambient views
+receive no motif map. Art and motion preferences remain independent.
+
+The [vectors](../tests/fixtures/display_ir/activity_art.json) cover spelling,
+conflicts and omissions. The review compares the artwork region separately
+from changing text and focus. The native pass also requires a blank artwork
+region with the switch off. Inspect each capture in the review gallery; pixel
+differences alone cannot establish legibility or preference.
+
 ## Authored appearance across Display surfaces
 
 ![Earlier appearance comparison before native feature support: Evening, Studio and Arcade.](appearance-comparison.jpg)

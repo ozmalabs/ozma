@@ -1,6 +1,14 @@
 import {interactionFromVibe} from './interaction-motion.js';
 import {appearanceFromVibe} from './interaction-appearance.js';
 
+const artwork = ['cinema','audio','workspace','lighting','play','time'];
+export function motifFromVibe(keywords) {
+  if (!Array.isArray(keywords)) return null;
+  const words=new Set(keywords.filter(s=>typeof s==='string').map(s=>s.trim().toLowerCase()));
+  const matches=artwork.filter(name=>words.has(`motif:${name}`));
+  return matches.length===1 ? matches[0] : null;
+}
+
 export function compositionFromVibe(keywords) {
   if (!Array.isArray(keywords)) return null;
   const words = new Set(keywords.filter(k=>typeof k==='string').map(k=>k.trim().toLowerCase()));
@@ -11,7 +19,7 @@ export function compositionFromVibe(keywords) {
 // A projection is a presentation decision, never permission to execute anything.
 export function project(spec, {profile, audience='shared', visibility, adaptation='adaptive',
   start, activity, invoked=false, occupied=false, admitted, live={}, reducedMotion=false,
-  composition, allowFeature=true}) {
+  composition, allowFeature=true, artwork=true}) {
   const {policy, profiles, activities} = spec;
   if (!Object.hasOwn(profiles,profile)) throw Error('Unknown role');
   const base = profiles[profile];
@@ -38,7 +46,12 @@ export function project(spec, {profile, audience='shared', visibility, adaptatio
   if (appearance) hints.appearance=appearance;
   if (interaction) hints.interaction=interaction;
   if (arrangement) hints.composition=arrangement;
+  if (arrangement?.mode==='feature' && artwork!==true) arrangement.artwork=false;
+  const motifs=arrangement?.mode==='feature' && artwork===true ? Object.fromEntries(ids
+    .filter(id=>!Object.hasOwn(live[id]??{},'available') || live[id].available===true)
+    .map(id=>[id,motifFromVibe(activities[id].vibe?.keywords)]).filter(([,name])=>name)) : {};
   return {rows,start:[start,target,base.start].find(k=>ids.includes(k))||ids[0],
+    ...(Object.keys(motifs).length ? {motifs} : {}),
     ...(Object.keys(hints).length ? {meta:{ozma_ir:hints}} : {}),
     visibility:ambient?'ambient':'home',adaptation,glance:ambient?(policy.ambient||[]).filter(visible):[]};
 }

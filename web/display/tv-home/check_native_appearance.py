@@ -1,4 +1,4 @@
-"""Render one synthetic activity layout three ways via the native CPU preview."""
+"""Compare appearance and activity illustrations via the native CPU preview."""
 import json
 from pathlib import Path
 import struct
@@ -48,6 +48,30 @@ def compare(binary, out):
         frames.add(image)
     assert len(frames) == 4, 'Expected three featured looks and one distinct grid'
     print('Native appearance: four distinct 1280x720 frames, identical controls and state')
+    # Compare only the artwork region so changing labels and focus cannot make
+    # a single static illustration pass. Include an untagged fallback control.
+    art = set()
+    for key in ('film','music','desk','lights','hdmi','timer','stock'):
+        snapshot = build_tv_home('mixed',action_ids=actions,audience='solo',start=key,
+                                 live=activities,reduced_motion=True)
+        doc = snapshot['definition']
+        name = doc['meta']['ozma_ir']['composition']['motifs'].get(str(actions[key]),'fallback')
+        fixture = out/f'native-art-{name}.json'
+        fixture.write_text(json.dumps(snapshot))
+        pixels = subprocess.check_output([binary,'--preview',fixture],timeout=15)
+        (out/f'native-art-{name}.png').write_bytes(png(pixels))
+        rgb = pixels.split(b'\n',3)[3]
+        art.add(b''.join(rgb[(y*1280+760)*3:(y*1280+1220)*3] for y in range(12,196)))
+    assert len(art)==7, f'Expected 6 illustrations and fallback; saw {len(art)} distinct regions'
+    plain = build_tv_home('mixed',action_ids=actions,audience='solo',live=activities,artwork=False)
+    fixture = out/'native-text-only.json'
+    fixture.write_text(json.dumps(plain))
+    pixels = subprocess.check_output([binary,'--preview',fixture],timeout=15)
+    (out/'native-text-only.png').write_bytes(png(pixels))
+    rgb = pixels.split(b'\n',3)[3]
+    region = b''.join(rgb[(y*1280+760)*3:(y*1280+1220)*3] for y in range(12,196))
+    assert region == region[:3]*(len(region)//3), 'Artwork veto must suppress fallback too'
+    print('Native activity artwork: six motifs plus fallback are visually distinct')
 
 
 if __name__ == '__main__':

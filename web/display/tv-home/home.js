@@ -1,4 +1,5 @@
 import {createDisplayMotion} from '../interaction-motion.js';
+import {activityArt} from '../activity-art.js';
 
 // Single-stroke pictograms leave the label and live value as the accessible name.
 const symbols = {
@@ -49,9 +50,15 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     else root.removeAttribute(`data-ozma-${name}`);
   }
   root.dataset.motion = motion && design !== 'still' ? 'on' : 'off';
-  if (!baseline && !gridOnly && layout.theme !== 'plain') {
+  delete root.dataset.motif;
+  let illustrate;
+  if (!baseline && !gridOnly && layout.theme !== 'plain' && root.dataset.artwork !== 'off') {
     const scene = doc.querySelector('#landscape');
     if (scene) root.querySelector('.sky').append(scene.content.cloneNode(true));
+    const art = doc.createElement('div');
+    art.className = 'activity-art';
+    root.append(art);
+    illustrate = activityArt(root, art, layout.motifs);
   }
   root.dataset.theme = layout.theme==='plain' ? 'plain' :
     ({warm:'dusk',cool:'cool'}[appearance.palette] ?? layout.theme);
@@ -70,6 +77,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   }
   function show(id, animate = false) {
     const item = describe(id);
+    illustrate?.(id);
     hero.children[0].textContent = item?.category || tiles.get(id).title;
     hero.children[1].textContent = item?.label || 'Unavailable';
     hero.children[2].textContent = item?.detail || 'Choose another activity';
@@ -183,6 +191,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     dispose() {
       disposed = true;
       feedback.dispose();
+      delete root.dataset.motif;
       clearInterval(interval); clearTimeout(timer);
       root.removeEventListener('keydown',key); root.replaceChildren();
     }};

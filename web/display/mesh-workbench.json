@@ -7,11 +7,11 @@
     "targets":{"build":"build","mix":"monitor","review":"review"}
   },
   "activities":{
-    "build":{"label":"Build","detail":"Linking · 72%"},
+    "build":{"label":"Build","detail":"Linking · 72%","vibe":{"keywords":["motif:workspace"]}},
     "temperature":{"label":"Workshop","detail":"21 °C"},
     "review":{"label":"Review changes","detail":"3 files","private":true},
-    "monitor":{"label":"Audio monitor","detail":"Studio speakers"},
-    "timer":{"label":"Bench timer","detail":"04:15"}
+    "monitor":{"label":"Audio monitor","detail":"Studio speakers","vibe":{"keywords":["motif:audio"]}},
+    "timer":{"label":"Bench timer","detail":"04:15","vibe":{"keywords":["motif:time"]}}
   },
   "profiles":{
     "panel":{"label":"Workshop panel","vibe":{"motion":["fluid"],"material":["matte"],"color":["warm"],"typography":["editorial"],"density":"comfortable","form":["rounded"]},"start":"timer","rows":[

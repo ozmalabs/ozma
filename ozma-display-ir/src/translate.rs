@@ -132,7 +132,10 @@ pub fn widget_irs_to_definition_json(
     );
 
     let mut meta = Map::new();
-    meta.insert("ozma_ir".to_owned(), compact_projection(widgets));
+    meta.insert(
+        "ozma_ir".to_owned(),
+        projection_with_actions(widgets, &actions),
+    );
     document.insert("meta".to_owned(), Value::Object(meta));
     Value::Object(document)
 }
@@ -143,6 +146,10 @@ pub fn widget_irs_to_definition_json(
 /// in the asset pack. The wire definition only carries identity, semantic
 /// binding, source hash, asset identifiers, and optional timing, appearance and composition.
 pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
+    projection_with_actions(widgets, &compile_actions(widgets))
+}
+
+fn projection_with_actions(widgets: &[WidgetIR], actions: &[CompiledAction]) -> Value {
     let mut projection = Map::new();
     projection.insert("schema".to_owned(), Value::String(IR_SCHEMA.to_owned()));
     projection.insert(
@@ -156,7 +163,7 @@ pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
     if let Some(appearance) = compile_appearance(widgets) {
         projection.insert("appearance".to_owned(), appearance);
     }
-    if let Some(composition) = compile_composition(widgets) {
+    if let Some(composition) = compile_composition(widgets, actions) {
         projection.insert("composition".to_owned(), composition);
     }
     Value::Object(projection)
@@ -174,14 +181,53 @@ fn choose<'a>(
     })
 }
 
-fn compile_composition(widgets: &[WidgetIR]) -> Option<Value> {
+fn compile_composition(widgets: &[WidgetIR], actions: &[CompiledAction]) -> Option<Value> {
     let keywords = widgets
         .iter()
         .filter_map(|widget| widget.vibe.as_ref())
         .flat_map(|vibe| &vibe.keywords);
     let mode = choose(keywords, ["grid", "feature"])?;
     let anchor = if mode == "feature" { "focus" } else { "none" };
-    Some(serde_json::json!({"mode": mode, "anchor": anchor}))
+    let mut composition = serde_json::json!({"mode": mode, "anchor": anchor});
+    if mode == "feature" {
+        let motifs = compile_motifs(widgets, actions);
+        if !motifs.is_empty() {
+            composition["motifs"] = Value::Object(motifs);
+        }
+    }
+    Some(composition)
+}
+
+fn compile_motifs(widgets: &[WidgetIR], actions: &[CompiledAction]) -> Map<String, Value> {
+    // Resolve conflicts across all widgets sharing an action, regardless of order.
+    let mut choices: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for widget in widgets {
+        let Some(vibe) = &widget.vibe else { continue };
+        for keyword in &vibe.keywords {
+            let motif = match keyword.trim().to_ascii_lowercase().as_str() {
+                "motif:cinema" => "cinema",
+                "motif:audio" => "audio",
+                "motif:workspace" => "workspace",
+                "motif:lighting" => "lighting",
+                "motif:play" => "play",
+                "motif:time" => "time",
+                _ => continue,
+            };
+            for action in &widget.actions {
+                choices.entry(&action.key).or_default().insert(motif);
+            }
+        }
+    }
+    let mut motifs = Map::new();
+    for action in actions {
+        if let Some(options) = choices.get(action.key.as_str()) {
+            let mut options = options.iter();
+            if let (Some(&motif), None) = (options.next(), options.next()) {
+                motifs.insert(action.id.to_string(), Value::from(motif));
+            }
+        }
+    }
+    motifs
 }
 
 fn compile_appearance(widgets: &[WidgetIR]) -> Option<Value> {

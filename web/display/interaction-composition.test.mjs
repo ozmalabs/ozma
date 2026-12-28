@@ -22,6 +22,7 @@ function fixture(cards, activeElement) {
     createElement: () => ({
       dataset: {}, textContent: '',
       append(...children) { this.children = children; },
+      replaceChildren() { this.innerHTML = ''; },
       setAttribute(name, value) { this[name] = value; },
       remove() { this.removed = true; },
     }),
@@ -91,4 +92,32 @@ test('appearance is bounded and the sheet is local to this feature', () => {
   const css = root.ownerDocument.sheet.textContent;
   assert.ok(css.includes(`[data-ozma-feature="${dataset.ozmaFeature}"]`));
   assert.doesNotMatch(css, /body|display:none/);
+});
+
+test('action IDs select distinct static scenes; unknown or removed motifs clear the layer', () => {
+  const names = ['cinema', 'audio', 'workspace', 'lighting', 'play', 'time'];
+  const motifs = Object.fromEntries([...names, 'constructor', '<img>', ['audio']].map((name, i) => [i, name]));
+  const cards = Object.keys(motifs).map(id => card(id, 'Same title', ''));
+  const root = fixture(cards);
+  const feature = mountFeature(root, { motifs });
+  const { panel } = root;
+  const art = panel.children[2];
+  const scenes = new Set();
+  for (const [index, target] of cards.entries()) {
+    root.listeners.get('focusin')({ target });
+    assert.equal(panel.dataset.motif, names[index]);
+    if (index >= names.length) {
+      assert.equal(art.innerHTML, '');
+      continue;
+    }
+    assert.match(art.innerHTML, /<svg .*aria-hidden="true"/);
+    assert.doesNotMatch(art.innerHTML, /<text|<animate|<script|href=/);
+    scenes.add(art.innerHTML);
+  }
+  assert.equal(scenes.size, names.length);
+  root.listeners.get('focusin')({ target: cards[0] });
+  delete motifs[0];
+  feature.refresh();
+  assert.equal(art.innerHTML, '');
+  assert.equal(panel.dataset.motif, undefined);
 });

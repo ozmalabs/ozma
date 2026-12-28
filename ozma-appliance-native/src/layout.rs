@@ -105,6 +105,17 @@ fn start_page(layout: &Value) -> Option<&str> {
     (!start.is_empty() && pages.get(start)?.is_object()).then_some(start)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Motif {
+    Hidden,
+    Cinema,
+    Audio,
+    Workspace,
+    Lighting,
+    Play,
+    Time,
+}
+
 pub struct Model {
     pub(crate) feature: bool,
     pub(crate) panels: Panels,
@@ -417,6 +428,35 @@ fn layout(n: &Value, s: &Snapshot, b: Area, out: &mut Vec<Card>, depth: u8, inhe
 }
 
 impl Model {
+    // Focus can change without rebuilding the cards. Resolve against the
+    // validated target so named actions and numeric bindings behave alike.
+    pub(crate) fn motif(&self) -> Option<Motif> {
+        if !self.feature {
+            return None;
+        }
+        let Event::Display(s) = &self.event else {
+            return None;
+        };
+        if s.definition["meta"]["ozma_ir"]["composition"]["artwork"] == false {
+            return Some(Motif::Hidden);
+        }
+        let Target::Wire(Action::Invoke { id, .. }) =
+            self.cards.get(self.focus?)?.action.as_ref()?
+        else {
+            return None;
+        };
+        let motifs = &s.definition["meta"]["ozma_ir"]["composition"]["motifs"];
+        Some(match motifs.as_object()?.get(&id.to_string())?.as_str()? {
+            "cinema" => Motif::Cinema,
+            "audio" => Motif::Audio,
+            "workspace" => Motif::Workspace,
+            "lighting" => Motif::Lighting,
+            "play" => Motif::Play,
+            "time" => Motif::Time,
+            _ => return None,
+        })
+    }
+
     pub fn ambient_home(&self) -> bool {
         self.page.as_deref() == Some("ambient")
             && matches!(&self.event,

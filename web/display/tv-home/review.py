@@ -45,7 +45,7 @@ def run(stage):
                 subprocess.run([sys.executable,'-B','tv-home/check_projection.py'],cwd=DISPLAY,
                                stdout=log,stderr=subprocess.STDOUT,check=True,timeout=45)
                 if args.rust:
-                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance','--test','interaction_composition']),
+                    for cwd,targets in [(ROOT,['-p','ozma-display-ir','--test','interaction_motion','--test','interaction_appearance','--test','interaction_composition','--test','activity_art']),
                                         (ROOT/'ozma-appliance-native',[])]:
                         subprocess.run(['cargo','test','--offline','--locked','-j','1',*targets],
                                        cwd=cwd,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
@@ -102,6 +102,14 @@ def report():
             if not (OUT/name).is_file():
                 return 'failed'
             contents.append(f'<section><h3>{look.title()}</h3><a href="{name}"><img src="{name}" alt="{look}"></a></section>')
+    contents.append('</main><h2>Activity artwork</h2><main>')
+    for motif in ('cinema','audio','workspace','lighting','play','time','fallback','off'):
+        for surface in (('home','native') if args.rust else ('home',)):
+            name = f'{surface}-art-{motif}.png' if motif!='off' else f'{surface}-text-only.png'
+            if not (OUT/name).is_file():
+                return 'failed'
+            label = f'{motif.title()} · {surface}'
+            contents.append(f'<section><h3>{label}</h3><a href="{name}"><img src="{name}" alt="{label}"></a></section>')
     contents.append('</main><h2>Composition and privacy</h2><main>')
     for name,label in [('my-home','Composition settings'),('shared-selection','Shared selection')]:
         if not (OUT/f'{name}.png').is_file():

@@ -157,6 +157,7 @@ impl Widget {
 
 pub(super) struct Frame {
     pub(super) feature: bool,
+    pub(super) motif: Option<crate::layout::Motif>,
     panels: crate::layout::Panels,
     screen: Screen,
     colors: [u32; 5],
@@ -178,6 +179,7 @@ impl Frame {
         Self {
             screen,
             feature: m.feature,
+            motif: m.motif(),
             panels: m.panels,
             colors: [t.background, t.foreground, t.muted, t.accent, t.track],
             focus: m.focus,
@@ -209,6 +211,10 @@ impl Frame {
         }
         let mut dirty =
             (self.feature && focused(self) != focused(old)).then_some(super::composition::COPY);
+        if self.motif != old.motif {
+            let art = super::composition::ART;
+            dirty = Some(dirty.map_or(art, |a| a.union(art)));
+        }
         for ((new, prev), c) in self.widgets.iter().zip(&old.widgets).zip(&m.cards) {
             if new.bounds != prev.bounds || new.image != prev.image {
                 return Some(Dirty::Region(FULL));

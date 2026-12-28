@@ -12,7 +12,7 @@ from controller.tv_home import build_tv_home
 def check(browser):
     page = browser.new_page(service_workers='block')
     origin = 'https://projection.invalid/'
-    resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js')}
+    resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js','activity-art.js')}
     errors = []
     page.on('pageerror',lambda error: errors.append(str(error)))
     page.on('websocket',lambda _: errors.append('Unexpected socket'))
@@ -45,7 +45,7 @@ def check(browser):
       window.update = client.applyDataUpdate;
     }''')
     def present(**options):
-        definition = build_tv_home('gaming',action_ids={'hdmi':1,'stock':2,'pc':3},**options)['definition']
+        definition = build_tv_home('gaming',action_ids={'hdmi':1,'stock':2,'pc':3,'audio':4},**options)['definition']
         page.evaluate('definition => render({definition, id: definition.id, version: definition.version})',definition)
         return {field['key']:field['id'] for field in definition['fields']}
 
@@ -71,11 +71,16 @@ def check(browser):
     title = page.locator('.ozma-feature-title')
     detail = page.locator('.ozma-feature-detail')
     assert title.text_content() == 'Studio PC',title.text_content()
+    panel = page.locator('.ozma-feature')
+    assert panel.get_attribute('data-motif') == 'play'
     assert not page.locator('#screen :focus').count()
+    page.locator('[data-action-id="4"]').focus()
+    assert panel.get_attribute('data-motif') == 'audio'
     card.focus()
     assert title.text_content() == 'Console'
     update({'hdmi.detail':'Running'})
     assert detail.text_content() == 'Running' and card.evaluate('el=>el===document.activeElement')
+    assert panel.get_attribute('data-motif') == 'play'
     present(composition='grid',reduced_motion=True)
     assert not page.locator('.ozma-feature').count()
     assert 'Studio PC' not in page.locator('#screen').inner_text()

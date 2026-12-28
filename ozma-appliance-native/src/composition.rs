@@ -1,14 +1,15 @@
 use super::{highlight_color as mix, Area, Canvas, Model};
+use crate::layout::Motif;
 use ab_glyph::{point, Font, ScaleFont};
 
-// The landscape is fixed across focus moves; only the copy needs invalidating.
+// Copy and artwork can change independently, even for identically named actions.
 pub(super) const COPY: Area = Area {
     x: 54,
     y: 12,
     w: 704,
     h: 194,
 };
-const ART: Area = Area {
+pub(super) const ART: Area = Area {
     x: 760,
     y: 12,
     w: 460,
@@ -60,6 +61,19 @@ impl Canvas {
         if !self.clip.intersects(ART) {
             return;
         }
+        if let Some(motif) = self.frame.as_ref().and_then(|f| f.motif) {
+            if motif == Motif::Hidden {
+                return;
+            }
+            Illustration {
+                canvas: self,
+                bg: t.background,
+                accent: t.accent,
+                ink: t.foreground,
+            }
+            .draw(motif);
+            return;
+        }
         // A low sun behind three ridges, tinted entirely by the resolved theme.
         let tint = |amount| mix(t.background, t.accent, amount);
         for (r, strength) in [(78, 13), (62, 24), (46, 216)] {
@@ -87,6 +101,186 @@ impl Canvas {
                     tint((strength * fade) as u8),
                 );
             }
+        }
+    }
+}
+
+// Coordinates are local to ART. Layer opaque theme tints back to front so
+// clipped repaints reproduce exactly the same silhouettes and highlights.
+struct Illustration<'a> {
+    canvas: &'a mut Canvas,
+    bg: u32,
+    accent: u32,
+    ink: u32,
+}
+
+impl Illustration<'_> {
+    fn tint(&self, level: u8) -> u32 {
+        mix(self.bg, self.accent, level)
+    }
+
+    fn block(&mut self, x: usize, y: usize, w: usize, h: usize, radius: usize, color: u32) {
+        debug_assert!(x + w <= ART.w && y + h <= ART.h);
+        self.canvas.rect(ART.x + x, ART.y + y, w, h, radius, color);
+    }
+
+    fn disc(&mut self, x: usize, y: usize, r: usize, color: u32) {
+        self.block(x - r, y - r, r * 2, r * 2, r, color);
+    }
+
+    fn draw(&mut self, motif: Motif) {
+        for (r, level) in [(92, 12), (78, 22)] {
+            self.disc(230, 92, r, self.tint(level));
+        }
+        for (x, y, r) in [(72, 110, 2), (112, 36, 3), (337, 138, 2), (389, 60, 3)] {
+            self.block(x - r * 2, y - 1, r * 4, 2, 1, self.tint(142));
+            self.block(x - 1, y - r * 2, 2, r * 4, 1, self.tint(142));
+        }
+        match motif {
+            Motif::Hidden => (),
+            Motif::Cinema => self.cinema(),
+            Motif::Audio => self.audio(),
+            Motif::Workspace => self.workspace(),
+            Motif::Lighting => self.lighting(),
+            Motif::Play => self.play(),
+            Motif::Time => self.time(),
+        }
+    }
+
+    fn cinema(&mut self) {
+        // Projector beam widens and dissolves into the right margin.
+        for i in 0..180 {
+            let h = 13 + i / 3;
+            self.block(252 + i, 104 - h, 1, h * 2, 0, self.tint((180 - i) as u8));
+        }
+        self.block(148, 145, 80, 7, 3, self.tint(128));
+        self.block(177, 123, 22, 24, 2, self.tint(90));
+        self.block(221, 92, 31, 24, 4, self.tint(120));
+        self.block(244, 85, 10, 38, 4, self.ink);
+        self.block(130, 75, 102, 56, 11, self.accent);
+        for x in [157, 211] {
+            self.disc(x, 54, 27, self.bg);
+            self.disc(x, 54, 24, self.tint(168));
+            self.disc(x, 54, 5, self.ink);
+            for (dx, dy) in [(0, 0), (20, 0), (0, 20), (20, 20)] {
+                self.disc(x - 10 + dx, 44 + dy, 6, self.bg);
+            }
+        }
+        for x in [145, 153, 161, 169] {
+            self.block(x, 96, 4, 18, 2, self.bg);
+        }
+        self.disc(210, 105, 8, self.ink);
+    }
+
+    fn audio(&mut self) {
+        // Turntable, concentric grooves and a pivoted pickup arm.
+        self.block(120, 22, 220, 140, 18, self.tint(82));
+        self.disc(205, 92, 65, self.bg);
+        for r in [60, 52, 45, 39, 34] {
+            self.disc(205, 92, r, self.tint(65));
+            self.disc(205, 92, r - 2, self.bg);
+        }
+        self.disc(205, 92, 23, self.accent);
+        self.disc(205, 92, 13, self.tint(184));
+        self.disc(205, 92, 5, self.ink);
+        self.disc(306, 49, 17, self.bg);
+        self.disc(306, 49, 11, self.accent);
+        self.block(303, 49, 6, 51, 3, self.ink);
+        for i in 0..51 {
+            self.disc(306 - i, 98 + i * 2 / 3, 4, self.ink);
+        }
+        self.block(244, 124, 20, 13, 4, self.accent);
+    }
+
+    fn workspace(&mut self) {
+        self.block(75, 151, 310, 5, 2, self.tint(116));
+        self.block(194, 120, 34, 29, 3, self.tint(134));
+        self.block(164, 145, 94, 6, 3, self.ink);
+        self.block(119, 27, 184, 101, 10, self.ink);
+        self.block(125, 33, 172, 82, 5, self.bg);
+        self.disc(245, 64, 18, self.accent);
+        for i in 0usize..162 {
+            let h = 52usize
+                .saturating_sub(i.abs_diff(50))
+                .max(37usize.saturating_sub(i.abs_diff(110)));
+            self.block(130 + i, 110 - h, 1, h, 0, self.tint(110));
+        }
+        // A small succulent on the desk.
+        self.block(337, 83, 8, 50, 4, self.tint(150));
+        self.block(316, 99, 24, 16, 8, self.accent);
+        self.block(342, 90, 23, 16, 8, self.tint(202));
+        self.block(324, 122, 34, 29, 8, self.tint(120));
+        self.block(320, 119, 42, 8, 4, self.ink);
+    }
+
+    fn lighting(&mut self) {
+        for (x, y, r) in [(122, 79, 26), (338, 66, 26), (230, 96, 40)] {
+            self.block(x - 2, 8, 4, y - 8, 2, self.tint(126));
+            for i in 0..72 {
+                let half = r + i / 3;
+                self.block(
+                    x - half,
+                    y + i,
+                    half * 2,
+                    1,
+                    0,
+                    self.tint((144 - 2 * i) as u8),
+                );
+            }
+            self.disc(x, y, r / 2, self.ink);
+            self.block(x - 8, y - r - 6, 16, 16, 4, self.tint(164));
+            for i in 0..r {
+                let half = ((r * r - i * i) as f32).sqrt() as usize;
+                self.block(x - half, y - i, half * 2, 1, 0, self.accent);
+            }
+            self.block(x - r - 3, y - 3, 2 * r + 6, 6, 3, self.tint(190));
+        }
+    }
+
+    fn play(&mut self) {
+        // Twin swept grips, directional pad and four face buttons.
+        for i in 0..64 {
+            self.disc(160 - i / 3, 77 + i, 37 - i / 6, self.tint(185));
+            self.disc(300 + i / 3, 77 + i, 37 - i / 6, self.tint(185));
+        }
+        self.block(121, 37, 218, 87, 43, self.accent);
+        self.block(144, 74, 48, 14, 4, self.bg);
+        self.block(161, 57, 14, 48, 4, self.bg);
+        for (x, y) in [(294, 61), (314, 81), (294, 101), (274, 81)] {
+            self.disc(x, y, 10, self.bg);
+            self.disc(x, y, 6, self.ink);
+        }
+        for x in [214, 234] {
+            self.block(x, 62, 13, 5, 2, self.bg);
+        }
+        for x in [211, 249] {
+            self.disc(x, 105, 15, self.bg);
+            self.disc(x, 105, 10, self.tint(115));
+        }
+    }
+
+    fn time(&mut self) {
+        // An hourglass avoids suggesting a live clock reading.
+        for i in 0..63 {
+            let half = 6 + (i * i / 64).min(47);
+            for y in [92 - i, 92 + i] {
+                self.block(230 - half, y, half * 2, 1, 0, self.ink);
+                self.block(234 - half, y, half * 2 - 8, 1, 0, self.bg);
+            }
+            if i < 44 {
+                let sand = half.saturating_sub(7).max(1);
+                self.block(230 - sand, 92 - i, sand * 2, 1, 0, self.accent);
+            }
+            if i > 34 {
+                let sand = ((i - 34) * 2).min(half - 6);
+                self.block(230 - sand, 92 + i, sand * 2, 1, 0, self.accent);
+            }
+        }
+        for y in [99, 109, 119] {
+            self.disc(230, y, 2, self.accent);
+        }
+        for y in [21, 153] {
+            self.block(165, y, 130, 11, 5, self.tint(185));
         }
     }
 }

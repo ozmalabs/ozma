@@ -1,3 +1,5 @@
+import { activityArt } from './activity-art.js';
+
 // The feature is a sibling: it never participates in grid placement or navigation.
 let nextScope = 0;
 
@@ -6,6 +8,7 @@ function styles(scope) {
   return `
     ${panel} {
       --feature-accent: var(--accent);
+      position: relative;
       display: grid; align-content: center; gap: .35rem;
       grid-template-columns: minmax(0, 1fr);
       margin-bottom: 1rem; padding: clamp(1rem, 3vw, 2.25rem);
@@ -14,6 +17,7 @@ function styles(scope) {
       overflow: hidden; pointer-events: none; user-select: none;
     }
     ${panel} > div { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+    ${panel} .activity-art { display: none; position: absolute }
     ${panel} .ozma-feature-title {
       font-size: clamp(1.5rem, 3.5vw, 3rem); font-weight: 700; letter-spacing: -.025em;
       line-height: 1.15; height: 1.15em;
@@ -23,6 +27,16 @@ function styles(scope) {
       line-height: 1.4; height: 1.4em; color: var(--text-muted);
     }
     @media (forced-colors: none) and (prefers-contrast: no-preference) {
+      ${panel}[data-motif] > div { max-width: 60% }
+      ${panel}[data-motif] .activity-art {
+        display: block; inset: 3% 2% 3% auto; width: 38%;
+        --base: var(--bg-panel); --light: var(--feature-accent);
+        --sun: color-mix(in srgb, var(--light), var(--text));
+        --haze: color-mix(in srgb, var(--light) 60%, var(--base));
+        --middle: color-mix(in srgb, var(--light) 35%, var(--base));
+        background: radial-gradient(ellipse, color-mix(in srgb, var(--light) 15%, transparent), transparent 70%);
+      }
+      ${panel} .activity-art svg { display: block; width: 100%; height: 100% }
       ${panel}[data-palette="warm"] { --feature-accent: #ffb470 }
       ${panel}[data-palette="cool"] { --feature-accent: #80ccff }
       ${panel}[data-shape="square"] { border-radius: 2px }
@@ -39,7 +53,7 @@ function styles(scope) {
     }`;
 }
 
-export function mountFeature(root, { startActionId, appearance, reveal } = {}) {
+export function mountFeature(root, { startActionId, appearance, reveal, motifs } = {}) {
   const selector = '.widget.has-action';
   const cards = root.matches(selector) ? [root] : Array.from(root.querySelectorAll(selector));
   if (!cards.length) return null;
@@ -65,9 +79,13 @@ export function mountFeature(root, { startActionId, appearance, reveal } = {}) {
   const detail = doc.createElement('div');
   title.className = 'ozma-feature-title';
   detail.className = 'ozma-feature-detail';
-  panel.append(title, detail);
+  const art = doc.createElement('span');
+  art.className = 'activity-art';
+  panel.append(title, detail, art);
+  const illustrate = activityArt(panel, art, motifs);
 
   function refresh() {
+    illustrate(current?.dataset.actionId);
     // Read only public, rendered content after bindings have run. Never retain
     // a previous value when a field clears or a different card has no detail.
     const label = current?.querySelector('.widget-label')?.textContent.trim() || '';
