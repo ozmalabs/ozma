@@ -23,6 +23,7 @@ pub struct Canvas {
     artwork: media_art::Cache,
     frame: Option<cache::Frame>,
     adjustment: Option<String>,
+    notice: Option<crate::layout::Outcome>,
     scrubber: Option<crate::layout::Scrubber>,
     damage: Option<Area>,
     clip: Area,
@@ -41,6 +42,7 @@ impl Canvas {
             artwork: Default::default(),
             frame: None,
             adjustment: None,
+            notice: None,
             scrubber: None,
             damage: None,
             clip: cache::FULL,
@@ -196,7 +198,11 @@ impl Canvas {
         } else {
             None
         };
-        if self.adjustment != adjustment || self.scrubber != scrubber {
+        if self.adjustment != adjustment
+            || self.scrubber != scrubber
+            || self.notice != m.notice_state()
+        {
+            self.notice = m.notice_state();
             self.scrubber = scrubber;
             self.adjustment = adjustment;
             dirty = Some(cache::Dirty::Region(if dirty.is_some() {
@@ -515,6 +521,12 @@ impl Canvas {
             return;
         }
         let adjustment = m.adjustment_footer();
+        if let Some(state) = self.notice {
+            let y = if m.feature { 694 } else { 662 };
+            self.rect(308, y - 28, 664, 44, 22, t.panel);
+            self.text(state.label(), 640., y as f32, 25., state.color());
+            return;
+        }
         self.text(
             if let Some(footer) = &adjustment {
                 footer

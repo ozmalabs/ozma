@@ -648,6 +648,70 @@ mod tests {
         assert!(m.seek_preview_asset().is_none());
     }
 
+    #[cfg(feature = "network")]
+    fn publication(generation: u64, position: u32) -> Snapshot {
+        let mut s = movie();
+        s.generation = generation;
+        s.values.insert("position".into(), json!(position));
+        s.definition["id"] = json!(format!("media-{generation}"));
+        let c = &mut s.definition["meta"]["ozma_ir"]["composition"];
+        c["media_action"] = json!(73);
+        c["observed_after"] = json!(format!("media-{}", generation - 1));
+        s
+    }
+
+    #[cfg(feature = "network")]
+    #[test]
+    fn correlated_feedback_never_moves_the_live_marker() {
+        use crate::layout::Outcome::*;
+        use std::time::Instant;
+        let mut m = Model::default();
+        let mut canvas = Canvas::new();
+        let now = Instant::now();
+        for outcome in [Confirmed, Denied, Unknown] {
+            m.update(Event::Display(publication(1, 1240)));
+            m.key(Key::Ok);
+            m.key(Key::Right);
+            let action = m.key(Key::Ok).unwrap();
+            assert!(m.is_media_request(&action));
+            m.media_sent(27, now);
+            assert_eq!(m.notice_state(), Some(Pending));
+            canvas.draw(&m);
+            assert!(!m.media_result(28, outcome, now));
+            assert!(m.media_result(27, outcome, now));
+            assert!(!m.media_result(27, Confirmed, now));
+            assert_eq!(m.scrubber().unwrap().live, 1240);
+            assert_eq!(m.scrubber().unwrap().draft, None);
+            assert_eq!(canvas.draw(&m), Canvas::new().draw(&m));
+            m.key(Key::Ok);
+            assert!(m.edit.is_none());
+            m.update(Event::Display(publication(2, 1241)));
+            assert_eq!(
+                m.notice_state(),
+                match outcome {
+                    Confirmed => Some(Confirmed),
+                    Unknown => Some(Reconciled),
+                    _ => None,
+                }
+            );
+            assert!(!m.media_result(27, Confirmed, now));
+            if let Some(end) = m.notice_deadline() {
+                assert!(m.expire_notice(end));
+            }
+            assert_eq!(m.notice_state(), None);
+            m.update(Event::Status("Disconnected".into()));
+        }
+        m.update(Event::Display(publication(1, 1240)));
+        m.media_sent(99, now);
+        assert!(m.expire_notice(m.notice_deadline().unwrap()));
+        assert_eq!(m.notice_state(), Some(Unknown));
+        m.update(Event::Display(publication(3, 1242)));
+        assert_eq!(m.notice_state(), None);
+        m.media_unsent(now);
+        m.key(Key::Ok);
+        assert!(m.edit.is_some());
+    }
+
     #[test]
     #[ignore = "writes PPM screenshots into OZMA_SEEK_PREVIEW_DIR"]
     fn seek_preview_screenshots() {
@@ -688,7 +752,38 @@ mod tests {
         load("chapter", &mut m);
         save("chapter", &m);
         m.key(Key::Ok);
+        #[cfg(feature = "network")]
+        m.media_sent(1, std::time::Instant::now());
         save("pending", &m);
+        #[cfg(feature = "network")]
+        {
+            use crate::layout::Outcome::*;
+            for (name, outcome) in [
+                ("confirmed", Confirmed),
+                ("denied", Denied),
+                ("unknown", Unknown),
+            ] {
+                m = Model::default();
+                m.update(Event::Display(publication(1, 1240)));
+                m.key(Key::Ok);
+                m.key(Key::Down);
+                let action = m.key(Key::Ok).expect("seek submission");
+                assert!(m.is_media_request(&action));
+                let now = std::time::Instant::now();
+                m.media_sent(2, now);
+                assert!(m.media_result(2, outcome, now));
+                if outcome == Confirmed {
+                    m.update(Event::Display(publication(2, 2400)));
+                }
+                assert_eq!(
+                    m.scrubber().unwrap().live,
+                    if outcome == Confirmed { 2400 } else { 1240 }
+                );
+                save(name, &m);
+            }
+            m.update(Event::Display(publication(2, 1242)));
+            save("reconciled", &m);
+        }
     }
 
     #[test]

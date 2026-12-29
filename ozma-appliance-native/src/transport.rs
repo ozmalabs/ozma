@@ -30,7 +30,7 @@ const TIMEOUT: Duration = Duration::from_secs(4);
 const COOKIE: &str = "__Host-ozma-timer=";
 fn paired_registration() -> String {
     serde_json::json!({"type":"register", "device_id":"remote", "protocol":"protobuf",
-        "method":"browser-definition", "display":crate::capabilities::offer()})
+        "method":"browser-definition", "display":crate::capabilities::offer(), "media_receipts":true})
     .to_string()
 }
 // Only reads become nonblocking after the handshake. Keep writes (including
@@ -382,9 +382,17 @@ fn stream(
             },
             Ok(Message::Text(text)) => {
                 if let Ok(reply) = serde_json::from_str::<serde_json::Value>(&text) {
-                    if reply["type"] == "receipt" && reply["result"] == "received" {
+                    if reply["type"] == "receipt" {
                         if let Some(key) = reply["key"].as_str().and_then(|s| s.parse().ok()) {
-                            if events.send(Event::Receipt(key)).is_err() {
+                            use crate::layout::Outcome;
+                            let event = match reply["result"].as_str() {
+                                Some("received") => Event::Receipt(key),
+                                Some("confirmed") => Event::MediaResult(key, Outcome::Confirmed),
+                                Some("denied") => Event::MediaResult(key, Outcome::Denied),
+                                Some("unknown") => Event::MediaResult(key, Outcome::Unknown),
+                                _ => continue,
+                            };
+                            if events.send(event).is_err() {
                                 return End::Quit;
                             }
                         }

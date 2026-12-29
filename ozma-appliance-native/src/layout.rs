@@ -1,6 +1,9 @@
 use crate::{Action, Event, Key, Snapshot};
 use serde_json::{json, Value};
 use std::time::Instant;
+#[path = "outcome.rs"]
+mod outcome;
+pub use outcome::Outcome;
 #[path = "widgets/style.rs"]
 mod style;
 use style::{color, Theme};
@@ -152,6 +155,7 @@ fn reading(s: &Snapshot, binding: &Value, kind: &str) -> Option<u8> {
 }
 
 pub struct Model {
+    notice: Option<outcome::Notice>,
     pub(crate) picker: Option<Picker>,
     pub(crate) feature_image: Option<Feature>,
     pub(crate) feature: bool,
@@ -168,6 +172,7 @@ pub struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            notice: None,
             picker: None,
             feature_image: None,
             feature: false,
@@ -563,6 +568,7 @@ impl Model {
         let same = matches!((&self.event, &event), (Event::Display(last), Event::Display(s))
             if last.generation == s.generation && last.definition == s.definition);
         if !same {
+            self.replace_notice(&event, Instant::now());
             self.history.clear();
             self.page = match &event {
                 Event::Display(s) => start_page(&s.definition["layout"]).map(str::to_owned),
@@ -726,6 +732,12 @@ impl Model {
             return None;
         }
         let target = self.cards.get(index)?.action.clone()?;
+        if self.blocked_media(target.wire_id()) {
+            return None;
+        }
+        if self.notice.is_some_and(|n| !n.consumed) {
+            self.notice = None;
+        }
         if self.focus != Some(index) {
             self.feature_image = None;
         }

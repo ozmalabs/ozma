@@ -369,7 +369,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
             await ws.receive_bytes(timeout=3)
             return ws
 
-        async def send(ws,target,payload,key=11):
+        async def send(ws,target,payload,key=11, *, correlated=False):
             event = display.action_pb2.InteractionEvent(node_id=1,target_id=target,
                 action=display.action_pb2.ActionInvoke(action_id=1,idempotency_key=key,
                     params_json=json.dumps(payload).encode()))
@@ -378,6 +378,8 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
                 response = await ws.receive(timeout=5)
                 if response.type == WSMsgType.TEXT:
                     result = json.loads(response.data)
+                    if correlated:
+                        self.assertEqual(result.pop('key'),str(key))
                     self.assertEqual(set(result),{'type','result'})
                     return result['result']
                 self.assertEqual(response.type,WSMsgType.BINARY)
@@ -428,33 +430,38 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
             return make_binding(SEEK,observed,project_next)
 
         target, binding = publish(SEEK,project_next)
-        ws = await connect(display=offer)
+        ws = await connect(display=offer,media_receipts=True)
         old = publications.current(digest)
         def expiry():
             return self.operator.db.execute('SELECT until FROM native_display WHERE digest=?',(digest,)).fetchone()[0]
         deadline = expiry()
         self.clock.now += 2
-        self.assertEqual(await send(ws,target,{'seek':61}),'confirmed')
-        async def successor():
+        async def submit(target,position):
+            return await send(ws,target,{'seek':position},2**64-1,correlated=True)
+        self.assertEqual(await submit(target,61),'confirmed')
+        async def successor(previous):
             _, definition = display.decode_frame(await ws.receive_bytes(timeout=3))
+            composition = json.loads(definition.definition_json)['meta']['ozma_ir']['composition']
+            self.assertEqual(composition['observed_after'],previous)
+            self.assertEqual(composition['media_action'],1)
             _, update = display.decode_frame(await ws.receive_bytes(timeout=3))
             self.assertEqual(update.sequence,1)
             self.assertEqual(update.definition_version,definition.version)
             self.assertEqual(update.values[0].unsigned,61)
             self.assertNotIn(b'private-',definition.definition_json)
             return definition.id
-        fresh = await successor()
+        fresh = await successor(target)
         self.assertNotEqual(target,fresh)
         self.assertEqual(expiry(),deadline)
         self.assertEqual(observations,[(61,'confirmed')])
-        self.assertEqual(await send(ws,target,{'seek':97}),'denied')
+        self.assertEqual(await submit(target,97),'denied')
         fixture.router.ignore = True
-        self.assertEqual(await send(ws,fresh,{'seek':97}),'unknown')
-        recovered = await successor()
+        self.assertEqual(await submit(fresh,97),'unknown')
+        recovered = await successor(fresh)
         self.assertNotEqual(fresh,recovered)
         self.assertEqual(observations,[(61,'confirmed'),(61,'unknown')])
         self.assertEqual(len(fixture.router.effects),6)
-        self.assertEqual(await send(ws,fresh,{'seek':97}),'denied')
+        self.assertEqual(await submit(fresh,97),'denied')
         self.assertEqual(len(fixture.router.effects),6)
         with self.assertRaises(ValueError):
             publications.change('refresh',binding.snapshot(),expected=(digest,*old))

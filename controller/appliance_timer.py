@@ -463,6 +463,11 @@ def create_app(
                         renew()
                 elif msg.type == WSMsgType.BINARY:
                     result = "denied"
+                    receipt = {'type':'receipt'}
+                    if native and data is not None and hello.get('media_receipts') is True:
+                        tag, event = display.decode_frame(msg.data)
+                        if tag == display.TAG_INTERACTION_EVENT and event.WhichOneof('event') == 'action':
+                            receipt['key'] = str(event.action.idempotency_key)
                     if writable:
                         result = owner.invoke(
                             source, msg.data, admitted(), generation=generation
@@ -479,7 +484,7 @@ def create_app(
                                         and publications.current(digest) == (generation, frame, data))
                             result = await binding.dispatch(frame, msg.data, valid)
                             if isinstance(media_for, MediaRegistrations):
-                                await ws.send_json({'type':'receipt', 'result':result})
+                                await ws.send_json(dict(receipt, result=result))
                                 try:
                                     await media_for.refresh(publications, (digest, generation, frame, data),
                                                             binding, result, valid)
@@ -487,7 +492,7 @@ def create_app(
                                     # Presentation failure must never replay an effect or revise its receipt.
                                     await ws.close(code=1011, message=b'Media refresh unavailable')
                                 continue
-                    await ws.send_json({"type": "receipt", "result": result})
+                    await ws.send_json(dict(receipt, result=result))
                 else:
                     break
         except (TimeoutError, ConnectionError, ValueError, TypeError):

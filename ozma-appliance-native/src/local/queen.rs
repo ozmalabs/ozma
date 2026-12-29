@@ -45,6 +45,9 @@ pub(super) fn screen(
         let mut pending = true;
         match receive.try_recv() {
             Ok(Event::Receipt(_)) => (),
+            Ok(Event::MediaResult(key, outcome)) => {
+                dirty |= model.media_result(key, outcome, Instant::now())
+            }
             Err(TryRecvError::Empty) => pending = false,
             Ok(Event::Scene(_)) | Err(TryRecvError::Disconnected) if !check => return Ok(true),
             Ok(Event::Scene(_)) | Err(TryRecvError::Disconnected) => {
@@ -58,6 +61,7 @@ pub(super) fn screen(
         }
         let now = Instant::now();
         dirty |= interaction.advance(&mut model, now);
+        dirty |= model.expire_notice(now);
         dirty |= canvas.poll_artwork();
         dirty |= previews.update(&mut model);
         if dirty {
@@ -86,7 +90,14 @@ pub(super) fn screen(
                 Key::Back => return Ok(true),
                 _ => {
                     if let Some(action) = interaction.input(&mut model, key, Instant::now()) {
-                        if send.try_send(action).is_err() {
+                        if model.is_media_request(&action) {
+                            let id = crate::new_key().ok_or("Cannot generate action ID")?;
+                            if send.try_send(Action::Tracked(Box::new(action), id)).is_ok() {
+                                model.media_sent(id, Instant::now());
+                            } else {
+                                model.media_unsent(Instant::now());
+                            }
+                        } else if send.try_send(action).is_err() {
                             return Ok(true);
                         }
                     }
@@ -98,6 +109,7 @@ pub(super) fn screen(
                 .deadline(&model)
                 .into_iter()
                 .chain(check.then_some(deadline))
+                .chain(model.notice_deadline())
                 .min()
                 .map_or(Duration::MAX, |end| {
                     end.saturating_duration_since(Instant::now())

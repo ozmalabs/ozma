@@ -80,7 +80,12 @@ impl Canvas {
             (_, _, true) => "Left/Right  5s    ·    OK apply    ·    Back cancel",
             _ => "Left/Right  5s    ·    Up/Down chapters    ·    OK apply    ·    Back cancel",
         };
-        self.seek_label(help, 80., 685., 24., WHITE, 880.);
+        if let Some(state) = self.notice {
+            self.rect(82, 669, 8, 16, 4, state.color());
+            self.seek_label(state.label(), 104., 685., 25., state.color(), 850.);
+        } else {
+            self.seek_label(help, 80., 685., 24., WHITE, 880.);
+        }
         if let Some(image) = &s.image {
             self.rect(986, 566, 228, 130, 2, DRAFT);
             for y in 568.max(self.clip.y)..694.min(self.clip.y + self.clip.h) {

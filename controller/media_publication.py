@@ -53,6 +53,8 @@ class MediaPublication:
         if not valid:
             raise ValueError('Missing or conflicting media control')
         self._action = rows[0]
+        composition['media_action'] = action_id
+        composition.pop('observed_after', None)
         self._operation, self._seat, self._build = operation, seat, build
         self._project_next = project_next
         self._uncertain = None
@@ -151,6 +153,10 @@ class MediaRegistrations:
                 or successor._seat != binding._seat or successor._operation != binding._operation
                 or successor._action != binding._action or not current()):
             return False
+        # Correlate a fresh observation with the previous presentation. No
+        # provider details or input keys are shared with other viewers.
+        successor._snapshot['definition']['meta']['ozma_ir']['composition']['observed_after'] = (
+            binding._snapshot['definition']['id'])
         snapshot = successor.snapshot()
         if successor._operation == SEEK:
             hint = successor._adjust

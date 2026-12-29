@@ -70,6 +70,8 @@ pub struct Snapshot {
 pub enum Event {
     #[cfg(feature = "network")]
     Receipt(u64),
+    #[cfg(feature = "network")]
+    MediaResult(u64, layout::Outcome),
     Pair(String),
     Status(String),
     Display(Snapshot),
@@ -244,6 +246,10 @@ fn main() -> Result<(), String> {
         for _ in 0..2 {
             match receive.try_recv() {
                 #[cfg(feature = "network")]
+                Ok(Event::MediaResult(key, outcome)) => {
+                    dirty |= model.media_result(key, outcome, start);
+                }
+                #[cfg(feature = "network")]
                 Ok(Event::Receipt(key)) => {
                     if let Some((_, end, Some(id), minimum)) = pressed.as_mut() {
                         if *id == key {
@@ -290,16 +296,23 @@ fn main() -> Result<(), String> {
                 }
                 Some(action) => {
                     #[cfg(feature = "network")]
-                    let (action, token) = if track {
-                        let id = new_key().ok_or("Cannot generate action ID")?;
-                        (Action::Tracked(Box::new(action), id), Some(id))
-                    } else {
-                        (action, None)
-                    };
+                    let (action, token) =
+                        if track || (previews.is_some() && model.is_media_request(&action)) {
+                            let id = new_key().ok_or("Cannot generate action ID")?;
+                            (Action::Tracked(Box::new(action), id), Some(id))
+                        } else {
+                            (action, None)
+                        };
                     #[cfg(not(feature = "network"))]
                     let token: Option<u64> = None;
                     match send.try_send(action) {
                         Ok(()) => {
+                            #[cfg(feature = "network")]
+                            if !track {
+                                if let Some(id) = token {
+                                    model.media_sent(id, input);
+                                }
+                            }
                             pressed = model.focus.map(|i| {
                                 (
                                     i,
@@ -314,7 +327,13 @@ fn main() -> Result<(), String> {
                                 )
                             })
                         }
-                        Err(_) => stats.rejected += 1,
+                        Err(_) => {
+                            stats.rejected += 1;
+                            #[cfg(feature = "network")]
+                            if !track && token.is_some() {
+                                model.media_unsent(input);
+                            }
+                        }
                     }
                 }
                 None => (),
@@ -334,6 +353,7 @@ fn main() -> Result<(), String> {
             dirty = true;
         }
         dirty |= model.expire_peaks(input);
+        dirty |= model.expire_notice(input);
         #[cfg(feature = "network")]
         if let Some(loader) = &previews {
             dirty |= loader.update(&mut model);
@@ -382,6 +402,7 @@ fn main() -> Result<(), String> {
             .filter_map(|c| c.peak.map(|(_, end, ..)| end))
             .chain(pressed.map(|(_, end, ..)| end))
             .chain(feedback.deadline())
+            .chain(model.notice_deadline())
             .min();
         let timeout = until.map_or(Duration::from_millis(250), |end| {
             end.saturating_duration_since(Instant::now())

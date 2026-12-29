@@ -347,6 +347,26 @@ its original expiry. A concurrent owner update wins. The next definition has
 a new target ID and restarts its data sequence at one. Only the projection
 travels over Display; provider observations stay on the host.
 
+### Native interaction feedback
+
+The paired Rust client advertises `media_receipts: true`. For a publication
+with `composition.media_action`, it tracks the matching action's random
+idempotency key. The server echoes the key as a decimal string in the
+requesting socket's receipt. A queued request shows a pending message; a
+local queue failure allows retry. Missing confirmation after six seconds
+becomes uncertain. Only a matching pending request can accept a result.
+The action remains consumed until replacement, including after denial or
+timeout. Neither an acknowledgement nor a timeout moves the live marker.
+
+An owner refresh includes `composition.observed_after` with the preceding
+Display target ID. A matching successor shows a short confirmation or a
+message that current playback is visible but the requested change remains
+unconfirmed. Other replacements and disconnects discard the old feedback.
+The nine native seek captures in the review gallery include pending,
+confirmed, denied, unknown and reconciled states.
+
+![Five native seek outcomes with separate requested and observed positions](ozma-native-outcomes.jpg)
+
 `MediaContinuity.move` stages a viewer-scoped choice, position, duration and
 epoch on a second authenticated activity link. It requires an unoccupied,
 invoked home endpoint, source consent, destination consent and a fresh ready
