@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! Disposable two-host qualification. Sender stdout carries a short-lived
+//! view-only offer: pipe its first line directly to the trusted receiver.
+#[cfg(not(target_os = "linux"))]
+fn main() {}
+
+#[cfg(target_os = "linux")]
+#[tokio::main(flavor = "multi_thread", worker_threads = 4)]
+async fn main() -> anyhow::Result<()> {
+    use anyhow::{ensure, Context};
+    use ozma_api::NodeBackend;
+    use ozma_auth::{ConsentPolicy, MachineClass};
+    use ozma_capture::{x11::X11CaptureConfig, CaptureRegistry};
+    use ozma_client::{ClientEvent, NativeClientConfig, NativeSessionClient, VideoAssembler};
+    use ozma_decode::{DecodeMeta, H264Decoder, VideoDecoder};
+    use ozma_node::{backend::SessionBackend, transport::QuicRuntime};
+    use ozma_protocol::{
+        ClientId, NodeCapabilities, Permission, PermissionSet, SessionOffer, SessionSpec, TrackId,
+        TrackKind, TrackSpec,
+    };
+    use serde_json::json;
+    use std::{
+        io::Write,
+        net::Ipv4Addr,
+        sync::Arc,
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    };
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{ConnectionExt, CreateGCAux, Rectangle},
+    };
+    let args: Vec<_> = std::env::args().collect();
+    ensure!(args.len() == 6);
+    let ip: Ipv4Addr = args[2].parse()?;
+    let fps: u32 = args[3].parse()?;
+    let seconds: u64 = args[4].parse()?;
+    let loss = args[5] == "loss";
+    ensure!(ip.is_private() && matches!(fps, 30 | 60) && (4..=45).contains(&seconds));
+    if args[1] == "receive" {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        let (offer, cert): (SessionOffer, Vec<u8>) = serde_json::from_str(&line)?;
+        ensure!(
+            offer.candidates.len() == 1
+                && offer.candidates[0]
+                    .endpoint
+                    .parse::<std::net::SocketAddr>()?
+                    .ip()
+                    == ip
+        );
+        let start = Instant::now();
+        let mut client = tokio::time::timeout(
+            Duration::from_secs(8),
+            NativeSessionClient::connect_with_config(&offer, cert, NativeClientConfig::new()),
+        )
+        .await??;
+        let connected = start.elapsed().as_micros();
+        let mut assembly = VideoAssembler::new(8 * 1024 * 1024, 4);
+        let mut decoder = H264Decoder::new()?;
+        let mut frames = Vec::new();
+        let mut pending = None;
+        let mut recoveries = Vec::new();
+        let mut until = start + Duration::from_secs(6);
+        let mut next = until;
+        let mut bytes = 0usize;
+        while let Ok(event) = tokio::time::timeout_at(until.into(), client.recv_event()).await {
+            let packet = match event? {
+                ClientEvent::Media(p) if p.kind == ozma_protocol::ChannelKind::Video => p,
+                ClientEvent::Error { .. }
+                | ClientEvent::Bye { .. }
+                | ClientEvent::Closed { .. } => anyhow::bail!("viewer closed"),
+                _ => continue,
+            };
+            bytes += packet.payload.len();
+            let (header, _) = ozma_protocol::media::VideoFragmentHeader::parse(&packet.payload)
+                .context("video header")?;
+            if loss
+                && pending.is_none()
+                && header.index == 0
+                && Instant::now() >= next
+                && next + Duration::from_millis(500) < until
+            {
+                pending = Some((header.frame_sequence, Instant::now()));
+                next += Duration::from_secs(2);
+                client.request_video_refresh().await?;
+                continue;
+            }
+            let Some(frame) = assembly.push(&packet.payload)? else {
+                continue;
+            };
+            if pending.is_some_and(|(lost, _)| frame.sequence <= lost || !frame.keyframe) {
+                continue;
+            }
+            if frames.is_empty() {
+                ensure!(frame.keyframe);
+            }
+            let before = Instant::now();
+            let picture = decoder
+                .decode(
+                    &frame.data,
+                    DecodeMeta::new(0, frame.sequence, frame.keyframe),
+                )
+                .await?
+                .context("missing decoded picture")?;
+            let now = Instant::now();
+            ensure!((picture.width, picture.height) == (1920, 1080));
+            if frames.is_empty() {
+                until = now + Duration::from_secs(seconds);
+                next = now + Duration::from_secs(1);
+            }
+            if let Some((_, at)) = pending.take() {
+                recoveries.push(now.duration_since(at).as_micros());
+            }
+            let marker = picture.yuv.y[..1920]
+                .iter()
+                .position(|&v| v > 180)
+                .unwrap_or(1920);
+            frames.push((
+                frame.sequence,
+                now.duration_since(start).as_micros(),
+                marker,
+                now.duration_since(before).as_micros(),
+                frame.keyframe,
+            ));
+            ensure!(frames.len() <= 3000);
+        }
+        ensure!(!frames.is_empty());
+        let elapsed = start.elapsed().as_micros();
+        client.close().await?;
+        println!(
+            "{}",
+            json!({"connected_us":connected,"first_us":frames[0].1,"elapsed_us":elapsed,"frames":frames,"recoveries_us":recoveries,"pending":pending.is_some(),"video_bytes":bytes})
+        );
+        return Ok(());
+    }
+    ensure!(args[1] == "send");
+    let display = std::env::var("OV_TEST_XVFB")?;
+    ensure!(display.starts_with(':') && display == std::env::var("DISPLAY")?);
+    let (x, index) = x11rb::connect(Some(&display))?;
+    let screen = &x.setup().roots[index];
+    ensure!(screen.width_in_pixels == 1920 && screen.height_in_pixels == 1080);
+    let root = screen.root;
+    let black = x.generate_id()?;
+    let white = x.generate_id()?;
+    for (gc, c) in [(black, 0), (white, 0xffffff)] {
+        x.create_gc(gc, root, &CreateGCAux::new().foreground(c))?
+            .check()?;
+    }
+    let paint = |pos: i16| -> anyhow::Result<()> {
+        for (gc, left, width) in [(black, 0, 1920), (white, pos, 128)] {
+            x.poly_fill_rectangle(
+                root,
+                gc,
+                &[Rectangle {
+                    x: left,
+                    y: 0,
+                    width,
+                    height: 1080,
+                }],
+            )?;
+        }
+        x.flush()?;
+        Ok(())
+    };
+    paint(0)?;
+    let mut capture = X11CaptureConfig::new(display)
+        .with_identity("ov-lan", "fixture")
+        .with_dimensions(1920, 1080)
+        .with_fps(fps);
+    capture.fast_start = true;
+    let registry = CaptureRegistry::new().with_x11_display(capture);
+    let mut caps = NodeCapabilities::fake("ov-lan");
+    caps.capture = registry.enumerate()?;
+    caps.encode = vec![ozma_encode::H264SoftwareEncoder::capability()];
+    let backend = Arc::new(
+        SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
+            .with_capture_registry(registry)
+            .with_shared_x11("ov-lan")?
+            .with_parallel_avc_start(),
+    );
+    let runtime = QuicRuntime::bind_on((ip, 0).into())?;
+    let cert = runtime.certificate_der().to_vec();
+    backend.configure_transport(runtime.endpoint(), runtime.fingerprint());
+    let server = tokio::spawn(ozma_node::transport::run(runtime, backend.clone()));
+    let spec = SessionSpec {
+        client_id: ClientId::new("ov-viewer"),
+        principal: "fixture".into(),
+        tracks: vec![TrackSpec {
+            track_id: TrackId::new("video0"),
+            kind: TrackKind::Capture,
+            source_id: Some("ov-lan".into()),
+            display: None,
+            format: None,
+            mode: None,
+            hdr: false,
+        }],
+        audio: Default::default(),
+        input: Default::default(),
+        privacy: Default::default(),
+        transport: Default::default(),
+        quality: Some(ozma_protocol::QualityPreference {
+            max_fps: fps,
+            max_bitrate_kbps: 2000,
+        }),
+        ttl_seconds: 60,
+    };
+    ensure!(backend.effective_max_fps(&spec) == fps);
+    let session = backend.manager().create(
+        spec,
+        PermissionSet::from_iter([Permission::View]),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+    )?;
+    let session = backend.start_session(&session.id)?;
+    // Host discovery can advertise other interfaces. This fixture binds and
+    // authorizes only the exact LAN socket selected by the operator's route.
+    let mut offer = backend.session_offer(&session)?;
+    ensure!(offer.transports.len() == 1);
+    let endpoint = offer.transports[0]
+        .endpoint
+        .as_deref()
+        .context("missing direct endpoint")?
+        .trim_start_matches("quic://")
+        .to_owned();
+    ensure!(endpoint.parse::<std::net::SocketAddr>()?.ip() == ip);
+    offer
+        .candidates
+        .retain(|c| c.endpoint == endpoint && c.relay.is_none());
+    ensure!(
+        offer.candidates.len() == 1,
+        "bound endpoint missing from candidate set"
+    );
+    offer.transports[0].candidates.clone_from(&offer.candidates);
+    println!("{}", serde_json::to_string(&(offer, cert))?);
+    std::io::stdout().flush()?;
+    let mut timer = tokio::time::interval(Duration::from_secs_f64(1. / fps as f64));
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let stop = Instant::now() + Duration::from_secs(seconds + 10);
+    let mut n = 0;
+    loop {
+        ensure!(Instant::now() < stop, "sender deadline");
+        timer.tick().await;
+        let (starts, viewers) = backend.shared_video_counts().await;
+        if starts > 0 && viewers == 0 && backend.shared_video_operations().is_empty() {
+            break;
+        }
+        paint(((n * 17) % 1792) as i16)?;
+        n += 1;
+    }
+    server.abort();
+    let w = backend.shared_video_work();
+    println!(
+        "{}",
+        json!({"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true})
+    );
+    Ok(())
+}
