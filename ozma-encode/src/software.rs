@@ -49,6 +49,10 @@
 //! encoder.
 
 use std::fmt;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex, OnceLock,
+};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -56,7 +60,7 @@ use openh264::encoder::{
     BitRate, Encoder, EncoderConfig, FrameRate, FrameType, IntraFramePeriod, Profile,
     RateControlMode, SpsPpsStrategy, UsageType, VuiConfig,
 };
-use openh264::formats::YUVBuffer;
+use openh264::formats::{YUVSlices, YUVSource};
 use openh264::OpenH264API;
 use ozma_media::{EncodedFrame, Frame, FrameFormat, MediaError, PixelFormat};
 use ozma_protocol::{
@@ -110,12 +114,92 @@ impl ColorMatrix {
     }
 }
 
+/// Counters contain no frame data and may outlive a capture.
+#[derive(Default)]
+pub struct ConversionCounts {
+    conversions: AtomicU64,
+    reused: AtomicU64,
+}
+
+impl ConversionCounts {
+    pub fn snapshot(&self) -> (u64, u64) {
+        (
+            self.conversions.load(Ordering::Relaxed),
+            self.reused.load(Ordering::Relaxed),
+        )
+    }
+}
+
+struct Conversion {
+    source: Frame,
+    output: OnceLock<Result<Arc<I420Frame>, String>>,
+}
+
+/// Per-acquisition host-memory cache. The conversion policy (limited-range,
+/// geometry-selected BT.601/709 and even crop) is fixed by convert_to_i420.
+/// Keep the original Bytes alive so pointer identity cannot be recycled.
+pub struct SharedI420 {
+    recent: Mutex<std::collections::VecDeque<Arc<Conversion>>>,
+    counts: Arc<ConversionCounts>,
+}
+
+impl SharedI420 {
+    pub fn new(counts: Arc<ConversionCounts>) -> Self {
+        Self {
+            recent: Mutex::default(),
+            counts,
+        }
+    }
+    pub(crate) fn get(&self, frame: &Frame) -> Result<Arc<I420Frame>, String> {
+        let entry = {
+            let mut recent = self.recent.lock().expect("I420 cache lock");
+            if let Some(hit) = recent.iter().find(|e| {
+                e.source.sequence() == frame.sequence()
+                    && e.source.pts_micros() == frame.pts_micros()
+                    && e.source.format() == frame.format()
+                    && std::ptr::eq(e.source.data(), frame.data())
+            }) {
+                hit.clone()
+            } else {
+                let entry = Arc::new(Conversion {
+                    source: frame.clone(),
+                    output: OnceLock::new(),
+                });
+                if recent.len() == 2 {
+                    recent.pop_front();
+                }
+                recent.push_back(entry.clone());
+                entry
+            }
+        };
+        // Distinct pictures convert independently; never hold the registry
+        // lock during conversion or while encoding either representation.
+        let mut computed = false;
+        let result = entry
+            .output
+            .get_or_init(|| {
+                computed = true;
+                convert_to_i420(frame.format(), frame.data()).map(Arc::new)
+            })
+            .clone()?;
+        let counter = if computed {
+            &self.counts.conversions
+        } else {
+            &self.counts.reused
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+        Ok(result)
+    }
+}
+
 /// A real software H.264 encoder.
 ///
 /// Construct one with [`H264SoftwareEncoder::new`], then drive it through the
 /// [`ozma_media::Encoder`] trait. The type is `Send` and can be moved to a
 /// pipeline worker; encoding is synchronous CPU work with no internal delay.
 pub struct H264SoftwareEncoder {
+    parallel_start: bool,
+    conversions: Option<Arc<SharedI420>>,
     id: String,
     input: FrameFormat,
     output: MediaFormat,
@@ -296,6 +380,8 @@ impl H264SoftwareEncoder {
         };
 
         Ok(Self {
+            parallel_start: false,
+            conversions: None,
             id,
             input,
             output,
@@ -309,6 +395,16 @@ impl H264SoftwareEncoder {
             encoded: 0,
             mode: Some(mode),
         })
+    }
+
+    /// Allow one bounded RGB conversion worker during the first real encode.
+    pub fn enable_parallel_start(&mut self) {
+        self.parallel_start = true;
+    }
+
+    /// Use only for encoders reading the same authorized acquisition.
+    pub fn share_i420(&mut self, cache: Arc<SharedI420>) {
+        self.conversions = Some(cache);
     }
 
     /// Set the periodic keyframe interval in frames.
@@ -439,15 +535,41 @@ impl ozma_media::Encoder for H264SoftwareEncoder {
                 )?
             }
             Mode::Software(encoder) => {
-                let i420 = convert_to_i420(frame.format(), frame.data()).map_err(|message| {
-                    encode_failed(
-                        format!(
-                            "Encoder `{}` rejected a {} frame: {message}",
-                            self.id, self.input
-                        ),
-                        self.input.pixel_format.as_str().to_owned(),
-                    )
-                })?;
+                let timing = (sequence == 0).then(std::time::Instant::now);
+                let periodic = self.keyframe_interval > 0
+                    && self.frames_since_keyframe.saturating_add(1)
+                        >= u64::from(self.keyframe_interval);
+                let force = self.force_keyframe || periodic;
+                let parallel = self.parallel_start
+                    && self.encoded == 0
+                    && self.conversions.is_none()
+                    && frame.format().pixel_format == PixelFormat::Rgb24
+                    && frame.format() == self.input
+                    && self.coded_width <= MAX_WIDTH as usize
+                    && self.coded_height <= MAX_HEIGHT as usize;
+                let prepared = if parallel {
+                    first_rgb(encoder, &frame, force)?
+                } else {
+                    None
+                };
+                let (i420, first) = if let Some((planes, output)) = prepared {
+                    (Arc::new(planes), Some(output))
+                } else {
+                    let planes = match &self.conversions {
+                        Some(cache) => cache.get(&frame),
+                        None => convert_to_i420(frame.format(), frame.data()).map(Arc::new),
+                    }
+                    .map_err(|message| {
+                        encode_failed(
+                            format!(
+                                "Encoder `{}` rejected a {} frame: {message}",
+                                self.id, self.input
+                            ),
+                            self.input.pixel_format.as_str().to_owned(),
+                        )
+                    })?;
+                    (planes, None)
+                };
                 if i420.width != self.coded_width || i420.height != self.coded_height {
                     return Err(encode_failed(
                         format!(
@@ -458,16 +580,21 @@ impl ozma_media::Encoder for H264SoftwareEncoder {
                     ));
                 }
 
-                let yuv = YUVBuffer::from_vec(i420.data, i420.width, i420.height);
-                let periodic = self.keyframe_interval > 0
-                    && self.frames_since_keyframe.saturating_add(1)
-                        >= u64::from(self.keyframe_interval);
-                if self.force_keyframe || periodic {
+                let converted = timing
+                    .filter(|_| first.is_none())
+                    .map(|start| start.elapsed());
+                let (w, h) = (i420.width, i420.height);
+                let (y, uv) = i420.data.split_at(w * h);
+                let (u, v) = uv.split_at(w * h / 4);
+                let yuv = YUVSlices::new((y, u, v), (w, h), (w, w / 2, w / 2));
+                if force && first.is_none() {
                     encoder.force_intra_frame();
-                    self.force_keyframe = false;
                 }
+                self.force_keyframe = false;
 
-                let (mut data, mut frame_type) = {
+                let (mut data, mut frame_type) = if let Some(output) = first {
+                    output
+                } else {
                     let bitstream = encoder.encode(&yuv).map_err(|error| {
                         encode_failed(
                             format!("OpenH264 failed to encode a frame: {error}"),
@@ -494,6 +621,9 @@ impl ozma_media::Encoder for H264SoftwareEncoder {
                     };
                 }
 
+                if let (Some(start), Some(convert)) = (timing, converted) {
+                    tracing::debug!(target: "ozma_video::startup", convert_us = convert.as_micros() as u64, encode_us = start.elapsed().saturating_sub(convert).as_micros() as u64, "first software encode");
+                }
                 if data.is_empty() {
                     return Err(encode_failed(
                         format!("Encoder `{}` produced an empty access unit.", self.id),
@@ -740,6 +870,99 @@ fn require_len(data: &[u8], expected: usize, layout: &str) -> Result<(), String>
         ));
     }
     Ok(())
+}
+
+// OpenH264 0.9 initializes for the dimensions before requesting plane slices.
+// Every slice accessor waits for publication, even if that call order changes.
+struct PendingRgb {
+    size: (usize, usize),
+    planes: OnceLock<I420Frame>,
+    ready: std::sync::mpsc::Receiver<I420Frame>,
+}
+impl PendingRgb {
+    fn data(&self) -> &[u8] {
+        &self
+            .planes
+            .get_or_init(|| self.ready.recv().expect("RGB worker terminated"))
+            .data
+    }
+}
+
+impl YUVSource for PendingRgb {
+    fn dimensions(&self) -> (usize, usize) {
+        self.size
+    }
+    fn strides(&self) -> (usize, usize, usize) {
+        (self.size.0, self.size.0 / 2, self.size.0 / 2)
+    }
+    fn y(&self) -> &[u8] {
+        &self.data()[..self.size.0 * self.size.1]
+    }
+    fn u(&self) -> &[u8] {
+        let n = self.size.0 * self.size.1;
+        &self.data()[n..n + n / 4]
+    }
+    fn v(&self) -> &[u8] {
+        let n = self.size.0 * self.size.1;
+        &self.data()[n + n / 4..]
+    }
+}
+
+type FirstOutput = (I420Frame, (Vec<u8>, FrameType));
+
+fn first_rgb(
+    encoder: &mut Encoder,
+    frame: &Frame,
+    force: bool,
+) -> Result<Option<FirstOutput>, MediaError> {
+    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let Ok(_permit) = SLOT.try_acquire() else {
+        return Ok(None);
+    };
+    let (w, h) = (
+        frame.format().width as usize,
+        frame.format().height as usize,
+    );
+    if frame.data().len() != w * h * 3 {
+        return Ok(None);
+    }
+    let size = even_crop(w, h);
+    let (tx, ready) = std::sync::mpsc::sync_channel(1);
+    let pending = PendingRgb {
+        size,
+        planes: OnceLock::new(),
+        ready,
+    };
+    let started = std::time::Instant::now();
+    let result = std::thread::scope(|scope| {
+        let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, move || {
+            let planes = rgb24_to_i420(
+                frame.data(),
+                w,
+                h,
+                size.0,
+                size.1,
+                ColorMatrix::for_frame(w, h),
+            )
+            .expect("validated bounded RGB");
+            let elapsed = started.elapsed();
+            let _ = tx.send(planes);
+            elapsed
+        }) else {
+            return Ok(None);
+        };
+        if force {
+            encoder.force_intra_frame();
+        }
+        let stream = encoder
+            .encode(&pending)
+            .map_err(|e| encode_failed(format!("OpenH264 first encode: {e}"), "openh264"))?;
+        let output = (stream.to_vec(), stream.frame_type());
+        let elapsed = worker.join().expect("RGB worker");
+        tracing::debug!(target:"ozma_video::startup",convert_us=elapsed.as_micros() as u64,encode_us=started.elapsed().saturating_sub(elapsed).as_micros() as u64,parallel_start=1u64);
+        Ok::<_, MediaError>(Some(output))
+    })?;
+    Ok(result.map(|output| (pending.planes.into_inner().unwrap(), output)))
 }
 
 fn rgb24_to_i420(
@@ -1000,6 +1223,76 @@ mod tests {
             frame.data[frame.u_index(x, y)],
             frame.data[frame.v_index(x, y)],
         )
+    }
+
+    #[test]
+    fn shared_conversion_coalesces_only_identical_input_and_evicts() {
+        let counts = Arc::new(ConversionCounts::default());
+        let cache = SharedI420::new(counts.clone());
+        let make = |value| {
+            Frame::with_data(
+                FrameFormat::rgb24(64, 48),
+                0,
+                0,
+                false,
+                vec![value; 64 * 48 * 3],
+            )
+            .unwrap()
+        };
+        let white = make(255);
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| cache.get(&white).unwrap()))
+                .collect();
+            for job in jobs {
+                assert_eq!(job.join().unwrap().data[0], 235);
+            }
+        });
+        assert_eq!(counts.snapshot(), (1, 7));
+        assert_eq!(cache.get(&make(0)).unwrap().data[0], 16);
+        cache.get(&make(120)).unwrap();
+        cache.get(&white).unwrap();
+        assert_eq!(counts.snapshot(), (4, 7));
+    }
+
+    #[test]
+    fn packed_matches_scalar_on_odd_and_even_sources() {
+        for matrix in [ColorMatrix::Bt601, ColorMatrix::Bt709] {
+            for (w, h) in [(2, 2), (19, 15), (128, 72)] {
+                let rgb: Vec<u8> = (0..w * h * 3)
+                    .map(|i| ((i * 73 + i / 13) % 256) as u8)
+                    .collect();
+                let bgra: Vec<_> = rgb
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .flat_map(|&[r, g, b]| [b, g, r, r])
+                    .collect();
+                let (cw, ch) = (w & !1, h & !1);
+                let mut reference = I420Frame::new(cw, ch).unwrap();
+                for y in (0..ch).step_by(2) {
+                    for x in (0..cw).step_by(2) {
+                        let (mut u, mut v) = (2u32, 2u32);
+                        for (i, j) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
+                            let [r, g, b] = rgb.as_chunks::<3>().0[j * w + i];
+                            let (l, a, b) = yuv_from_rgb(r, g, b, matrix);
+                            reference.set_luma(i, j, l);
+                            u += u32::from(a);
+                            v += u32::from(b);
+                        }
+                        reference.set_chroma(x, y, (u / 4) as u8, (v / 4) as u8);
+                    }
+                }
+                assert_eq!(
+                    rgb24_to_i420(&rgb, w, h, cw, ch, matrix).unwrap().data,
+                    reference.data
+                );
+                assert_eq!(
+                    bgra_to_i420(&bgra, w, h, cw, ch, matrix).unwrap().data,
+                    reference.data
+                );
+            }
+        }
     }
 
     #[test]

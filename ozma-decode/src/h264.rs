@@ -262,7 +262,7 @@ impl VideoDecoder for H264Decoder {
 /// Valid H.264 escapes emulation patterns (`00 00 03`), so a `00 00 01` or
 /// `00 00 00 01` sequence is a start code. This deliberately does not parse
 /// SPS/PPS payloads; its job is to reject garbage before invoking the backend.
-fn annex_b_nal_types(data: &[u8]) -> Result<Vec<u8>, DecodeError> {
+pub(crate) fn annex_b_nal_types(data: &[u8]) -> Result<Vec<u8>, DecodeError> {
     if data.is_empty() {
         return Err(DecodeError::EmptyAccessUnit);
     }

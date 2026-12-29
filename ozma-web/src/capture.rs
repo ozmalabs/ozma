@@ -9,11 +9,11 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use crate::transport::Sender as BrowserSender;
 use bytes::Bytes;
 use ozma_client_core::encode_control;
 use ozma_protocol::{ApiError, ControlMessage};
 use ozma_transport::ChannelId;
-use ozma_transport_web::BrowserSender;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::spawn_local;
 

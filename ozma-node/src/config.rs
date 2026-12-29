@@ -1354,6 +1354,7 @@ pub struct NodeConfig {
     pub x11_height: u32,
     /// X11 capture frame rate.
     pub x11_fps: u32,
+    pub x11_fast_start: bool,
     /// True when any X11 flag was supplied explicitly. An X11 flag on a
     /// non-desktop profile is a typed configuration error.
     pub x11_requested: bool,
@@ -2161,11 +2162,12 @@ impl NodeConfig {
             .ok_or_else(|| {
                 "--capture-provider x11 requires --x11-display (:0, :0.0, or host:10.0)".to_owned()
             })?;
-        let config = ozma_capture::X11CaptureConfig::new(display)
+        let mut config = ozma_capture::X11CaptureConfig::new(display)
             .with_offset(self.x11_x, self.x11_y)
             .with_dimensions(self.x11_width, self.x11_height)
             .with_fps(self.x11_fps)
             .with_ffmpeg_bin(self.ffmpeg_bin.clone());
+        config.fast_start = self.x11_fast_start;
         config
             .validate()
             .map_err(|error| format!("--x11-display/geometry: {}", error.message))?;
@@ -2433,6 +2435,7 @@ mod tests {
             x11_width: ozma_capture::X11_DEFAULT_WIDTH,
             x11_height: ozma_capture::X11_DEFAULT_HEIGHT,
             x11_fps: ozma_capture::X11_DEFAULT_FPS,
+            x11_fast_start: false,
             x11_requested: false,
             portal_source_type: PortalSourceKind::Monitor,
             portal_cursor: PortalCursorKind::Hidden,

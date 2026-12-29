@@ -14,6 +14,7 @@ name = "ozma-play"
 path = "src/bin/ozma-play.rs"
 
 [features]
+ffmpeg-avc = ["ozma-decode/ffmpeg-avc"]
 default = []
 window = ["ozma-playback/window"]
 

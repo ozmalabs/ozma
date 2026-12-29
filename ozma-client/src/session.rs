@@ -794,6 +794,14 @@ impl NativeSessionClient {
         self.send_control(&ControlMessage::Ping { nonce }).await
     }
 
+    /// Request an independent picture on the current video stream after loss.
+    /// Coalesce requests while waiting for recovery; normal startup needs none.
+    pub async fn request_video_refresh(&mut self) -> Result<(), ApiError> {
+        self.ensure_open()?;
+        self.send_control(&ControlMessage::KeyframeRequest { track: None })
+            .await
+    }
+
     /// Start publishing this client's camera (and optionally microphone).
     ///
     /// `CaptureStart` is sent before the media pipeline starts so the node has

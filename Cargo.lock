@@ -5032,6 +5032,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozma-avc-ffi"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "ozma-broker-contracts"
 version = "0.1.0"
 dependencies = [
@@ -5103,6 +5110,7 @@ dependencies = [
  "tracing",
  "v4l",
  "windows 0.58.0",
+ "x11rb",
  "zbus",
 ]
 
@@ -5393,6 +5401,7 @@ dependencies = [
  "bytes 1.11.1",
  "openh264",
  "ozma-audio",
+ "ozma-avc-ffi",
  "ozma-encode",
  "ozma-media",
  "ozma-protocol",
@@ -5722,6 +5731,7 @@ dependencies = [
  "ozma-transport",
  "ozma-turn",
  "ozma-usb",
+ "ozma-video",
  "rand 0.8.5",
  "reqwest",
  "semver",
@@ -5748,6 +5758,7 @@ dependencies = [
  "winapi",
  "windows 0.58.0",
  "windows-core 0.58.0",
+ "x11rb",
  "zbus",
  "zeroize",
 ]
@@ -6034,6 +6045,27 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "ozma-video"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytes 1.11.1",
+ "ozma-media",
+ "ozma-transport",
+ "tokio",
+]
+
+[[package]]
+name = "ozma-video-wasm"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "ozma-client-core",
+ "ozma-protocol",
+ "wasm-bindgen",
 ]
 
 [[package]]

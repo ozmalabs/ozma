@@ -683,6 +683,19 @@ impl SessionManager {
             .ok_or_else(|| not_found(session_id))
     }
 
+    /// Check the current record without cloning session data or waiting for
+    /// the expiry sweep / broadcast receiver to catch up.
+    pub fn allows_video(&self, session_id: &SessionId, client: &ClientId) -> bool {
+        let now = self.now();
+        self.state().sessions.get(session_id).is_some_and(|record| {
+            let s = &record.session;
+            s.state.is_active()
+                && &s.spec.client_id == client
+                && s.permissions.contains(ozma_protocol::Permission::View)
+                && now < reservation_deadline(record)
+        })
+    }
+
     pub fn setup_admission(&self, id: &SessionId) -> Option<SetupAdmission> {
         self.state().sessions.get(id)?.setup.clone()
     }
@@ -1251,6 +1264,34 @@ mod tests {
 
     fn client(id: &str) -> ClientId {
         ClientId::new(id)
+    }
+
+    #[test]
+    fn video_checks_authority_before_expiry_sweep() {
+        let clock = Arc::new(std::sync::atomic::AtomicU64::new(1000));
+        let now = clock.clone();
+        let manager = SessionManager::with_clock(
+            ConsentPolicy::for_machine(MachineClass::Server),
+            Arc::new(move || now.load(std::sync::atomic::Ordering::Relaxed)),
+        );
+        let owner = client("viewer");
+        let create = || {
+            manager
+                .create(spec("viewer", false), grant(&[Permission::View]), 1000)
+                .unwrap()
+                .id
+        };
+        let id = create();
+        assert!(!manager.allows_video(&id, &owner));
+        manager.start(&id).unwrap();
+        assert!(manager.allows_video(&id, &owner));
+        assert!(!manager.allows_video(&id, &client("other")));
+        manager.stop(&id, EndReason::ClientDisconnected).unwrap();
+        assert!(!manager.allows_video(&id, &owner));
+        let next = create();
+        manager.start(&next).unwrap();
+        clock.store(1060, std::sync::atomic::Ordering::Relaxed);
+        assert!(!manager.allows_video(&next, &owner));
     }
 
     #[test]

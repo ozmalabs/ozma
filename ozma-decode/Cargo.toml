@@ -5,7 +5,11 @@ edition = "2021"
 description = "H.264 and Opus decoding plus frame conversion for Ozma clients."
 license = "AGPL-3.0-only"
 
+[features]
+ffmpeg-avc = ["dep:ozma-avc-ffi", "ozma-avc-ffi/native"]
+
 [dependencies]
+ozma-avc-ffi = {path="../ozma-avc-ffi", optional=true}
 ozma-protocol = { path = "../ozma-protocol" }
 ozma-media = { path = "../ozma-media" }
 ozma-audio = { path = "../ozma-audio" }

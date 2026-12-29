@@ -201,6 +201,11 @@ impl ClientCaptureHub {
     /// final totals after a stop.
     pub fn stop(&self, video: bool, audio: bool) {
         if video {
+            let mut sender = self
+                .inner
+                .video_tx
+                .lock()
+                .expect("client capture video sender lock");
             self.inner.video_started.store(false, Ordering::Release);
             if let Some(task) = self
                 .inner
@@ -211,14 +216,20 @@ impl ClientCaptureHub {
             {
                 task.abort();
             }
+            sender.take();
             self.inner
-                .video_tx
+                .latest_frame
                 .lock()
-                .expect("client capture video sender lock")
+                .expect("client capture frame lock")
                 .take();
             self.inner.frame_notify.notify_waiters();
         }
         if audio {
+            let mut sender = self
+                .inner
+                .audio_tx
+                .lock()
+                .expect("client capture audio sender lock");
             self.inner.audio_started.store(false, Ordering::Release);
             if let Some(task) = self
                 .inner
@@ -229,11 +240,12 @@ impl ClientCaptureHub {
             {
                 task.abort();
             }
+            sender.take();
             self.inner
-                .audio_tx
+                .audio_ring
                 .lock()
-                .expect("client capture audio sender lock")
-                .take();
+                .expect("client capture audio ring lock")
+                .clear();
         }
     }
 
@@ -520,7 +532,7 @@ impl ClientCaptureHub {
             .map_err(|_| ApiError::internal("The browser camera decoder needs a Tokio runtime."))?;
         let (sender, receiver) = mpsc::channel(CAMERA_QUEUE);
         let inner = Arc::clone(&self.inner);
-        let task = runtime.spawn(video_worker(inner, receiver));
+        let task = runtime.spawn(video_worker(inner, receiver, sender.downgrade()));
         *slot = Some(sender);
         *self
             .inner
@@ -544,7 +556,7 @@ impl ClientCaptureHub {
         })?;
         let (sender, receiver) = mpsc::channel(AUDIO_QUEUE);
         let inner = Arc::clone(&self.inner);
-        let task = runtime.spawn(audio_worker(inner, receiver));
+        let task = runtime.spawn(audio_worker(inner, receiver, sender.downgrade()));
         *slot = Some(sender);
         *self
             .inner
@@ -555,7 +567,11 @@ impl ClientCaptureHub {
     }
 }
 
-async fn video_worker(inner: Arc<Inner>, mut receiver: mpsc::Receiver<VideoWork>) {
+async fn video_worker(
+    inner: Arc<Inner>,
+    mut receiver: mpsc::Receiver<VideoWork>,
+    owner: mpsc::WeakSender<VideoWork>,
+) {
     let mut decoder = match H264Decoder::new() {
         Ok(decoder) => decoder,
         Err(error) => {
@@ -569,6 +585,19 @@ async fn video_worker(inner: Arc<Inner>, mut receiver: mpsc::Receiver<VideoWork>
         let meta = DecodeMeta::new(work.pts_micros, work.sequence, work.keyframe);
         match decoder.decode(&work.data, meta).await {
             Ok(Some(frame)) => {
+                // Aborting a task cannot interrupt a synchronous decode. Publish
+                // only while this worker still owns the current capture channel.
+                let current = inner
+                    .video_tx
+                    .lock()
+                    .expect("client capture video sender lock");
+                if !current.as_ref().is_some_and(|tx| {
+                    owner
+                        .upgrade()
+                        .is_some_and(|original| tx.same_channel(&original))
+                }) {
+                    return;
+                }
                 inner.width.store(frame.width, Ordering::Relaxed);
                 inner.height.store(frame.height, Ordering::Relaxed);
                 *inner
@@ -590,7 +619,11 @@ async fn video_worker(inner: Arc<Inner>, mut receiver: mpsc::Receiver<VideoWork>
     }
 }
 
-async fn audio_worker(inner: Arc<Inner>, mut receiver: mpsc::Receiver<AudioWork>) {
+async fn audio_worker(
+    inner: Arc<Inner>,
+    mut receiver: mpsc::Receiver<AudioWork>,
+    owner: mpsc::WeakSender<AudioWork>,
+) {
     let mut decoder = match AudioDecoder::new() {
         Ok(decoder) => decoder,
         Err(error) => {
@@ -606,6 +639,17 @@ async fn audio_worker(inner: Arc<Inner>, mut receiver: mpsc::Receiver<AudioWork>
     while let Some(work) = receiver.recv().await {
         match decoder.decode_bytes(&work.data, work.pts_micros, work.sequence) {
             Ok(decoded) => {
+                let current = inner
+                    .audio_tx
+                    .lock()
+                    .expect("client capture audio sender lock");
+                if !current.as_ref().is_some_and(|tx| {
+                    owner
+                        .upgrade()
+                        .is_some_and(|original| tx.same_channel(&original))
+                }) {
+                    return;
+                }
                 inner
                     .audio_samples
                     .fetch_add(decoded.samples.len() as u64, Ordering::Relaxed);

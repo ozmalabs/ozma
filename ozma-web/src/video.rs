@@ -40,6 +40,7 @@ pub const H264_CANDIDATES: [&str; 3] = ["avc1.42E01E", "avc1.4D401F", "avc1.6400
 const FRAME_INTERVAL_MICROS: f64 = 33_333.0;
 
 pub struct VideoPipeline {
+    canvas: HtmlCanvasElement,
     decoder: VideoDecoder,
     config: VideoDecoderConfig,
     needs_keyframe: bool,
@@ -58,7 +59,10 @@ impl VideoPipeline {
         stats: Rc<Stats>,
     ) -> Result<Self, wasm_bindgen::JsValue> {
         let config = probe_h264_config().await?;
-        let surface = Rc::new(RefCell::new(CanvasSurface::new(canvas, stats.clone())?));
+        let surface = Rc::new(RefCell::new(CanvasSurface::new(
+            canvas.clone(),
+            stats.clone(),
+        )?));
         let error_flag = Rc::new(Cell::new(false));
 
         let output_surface = surface.clone();
@@ -104,6 +108,7 @@ impl VideoPipeline {
         }
 
         Ok(Self {
+            canvas,
             decoder,
             config,
             needs_keyframe: true,
@@ -193,6 +198,8 @@ impl VideoPipeline {
     /// Close the decoder when the session ends.
     pub fn close(&self) {
         let _ = self.decoder.close();
+        // Reset the backing store even if the caller changed the 2D transform or clip.
+        self.canvas.set_width(self.canvas.width());
     }
 }
 

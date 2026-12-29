@@ -26,6 +26,7 @@ use std::future::Future;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
+use crate::transport::{Sender as BrowserSender, Transport as BrowserTransport};
 use bytes::Bytes;
 use ozma_client_core::session::{
     channel_map_for, encode_control, webtransport_descriptor, ClientDriver, ClientEvent,
@@ -34,7 +35,7 @@ use ozma_protocol::{
     ChannelKind, ControlMessage, EndReason, InputEvent, SessionOffer, TransportMode, WireFormat,
 };
 use ozma_transport::{ChannelId, ChannelMap, CloseReason};
-use ozma_transport_web::{BrowserConnectOptions, BrowserSender, BrowserTransport};
+use ozma_transport_web::BrowserConnectOptions;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::HtmlCanvasElement;
@@ -58,6 +59,7 @@ struct Shared {
     audio: RefCell<Option<AudioPipeline>>,
     camera: RefCell<Option<CameraPipeline>>,
     mic: RefCell<Option<MicPipeline>>,
+    mic_revoked: RefCell<Rc<Cell<bool>>>,
     close_requested: Cell<bool>,
     closed: Cell<bool>,
     status: RefCell<String>,
@@ -66,6 +68,15 @@ struct Shared {
 }
 
 impl Shared {
+    // Invalidate pending permission requests and queued sends as well as
+    // the installed microphone. Only a local stop permits a later restart.
+    fn revoke_mic(&self) {
+        self.mic_revoked.borrow().set(true);
+        if let Some(sender) = self.sender.borrow().as_ref() {
+            sender.revoke();
+        }
+    }
+
     fn notify(&self, kind: &str, detail: &str) {
         *self.status.borrow_mut() = kind.to_string();
         let listener = self.listener.borrow().clone();
@@ -197,6 +208,7 @@ impl OzmaClient {
             audio: RefCell::new(None),
             camera: RefCell::new(None),
             mic: RefCell::new(None),
+            mic_revoked: RefCell::new(Rc::new(Cell::new(false))),
             close_requested: Cell::new(false),
             closed: Cell::new(false),
             status: RefCell::new("connecting".to_string()),
@@ -322,6 +334,21 @@ impl OzmaClient {
             .send_control(ControlMessage::KeyframeRequest { track: None })
     }
 
+    /// Send an optional resource snapshot over the negotiated telemetry channel.
+    pub fn report_video_resources(&self, json: &str) -> Result<(), JsValue> {
+        let (sender, _) = self.shared.sender_control()?;
+        if json.len() > 1024 || self.shared.close_requested.get() {
+            return Err(error::client_error(
+                error::TRANSPORT,
+                "Invalid report size or closing session",
+            ));
+        }
+        let channel = sender
+            .channel_for_kind(ChannelKind::Telemetry)
+            .ok_or_else(|| error::client_error(error::TRANSPORT, "No telemetry channel"))?;
+        send_now(&sender, channel, Bytes::from(format!("OVR1{json}")))
+    }
+
     /// Start browser camera and/or microphone uplink.
     ///
     /// This must be awaited from a user gesture: it calls `getUserMedia` and
@@ -329,6 +356,34 @@ impl OzmaClient {
     /// still started; the returned error describes the failed track and the
     /// node receives a `CaptureState` carrying the typed error.
     pub async fn start_capture(&self, video: bool, audio: bool) -> Result<(), JsValue> {
+        self.begin_capture(video, audio, false).await
+    }
+
+    /// Start a new camera with a 640x360 cap. Does not alter an active camera.
+    pub async fn start_compact_capture(&self, audio: bool) -> Result<(), JsValue> {
+        if self.shared.camera.borrow().is_some() {
+            return Err(error::client_error(
+                error::CAPTURE_FAILED,
+                "Stop the existing camera first",
+            ));
+        }
+        self.begin_capture(true, audio, true).await
+    }
+
+    pub fn reduce_camera_load(&self) -> Result<js_sys::Promise, JsValue> {
+        self.shared
+            .camera
+            .borrow()
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("camera not active"))?
+            .compact()
+    }
+
+    async fn begin_capture(&self, video: bool, audio: bool, compact: bool) -> Result<(), JsValue> {
+        if self.shared.close_requested.get() || self.shared.mic_revoked.borrow().get() {
+            return Err(error::client_error(error::DISCONNECTED, "Session closing"));
+        }
+        let revoked = self.shared.mic_revoked.borrow().clone();
         let (sender, control) = self.shared.sender_control()?;
         let capture = self.shared.capture.clone();
         let stats = self.shared.stats.clone();
@@ -346,9 +401,19 @@ impl OzmaClient {
         if video {
             let already = self.shared.camera.borrow().is_some();
             if !already {
-                match CameraPipeline::start(sender.clone(), control, stats.clone(), capture.clone())
-                    .await
+                match CameraPipeline::start(
+                    sender.clone(),
+                    control,
+                    stats.clone(),
+                    capture.clone(),
+                    compact,
+                )
+                .await
                 {
+                    Ok(camera) if revoked.get() => {
+                        camera.close();
+                        return Err(error::client_error(error::CAPTURE_FAILED, "Camera stopped"));
+                    }
                     Ok(camera) => {
                         *self.shared.camera.borrow_mut() = Some(camera);
                     }
@@ -358,10 +423,25 @@ impl OzmaClient {
                 }
             }
         }
-        if audio {
+        if audio && !revoked.get() {
             let already = self.shared.mic.borrow().is_some();
             if !already {
-                match MicPipeline::start(sender.clone(), control, stats, capture.clone()).await {
+                match MicPipeline::start(
+                    sender.clone(),
+                    control,
+                    stats,
+                    capture.clone(),
+                    revoked.clone(),
+                )
+                .await
+                {
+                    Ok(mic) if revoked.get() => {
+                        mic.close();
+                        return Err(error::client_error(
+                            error::CAPTURE_FAILED,
+                            "Microphone stopped",
+                        ));
+                    }
                     Ok(mic) => {
                         *self.shared.mic.borrow_mut() = Some(mic);
                     }
@@ -390,10 +470,17 @@ impl OzmaClient {
 
     /// Stop camera and microphone uplink and report the stopped state.
     pub fn stop_capture(&self) -> Result<(), JsValue> {
+        if !self.shared.mic_revoked.borrow().get() {
+            self.shared
+                .mic_revoked
+                .replace(Rc::new(Cell::new(false)))
+                .set(true);
+        }
         if self.shared.closed.get() {
             return Ok(());
         }
         let (sender, control) = self.shared.sender_control()?;
+        sender.revoke();
         let video = self.shared.camera.borrow_mut().take();
         let video_running = video.is_some();
         if let Some(camera) = video {
@@ -435,7 +522,11 @@ impl OzmaClient {
         if let Some(audio) = self.shared.audio.borrow().as_ref() {
             self.shared.stats.audio_level.set(audio.level());
         }
-        self.shared.stats.to_js()
+        let stats = self.shared.stats.to_js();
+        if let Some(sender) = self.shared.sender.borrow().as_ref() {
+            sender.snapshot(&stats);
+        }
+        stats
     }
 
     /// The last status string (`connecting`, `connected`, `closed`, `error`).
@@ -471,6 +562,7 @@ impl OzmaClient {
         if self.shared.closed.get() || self.shared.close_requested.replace(true) {
             return;
         }
+        self.shared.revoke_mic();
         self.shared.notify("closing", "release all and close");
         let shared = self.shared.clone();
         spawn_local(async move {
@@ -601,6 +693,16 @@ fn spawn_media_loop(
                 ClientEvent::Media(packet) => {
                     shared.stats.add_bytes(packet.payload.len());
                     match packet.kind {
+                        ChannelKind::Telemetry
+                            if packet.payload.starts_with(b"OVO1")
+                                && packet.payload.len() <= 4096 =>
+                        {
+                            use base64::Engine as _;
+                            shared.notify(
+                                "video_operation",
+                                &base64::engine::general_purpose::STANDARD.encode(&packet.payload),
+                            );
+                        }
                         ChannelKind::Video => {
                             if let Err(value) =
                                 video.push(packet.sequence, packet.keyframe, &packet.payload)
@@ -630,6 +732,15 @@ fn spawn_media_loop(
                         shared.notify_error(error::from_api_error(&error));
                     }
                     ControlMessage::Bye { reason } => {
+                        shared.revoke_mic();
+                        if let Some(camera) = shared.camera.borrow_mut().take() {
+                            camera.close();
+                        }
+                        shared.capture.set_video(false);
+                        if let Some(mic) = shared.mic.borrow_mut().take() {
+                            mic.close();
+                        }
+                        shared.capture.set_audio(false);
                         shared.notify("bye", &format!("{reason:?}"));
                     }
                     ControlMessage::KeyframeRequest { .. } => {
@@ -661,6 +772,7 @@ fn warn(message: &str) {
 
 /// Release decoder, encoder, and audio-device resources when the session ends.
 fn close_media(video: &VideoPipeline, shared: &Shared) {
+    shared.revoke_mic();
     video.close();
     if let Some(audio) = shared.audio.borrow_mut().take() {
         audio.close();

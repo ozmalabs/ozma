@@ -864,6 +864,7 @@ mod tests {
             x11_width: ozma_capture::X11_DEFAULT_WIDTH,
             x11_height: ozma_capture::X11_DEFAULT_HEIGHT,
             x11_fps: ozma_capture::X11_DEFAULT_FPS,
+            x11_fast_start: false,
             x11_requested: false,
             portal_source_type: crate::config::PortalSourceKind::Monitor,
             portal_cursor: crate::config::PortalCursorKind::Hidden,

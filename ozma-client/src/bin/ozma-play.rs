@@ -28,6 +28,10 @@ const MAX_SESSION_OFFER_BYTES: u64 = 1024 * 1024;
 #[derive(Debug, Parser)]
 #[command(name = "ozma-play", about = "Play a live Ozma session")]
 struct Cli {
+    /// Experimental low-delay AVC decoder for native SDR streams up to 1080p.
+    #[cfg(feature = "ffmpeg-avc")]
+    #[arg(long)]
+    ffmpeg_avc: bool,
     /// SessionOffer JSON file or inline JSON.
     #[arg(long)]
     offer: String,
@@ -211,7 +215,15 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
     };
     let mut engine = PlaybackEngine::new(video, audio)
         .map_err(|error| api_error(ozma_client::codes::CLIENT_PROTOCOL, error.to_string()))?;
-    let mut video_decoder = H264Decoder::new()
+    #[cfg(feature = "ffmpeg-avc")]
+    let decoder: Result<Box<dyn VideoDecoder>, _> = if cli.ffmpeg_avc {
+        ozma_decode::FfmpegAvc::new().map(|d| Box::new(d) as Box<dyn VideoDecoder>)
+    } else {
+        H264Decoder::new().map(|d| Box::new(d) as Box<dyn VideoDecoder>)
+    };
+    #[cfg(not(feature = "ffmpeg-avc"))]
+    let decoder = H264Decoder::new();
+    let mut video_decoder = decoder
         .map_err(|error| api_error(ozma_client::codes::CLIENT_PROTOCOL, error.to_string()))?;
     let mut audio_decoder = AudioDecoder::new().ok();
     let mut assembler = VideoAssembler::default();

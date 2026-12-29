@@ -19,11 +19,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use crate::transport::Sender as BrowserSender;
 use bytes::Bytes;
 use ozma_protocol::media::{VideoFragmentHeader, VIDEO_FRAGMENT_HEADER_LEN};
 use ozma_protocol::ApiError;
 use ozma_transport::ChannelId;
-use ozma_transport_web::BrowserSender;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
@@ -42,10 +42,9 @@ use crate::stats::Stats;
 /// the transport adds the channel byte plus this header, so 1100 leaves room
 /// even on a small negotiated datagram.
 const MAX_FRAGMENT: usize = 1100;
-// Fragment indices are encoded as u16, so frames larger than this can never
-// be delivered. Reject them before copying the browser-owned chunk into a
-// potentially large allocation.
-const MAX_ENCODED_FRAME_BYTES: usize = MAX_FRAGMENT * (u16::MAX as usize);
+const MAX_PENDING_FRAMES: usize = 2;
+// Match the native capture hub's maximum before copying a browser-owned chunk.
+const MAX_ENCODED_FRAME_BYTES: usize = 2 * 1024 * 1024;
 
 /// Capture cadence. The camera track is requested at 30 fps.
 const FRAME_INTERVAL_MS: i32 = 33;
@@ -57,6 +56,69 @@ const H264_CANDIDATES: [&str; 3] = ["avc1.42E01E", "avc1.4D401F", "avc1.640028"]
 const REQUESTED_WIDTH: u32 = 1280;
 const REQUESTED_HEIGHT: u32 = 720;
 const BITRATE: u32 = 2_500_000;
+
+#[wasm_bindgen::prelude::wasm_bindgen(module = "/src/camera_worker.js")]
+extern "C" {
+    type CameraWorker;
+
+    type CameraCadence;
+
+    #[wasm_bindgen(js_name = cameraCadence)]
+    fn camera_cadence() -> CameraCadence;
+
+    #[wasm_bindgen(method)]
+    fn defer(this: &CameraCadence, backlog: u32, blocked: bool, key: bool) -> bool;
+
+    #[wasm_bindgen(method, js_name = delayLevel)]
+    fn delay_level(this: &CameraWorker) -> u32;
+
+    #[wasm_bindgen(catch, js_name = startCameraWorker)]
+    async fn start_worker(
+        config: &VideoEncoderConfig,
+        init: &VideoEncoderInit,
+    ) -> Result<Option<CameraWorker>, JsValue>;
+
+    #[wasm_bindgen(method)]
+    fn full(this: &CameraWorker) -> bool;
+
+    #[wasm_bindgen(method, catch)]
+    fn submit(this: &CameraWorker, frame: &VideoFrame, key: bool) -> Result<(), JsValue>;
+
+    #[wasm_bindgen(method, catch)]
+    async fn reconfigure(this: &CameraWorker, config: &VideoEncoderConfig) -> Result<(), JsValue>;
+
+    #[wasm_bindgen(method)]
+    fn stop(this: &CameraWorker);
+}
+
+enum CameraEncoder {
+    Local(VideoEncoder),
+    Worker(CameraWorker),
+}
+
+impl CameraEncoder {
+    fn backlog(&self) -> (bool, u32) {
+        match self {
+            Self::Local(encoder) => {
+                let queued = encoder.encode_queue_size();
+                (queued > 2, queued.min(2))
+            }
+            Self::Worker(worker) => (worker.full(), worker.delay_level()),
+        }
+    }
+
+    fn submit(&self, frame: &VideoFrame, key: bool) -> Result<(), JsValue> {
+        match self {
+            Self::Worker(worker) => worker.submit(frame, key),
+            Self::Local(encoder) if key => {
+                let options = VideoEncoderEncodeOptions::new();
+                options.set_key_frame(true);
+                encoder.encode_with_options(frame, &options)
+            }
+            Self::Local(encoder) => encoder.encode(frame),
+        }
+    }
+}
 
 /// A running browser camera encoder.
 pub struct CameraPipeline {
@@ -78,8 +140,9 @@ impl CameraPipeline {
         control: ChannelId,
         stats: Rc<Stats>,
         capture: Rc<CaptureInfo>,
+        compact: bool,
     ) -> Result<Self, JsValue> {
-        match Self::start_inner(&sender, control, &stats, &capture).await {
+        match Self::start_inner(&sender, control, &stats, &capture, compact).await {
             Ok(pipeline) => Ok(pipeline),
             Err(api) => {
                 capture.set_video(false);
@@ -95,6 +158,7 @@ impl CameraPipeline {
         control: ChannelId,
         stats: &Rc<Stats>,
         capture: &Rc<CaptureInfo>,
+        compact: bool,
     ) -> Result<Self, ApiError> {
         let window = web_sys::window().ok_or_else(|| {
             ApiError::new(
@@ -116,10 +180,20 @@ impl CameraPipeline {
         let constraints = MediaStreamConstraints::new();
         let video_constraints = MediaTrackConstraints::new();
         let width = ConstrainLongRange::new();
-        width.set_ideal(REQUESTED_WIDTH as i32);
+        width.set_ideal(if compact { 640 } else { REQUESTED_WIDTH as i32 });
+        if compact {
+            width.set_max(640);
+        }
         video_constraints.set_width_constrain_long_range(&width);
         let height = ConstrainLongRange::new();
-        height.set_ideal(REQUESTED_HEIGHT as i32);
+        height.set_ideal(if compact {
+            360
+        } else {
+            REQUESTED_HEIGHT as i32
+        });
+        if compact {
+            height.set_max(360);
+        }
         video_constraints.set_height_constrain_long_range(&height);
         let frame_rate = ConstrainDoubleRange::new();
         frame_rate.set_ideal(30.0);
@@ -169,7 +243,8 @@ impl CameraPipeline {
             error::api_from_js(&value, error::CAPTURE_FAILED, "starting camera playback")
         })?;
 
-        let (codec, hardware) = match probe_h264().await? {
+        let (frame_width, frame_height) = layout_size(&video);
+        let (codec, hardware) = match probe_h264(frame_width, frame_height).await? {
             Some(choice) => choice,
             None => {
                 return Err(ApiError::new(
@@ -200,6 +275,8 @@ impl CameraPipeline {
             queue: RefCell::new(VecDeque::new()),
             sending: Cell::new(false),
             force_keyframe: Cell::new(false),
+            waiting_for_key: Cell::new(false),
+            closed: Cell::new(false),
             annexb_checked: Cell::new(false),
             annexb_failed: Cell::new(false),
             fatal: Cell::new(false),
@@ -223,26 +300,37 @@ impl CameraPipeline {
             error_closure.as_ref().unchecked_ref(),
             output_closure.as_ref().unchecked_ref(),
         );
-        let encoder = VideoEncoder::new(&init).map_err(|value| {
-            error::api_from_js(
-                &value,
-                error::CAPTURE_UNSUPPORTED,
-                "creating the H.264 encoder",
-            )
-        })?;
-
-        let (frame_width, frame_height) = layout_size(&video);
         let config = encoder_config_with(&codec, frame_width, frame_height, hardware);
-        if let Err(value) = encoder.configure(&config) {
-            let _ = encoder.close();
-            return Err(error::api_from_js(
-                &value,
-                error::CAPTURE_UNSUPPORTED,
-                "configuring the H.264 encoder",
-            ));
-        }
+        let encoder = match start_worker(&config, &init).await.map_err(|value| {
+            error::api_from_js(&value, error::CAPTURE_UNSUPPORTED, "starting camera worker")
+        })? {
+            Some(worker) => CameraEncoder::Worker(worker),
+            None => {
+                let encoder = VideoEncoder::new(&init).map_err(|value| {
+                    error::api_from_js(
+                        &value,
+                        error::CAPTURE_UNSUPPORTED,
+                        "creating the H.264 encoder",
+                    )
+                })?;
+                if let Err(value) = encoder.configure(&config) {
+                    let _ = encoder.close();
+                    return Err(error::api_from_js(
+                        &value,
+                        error::CAPTURE_UNSUPPORTED,
+                        "configuring the H.264 encoder",
+                    ));
+                }
+                CameraEncoder::Local(encoder)
+            }
+        };
 
         let core = Rc::new(CameraLoop {
+            cadence: camera_cadence(),
+            codec,
+            hardware,
+            adapting: Cell::new(false),
+            compact_output: Cell::new(false),
             video: video.clone(),
             encoder,
             output: output_state,
@@ -252,6 +340,8 @@ impl CameraPipeline {
             timer: Cell::new(None),
             tick: RefCell::new(None),
             timestamp: Cell::new(0.0),
+            flushing: Rc::new(Cell::new(false)),
+            submitted: Cell::new(0),
         });
         start_ticks(core.clone());
         let size = layout_size(&video);
@@ -275,6 +365,57 @@ impl CameraPipeline {
         self.core.output.request_keyframe();
     }
 
+    /// Reuse the authorized camera track. Keep the frame sequence across the
+    /// independent restart and never reopen a device during adaptation.
+    pub fn compact(&self) -> Result<js_sys::Promise, JsValue> {
+        let track = self
+            .stream
+            .get_video_tracks()
+            .get(0)
+            .dyn_into::<MediaStreamTrack>()?;
+        let core = self.core.clone();
+        if core.stopped.get() || core.adapting.replace(true) {
+            return Err(JsValue::from_str("camera unavailable"));
+        }
+        Ok(wasm_bindgen_futures::future_to_promise(async move {
+            let result = async {
+                let constraints = MediaTrackConstraints::new();
+                let w = ConstrainLongRange::new();
+                w.set_max(640);
+                w.set_ideal(640);
+                let h = ConstrainLongRange::new();
+                h.set_max(360);
+                h.set_ideal(360);
+                constraints.set_width_constrain_long_range(&w);
+                constraints.set_height_constrain_long_range(&h);
+                JsFuture::from(track.apply_constraints_with_constraints(&constraints)?).await?;
+                if core.stopped.get() {
+                    return Err(JsValue::from_str("camera stopped"));
+                }
+                let config = encoder_config_with(&core.codec, 640, 360, core.hardware);
+                match &core.encoder {
+                    CameraEncoder::Worker(worker) => worker.reconfigure(&config).await?,
+                    CameraEncoder::Local(encoder) => {
+                        JsFuture::from(encoder.flush()).await?;
+                        if core.stopped.get() {
+                            return Err(JsValue::from_str("camera stopped"));
+                        }
+                        encoder.configure(&config)?;
+                    }
+                }
+                if core.stopped.get() {
+                    return Err(JsValue::from_str("camera stopped"));
+                }
+                core.compact_output.set(true);
+                core.output.request_keyframe();
+                Ok(JsValue::UNDEFINED)
+            }
+            .await;
+            core.adapting.set(false);
+            result
+        }))
+    }
+
     /// Stop the timer, release the device, and close the encoder. Idempotent.
     pub fn close(&self) {
         if self.core.stopped.replace(true) {
@@ -286,7 +427,14 @@ impl CameraPipeline {
             }
         }
         self.core.tick.borrow_mut().take();
-        let _ = self.core.encoder.close();
+        self.core.output.closed.set(true);
+        self.core.output.queue.borrow_mut().clear();
+        match &self.core.encoder {
+            CameraEncoder::Local(encoder) => {
+                let _ = encoder.close();
+            }
+            CameraEncoder::Worker(worker) => worker.stop(),
+        }
         stop_tracks(&self.stream);
         self.video.set_src_object(None);
         let _ = self.video.pause();
@@ -312,6 +460,8 @@ struct CameraOutput {
     queue: RefCell<VecDeque<PendingFrame>>,
     sending: Cell<bool>,
     force_keyframe: Cell<bool>,
+    waiting_for_key: Cell<bool>,
+    closed: Cell<bool>,
     annexb_checked: Cell<bool>,
     annexb_failed: Cell<bool>,
     fatal: Cell<bool>,
@@ -337,8 +487,25 @@ impl CameraOutput {
     }
 
     fn on_chunk(self: &Rc<Self>, chunk: web_sys::EncodedVideoChunk) {
+        if self.closed.get() {
+            return;
+        }
+        Stats::increment(&self.stats.camera_encoded);
+        let keyframe = chunk.type_() == web_sys::EncodedVideoChunkType::Key;
+        // A dropped encoded unit breaks the prediction chain. Keep only a
+        // fresh independent picture after the queue drains.
+        if self.queue.borrow().len() >= MAX_PENDING_FRAMES
+            || (self.waiting_for_key.get() && !keyframe)
+        {
+            Stats::increment(&self.stats.camera_dropped);
+            self.waiting_for_key.set(true);
+            self.request_keyframe();
+            return;
+        }
         let length = chunk.byte_length() as usize;
         if !acceptable_encoded_frame_length(length) {
+            self.waiting_for_key.set(true);
+            self.request_keyframe();
             if length != 0 {
                 self.record_error(
                     error::CAPTURE_FAILED,
@@ -350,6 +517,8 @@ impl CameraOutput {
         }
         let mut data = vec![0u8; length];
         if chunk.copy_to_with_u8_slice(&mut data).is_err() {
+            self.waiting_for_key.set(true);
+            self.request_keyframe();
             self.record_error(
                 error::CAPTURE_FAILED,
                 "EncodedVideoChunk.copyTo failed",
@@ -370,7 +539,7 @@ impl CameraOutput {
         if self.annexb_failed.get() {
             return;
         }
-        let keyframe = chunk.type_() == web_sys::EncodedVideoChunkType::Key;
+        self.waiting_for_key.set(false);
         self.stats.add_camera_bytes(data.len());
         let sequence = self.sequence.get();
         self.sequence.set(sequence.wrapping_add(1));
@@ -379,6 +548,8 @@ impl CameraOutput {
             sequence,
             data,
         });
+        let peak = &self.stats.camera_queue_high_water;
+        peak.set(peak.get().max(self.queue.borrow().len() as u32));
         if !self.sending.replace(true) {
             drain(self.clone());
         }
@@ -459,8 +630,10 @@ fn drain(state: Rc<CameraOutput>) {
                 );
                 continue;
             }
-            let mut failed = false;
-            for index in 0..count {
+            if state.closed.get() {
+                return;
+            }
+            let fragments = (0..count).map(|index| {
                 let start = index * capacity;
                 let end = (start + capacity).min(frame.data.len());
                 let fragment = VideoFragmentHeader::new(
@@ -471,33 +644,51 @@ fn drain(state: Rc<CameraOutput>) {
                     count as u16,
                 )
                 .encode_into(&frame.data[start..end]);
-                if let Err(value) = state
-                    .sender
-                    .send(state.channel, Bytes::from(fragment))
-                    .await
-                {
-                    state.record_error(
-                        error::CAPTURE_FAILED,
-                        &format!("sending a camera fragment: {value}"),
-                        None,
-                    );
-                    failed = true;
-                    break;
+                Bytes::from(fragment)
+            });
+            let result = if state.sender.batch_camera(state.channel) {
+                state.sender.batch(state.channel, fragments, true).await
+            } else {
+                let mut result = Ok(());
+                for fragment in fragments {
+                    if state.closed.get() {
+                        return;
+                    }
+                    result = state.sender.send(state.channel, fragment).await;
+                    if result.is_err() {
+                        break;
+                    }
                 }
+                result
+            };
+            if state.closed.get() {
+                return;
             }
-            if failed {
-                // Keep the queue moving; the next frame may fit once the
-                // transport recovers.
+            if let Err(value) = result {
+                state.record_error(
+                    error::CAPTURE_FAILED,
+                    &format!("sending a camera fragment: {value}"),
+                    None,
+                );
+                state.queue.borrow_mut().clear();
+                state.waiting_for_key.set(true);
+                state.request_keyframe();
                 continue;
             }
+            Stats::increment(&state.stats.camera_sent);
         }
     });
 }
 
 /// State for the 30 Hz capture timer.
 struct CameraLoop {
+    cadence: CameraCadence,
+    compact_output: Cell<bool>,
+    codec: String,
+    hardware: HardwareAcceleration,
+    adapting: Cell<bool>,
     video: HtmlVideoElement,
-    encoder: VideoEncoder,
+    encoder: CameraEncoder,
     output: Rc<CameraOutput>,
     stats: Rc<Stats>,
     capture: Rc<CaptureInfo>,
@@ -505,11 +696,13 @@ struct CameraLoop {
     timer: Cell<Option<i32>>,
     tick: RefCell<Option<Closure<dyn FnMut()>>>,
     timestamp: Cell<f64>,
+    flushing: Rc<Cell<bool>>,
+    submitted: Cell<u64>,
 }
 
 impl CameraLoop {
     fn tick(&self) {
-        if self.stopped.get() || self.output.fatal.get() {
+        if self.stopped.get() || self.output.fatal.get() || self.adapting.get() {
             return;
         }
         let width = self.video.video_width();
@@ -517,18 +710,43 @@ impl CameraLoop {
         if self.video.ready_state() < 2 || width == 0 || height == 0 {
             return;
         }
+        let (width, height) = if self.compact_output.get() {
+            (640, 360)
+        } else {
+            (width, height)
+        };
         self.stats.camera_width.set(width);
         self.stats.camera_height.set(height);
         self.capture.set_size(width, height);
-        if self.encoder.encode_queue_size() > 2 {
+        let (full, backlog) = self.encoder.backlog();
+        let queued = self.output.queue.borrow().len();
+        if full || queued >= MAX_PENDING_FRAMES {
+            self.cadence.defer(2, true, false);
             Stats::increment(&self.stats.camera_dropped);
             return;
         }
 
-        let init = VideoFrameInit::new();
+        // Avoid adding another access unit while the shared datagram writer
+        // is still draining video. Preserve any pending IDR request.
+        if crate::mic::defer_camera(&self.stats)
+            || (self.stats.audio_priority.get() && self.output.sending.get())
+        {
+            Stats::increment(&self.stats.camera_audio_deferrals);
+            self.timestamp
+                .set(self.timestamp.get() + FRAME_INTERVAL_MICROS);
+            return;
+        }
         let timestamp = self.timestamp.get();
-        init.set_timestamp_f64(timestamp);
         self.timestamp.set(timestamp + FRAME_INTERVAL_MICROS);
+        if self.cadence.defer(
+            backlog.max(queued.min(2) as u32),
+            false,
+            self.output.force_keyframe.get(),
+        ) {
+            return;
+        }
+        let init = VideoFrameInit::new();
+        init.set_timestamp_f64(timestamp);
         let frame = match VideoFrame::new_with_html_video_element_and_video_frame_init(
             &self.video,
             &init,
@@ -540,16 +758,32 @@ impl CameraLoop {
             }
         };
 
-        let result = if self.output.take_keyframe_request() {
-            let options = VideoEncoderEncodeOptions::new();
-            options.set_key_frame(true);
-            self.encoder.encode_with_options(&frame, &options)
-        } else {
-            self.encoder.encode(&frame)
-        };
+        let result = self
+            .encoder
+            .submit(&frame, self.output.take_keyframe_request());
         frame.close();
         match result {
-            Ok(()) => Stats::increment(&self.stats.camera_frames),
+            Ok(()) => {
+                Stats::increment(&self.stats.camera_frames);
+                let CameraEncoder::Local(encoder) = &self.encoder else {
+                    return; // The worker drains its own encoder.
+                };
+                // Some realtime AVC encoders consume input promptly yet retain
+                // over a second of pictures internally. Drain the first picture
+                // and again if the previous submission still lacks output.
+                let submitted = self.submitted.get();
+                self.submitted.set(submitted + 1);
+                if (submitted == 0 || self.output.sequence.get() < submitted)
+                    && !self.flushing.replace(true)
+                {
+                    let flush = encoder.flush();
+                    let flushing = self.flushing.clone();
+                    spawn_local(async move {
+                        let _ = JsFuture::from(flush).await;
+                        flushing.set(false);
+                    });
+                }
+            }
             Err(value) => {
                 let api =
                     error::api_from_js(&value, error::CAPTURE_FAILED, "submitting a camera frame");
@@ -597,13 +831,16 @@ fn start_ticks(core: Rc<CameraLoop>) {
     core.schedule();
 }
 
-async fn probe_h264() -> Result<Option<(String, HardwareAcceleration)>, ApiError> {
+async fn probe_h264(
+    width: u32,
+    height: u32,
+) -> Result<Option<(String, HardwareAcceleration)>, ApiError> {
     for codec in H264_CANDIDATES {
         for hardware in [
             HardwareAcceleration::PreferHardware,
             HardwareAcceleration::NoPreference,
         ] {
-            let config = encoder_config_with(codec, REQUESTED_WIDTH, REQUESTED_HEIGHT, hardware);
+            let config = encoder_config_with(codec, width, height, hardware);
             let promise = VideoEncoder::is_config_supported(&config);
             let support = JsFuture::from(promise).await.map_err(|value| {
                 error::api_from_js(

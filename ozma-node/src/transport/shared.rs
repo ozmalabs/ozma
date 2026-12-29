@@ -1,0 +1,741 @@
+// SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+//! One bounded AVC fanout per compatible policy on an explicitly selected X11 source.
+use super::*;
+use ozma_encode::software::{ConversionCounts, SharedI420};
+use ozma_media::pipeline::Refresh;
+use ozma_media::EncodedFrame;
+use ozma_protocol::{PermissionSet, Session, SessionSpec, TrackKind};
+use ozma_video::join::{Admission, Decision, Sample};
+use ozma_video::operations::{Graph, Lease};
+use std::sync::Mutex as SyncMutex;
+use std::sync::Weak;
+use std::time::Instant as Clock;
+use tokio::sync::Mutex;
+pub(crate) mod load;
+
+pub(crate) struct Registry {
+    pub(crate) graph: Arc<Graph>,
+    source: String,
+    entries: Mutex<Vec<Entry>>,
+    starts: AtomicU64,
+    live: Arc<AtomicU64>,
+    captures: AtomicU64,
+    live_captures: Arc<AtomicU64>,
+    pub(crate) conversions: Arc<ConversionCounts>,
+    pub(crate) reuse_conversion: bool,
+    pub(crate) parallel_start: bool,
+    pub(crate) immediate_join: bool,
+    pub(crate) admission: Option<SyncMutex<Admission>>,
+    pub(crate) monitor: Option<load::Monitor>,
+}
+
+struct Entry {
+    sample: Arc<SyncMutex<Option<Sample>>>,
+    encoder: Weak<Lease>,
+    conversion: Weak<HostConversion>,
+    spec: SessionSpec,
+    frames: broadcast::WeakSender<EncodedFrame>,
+    refresh: Refresh,
+    raw: RawFeed,
+}
+
+struct HostConversion {
+    cache: Option<Arc<SharedI420>>,
+    lease: Arc<Lease>,
+}
+
+#[derive(Clone)]
+struct RawFeed {
+    last_extra: Arc<AtomicU64>,
+    reads: Option<Arc<SyncMutex<ReadTimes>>>,
+    join: Option<(tokio::sync::mpsc::Sender<u64>, broadcast::WeakSender<Frame>)>,
+    capture: Weak<Lease>,
+    format: FrameFormat,
+    frames: broadcast::WeakSender<Frame>,
+    acquisition: Arc<AtomicU64>,
+}
+
+// The encoder can lag capture. Never attribute a delayed output to a newer read.
+#[derive(Default)]
+struct ReadTimes([Option<(u64, Clock)>; 8]);
+impl ReadTimes {
+    fn record(&mut self, seq: u64, start: Option<Clock>) {
+        self.0[seq as usize % 8] = start.map(|t| (seq, t));
+    }
+    fn sample(&self, seq: u64, completed: Clock) -> Option<Sample> {
+        let (id, start) = self.0[seq as usize % 8]?;
+        if id != seq {
+            return None;
+        }
+        Some(Sample {
+            completed,
+            age: completed.checked_duration_since(start)?,
+        })
+    }
+}
+
+struct RawReader {
+    first: Option<broadcast::Receiver<Frame>>,
+    id: String,
+    format: FrameFormat,
+    frames: broadcast::Receiver<Frame>,
+    minimum: u64,
+}
+
+#[async_trait]
+impl CaptureSource for RawReader {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn format(&self) -> FrameFormat {
+        self.format
+    }
+    async fn next_frame(&mut self) -> Result<Frame, MediaError> {
+        loop {
+            let next = if let Some(first) = self.first.as_mut() {
+                tokio::select! {
+                    biased;
+                    result=first.recv()=>{
+                        self.first=None;
+                        match result {Ok(frame)=>Ok(frame),Err(_)=>continue}
+                    },
+                    result=self.frames.recv()=>result,
+                }
+            } else {
+                self.frames.recv().await
+            };
+            match next {
+                Ok(frame) if frame.sequence() >= self.minimum => {
+                    self.first = None;
+                    return Ok(frame);
+                }
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return Err(MediaError::EndOfStream),
+            }
+        }
+    }
+}
+
+fn same_capture(a: &SessionSpec, b: &SessionSpec) -> bool {
+    let mut key = b.clone();
+    key.quality = a.quality;
+    compatible(a, &key)
+}
+
+impl RawFeed {
+    fn subscribe(&self, source: &str) -> Option<RawReader> {
+        let tx = self.frames.upgrade()?;
+        let frames = tx.subscribe();
+        let first = self
+            .join
+            .as_ref()
+            .and_then(|(_, extra)| extra.upgrade())
+            .map(|tx| tx.subscribe());
+        let minimum = self.acquisition.load(Ordering::SeqCst);
+        if tx.receiver_count() == 1 || minimum == u64::MAX {
+            return None;
+        }
+        Some(RawReader {
+            first,
+            id: source.to_owned(),
+            format: self.format,
+            frames,
+            minimum,
+        })
+    }
+}
+
+fn compatible(a: &SessionSpec, b: &SessionSpec) -> bool {
+    let mut key = b.clone();
+    key.client_id = a.client_id.clone();
+    key == *a
+}
+
+impl Registry {
+    pub(crate) fn new(source: &str) -> Self {
+        Self {
+            // No measured CPU win yet. Retention requires an explicit budget.
+            graph: Graph::new(0),
+            source: source.to_owned(),
+            entries: Mutex::default(),
+            starts: AtomicU64::new(0),
+            live: Arc::new(AtomicU64::new(0)),
+            captures: AtomicU64::new(0),
+            live_captures: Arc::new(AtomicU64::new(0)),
+            conversions: Arc::default(),
+            reuse_conversion: true,
+            parallel_start: false,
+            immediate_join: false,
+            admission: None,
+            monitor: None,
+        }
+    }
+    pub(crate) fn capture_counts(&self) -> (u64, u64) {
+        (
+            self.captures.load(Ordering::Acquire),
+            self.live_captures.load(Ordering::Acquire),
+        )
+    }
+    fn acquire(&self, backend: &SessionBackend) -> Result<(RawFeed, RawReader), ApiError> {
+        let mut source = backend.open_capture(Some(&self.source))?;
+        let format = source.format();
+        let acquisition = Arc::new(AtomicU64::new(u64::MAX));
+        source.set_capture_fence(acquisition.clone());
+        let (join, extra) = if self.immediate_join {
+            let (send, requests) = tokio::sync::mpsc::channel(1);
+            source.set_join_requests(requests);
+            let (extra, _) = broadcast::channel(1);
+            (Some((send, extra.downgrade())), Some(extra))
+        } else {
+            (None, None)
+        };
+        // Raw frames are self-contained; slow encoders can skip directly to
+        // the latest picture. Frame clones share immutable Bytes storage.
+        let (tx, frames) = broadcast::channel(1);
+        let capture = self.graph.capture(format);
+        let reads: Option<Arc<SyncMutex<ReadTimes>>> =
+            self.admission.as_ref().map(|_| Arc::default());
+        let last_extra = Arc::new(AtomicU64::new(u64::MAX));
+        let raw = RawFeed {
+            last_extra: last_extra.clone(),
+            reads: reads.clone(),
+            join,
+            capture: capture.weak(),
+            format,
+            frames: tx.downgrade(),
+            acquisition,
+        };
+        let live = self.live_captures.clone();
+        self.captures.fetch_add(1, Ordering::Release);
+        live.fetch_add(1, Ordering::Release);
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    biased;
+                    _=tx.closed()=>break,
+                    result=source.next_frame()=>match result{
+                        Ok(frame) if frame.format()==format=>{
+                            if let Some(times)=&reads {times.lock().unwrap().record(frame.sequence(),source.last_read_start());}
+                            tracing::debug!(target: "ozma_video::phase", raw_seq = frame.sequence());
+                            if source.is_join_picture(){
+                                last_extra.store(frame.sequence(),Ordering::Release);
+                                if let Some(extra)=&extra{let _=extra.send(frame);}
+                            } else if tx.send(frame).is_err(){break;}
+                        },
+                        _=>break,
+                    }
+                }
+            }
+            drop(tx);
+            if !matches!(
+                timeout(Duration::from_secs(2), source.stop()).await,
+                Ok(Ok(()))
+            ) {
+                tracing::warn!("shared X11 capture stop failed or timed out");
+            }
+            drop(source);
+            drop(capture);
+            live.fetch_sub(1, Ordering::Release);
+        });
+        Ok((
+            raw,
+            RawReader {
+                first: None,
+                id: self.source.clone(),
+                format,
+                frames,
+                minimum: 0,
+            },
+        ))
+    }
+    pub(crate) fn live(&self) -> u64 {
+        self.live.load(Ordering::Acquire)
+    }
+    pub(crate) async fn counts(&self) -> (u64, usize) {
+        let entries = self.entries.lock().await;
+        let viewers = entries
+            .iter()
+            .filter_map(|e| e.frames.upgrade())
+            .map(|tx| tx.receiver_count())
+            .sum();
+        (self.starts.load(Ordering::Relaxed), viewers)
+    }
+    fn accepts(&self, session: &Session) -> bool {
+        let spec = &session.spec;
+        let [track] = spec.tracks.as_slice() else {
+            return false;
+        };
+        !spec.principal.trim().is_empty()
+            && session.permissions == PermissionSet::from_iter([Permission::View])
+            && spec.privacy == Default::default()
+            && spec.input == Default::default()
+            && spec.audio == Default::default()
+            && track.kind == TrackKind::Capture
+            && track.source_id.as_deref() == Some(&self.source)
+            && track.format.is_none()
+            && track.mode.is_none()
+            && track.display.is_none()
+            && !track.hdr
+    }
+}
+
+pub(super) enum VideoFeed {
+    Private(RunningPipeline),
+    Shared {
+        _delivery: Arc<Lease>,
+        frames: broadcast::Receiver<EncodedFrame>,
+        refresh: Refresh,
+        minimum: u64,
+        needs_key: bool,
+    },
+}
+
+impl VideoFeed {
+    pub(super) async fn recv(&mut self) -> Option<EncodedFrame> {
+        match self {
+            Self::Private(p) => p.recv().await,
+            Self::Shared {
+                frames,
+                refresh,
+                minimum,
+                needs_key,
+                ..
+            } => loop {
+                match frames.recv().await {
+                    Ok(frame) if frame.sequence() < *minimum => {
+                        if frame.is_keyframe() {
+                            refresh.request(*minimum);
+                        }
+                    }
+                    Ok(frame) if *needs_key && !frame.is_keyframe() => {}
+                    Ok(frame) => {
+                        *needs_key = false;
+                        return Some(frame);
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        *frames = frames.resubscribe();
+                        *needs_key = true;
+                        refresh.request(*minimum);
+                    }
+                }
+            },
+        }
+    }
+    pub(super) fn request_keyframe(&self) {
+        match self {
+            Self::Private(p) => p.request_keyframe(),
+            Self::Shared {
+                refresh, minimum, ..
+            } => {
+                refresh.request(*minimum);
+            }
+        }
+    }
+    pub(super) async fn stop(self) {
+        if let Self::Private(p) = self {
+            let _ = p.cancel_and_wait().await;
+        }
+    }
+}
+
+pub(super) async fn open(
+    backend: &Arc<SessionBackend>,
+    session: &Session,
+    direct: bool,
+) -> Result<(VideoFeed, bool), ApiError> {
+    let Some(pool) = backend.shared_avc.as_ref().filter(|pool| {
+        direct
+            && pool.accepts(session)
+            && !backend.manager().is_setup_session(&session.id)
+            && !backend.is_offline_session(&session.id)
+    }) else {
+        let (p, ready) = start_media(backend, session, None, None, None).await?;
+        return Ok((VideoFeed::Private(p), ready));
+    };
+    let mut entries = pool.entries.lock().await;
+    if !backend
+        .manager()
+        .allows_video(&session.id, &session.spec.client_id)
+    {
+        return Err(ApiError::new(
+            ozma_protocol::codes::FORBIDDEN,
+            "Video grant expired",
+        ));
+    }
+    entries.retain(|e| e.frames.strong_count() > 0);
+    for entry in entries.iter() {
+        // The viewer identity is checked separately on every outgoing fragment.
+        if !compatible(&entry.spec, &session.spec) {
+            continue;
+        }
+        let Some(tx) = entry.frames.upgrade() else {
+            continue;
+        };
+        let frames = tx.subscribe();
+        if tx.receiver_count() == 1 {
+            continue;
+        }
+        let minimum = entry.raw.acquisition.load(Ordering::SeqCst);
+        if minimum == u64::MAX {
+            continue;
+        }
+        let Some(delivery) = entry.encoder.upgrade().and_then(|e| e.delivery()) else {
+            continue;
+        };
+        entry.refresh.request(minimum);
+        tracing::debug!(target: "ozma_video::phase", join_min = minimum, join_encoder = delivery.node().input.unwrap());
+        return Ok((
+            VideoFeed::Shared {
+                _delivery: delivery,
+                frames,
+                minimum,
+                needs_key: true,
+                refresh: entry.refresh.clone(),
+            },
+            true,
+        ));
+    }
+    let reusable = entries
+        .iter()
+        .filter(|e| {
+            same_capture(&e.spec, &session.spec)
+                && e.frames.upgrade().is_some_and(|tx| tx.receiver_count() > 0)
+        })
+        .find_map(|e| {
+            e.raw
+                .subscribe(&pool.source)
+                .map(|reader| (e.raw.clone(), reader, e.conversion.upgrade()))
+        });
+    let (raw, mut reader, previous) = match reusable {
+        Some(pair) => pair,
+        None => {
+            let (raw, reader) = pool.acquire(backend)?;
+            (raw, reader, None)
+        }
+    };
+    let conversion = match previous.filter(|c| pool.reuse_conversion && c.cache.is_some()) {
+        Some(c) => c,
+        None => {
+            let lease = raw
+                .capture
+                .upgrade()
+                .and_then(|c| c.i420())
+                .ok_or_else(|| ApiError::invalid("Unavailable shared RGB capture"))?;
+            let cache = (lease.node().reserved_bytes > 0)
+                .then(|| Arc::new(SharedI420::new(pool.conversions.clone())));
+            Arc::new(HostConversion { lease, cache })
+        }
+    };
+    let encoder = conversion
+        .lease
+        .avc(
+            backend.effective_max_fps(&session.spec),
+            backend.effective_max_bitrate_kbps(&session.spec).0,
+        )
+        .ok_or_else(|| ApiError::invalid("Invalid AVC limits"))?;
+    let delivery = encoder.delivery().expect("AVC output");
+    if reader.minimum != 0 {
+        tracing::debug!(target: "ozma_video::phase", join_min = reader.minimum, join_encoder = encoder.node().id);
+        if let Some((send, _)) = &raw.join {
+            if let Some(gate) = &pool.admission {
+                if let Ok(slot) = send.try_reserve() {
+                    let samples = entries
+                        .iter()
+                        .filter(|e| {
+                            Weak::ptr_eq(&e.raw.capture, &raw.capture)
+                                && e.frames.strong_count() > 0
+                        })
+                        .map(|e| *e.sample.lock().unwrap())
+                        .collect::<Vec<_>>();
+                    let mut gate = gate.lock().unwrap();
+                    let decision = if let Some(monitor) = &pool.monitor {
+                        let load = monitor.snapshot();
+                        if let Some(s) = load {
+                            tracing::debug!(target:"ozma_video::phase",millicores=s.millicores,rss_bytes=s.rss,available_bytes=s.available,cpu_stall=s.cpu_stall,memory_stall=s.memory_stall);
+                        }
+                        gate.checked_request(
+                            Clock::now(),
+                            raw.format.width,
+                            raw.format.height,
+                            samples,
+                            monitor.limits,
+                            load,
+                        )
+                    } else {
+                        gate.request(Clock::now(), raw.format.width, raw.format.height, samples)
+                    };
+                    drop(gate);
+                    tracing::debug!(target:"ozma_video::phase",join_decision=?decision);
+                    if decision == Decision::Allow {
+                        slot.send(reader.minimum);
+                    } else {
+                        reader.first = None;
+                    }
+                } else {
+                    reader.first = None;
+                    tracing::debug!(target:"ozma_video::phase",join_decision="Busy");
+                }
+            } else {
+                let _ = send.try_send(reader.minimum);
+            }
+        }
+    }
+    let encoder_id = encoder.node().id;
+    let (mut pipeline, ready) = start_media(
+        backend,
+        session,
+        Some(Box::new(reader)),
+        conversion.cache.clone(),
+        raw.join.as_ref().map(|_| raw.last_extra.clone()),
+    )
+    .await?;
+    let (tx, frames) = broadcast::channel(4);
+    let refresh = pipeline.refresh_handle();
+    let reads = raw.reads.clone();
+    let sample = Arc::new(SyncMutex::new(None));
+    entries.push(Entry {
+        sample: sample.clone(),
+        encoder: encoder.weak(),
+        conversion: Arc::downgrade(&conversion),
+        spec: session.spec.clone(),
+        frames: tx.downgrade(),
+        refresh: refresh.clone(),
+        raw,
+    });
+    pool.starts.fetch_add(1, Ordering::Relaxed);
+    let live = pool.live.clone();
+    live.fetch_add(1, Ordering::Release);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _=tx.closed()=>break,
+                next=pipeline.recv()=>{
+                    let Some(frame)=next else{break};
+                    if let Some(times)=&reads {
+                        let observed=times.lock().unwrap().sample(frame.sequence(),Clock::now());
+                        *sample.lock().unwrap()=observed;
+                    }
+                    if frame.is_keyframe() {
+                        tracing::debug!(target: "ozma_video::phase", key_seq = frame.sequence(), key_encoder = encoder_id);
+                    }
+                    if tx.send(frame).is_err(){break;}
+                }
+            }
+        }
+        if let Err(error) = pipeline.cancel_and_wait().await {
+            tracing::warn!(%error,"shared AVC pipeline ended with error");
+        }
+        drop(conversion);
+        drop(encoder);
+        live.fetch_sub(1, Ordering::Release);
+    });
+    Ok((
+        VideoFeed::Shared {
+            _delivery: delivery,
+            frames,
+            refresh,
+            minimum: 0,
+            needs_key: true,
+        },
+        ready,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(sequence: u64, key: bool) -> EncodedFrame {
+        EncodedFrame::new(
+            ozma_protocol::MediaFormat::new(ozma_protocol::Codec::H264, 64, 48, 30, 1000),
+            0,
+            sequence,
+            key,
+            vec![1],
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn raw_join_filters_in_flight_and_skips_backlog() {
+        let (tx, _original) = broadcast::channel(1);
+        let format = FrameFormat::rgb24(2, 2);
+        let raw = RawFeed {
+            last_extra: Arc::new(AtomicU64::new(u64::MAX)),
+            reads: None,
+            join: None,
+            capture: Weak::new(),
+            format,
+            frames: tx.downgrade(),
+            acquisition: Arc::new(AtomicU64::new(u64::MAX)),
+        };
+        assert!(raw.subscribe("x11").is_none());
+        raw.acquisition.store(5, Ordering::SeqCst);
+        let mut reader = raw.subscribe("x11").unwrap();
+        let send = |n| {
+            tx.send(Frame::with_data(format, n, n, false, vec![0; 12]).unwrap())
+                .unwrap()
+        };
+        send(4);
+        assert!(timeout(Duration::from_millis(5), reader.next_frame())
+            .await
+            .is_err());
+        send(5);
+        send(6);
+        assert_eq!(reader.next_frame().await.unwrap().sequence(), 6);
+        drop(tx);
+        assert!(matches!(
+            reader.next_frame().await,
+            Err(MediaError::EndOfStream)
+        ));
+    }
+
+    #[test]
+    fn feedback_requires_exact_capture_sequence() {
+        let now = Clock::now();
+        let mut times = ReadTimes::default();
+        times.record(2, Some(now));
+        assert_eq!(
+            times.sample(2, now + Duration::from_millis(3)).unwrap().age,
+            Duration::from_millis(3)
+        );
+        times.record(10, Some(now));
+        assert!(times.sample(2, now).is_none());
+        times.record(18, None);
+        assert!(times.sample(18, now).is_none());
+    }
+
+    #[tokio::test]
+    async fn extra_capture_only_feeds_a_waiting_new_encoder() {
+        let (tx, mut established) = broadcast::channel(1);
+        let (extra, _) = broadcast::channel(1);
+        let (send, _requests) = tokio::sync::mpsc::channel(1);
+        let format = FrameFormat::rgb24(2, 2);
+        let raw = RawFeed {
+            last_extra: Arc::new(AtomicU64::new(u64::MAX)),
+            reads: None,
+            join: Some((send, extra.downgrade())),
+            capture: Weak::new(),
+            format,
+            frames: tx.downgrade(),
+            acquisition: Arc::new(AtomicU64::new(5)),
+        };
+        let picture = |n| Frame::with_data(format, n, n, false, vec![0; 12]).unwrap();
+        let mut first = raw.subscribe("x11").unwrap();
+        raw.acquisition.store(6, Ordering::SeqCst);
+        let mut later = raw.subscribe("x11").unwrap();
+        extra.send(picture(5)).unwrap();
+        assert_eq!(first.next_frame().await.unwrap().sequence(), 5);
+        assert!(established.try_recv().is_err());
+        tx.send(picture(6)).unwrap();
+        assert_eq!(later.next_frame().await.unwrap().sequence(), 6);
+        assert_eq!(first.next_frame().await.unwrap().sequence(), 6);
+        assert_eq!(established.recv().await.unwrap().sequence(), 6);
+        assert_eq!(extra.receiver_count(), 0);
+    }
+
+    fn delivery() -> Arc<Lease> {
+        Graph::new(0)
+            .capture(FrameFormat::rgb24(64, 48))
+            .i420()
+            .unwrap()
+            .avc(30, 1000)
+            .unwrap()
+            .delivery()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn join_excludes_old_key_and_dependent_frames() {
+        let (tx, frames) = broadcast::channel(4);
+        let requests = Refresh::default();
+        let mut sub = VideoFeed::Shared {
+            _delivery: delivery(),
+            frames,
+            refresh: requests.clone(),
+            minimum: 4,
+            needs_key: true,
+        };
+        for (seq, key) in [(3, true), (4, false), (5, true), (6, false)] {
+            tx.send(frame(seq, key)).unwrap();
+        }
+        assert_eq!(sub.recv().await.unwrap().sequence(), 5);
+        assert_eq!(sub.recv().await.unwrap().sequence(), 6);
+        assert!(!requests.take_if_due(3));
+        assert!(requests.take_if_due(4));
+    }
+
+    #[tokio::test]
+    async fn lagging_subscriber_skips_to_refresh_without_stalling_peer() {
+        let (tx, frames) = broadcast::channel(2);
+        let mut healthy = tx.subscribe();
+        let requests = Refresh::default();
+        let mut sub = VideoFeed::Shared {
+            _delivery: delivery(),
+            frames,
+            refresh: requests.clone(),
+            minimum: 0,
+            needs_key: false,
+        };
+        for i in 0..4 {
+            tx.send(frame(i, false)).unwrap();
+            assert_eq!(healthy.recv().await.unwrap().sequence(), i);
+        }
+        let send = async {
+            while !requests.take_if_due(4) {
+                tokio::task::yield_now().await;
+            }
+            tx.send(frame(4, false)).unwrap();
+            tx.send(frame(5, true)).unwrap();
+        };
+        let (got, ()) = tokio::join!(sub.recv(), send);
+        assert_eq!(got.unwrap().sequence(), 5);
+        sub.stop().await;
+        assert_eq!(tx.receiver_count(), 1);
+    }
+
+    #[test]
+    fn separate_principals_policies_and_sources() {
+        let mut spec = SessionSpec {
+            client_id: ClientId::new("one"),
+            principal: "alice".into(),
+            tracks: vec![ozma_protocol::TrackSpec {
+                track_id: ozma_protocol::TrackId::new("v"),
+                kind: TrackKind::Capture,
+                source_id: Some("x11".into()),
+                display: None,
+                format: None,
+                mode: None,
+                hdr: false,
+            }],
+            audio: Default::default(),
+            input: Default::default(),
+            privacy: Default::default(),
+            transport: Default::default(),
+            quality: None,
+            ttl_seconds: 60,
+        };
+        let base = spec.clone();
+        spec.client_id = ClientId::new("two");
+        assert!(compatible(&base, &spec));
+        spec.principal = "bob".into();
+        assert!(!same_capture(&base, &spec));
+        assert!(!compatible(&base, &spec));
+        spec = base.clone();
+        spec.tracks[0].source_id = Some("other".into());
+        assert!(!same_capture(&base, &spec));
+        assert!(!compatible(&base, &spec));
+        spec = base.clone();
+        spec.privacy.disconnect_on_local_unlock = true;
+        assert!(!same_capture(&base, &spec));
+        assert!(!compatible(&base, &spec));
+        spec = base.clone();
+        spec.quality = Some(ozma_protocol::QualityPreference {
+            max_fps: 15,
+            max_bitrate_kbps: 1000,
+        });
+        assert!(same_capture(&base, &spec));
+        assert!(!compatible(&base, &spec));
+    }
+}

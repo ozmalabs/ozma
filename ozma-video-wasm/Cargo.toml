@@ -1,0 +1,15 @@
+[package]
+name = "ozma-video-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ozma-client-core = {path="../ozma-client-core"}
+ozma-protocol = {path="../ozma-protocol"}
+wasm-bindgen = "0.2"
+js-sys = "0.3"

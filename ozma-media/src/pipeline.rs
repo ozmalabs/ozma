@@ -6,7 +6,9 @@
 //! propagated to the owner through [`RunningPipeline::wait`]; they are never
 //! swallowed or converted into a silent drop.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -122,6 +124,38 @@ impl Counters {
     }
 }
 
+/// Coalesce refreshes at the earliest eligible raw picture. A subscriber with
+/// a later fence can rearm after observing an earlier independent picture.
+#[derive(Clone, Debug)]
+pub struct Refresh(Arc<AtomicU64>);
+
+impl Default for Refresh {
+    fn default() -> Self {
+        Self(Arc::new(AtomicU64::new(u64::MAX)))
+    }
+}
+
+impl Refresh {
+    /// MAX denotes unknown freshness and never arms a refresh.
+    pub fn request(&self, minimum: u64) {
+        self.0.fetch_min(minimum, Ordering::AcqRel);
+    }
+
+    pub fn take_if_due(&self, sequence: u64) -> bool {
+        let mut next = self.0.load(Ordering::Acquire);
+        while next != u64::MAX && sequence >= next {
+            match self
+                .0
+                .compare_exchange(next, u64::MAX, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => return true,
+                Err(updated) => next = updated,
+            }
+        }
+        false
+    }
+}
+
 /// A running single-track media pipeline.
 ///
 /// Drop the handle to stop the track, or call [`RunningPipeline::cancel`] and
@@ -131,7 +165,7 @@ pub struct RunningPipeline {
     frames: mpsc::Receiver<EncodedFrame>,
     cancel: CancelToken,
     counters: Arc<Counters>,
-    force_keyframe: Arc<AtomicBool>,
+    force_keyframe: Refresh,
     capture_task: JoinHandle<Result<(), MediaError>>,
     encode_task: JoinHandle<Result<(), MediaError>>,
 }
@@ -159,7 +193,11 @@ impl RunningPipeline {
     /// one but is never lost between frames. Calling this after cancellation
     /// is harmless.
     pub fn request_keyframe(&self) {
-        self.force_keyframe.store(true, Ordering::Release);
+        self.force_keyframe.request(0);
+    }
+
+    pub fn refresh_handle(&self) -> Refresh {
+        self.force_keyframe.clone()
     }
 
     /// Request cancellation. Idempotent.
@@ -250,7 +288,7 @@ impl Pipeline {
 
         let cancel = CancelToken::new();
         let counters = Arc::new(Counters::default());
-        let force_keyframe = Arc::new(AtomicBool::new(false));
+        let force_keyframe = Refresh::default();
         let (frame_tx, frame_rx) = mpsc::channel(config.capture_queue);
         let (output_tx, output_rx) = mpsc::channel(config.output_queue);
 
@@ -267,7 +305,7 @@ impl Pipeline {
             output_tx,
             cancel.clone(),
             Arc::clone(&counters),
-            Arc::clone(&force_keyframe),
+            force_keyframe.clone(),
             config.drop_on_full,
         ));
 
@@ -293,6 +331,7 @@ async fn run_capture<S: CaptureSource>(
     drop_on_full: bool,
 ) -> Result<(), MediaError> {
     let source_id = source.id().to_owned();
+    let mut first_read = Some(std::time::Instant::now());
     loop {
         let next = tokio::select! {
             biased;
@@ -313,6 +352,9 @@ async fn run_capture<S: CaptureSource>(
             }
         };
 
+        if let Some(start) = first_read.take() {
+            tracing::debug!(target: "ozma_video::startup", capture_us = start.elapsed().as_micros() as u64, "first capture");
+        }
         counters.captured.fetch_add(1, Ordering::Relaxed);
         counters
             .last_pts
@@ -349,10 +391,11 @@ async fn run_encoder<E: Encoder>(
     output: mpsc::Sender<EncodedFrame>,
     cancel: CancelToken,
     counters: Arc<Counters>,
-    force_keyframe: Arc<AtomicBool>,
+    force_keyframe: Refresh,
     drop_on_full: bool,
 ) -> Result<(), MediaError> {
     let encoder_id = encoder.id().to_owned();
+    let mut recovering = false;
 
     loop {
         let maybe_frame = tokio::select! {
@@ -372,7 +415,16 @@ async fn run_encoder<E: Encoder>(
                 Ok(encoded) => {
                     for frame in encoded {
                         counters.encoded.fetch_add(1, Ordering::Relaxed);
-                        if !forward(&output, frame, drop_on_full, &cancel, &counters).await {
+                        if !forward(
+                            &output,
+                            frame,
+                            drop_on_full,
+                            &cancel,
+                            &counters,
+                            &mut recovering,
+                        )
+                        .await
+                        {
                             cancel.cancel();
                             return Ok(());
                         }
@@ -391,7 +443,13 @@ async fn run_encoder<E: Encoder>(
         // Consume a pending keyframe request before encoding this frame. The
         // swap happens here, in the encode task, so a request made by another
         // task while a frame was in flight still applies to the next one.
-        if force_keyframe.swap(false, Ordering::AcqRel) {
+        // A passthrough encoder cannot synthesize an IDR. Wait for the
+        // next independent input instead of terminating a healthy stream.
+        if force_keyframe.take_if_due(frame.sequence())
+            || (recovering
+                && output.capacity() > 0
+                && !encoder.input_format().pixel_format.is_compressed())
+        {
             let requested = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break,
@@ -414,7 +472,16 @@ async fn run_encoder<E: Encoder>(
         match encoded {
             Ok(frame) => {
                 counters.encoded.fetch_add(1, Ordering::Relaxed);
-                if !forward(&output, frame, drop_on_full, &cancel, &counters).await {
+                if !forward(
+                    &output,
+                    frame,
+                    drop_on_full,
+                    &cancel,
+                    &counters,
+                    &mut recovering,
+                )
+                .await
+                {
                     // The consumer is gone; stop capture as well.
                     cancel.cancel();
                     return Ok(());
@@ -445,10 +512,21 @@ async fn forward(
     drop_on_full: bool,
     cancel: &CancelToken,
     counters: &Counters,
+    recovering: &mut bool,
 ) -> bool {
+    // After losing an encoded reference, never pass dependent pictures to
+    // the decoder, even if the provider cannot force an IDR immediately.
+    if *recovering && !frame.is_keyframe() {
+        counters.dropped.fetch_add(1, Ordering::Relaxed);
+        return true;
+    }
     match output.try_send(frame) {
-        Ok(()) => true,
+        Ok(()) => {
+            *recovering = false;
+            true
+        }
         Err(mpsc::error::TrySendError::Full(frame)) if drop_on_full => {
+            *recovering = true;
             counters.dropped.fetch_add(1, Ordering::Relaxed);
             tracing::debug!("dropping encoded frame: consumer queue full");
             let _ = frame;
@@ -560,6 +638,21 @@ mod tests {
         assert!(metrics.errors == 0);
     }
 
+    #[test]
+    fn refresh_waits_for_eligible_input_and_coalesces() {
+        let refresh = Refresh::default();
+        refresh.request(u64::MAX);
+        assert!(!refresh.take_if_due(u64::MAX));
+        refresh.request(7);
+        refresh.clone().request(5);
+        refresh.request(8);
+        assert!(!refresh.take_if_due(4));
+        assert!(refresh.take_if_due(6));
+        assert!(!refresh.take_if_due(7));
+        refresh.request(8);
+        assert!(refresh.take_if_due(8));
+    }
+
     /// An encoder that produces an IDR exactly when the pipeline asks it to.
     #[derive(Debug)]
     struct KeyframeSpy {
@@ -606,6 +699,64 @@ mod tests {
             self.force_next = true;
             Ok(())
         }
+    }
+
+    #[tokio::test]
+    async fn slow_viewer_recovers_at_an_independent_picture() {
+        let input = FrameFormat::rgb24(64, 48);
+        let seen = Arc::new(AtomicBool::new(false));
+        let encoder = KeyframeSpy {
+            input,
+            output: MediaFormat::new(ozma_protocol::Codec::H264, 64, 48, 30, 2000),
+            seen_request: seen.clone(),
+            force_next: false,
+            encoded: 0,
+        };
+        let mut pipeline = Pipeline::start(
+            FakeCapture::new(input).with_fps(100),
+            encoder,
+            PipelineConfig::new().with_queues(2, 1),
+        )
+        .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while pipeline.counters.encoded.load(Ordering::Relaxed) < 3 {
+                tokio::task::yield_now().await;
+            }
+            assert!(pipeline.recv().await.unwrap().is_keyframe());
+            assert!(pipeline.recv().await.unwrap().is_keyframe());
+        })
+        .await
+        .unwrap();
+        assert!(seen.load(Ordering::Acquire));
+        assert!(pipeline.cancel_and_wait().await.unwrap().frames_dropped >= 2);
+    }
+
+    #[tokio::test]
+    async fn join_refresh_skips_pre_admission_pictures() {
+        let input = FrameFormat::rgb24(64, 48);
+        let encoder = KeyframeSpy {
+            input,
+            output: MediaFormat::new(ozma_protocol::Codec::H264, 64, 48, 30, 2000),
+            seen_request: Arc::default(),
+            force_next: false,
+            encoded: 0,
+        };
+        let mut pipeline = Pipeline::start(
+            FakeCapture::new(input).with_fps(100),
+            encoder,
+            PipelineConfig::new().with_queues(8, 8),
+        )
+        .unwrap();
+        pipeline.refresh_handle().request(3);
+        for sequence in 0..5 {
+            let frame = tokio::time::timeout(Duration::from_secs(2), pipeline.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(frame.sequence(), sequence);
+            assert_eq!(frame.is_keyframe(), matches!(sequence, 0 | 3));
+        }
+        pipeline.cancel_and_wait().await.unwrap();
     }
 
     #[tokio::test]

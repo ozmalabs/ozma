@@ -505,6 +505,10 @@ pub struct Args {
     #[arg(long, env = "OZMA_X11_FPS", value_name = "FPS")]
     pub x11_fps: Option<u32>,
 
+    /// Use persistent local full-screen X11 capture and limit FFmpeg fallback probing (experimental).
+    #[arg(long, env = "OZMA_X11_FAST_START")]
+    pub x11_fast_start: bool,
+
     /// Portal ScreenCast source type: `monitor`, `window`, or `virtual`.
     #[arg(long, env = "OZMA_PORTAL_SOURCE_TYPE", value_enum, value_name = "TYPE")]
     pub portal_source_type: Option<PortalSourceKind>,
@@ -3225,7 +3229,8 @@ async fn run() -> std::process::ExitCode {
         || args.x11_offset.is_some()
         || args.x11_width.is_some()
         || args.x11_height.is_some()
-        || args.x11_fps.is_some();
+        || args.x11_fps.is_some()
+        || args.x11_fast_start;
     let portal_requested = args.portal_source_type.is_some()
         || args.portal_cursor.is_some()
         || args.portal_restore_token.is_some()
@@ -3335,6 +3340,7 @@ async fn run() -> std::process::ExitCode {
         x11_width: args.x11_width.unwrap_or(ozma_capture::X11_DEFAULT_WIDTH),
         x11_height: args.x11_height.unwrap_or(ozma_capture::X11_DEFAULT_HEIGHT),
         x11_fps: args.x11_fps.unwrap_or(ozma_capture::X11_DEFAULT_FPS),
+        x11_fast_start: args.x11_fast_start,
         x11_requested,
         portal_source_type: args.portal_source_type.unwrap_or_default(),
         portal_cursor: args.portal_cursor.unwrap_or_default(),

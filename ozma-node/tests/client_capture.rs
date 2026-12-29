@@ -372,6 +372,18 @@ async fn microphone_channel_decodes_a_real_opus_packet() {
     assert_eq!(report.audio.samples, 1_920);
     assert!(hub.latest_audio().is_some());
 
+    send_control(
+        &client,
+        ControlMessage::CaptureStop {
+            video: false,
+            audio: true,
+        },
+    )
+    .await;
+    let final_report = wait_for_report(&hub, |r| !r.audio.started).await;
+    assert_eq!(final_report.audio.samples, 1920);
+    assert!(hub.latest_audio().is_none());
+
     client.close().await.unwrap();
 }
 

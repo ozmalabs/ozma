@@ -95,6 +95,8 @@ pub struct X11CaptureConfig {
     pub height: u32,
     /// Output frame rate (non-zero).
     pub fps: u32,
+    /// Try continuous native Linux capture and limit probing on x11grab fallback.
+    pub fast_start: bool,
     /// ffmpeg executable (a bare `ffmpeg` uses `PATH`).
     pub ffmpeg_bin: PathBuf,
     /// Bound on spawning ffmpeg and receiving the first frame.
@@ -123,6 +125,7 @@ impl X11CaptureConfig {
             width: X11_DEFAULT_WIDTH,
             height: X11_DEFAULT_HEIGHT,
             fps: X11_DEFAULT_FPS,
+            fast_start: false,
             ffmpeg_bin: PathBuf::from(X11_DEFAULT_FFMPEG_BIN),
             connect_timeout: X11_DEFAULT_CONNECT_TIMEOUT,
         }
@@ -282,8 +285,15 @@ pub fn x11grab_argv(config: &X11CaptureConfig) -> Vec<String> {
         "-hide_banner".to_owned(),
         "-loglevel".to_owned(),
         "error".to_owned(),
-        "-fflags".to_owned(),
-        "nobuffer".to_owned(),
+        // nobuffer discards packets consumed during FFmpeg stream analysis.
+        // X11 supplies a raw format and explicit frame rate at open.
+        if config.fast_start {
+            "-probesize"
+        } else {
+            "-fflags"
+        }
+        .to_owned(),
+        if config.fast_start { "32" } else { "nobuffer" }.to_owned(),
         "-f".to_owned(),
         "x11grab".to_owned(),
         "-framerate".to_owned(),
@@ -523,11 +533,147 @@ impl CaptureProvider for X11CaptureProvider {
     }
 }
 
-/// A [`CaptureSource`] that reads raw RGB24 frames from ffmpeg's x11grab.
+/// Only use the explicitly configured local screen when its geometry and
+/// pixel layout match the stream exactly. Other profiles stay on x11grab.
+#[cfg(target_os = "linux")]
+struct NativeDisplay {
+    conn: x11rb::rust_connection::RustConnection,
+    index: usize,
+}
+
+#[cfg(target_os = "linux")]
+fn image_pixels(reply: &[u8], pixels: usize) -> Option<&[u8]> {
+    // Core X11 GetImage: fixed 32-byte header, length in four-byte units
+    // in client byte order. The validated visual uses one unit per pixel.
+    let header = reply.get(..32)?;
+    let units = u32::from_ne_bytes(header[4..8].try_into().ok()?);
+    let data = &reply[32..];
+    (header[0] == 1
+        && header[1] == 24
+        && units as usize == pixels
+        && data.len() == pixels.checked_mul(4)?)
+    .then_some(data)
+}
+
+#[cfg(target_os = "linux")]
+fn native_rgb(
+    config: &X11CaptureConfig,
+    existing: Option<NativeDisplay>,
+) -> Option<(NativeDisplay, Vec<u8>)> {
+    use x11rb::protocol::xfixes::ConnectionExt as _;
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{ConnectionExt, ImageFormat, ImageOrder, VisualClass},
+    };
+    let display = config.display.strip_prefix(':')?;
+    if !display
+        .split('.')
+        .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        || display.matches('.').count() > 1
+    {
+        return None;
+    }
+    let NativeDisplay { conn, index } = match existing {
+        Some(display) => display,
+        None => {
+            let (conn, index) = x11rb::connect(Some(&config.display)).ok()?;
+            conn.xfixes_query_version(2, 0).ok()?.reply().ok()?;
+            NativeDisplay { conn, index }
+        }
+    };
+    let setup = conn.setup();
+    let screen = setup.roots.get(index)?;
+    if screen.root_depth != 24
+        || setup.image_byte_order != ImageOrder::LSB_FIRST
+        || u32::from(screen.width_in_pixels) != config.width
+        || u32::from(screen.height_in_pixels) != config.height
+        || config.x != 0
+        || config.y != 0
+        || !setup
+            .pixmap_formats
+            .iter()
+            .any(|f| f.depth == 24 && f.bits_per_pixel == 32)
+    {
+        return None;
+    }
+    let visual = screen
+        .allowed_depths
+        .iter()
+        .flat_map(|d| &d.visuals)
+        .find(|v| v.visual_id == screen.root_visual)?;
+    if visual.class != VisualClass::TRUE_COLOR
+        || (visual.red_mask, visual.green_mask, visual.blue_mask) != (0xff0000, 0xff00, 0xff)
+    {
+        return None;
+    }
+    let image = conn
+        .get_image(
+            ImageFormat::Z_PIXMAP,
+            screen.root,
+            0,
+            0,
+            screen.width_in_pixels,
+            screen.height_in_pixels,
+            u32::MAX,
+        )
+        .ok()?;
+    let pointer = conn.query_pointer(screen.root).ok()?;
+    let cursor = conn.xfixes_get_cursor_image().ok()?;
+    // GetImageReply::try_parse clones the entire payload. Borrow the cookie's
+    // checked reply buffer until RGB packing is complete instead.
+    let reply = image.raw_reply().ok()?;
+    let len = config.frame_len()?;
+    let pixels = image_pixels(reply.as_ref(), len / 3)?;
+    let mut rgb = vec![0; len];
+    for (dst, src) in rgb
+        .as_chunks_mut::<3>()
+        .0
+        .iter_mut()
+        .zip(pixels.as_chunks::<4>().0)
+    {
+        *dst = [src[2], src[1], src[0]];
+    }
+    drop(reply);
+    let pointer = pointer.reply().ok()?;
+    let cursor = cursor.reply().ok()?;
+    if pointer.same_screen {
+        let width = config.width as usize;
+        let stride = usize::from(cursor.width);
+        if cursor.cursor_image.len() != stride * usize::from(cursor.height) {
+            return None;
+        }
+        // XFixes supplies premultiplied ARGB and a hotspot in screen coordinates.
+        for (i, &argb) in cursor.cursor_image.iter().enumerate() {
+            let x = i32::from(cursor.x) - i32::from(cursor.xhot) + (i % stride) as i32;
+            let y = i32::from(cursor.y) - i32::from(cursor.yhot) + (i / stride) as i32;
+            if x < 0 || y < 0 || x >= config.width as i32 || y >= config.height as i32 {
+                continue;
+            }
+            let offset = 3 * (y as usize * width + x as usize);
+            let [alpha, r, g, b] = argb.to_be_bytes();
+            for (d, s) in rgb[offset..offset + 3].iter_mut().zip([r, g, b]) {
+                *d = s.saturating_add(((u16::from(*d) * u16::from(255 - alpha) + 127) / 255) as u8);
+            }
+        }
+    }
+    Some((NativeDisplay { conn, index }, rgb))
+}
+
+/// RGB24 from x11grab or the opt-in persistent local X11 reader.
 pub struct X11CaptureSource {
     config: X11CaptureConfig,
     spawner: Arc<dyn X11Spawner>,
     child: Option<Box<dyn X11Child>>,
+    #[cfg(target_os = "linux")]
+    native: Option<NativeDisplay>,
+    #[cfg(target_os = "linux")]
+    capture_fence: Option<Arc<std::sync::atomic::AtomicU64>>,
+    #[cfg(target_os = "linux")]
+    join_requests: Option<tokio::sync::mpsc::Receiver<u64>>,
+    #[cfg(target_os = "linux")]
+    join_picture: bool,
+    #[cfg(target_os = "linux")]
+    read_start: Option<Instant>,
     format: FrameFormat,
     origin: Instant,
     stopped: bool,
@@ -575,6 +721,16 @@ impl X11CaptureSource {
             config,
             spawner,
             child: None,
+            #[cfg(target_os = "linux")]
+            native: None,
+            #[cfg(target_os = "linux")]
+            capture_fence: None,
+            #[cfg(target_os = "linux")]
+            join_requests: None,
+            #[cfg(target_os = "linux")]
+            join_picture: false,
+            #[cfg(target_os = "linux")]
+            read_start: None,
             format,
             origin: Instant::now(),
             stopped: false,
@@ -630,6 +786,22 @@ impl X11CaptureSource {
 
 #[async_trait]
 impl CaptureSource for X11CaptureSource {
+    #[cfg(target_os = "linux")]
+    fn last_read_start(&self) -> Option<Instant> {
+        self.read_start
+    }
+    #[cfg(target_os = "linux")]
+    fn set_join_requests(&mut self, requests: tokio::sync::mpsc::Receiver<u64>) {
+        self.join_requests = Some(requests);
+    }
+    #[cfg(target_os = "linux")]
+    fn is_join_picture(&self) -> bool {
+        self.join_picture
+    }
+    #[cfg(target_os = "linux")]
+    fn set_capture_fence(&mut self, next: Arc<std::sync::atomic::AtomicU64>) {
+        self.capture_fence = Some(next);
+    }
     fn id(&self) -> &str {
         &self.config.id
     }
@@ -653,10 +825,130 @@ impl CaptureSource for X11CaptureSource {
             )
         })?;
 
-        let first_frame = self.child.is_none();
-        if first_frame {
+        let starting_pipe = self.child.is_none();
+        if starting_pipe {
+            #[cfg(target_os = "linux")]
+            if self.config.fast_start && !self.pace_injected_source {
+                // One extra read at most between scheduled pictures. Stale
+                // requests were already satisfied by a regular acquisition.
+                let mut extra = false;
+                if let Some(due) = self.next_emit {
+                    if !self.join_picture {
+                        if let Some(requests) = self.join_requests.as_mut() {
+                            let next = next_sequence(self.last_sequence);
+                            loop {
+                                tokio::select! {
+                                    biased;
+                                    _=tokio::time::sleep_until(due)=>break,
+                                    request=requests.recv()=>match request {
+                                        Some(minimum) if minimum==next=>{
+                                            extra=due.saturating_duration_since(tokio::time::Instant::now())>Duration::from_millis(8);
+                                            break;
+                                        },
+                                        None=>break,
+                                        _=>continue,
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !extra {
+                        tokio::time::sleep_until(due).await;
+                    }
+                }
+                let continuing = self.last_sequence.is_some();
+                // Do not silently reconnect to a different X server after a failed read.
+                if continuing && self.native.is_none() {
+                    return Err(MediaError::EndOfStream);
+                }
+                static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+                let timeout = self.config.connect_timeout.min(if continuing {
+                    Duration::from_millis(250)
+                } else if length >= 1920 * 1080 * 3 {
+                    // At full HD the initial X11 read alone can consume most
+                    // of the small-screen budget. Avoid a spurious migration
+                    // to an externally buffered source under scheduler jitter.
+                    Duration::from_millis(40)
+                } else {
+                    Duration::from_millis(20)
+                });
+                let mut scheduled = self.next_emit;
+                let snapshot = if let Ok(Ok(permit)) =
+                    tokio::time::timeout(timeout, SLOTS.acquire()).await
+                {
+                    let config = self.config.clone();
+                    extra &= scheduled.is_some_and(|due| due > tokio::time::Instant::now());
+                    let display = self.native.take();
+                    if let (Some(fence), Some(previous)) = (&self.capture_fence, self.last_sequence)
+                    {
+                        fence.store(
+                            previous.saturating_add(2),
+                            std::sync::atomic::Ordering::SeqCst,
+                        );
+                    }
+                    // Count the first read against its slot. Subsequent reads
+                    // keep the original cadence until a whole slot is missed.
+                    scheduled.get_or_insert_with(tokio::time::Instant::now);
+                    self.read_start = Some(Instant::now());
+                    let seq = next_sequence(self.last_sequence);
+                    tracing::debug!(target: "ozma_video::phase", read_seq = seq);
+                    let task = tokio::task::spawn_blocking(move || {
+                        let _permit = permit;
+                        tracing::debug!(target:"ozma_video::phase", worker_seq=seq);
+                        let result = native_rgb(&config, display);
+                        tracing::debug!(target:"ozma_video::phase", packed_seq=seq);
+                        result
+                    });
+                    tokio::time::timeout(timeout, task)
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .flatten()
+                } else {
+                    None
+                };
+                if let Some((display, rgb)) = snapshot {
+                    self.native = Some(display);
+                    if !continuing {
+                        if let Some(fence) = &self.capture_fence {
+                            fence.store(1, std::sync::atomic::Ordering::SeqCst);
+                        }
+                    }
+                    let now = tokio::time::Instant::now();
+                    let interval = self.frame_interval();
+                    let due = scheduled.unwrap_or(now) + interval;
+                    self.join_picture = extra;
+                    if extra {
+                        tracing::debug!(target:"ozma_video::phase",extra_seq=next_sequence(self.last_sequence));
+                    } else {
+                        self.next_emit = Some(if due <= now { now + interval } else { due });
+                    }
+                    let pts = monotonic_pts(elapsed_micros(self.origin), self.last_pts);
+                    let seq = next_sequence(self.last_sequence);
+                    let frame = Frame::with_data(self.format, pts, seq, false, rgb)?;
+                    self.last_sequence = Some(seq);
+                    self.last_pts = Some(pts);
+                    return Ok(frame);
+                }
+                if continuing {
+                    self.eof = true;
+                    self.native = None;
+                    return Err(MediaError::capture(
+                        &self.config.id,
+                        "Native X11 capture lost",
+                    ));
+                }
+                self.read_start = None;
+                tracing::debug!(target: "ozma_video::startup", x11_fallback=1u64, "native X11 unavailable; using x11grab");
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(fence) = self.capture_fence.take() {
+                fence.store(u64::MAX, std::sync::atomic::Ordering::SeqCst);
+            }
             match self.spawner.spawn(&x11grab_argv(&self.config)).await {
-                Ok(child) => self.child = Some(child),
+                Ok(child) => {
+                    self.child = Some(child);
+                }
                 Err(error) => {
                     let message = format!(
                         "could not start ffmpeg `{}` for X11 display `{}`: {error}",
@@ -677,7 +969,7 @@ impl CaptureSource for X11CaptureSource {
                 .as_mut()
                 .expect("X11 ffmpeg child was just spawned");
             let read = read_frame_bytes(child.as_mut(), length, &id);
-            if first_frame {
+            if starting_pipe {
                 match tokio::time::timeout(timeout, read).await {
                     Ok(result) => result,
                     Err(_) => Err(MediaError::capture(
@@ -746,6 +1038,10 @@ impl CaptureSource for X11CaptureSource {
             return Ok(());
         }
         self.stopped = true;
+        #[cfg(target_os = "linux")]
+        {
+            self.native = None;
+        }
         self.kill_child().await;
         Ok(())
     }
@@ -793,6 +1089,26 @@ fn elapsed_micros(origin: Instant) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn borrowed_image_requires_exact_z_pixmap_reply() {
+        let mut reply = [0u8; 40];
+        reply[..2].copy_from_slice(&[1, 24]);
+        reply[4..8].copy_from_slice(&2u32.to_ne_bytes());
+        reply[32..].copy_from_slice(&[1, 2, 3, 0, 4, 5, 6, 0]);
+        let pixels = image_pixels(&reply, 2).unwrap();
+        assert!(std::ptr::eq(pixels, &reply[32..]));
+        for end in 0..reply.len() {
+            assert!(image_pixels(&reply[..end], 2).is_none());
+        }
+        assert!(image_pixels(&reply, 1).is_none());
+        for i in [0, 1, 4] {
+            let mut malformed = reply;
+            malformed[i] ^= 1;
+            assert!(image_pixels(&malformed, 2).is_none());
+        }
+    }
     use std::io::Cursor;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -926,6 +1242,94 @@ mod tests {
         assert_eq!(config.fps, 30);
         assert_eq!(config.ffmpeg_bin, PathBuf::from("ffmpeg"));
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn fast_start_fallback_only_changes_input_analysis() {
+        let mut config = small_config();
+        let baseline = x11grab_argv(&config);
+        config.fast_start = true;
+        let fast = x11grab_argv(&config);
+        assert_eq!(&baseline[4..6], ["-fflags", "nobuffer"]);
+        assert_eq!(&fast[4..6], ["-probesize", "32"]);
+        assert_eq!(fast[6..], baseline[6..]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires disposable 640x480 OV_TEST_XVFB and ffmpeg"]
+    async fn persistent_cursor_pacing_and_fallback() {
+        use x11rb::{
+            connection::Connection,
+            protocol::xproto::{ConnectionExt, CreateGCAux, Rectangle},
+        };
+        let display = std::env::var("OV_TEST_XVFB").unwrap();
+        let (x, screen) = x11rb::connect(Some(&display)).unwrap();
+        let root = x.setup().roots[screen].root;
+        let gc = x.generate_id().unwrap();
+        x.create_gc(gc, root, &CreateGCAux::new().foreground(0xffffff))
+            .unwrap()
+            .check()
+            .unwrap();
+        x.poly_fill_rectangle(
+            root,
+            gc,
+            &[Rectangle {
+                x: 0,
+                y: 0,
+                width: 640,
+                height: 480,
+            }],
+        )
+        .unwrap()
+        .check()
+        .unwrap();
+        let mut config = X11CaptureConfig::new(display)
+            .with_dimensions(640, 480)
+            .with_fps(30);
+        config.fast_start = true;
+        let mut source =
+            X11CaptureSource::new(config.clone().with_ffmpeg_bin("/nonexistent-ov-ffmpeg"))
+                .unwrap();
+        let mut prior = None;
+        let start = Instant::now();
+        for i in 0..60 {
+            let pos = if i % 2 == 0 { 0 } else { 639 };
+            x.warp_pointer(0u32, root, 0, 0, 0, 0, pos, 50)
+                .unwrap()
+                .check()
+                .unwrap();
+            let frame = source.next_frame().await.unwrap();
+            assert!(source.native.is_some() && source.child.is_none());
+            assert_eq!(frame.sequence(), i);
+            if let Some(pts) = prior {
+                assert!(frame.pts_micros() > pts);
+            }
+            prior = Some(frame.pts_micros());
+            let left = frame
+                .data()
+                .chunks_exact(640 * 3)
+                .any(|row| row[..96].contains(&0));
+            let right = frame
+                .data()
+                .chunks_exact(640 * 3)
+                .any(|row| row[640 * 3 - 96..].contains(&0));
+            assert_eq!((left, right), (pos == 0, pos == 639));
+        }
+        assert!(start.elapsed() >= Duration::from_millis(1900));
+        source.stop().await.unwrap();
+        assert!(source.native.is_none());
+        assert!(matches!(
+            source.next_frame().await,
+            Err(MediaError::EndOfStream)
+        ));
+        let mut scaled = X11CaptureSource::new(config.with_dimensions(320, 240)).unwrap();
+        assert_eq!(
+            scaled.next_frame().await.unwrap().data().len(),
+            320 * 240 * 3
+        );
+        assert!(scaled.child.is_some() && scaled.native.is_none());
+        scaled.stop().await.unwrap();
     }
 
     #[test]
