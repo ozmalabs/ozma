@@ -110,6 +110,35 @@ impl H264Decoder {
     pub fn pending_metadata(&self) -> usize {
         self.pending_meta.len()
     }
+
+    /// Decode a complete picture from a known no-reordering AVC stream. Some
+    /// High-profile streams are held for reordering despite having no B frames.
+    /// Drain only when this call queued exactly one picture. Do not use for
+    /// general playback, parameter-only units, or streams with B frames.
+    pub async fn decode_low_delay(
+        &mut self,
+        unit: &[u8],
+        meta: DecodeMeta,
+    ) -> Result<DecodedVideoFrame, DecodeError> {
+        if self.pending_metadata() != 0 {
+            return Err(DecodeError::backend("unexpected pending AVC pictures"));
+        }
+        let picture = match self.decode(unit, meta).await? {
+            Some(picture) => picture,
+            None if self.pending_metadata() == 1 => {
+                let mut out = self.flush().await?;
+                if out.len() != 1 {
+                    return Err(DecodeError::backend("expected one drained AVC picture"));
+                }
+                out.remove(0)
+            }
+            None => return Err(DecodeError::backend("expected a complete AVC picture")),
+        };
+        if self.pending_metadata() != 0 || picture.sequence != meta.sequence {
+            return Err(DecodeError::backend("unexpected AVC output sequence"));
+        }
+        Ok(picture)
+    }
 }
 
 #[async_trait]
@@ -386,6 +415,18 @@ fn own_frame(yuv: &DecodedYUV<'_>, meta: DecodeMeta) -> Result<DecodedVideoFrame
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn low_delay_never_drains_an_older_picture() {
+        let mut decoder = H264Decoder::new().unwrap();
+        decoder.pending_meta.push_back(DecodeMeta::new(0, 3, true));
+        assert!(decoder
+            .decode_low_delay(&[], DecodeMeta::new(1, 4, false))
+            .await
+            .is_err());
+        assert_eq!(decoder.pending_metadata(), 1);
+        assert_eq!(decoder.pending_meta[0].sequence, 3);
+    }
 
     #[test]
     fn empty_access_units_are_rejected_before_the_backend() {

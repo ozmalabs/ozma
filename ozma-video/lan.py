@@ -105,6 +105,7 @@ def trial(args, local, remote, fps, mode):
             k: v for k, v in os.environ.items() if not k.startswith(("OV_", "OZMA_"))
         }
         env["TMPDIR"] = tmp
+        env["OV_AVC_PROVIDER"] = args.provider
         command = [
             "xvfb-run",
             "-a",
@@ -181,12 +182,17 @@ def main():
     parser.add_argument("--incumbent", action="store_true")
     parser.add_argument("--established", action="store_true")
     parser.add_argument("--rotate", action="store_true")
+    parser.add_argument(
+        "--provider", choices=["cpu", "cuda:0", "cuda:1"], default="cpu"
+    )
     parser.add_argument("--updates", choices=["observe", "driven"])
     parser.add_argument("--grants", type=int, choices=range(3, 9), default=3)
     parser.add_argument(
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.provider != "cpu" and not args.rotate:
+        parser.error("explicit hardware qualification requires --rotate")
     if args.updates and not args.rotate:
         parser.error("--updates requires --rotate")
     if args.grants != 3 and not args.rotate:
@@ -284,7 +290,8 @@ def main():
                         run.update(sender=sender, viewer=viewer)
                         if args.rotate:
                             if (
-                                sender["terminal_grants"] != args.grants
+                                sender.get("provider", "cpu") != args.provider
+                                or sender["terminal_grants"] != args.grants
                                 or sender["resident_joins"] != args.grants - 1
                                 or sender["encoders"] != 1
                                 or len(sender["handoffs"]) != args.grants - 1

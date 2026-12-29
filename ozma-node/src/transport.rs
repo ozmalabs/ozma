@@ -855,11 +855,26 @@ async fn start_media(
     let input = first
         .as_ref()
         .map_or_else(|| source.format(), Frame::format);
-    let mut encoder = match backend.build_encoder(
-        input,
-        effective_max_fps,
-        effective_max_bitrate_kbps,
-    ) {
+    let explicit = backend
+        .shared_avc
+        .as_ref()
+        .filter(|_| shared && setup.is_none())
+        .and_then(|p| p.provider.as_ref());
+    let selected = if let Some(provider) = explicit {
+        provider.build(
+            input,
+            ozma_protocol::MediaFormat::new(
+                ozma_protocol::Codec::H264,
+                input.width,
+                input.height,
+                effective_max_fps,
+                effective_max_bitrate_kbps,
+            ),
+        )
+    } else {
+        backend.build_encoder(input, effective_max_fps, effective_max_bitrate_kbps)
+    };
+    let mut encoder = match selected {
         Ok(ozma_encode::SelectedEncoder::Fake(_)) if requires_capture => {
             return Err(ApiError::new(
                 ozma_protocol::codes::UNSUPPORTED,
@@ -893,7 +908,8 @@ async fn start_media(
     if let Some(cache) = conversion {
         match &mut encoder {
             ozma_encode::SelectedEncoder::Software(software) => software.share_i420(cache),
-            ozma_encode::SelectedEncoder::Vaapi(vaapi) => vaapi.share_i420(cache),
+            ozma_encode::SelectedEncoder::Vaapi(hardware)
+            | ozma_encode::SelectedEncoder::Nvenc(hardware) => hardware.share_i420(cache),
             ozma_encode::SelectedEncoder::Fake(_) => {
                 unreachable!("shared capture requires a real encoder")
             }

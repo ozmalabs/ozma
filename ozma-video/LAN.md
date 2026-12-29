@@ -131,6 +131,31 @@ publisher; a generic desktop does not supply these notifications automatically.
 
 ## Local provider comparison
 
+Build `--example ov_avc_cost` alongside `ov_lan` in `ozma-node` for the native
+adapter comparison. Run `ov_avc_cost cpu cuda:0 cuda:1` on a Linux NVIDIA host
+or `ov_avc_cost cpu /dev/dri/renderD128 /dev/dri/renderD129` on an approved
+VAAPI host. Use only device indices available in the process's CUDA namespace.
+Each route encodes 60 unpaced synthetic RGB24 pictures at 1080p, 60 fps PTS
+and 2 Mbps. Rows are `[sequence, encode_us, decode_us, bytes, idr, forced]`;
+requests at 15 and 45 include the cost of restarting the hardware process.
+The benchmark uses a fresh decoder on every IDR. Inspect `verified` for every
+route; the command preserves partial results on a provider error. The separate
+`ov_provider /dev/dri/renderD128` or `renderD129` test exercises 30 NV12 inputs,
+normal decoder buffering, independent IDR decoding and final flush.
+
+To exercise an explicit provider on a live sender, use `--rotate --fps 60
+--seconds 5 --updates driven --provider cuda:0`, then repeat with `cuda:1`
+and `cpu`. This is a local qualification override on a single shared capture
+pool. No automatic NVIDIA preference is installed. `AvcProvider::build`
+defers FFmpeg launch until first encode; hardware process startup and forced
+refresh can exceed interactive deadlines. Check the longest output interval
+as well as switch latency: a delayed replacement key may already have been
+emitted by the incumbent when the successor finishes decoding it.
+
+The handoff decoder requires low-delay AVC without B frames. It drains a
+single pending picture when OpenH264 buffers that access unit. The regular
+decoder interface retains its normal reordering and end-of-stream behavior.
+
 Run `python3 -B ozma-video/interop/regional/lan_providers.py` on each approved
 Linux host with FFmpeg. It generates the same 12-frame 1080p YUV source on
 each host and exercises CPU AVC, up to four VAAPI render devices and up to two

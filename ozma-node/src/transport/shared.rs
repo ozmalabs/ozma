@@ -15,6 +15,7 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    pub(super) provider: Option<ozma_encode::registry::AvcProvider>,
     updates: Option<tokio::sync::watch::Receiver<Clock>>,
     timing: Option<tokio::sync::mpsc::Sender<AvcTiming>>,
     observations: Option<tokio::sync::mpsc::Sender<(u64, Clock, Clock)>>,
@@ -83,6 +84,21 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// Explicit local qualification override. Applies only to the named shared
+    /// X11 pool. The regular capability and quality ceilings remain in force.
+    pub fn with_shared_avc_provider(
+        mut self,
+        source: &str,
+        provider: ozma_encode::registry::AvcProvider,
+    ) -> Result<Self, ApiError> {
+        let pool = self
+            .shared_avc
+            .as_mut()
+            .filter(|p| p.source == source)
+            .ok_or_else(|| ApiError::invalid("AVC provider requires matching shared X11 source"))?;
+        pool.provider = Some(provider);
+        Ok(self)
+    }
     /// Attach local update hints for this registry's single named X11 source.
     pub fn with_x11_updates(
         mut self,
@@ -333,6 +349,7 @@ impl Registry {
             graph: Graph::new(0),
             observations: None,
             updates: None,
+            provider: None,
             timing: None,
             work: Arc::default(),
             source: source.to_owned(),

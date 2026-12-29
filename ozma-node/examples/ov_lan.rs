@@ -12,7 +12,7 @@ async fn main() -> anyhow::Result<()> {
     use ozma_auth::{ConsentPolicy, MachineClass};
     use ozma_capture::{x11::X11CaptureConfig, CaptureRegistry};
     use ozma_client::{ClientEvent, NativeClientConfig, NativeSessionClient, VideoAssembler};
-    use ozma_decode::{DecodeMeta, H264Decoder, VideoDecoder};
+    use ozma_decode::{DecodeMeta, H264Decoder};
     use ozma_node::{backend::SessionBackend, transport::QuicRuntime};
     use ozma_protocol::{
         ClientId, NodeCapabilities, Permission, PermissionSet, SessionOffer, SessionSpec, TrackId,
@@ -121,12 +121,11 @@ async fn main() -> anyhow::Result<()> {
                 let before = Instant::now();
                 first_assembly.get_or_insert(before.duration_since(start).as_micros());
                 let picture = decoder
-                    .decode(
+                    .decode_low_delay(
                         &frame.data,
                         DecodeMeta::new(0, frame.sequence, frame.keyframe),
                     )
-                    .await?
-                    .context("missing decoded picture")?;
+                    .await?;
                 let now = Instant::now();
                 ensure!((picture.width, picture.height) == (1920, 1080));
                 if frames.is_empty() {
@@ -219,6 +218,15 @@ async fn main() -> anyhow::Result<()> {
             .with_x11_read_times(sink)
             .with_avc_timing(events)
             .with_parallel_avc_start();
+        let provider = std::env::var("OV_AVC_PROVIDER").unwrap_or_else(|_| "cpu".into());
+        let backend = match provider.as_str() {
+            "cpu" => backend,
+            "cuda:0" | "cuda:1" => backend.with_shared_avc_provider(
+                "ov-lan",
+                ozma_encode::registry::AvcProvider::Nvenc(if provider == "cuda:0" { 0 } else { 1 }),
+            )?,
+            _ => anyhow::bail!("unknown AVC provider"),
+        };
         let backend = Arc::new(if driven {
             backend.with_x11_updates("ov-lan", updates)?
         } else {
@@ -453,6 +461,7 @@ async fn main() -> anyhow::Result<()> {
                 report["updates"] = json!(confirmed);
                 report["driven"] = json!(driven);
             }
+            report["provider"] = json!(provider);
             println!("{report}");
             return Ok(());
         }

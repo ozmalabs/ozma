@@ -6,7 +6,7 @@
 
 use crate::{ClientEvent, NativeSessionClient, VideoAssembler};
 use anyhow::{ensure, Context};
-use ozma_decode::{DecodeMeta, DecodedVideoFrame, H264Decoder, VideoDecoder};
+use ozma_decode::{DecodeMeta, DecodedVideoFrame, H264Decoder};
 use ozma_protocol::{ChannelKind, Permission, PermissionSet, Session, SessionEvent, TrackKind};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::task::JoinSet;
@@ -184,12 +184,11 @@ impl AvcHandoff {
             let before = Instant::now();
             let picture = input
                 .decoder
-                .decode(
+                .decode_low_delay(
                     &frame.data,
                     DecodeMeta::new(0, frame.sequence, frame.keyframe),
                 )
-                .await?
-                .context("missing AVC picture")?;
+                .await?;
             let decoded_at = Instant::now();
             ensure!(decoded_at < deadline, "grant expired during decode");
             input.first = false;

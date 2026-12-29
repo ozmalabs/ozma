@@ -207,6 +207,8 @@ pub enum SelectedEncoder {
     Software(H264SoftwareEncoder),
     /// A real VAAPI H.264 encoder.
     Vaapi(VaapiH264Encoder),
+    /// Explicitly configured NVIDIA device using the shared FFmpeg AVC pipe.
+    Nvenc(VaapiH264Encoder),
     /// The deterministic CI encoder.
     Fake(FakeEncoder),
 }
@@ -216,7 +218,7 @@ impl Encoder for SelectedEncoder {
     fn id(&self) -> &str {
         match self {
             Self::Software(encoder) => encoder.id(),
-            Self::Vaapi(encoder) => encoder.id(),
+            Self::Vaapi(encoder) | Self::Nvenc(encoder) => encoder.id(),
             Self::Fake(encoder) => encoder.id(),
         }
     }
@@ -224,7 +226,7 @@ impl Encoder for SelectedEncoder {
     fn input_format(&self) -> FrameFormat {
         match self {
             Self::Software(encoder) => encoder.input_format(),
-            Self::Vaapi(encoder) => encoder.input_format(),
+            Self::Vaapi(encoder) | Self::Nvenc(encoder) => encoder.input_format(),
             Self::Fake(encoder) => encoder.input_format(),
         }
     }
@@ -232,7 +234,7 @@ impl Encoder for SelectedEncoder {
     fn output_format(&self) -> MediaFormat {
         match self {
             Self::Software(encoder) => encoder.output_format(),
-            Self::Vaapi(encoder) => encoder.output_format(),
+            Self::Vaapi(encoder) | Self::Nvenc(encoder) => encoder.output_format(),
             Self::Fake(encoder) => encoder.output_format(),
         }
     }
@@ -240,7 +242,7 @@ impl Encoder for SelectedEncoder {
     async fn encode(&mut self, frame: Frame) -> Result<EncodedFrame, MediaError> {
         match self {
             Self::Software(encoder) => encoder.encode(frame).await,
-            Self::Vaapi(encoder) => encoder.encode(frame).await,
+            Self::Vaapi(encoder) | Self::Nvenc(encoder) => encoder.encode(frame).await,
             Self::Fake(encoder) => encoder.encode(frame).await,
         }
     }
@@ -248,7 +250,7 @@ impl Encoder for SelectedEncoder {
     async fn request_keyframe(&mut self) -> Result<(), MediaError> {
         match self {
             Self::Software(encoder) => encoder.request_keyframe().await,
-            Self::Vaapi(encoder) => encoder.request_keyframe().await,
+            Self::Vaapi(encoder) | Self::Nvenc(encoder) => encoder.request_keyframe().await,
             Self::Fake(encoder) => encoder.request_keyframe().await,
         }
     }
@@ -256,7 +258,7 @@ impl Encoder for SelectedEncoder {
     async fn flush(&mut self) -> Result<Vec<EncodedFrame>, MediaError> {
         match self {
             Self::Software(encoder) => encoder.flush().await,
-            Self::Vaapi(encoder) => encoder.flush().await,
+            Self::Vaapi(encoder) | Self::Nvenc(encoder) => encoder.flush().await,
             Self::Fake(encoder) => encoder.flush().await,
         }
     }
@@ -562,6 +564,53 @@ fn detected_hardware_capability(
 /// VAAPI HEVC uses the same device/driver evidence as the H.264 probe.
 fn vaapi_hevc_capability() -> EncodeCapability {
     detected_hardware_capability(Codec::Hevc, EncoderBackend::Vaapi, &["main"])
+}
+
+/// Exact device for opt-in AVC execution. A generic hardware advertisement
+/// does not opt the native session path into using this adapter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AvcProvider {
+    Software,
+    Vaapi(PathBuf),
+    Nvenc(u8),
+}
+
+impl AvcProvider {
+    /// Explicit hardware execution skips the blocking `ffmpeg -version` check.
+    /// The first encode starts the process and propagates any launch failure.
+    pub fn build(
+        &self,
+        input: FrameFormat,
+        request: MediaFormat,
+    ) -> Result<SelectedEncoder, ApiError> {
+        if request.codec != Codec::H264
+            || request.hdr
+            || request.color.is_hdr()
+            || input.width != request.width
+            || input.height != request.height
+            || !(2..=1920).contains(&input.width)
+            || !(2..=1080).contains(&input.height)
+            || !input.width.is_multiple_of(2)
+            || !input.height.is_multiple_of(2)
+            || request.fps == 0
+            || request.fps > 60
+            || request.bitrate_kbps == 0
+        {
+            return Err(ApiError::invalid(
+                "Expected matching even SDR AVC dimensions up to 1920x1080 and explicit rate limits",
+            ));
+        }
+        match self {
+            Self::Software => EncoderRegistry::with_software_h264()
+                .select_buildable(&request)?
+                .build_encoder(input),
+            Self::Vaapi(path) => VaapiH264Encoder::vaapi_on(path.clone(), input, request, false)
+                .map(SelectedEncoder::Vaapi),
+            Self::Nvenc(index) => {
+                VaapiH264Encoder::nvenc_on(*index, input, request).map(SelectedEncoder::Nvenc)
+            }
+        }
+    }
 }
 
 /// A set of advertised encoders plus their latest probe results.
@@ -1007,6 +1056,41 @@ mod tests {
 
     fn h264_request() -> MediaFormat {
         MediaFormat::new(Codec::H264, 1920, 1080, 30, 12_000)
+    }
+
+    #[test]
+    fn explicit_provider_checks_profile_before_launch() {
+        let input = FrameFormat::rgb24(1920, 1080);
+        for provider in [
+            AvcProvider::Software,
+            AvcProvider::Nvenc(0),
+            AvcProvider::Vaapi("/missing".into()),
+        ] {
+            for width in [0, 1919, 1922] {
+                assert!(provider
+                    .build(
+                        FrameFormat::rgb24(width, 1080),
+                        MediaFormat::new(Codec::H264, width, 1080, 60, 2000)
+                    )
+                    .is_err());
+            }
+            for (width, rate, bitrate) in [
+                (1280, 60, 2000),
+                (1920, 61, 2000),
+                (1920, 0, 2000),
+                (1920, 60, 0),
+            ] {
+                assert!(provider
+                    .build(
+                        input,
+                        MediaFormat::new(Codec::H264, width, 1080, rate, bitrate)
+                    )
+                    .is_err());
+            }
+            let mut hdr = h264_request();
+            hdr.hdr = true;
+            assert!(provider.build(input, hdr).is_err());
+        }
     }
 
     fn h264_vaapi() -> EncodeCapability {

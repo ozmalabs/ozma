@@ -19,7 +19,6 @@
 //!   -> `-f rawvideo -pix_fmt yuv420p` on ffmpeg stdin
 //!   -> `format=nv12,hwupload` onto a VAAPI surface
 //!   -> `h264_vaapi` (Intel iHD, AMD, or any libva driver)
-//!   -> `h264_metadata=aud=insert` (one AUD per access unit)
 //!   -> FLV container on ffmpeg stdout
 //!   -> per-tag access-unit extraction -> Annex-B H.264
 //! ```
@@ -36,9 +35,8 @@
 //! tag is rejected unless it contains a VCL slice. This is a real container
 //! parse, not a "read whatever the pipe has" heuristic.
 //!
-//! The `h264_metadata=aud=insert` bitstream filter runs before the muxer, so
-//! each access unit also begins with an Access Unit Delimiter, which
-//! downstream RTP packetisers use to find boundaries cheaply.
+//! Insert a missing Access Unit Delimiter during Annex-B conversion. This
+//! avoids re-parsing driver-generated CBR filler in FFmpeg's metadata filter.
 //!
 //! # Keyframes
 //!
@@ -68,7 +66,7 @@
 //! * The advertised envelope is 1920x1080 at 60 fps. Larger frames may work on
 //!   some devices, but the probe only proves a small frame; a node that needs
 //!   4K should verify it on that device before advertising it.
-//! * `ffmpeg` (with `h264_vaapi` and the `h264_metadata` bitstream filter) and
+//! * `ffmpeg` (with `h264_vaapi` and the FLV muxer) and
 //!   a libva driver such as Intel iHD must be installed. `OZMA_FFMPEG` and
 //!   `OZMA_VAAPI_DEVICE` override the binary and device path.
 
@@ -185,6 +183,7 @@ pub fn detect_vaapi_device() -> Option<PathBuf> {
 /// Construct with [`VaapiH264Encoder::new`] (auto-detected device) or
 /// [`VaapiH264Encoder::new_on`] (explicit device, used by probes).
 pub struct VaapiH264Encoder {
+    nvenc: Option<u8>,
     conversions: Option<Arc<SharedI420>>,
     id: String,
     ffmpeg: OsString,
@@ -251,7 +250,15 @@ impl VaapiH264Encoder {
         input: FrameFormat,
         request: MediaFormat,
     ) -> Result<Self, ApiError> {
-        let device = device.into();
+        Self::vaapi_on(device.into(), input, request, true)
+    }
+
+    pub(crate) fn vaapi_on(
+        device: PathBuf,
+        input: FrameFormat,
+        request: MediaFormat,
+        check_binary: bool,
+    ) -> Result<Self, ApiError> {
         validate_request(&input, &request)?;
         if !device.exists() {
             return Err(ApiError::new(
@@ -264,21 +271,49 @@ impl VaapiH264Encoder {
             ));
         }
 
+        Self::configured(device, None, input, request, check_binary)
+    }
+
+    /// Explicit NVIDIA adapter for the shared FFmpeg AVC pipe. Never selected
+    /// by VAAPI discovery, which must continue to verify a DRM render node.
+    pub(crate) fn nvenc_on(
+        index: u8,
+        input: FrameFormat,
+        request: MediaFormat,
+    ) -> Result<Self, ApiError> {
+        validate_request(&input, &request)?;
+        let device = PathBuf::from(format!("/dev/nvidia{index}"));
+        if !device.exists() {
+            return Err(ApiError::new(
+                codes::ENCODER_UNAVAILABLE,
+                "NVIDIA device unavailable",
+            ));
+        }
+        Self::configured(device, Some(index), input, request, false)
+    }
+
+    fn configured(
+        device: PathBuf,
+        nvenc: Option<u8>,
+        input: FrameFormat,
+        request: MediaFormat,
+        check_binary: bool,
+    ) -> Result<Self, ApiError> {
         // Fail construction early with an actionable error, but without
         // starting the long-running sidecar: that needs a Tokio runtime, while
         // `EncoderSelection::build_encoder` is a synchronous API.
         let ffmpeg = ffmpeg_binary();
-        if !ffmpeg_is_runnable(&ffmpeg) {
+        if check_binary && !ffmpeg_is_runnable(&ffmpeg) {
             return Err(ApiError::new(
                 codes::ENCODER_UNAVAILABLE,
                 format!(
-                    "`{}` is not a runnable ffmpeg binary, so VAAPI encoding is unavailable.",
+                    "`{}` is not a runnable ffmpeg binary, so hardware encoding is unavailable.",
                     ffmpeg.to_string_lossy()
                 ),
             )
             .with_details("ffmpeg-spawn".to_owned())
             .with_remediation(
-                "Install ffmpeg with h264_vaapi and the h264_metadata bitstream filter, or set OZMA_FFMPEG to its path.",
+                "Install ffmpeg with the selected hardware encoder and FLV muxer, or set OZMA_FFMPEG to its path.",
             ));
         }
 
@@ -304,7 +339,13 @@ impl VaapiH264Encoder {
         output.color = ColorFormat::Sdr;
 
         let encoder = Self {
-            id: "vaapi-h264".to_owned(),
+            id: if nvenc.is_some() {
+                "nvenc-h264"
+            } else {
+                "vaapi-h264"
+            }
+            .to_owned(),
+            nvenc,
             ffmpeg,
             device,
             input,
@@ -392,7 +433,7 @@ impl VaapiH264Encoder {
         match tokio::time::timeout(STOP_TIMEOUT, sidecar.child.wait()).await {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(error)) => Err(self.failure(
-                format!("Failed to reap the VAAPI encoder process: {error}"),
+                format!("Failed to reap the {} encoder process: {error}", self.id),
                 "ffmpeg-process",
                 "Check that the ffmpeg process was not killed by the system.",
             )),
@@ -420,9 +461,11 @@ impl VaapiH264Encoder {
             .arg("-hide_banner")
             .arg("-loglevel")
             .arg("error")
-            .arg("-nostdin")
-            .arg("-vaapi_device")
-            .arg(&self.device)
+            .arg("-nostdin");
+        if self.nvenc.is_none() {
+            command.arg("-vaapi_device").arg(&self.device);
+        }
+        command
             .arg("-f")
             .arg("rawvideo")
             .arg("-pixel_format")
@@ -453,17 +496,40 @@ impl VaapiH264Encoder {
                     .arg("bt709");
             }
         }
+        command.args(["-i", "pipe:0"]);
+        if let Some(index) = self.nvenc {
+            command
+                .args(["-c:v", "h264_nvenc", "-gpu"])
+                .arg(index.to_string())
+                .args([
+                    "-preset",
+                    "p1",
+                    "-tune",
+                    "ull",
+                    "-rc",
+                    "cbr",
+                    "-zerolatency",
+                    "1",
+                    "-delay",
+                    "0",
+                    "-rc-lookahead",
+                    "0",
+                ]);
+        } else {
+            command.args([
+                "-vf",
+                "format=nv12,hwupload",
+                "-c:v",
+                "h264_vaapi",
+                "-rc_mode",
+                "CBR",
+                "-async_depth",
+                "1",
+            ]);
+        }
         command
-            .arg("-i")
-            .arg("pipe:0")
-            .arg("-vf")
-            .arg("format=nv12,hwupload")
-            .arg("-c:v")
-            .arg("h264_vaapi")
             .arg("-profile:v")
             .arg("high")
-            .arg("-rc_mode")
-            .arg("CBR")
             .arg("-b:v")
             .arg(format!("{}k", self.bitrate_kbps))
             .arg("-maxrate")
@@ -474,15 +540,6 @@ impl VaapiH264Encoder {
             .arg(gop)
             .arg("-bf")
             .arg("0")
-            // One input frame must produce one access unit before the next
-            // call; any internal buffering would break the Encoder contract.
-            .arg("-async_depth")
-            .arg("1")
-            // Insert an AUD in front of every access unit. h264_vaapi's own
-            // `-aud` option emits AUD-only packets after the first frame in
-            // current FFmpeg builds, so the bitstream filter is used instead.
-            .arg("-bsf:v")
-            .arg("h264_metadata=aud=insert")
             .arg("-flush_packets")
             .arg("1")
             .arg("-an")
@@ -498,31 +555,31 @@ impl VaapiH264Encoder {
             ApiError::new(
                 codes::ENCODER_UNAVAILABLE,
                 format!(
-                    "Could not start `{}` for VAAPI encoding: {error}",
-                    self.ffmpeg.to_string_lossy()
+                    "Could not start `{}` for {} encoding: {error}",
+                    self.ffmpeg.to_string_lossy(),self.id
                 ),
             )
             .with_details("ffmpeg-spawn".to_owned())
             .with_remediation(
-                "Install ffmpeg with VAAPI support and the h264_metadata bitstream filter, or set OZMA_FFMPEG to its path.",
+                "Install ffmpeg with the selected encoder and FLV muxer, or set OZMA_FFMPEG to its path.",
             )
         })?;
 
         let stdin = child.stdin.take().ok_or_else(|| {
             ApiError::new(
                 codes::ENCODER_UNAVAILABLE,
-                "The VAAPI encoder process did not expose a stdin pipe.",
+                "The AVC encoder process did not expose a stdin pipe.",
             )
             .with_details("ffmpeg-stdin".to_owned())
-            .with_remediation("Report this as a bug in the VAAPI encoder sidecar.")
+            .with_remediation("Report this as a bug in the AVC encoder sidecar.")
         })?;
         let stdout = child.stdout.take().ok_or_else(|| {
             ApiError::new(
                 codes::ENCODER_UNAVAILABLE,
-                "The VAAPI encoder process did not expose a stdout pipe.",
+                "The AVC encoder process did not expose a stdout pipe.",
             )
             .with_details("ffmpeg-stdout".to_owned())
-            .with_remediation("Report this as a bug in the VAAPI encoder sidecar.")
+            .with_remediation("Report this as a bug in the AVC encoder sidecar.")
         })?;
         let stderr = child.stderr.take();
         let tail = Arc::new(Mutex::new(Vec::new()));
@@ -581,7 +638,7 @@ impl VaapiH264Encoder {
     async fn write_i420(&mut self, data: &[u8]) -> Result<(), MediaError> {
         let Some(sidecar) = self.sidecar.as_mut() else {
             return Err(self.failure(
-                "The VAAPI encoder process is not running.",
+                "The AVC encoder process is not running.",
                 "ffmpeg-process",
                 "Retry encoding; the sidecar is restarted automatically on the next frame.",
             ));
@@ -598,9 +655,9 @@ impl VaapiH264Encoder {
                 self.kill_sidecar();
                 self.restart_needed = true;
                 Err(self.failure(
-                    format!("The VAAPI encoder rejected a frame: {error}{tail}"),
+                    format!("The {} encoder rejected a frame: {error}{tail}",self.id),
                     "ffmpeg-write",
-                    "Check that the capture frame matches the negotiated format and that the VAAPI device is healthy.",
+                    "Check that the capture frame matches the negotiated format and that the encoder device is healthy.",
                 ))
             }
             Err(_) => {
@@ -609,10 +666,11 @@ impl VaapiH264Encoder {
                 self.restart_needed = true;
                 Err(self.failure(
                     format!(
-                        "The VAAPI encoder did not accept a frame within {FRAME_TIMEOUT:?}.{tail}"
+                        "The {} encoder did not accept a frame within {FRAME_TIMEOUT:?}.{tail}",
+                        self.id
                     ),
                     "ffmpeg-timeout",
-                    "Check the VAAPI driver and device; the sidecar restarts on the next frame.",
+                    "Check the encoder driver and device; the sidecar restarts on the next frame.",
                 ))
             }
         }
@@ -621,7 +679,7 @@ impl VaapiH264Encoder {
     async fn read_access_unit(&mut self) -> Result<Vec<u8>, MediaError> {
         let Some(sidecar) = self.sidecar.as_mut() else {
             return Err(self.failure(
-                "The VAAPI encoder process is not running.",
+                "The AVC encoder process is not running.",
                 "ffmpeg-process",
                 "Retry encoding; the sidecar is restarted automatically on the next frame.",
             ));
@@ -636,8 +694,15 @@ impl VaapiH264Encoder {
                 };
                 build_annex_b_access_unit(&config, &avcc).map_err(|message| {
                     encode_failed(
-                        format!("The VAAPI encoder produced an unusable access unit: {message}"),
-                        "vaapi",
+                        format!(
+                            "The {} encoder produced an unusable access unit: {message}",
+                            self.id
+                        ),
+                        if self.nvenc.is_some() {
+                            "nvenc"
+                        } else {
+                            "vaapi"
+                        },
                     )
                 })
             }
@@ -647,19 +712,19 @@ impl VaapiH264Encoder {
                 self.restart_needed = true;
                 let message = match fault {
                     ReadFault::Timeout => format!(
-                        "The VAAPI encoder did not produce an access unit within {FRAME_TIMEOUT:?}.{tail}"
+                        "The {} encoder did not produce an access unit within {FRAME_TIMEOUT:?}.{tail}",self.id
                     ),
                     ReadFault::Io(error) => {
-                        format!("The VAAPI encoder stream failed: {error}{tail}")
+                        format!("The {} encoder stream failed: {error}{tail}",self.id)
                     }
                     ReadFault::Protocol(message) => {
-                        format!("The VAAPI encoder stream was invalid: {message}{tail}")
+                        format!("The {} encoder stream was invalid: {message}{tail}",self.id)
                     }
                 };
                 Err(self.failure(
                     message,
                     "ffmpeg-read",
-                    "Check the VAAPI driver and ffmpeg build; the sidecar restarts on the next frame.",
+                    "Check the encoder driver and ffmpeg build; the sidecar restarts on the next frame.",
                 ))
             }
         }
@@ -753,7 +818,7 @@ impl ozma_media::Encoder for VaapiH264Encoder {
             return Err(MediaError::encode(self.id.as_str(), "encoder is closed"));
         }
 
-        // A forced keyframe is implemented by starting a fresh VAAPI process:
+        // A forced keyframe is implemented by starting a fresh FFmpeg process:
         // its first frame is always an IDR. The same restart applies a changed
         // keyframe interval. A missing sidecar (a previous I/O failure) is
         // restarted here too, so one bad frame does not wedge the encoder.
@@ -806,7 +871,7 @@ fn validate_request(input: &FrameFormat, request: &MediaFormat) -> Result<(), Ap
         return Err(ApiError::new(
             codes::ENCODER_UNAVAILABLE,
             format!(
-                "The VAAPI backend produces H.264 only; `{}` was requested.",
+                "The hardware AVC backend produces H.264 only; `{}` was requested.",
                 request.codec.as_str()
             ),
         )
@@ -816,7 +881,7 @@ fn validate_request(input: &FrameFormat, request: &MediaFormat) -> Result<(), Ap
     if request.hdr || request.color.is_hdr() {
         return Err(ApiError::new(
             codes::ENCODER_UNAVAILABLE,
-            "The VAAPI H.264 backend supports SDR (8-bit 4:2:0) only.",
+            "The hardware H.264 backend supports SDR (8-bit 4:2:0) only.",
         )
         .with_details("hdr".to_owned())
         .with_remediation("Request an SDR format, or add a 10-bit/HEVC backend for HDR capture."));
@@ -838,7 +903,7 @@ fn validate_request(input: &FrameFormat, request: &MediaFormat) -> Result<(), Ap
         return Err(ApiError::new(
             codes::ENCODER_UNAVAILABLE,
             format!(
-                "The VAAPI H.264 encoder cannot convert `{}` input.",
+                "The hardware H.264 encoder cannot convert `{}` input.",
                 input.pixel_format
             ),
         )
@@ -1047,9 +1112,7 @@ impl VaapiProbe {
                 ),
             )
             .with_details("vaapi-keyframe".to_owned())
-            .with_remediation(
-                "Check the h264_vaapi encoder and the h264_metadata bitstream filter; the first frame must be an IDR.",
-            ));
+            .with_remediation("Check the h264_vaapi encoder; the first frame must be an IDR."));
         }
 
         encoder.stop().await.map_err(|error| {
@@ -1261,9 +1324,7 @@ fn avcc_nals(data: &[u8], nal_length_size: usize) -> Result<Vec<&[u8]>, String> 
 /// Convert one AVCC access unit to Annex-B, adding missing SPS/PPS on
 /// keyframes and rejecting units without a slice.
 ///
-/// The bitstream filter normally inserts an AUD and `h264_vaapi` repeats
-/// SPS/PPS on every IDR, so the insertion path is a safety net for streams
-/// whose sequence header changes mid-flight.
+/// Preserve an existing leading AUD and add missing IDR parameter sets.
 fn build_annex_b_access_unit(config: &AvcConfig, avcc: &[u8]) -> Result<Vec<u8>, String> {
     let nals = avcc_nals(avcc, config.nal_length_size)?;
     let types: Vec<u8> = nals.iter().map(|nal| nal[0] & 0x1f).collect();
@@ -1297,6 +1358,10 @@ fn build_annex_b_access_unit(config: &AvcConfig, avcc: &[u8]) -> Result<Vec<u8>,
     }
 
     let mut out = Vec::with_capacity(avcc.len() + 32 * ordered.len());
+    if !starts_with_aud {
+        // primary_pic_type 7 allows all slice types; rbsp_stop_one_bit follows.
+        out.extend_from_slice(&[0, 0, 0, 1, 0x09, 0xf0]);
+    }
     for nal in ordered {
         if nal.is_empty() {
             return Err("empty NAL unit".to_owned());
@@ -1505,6 +1570,20 @@ mod tests {
         assert!(annex_b.starts_with(&[0, 0, 0, 1]));
         assert_eq!(annex_b_nal_types(&annex_b), vec![9, 7, 8, 5]);
         assert!(annex_b_is_keyframe(&annex_b));
+    }
+
+    #[test]
+    fn avcc_without_delimiter_preserves_cbr_filler() {
+        let config = AvcConfig::parse(&build_config(
+            &[0x67, 0x64, 0, 13, 1],
+            &[0x68, 0xee, 0x38, 0x80],
+            4,
+        ))
+        .unwrap();
+        let au = avcc(&[&[0x65, 0x88, 0x84], &[0x0c, 0xff, 0x80]], 4);
+        let out = build_annex_b_access_unit(&config, &au).unwrap();
+        assert_eq!(annex_b_nal_types(&out), vec![9, 7, 8, 5, 12]);
+        assert!(out.ends_with(&[0x0c, 0xff, 0x80]));
     }
 
     #[test]
