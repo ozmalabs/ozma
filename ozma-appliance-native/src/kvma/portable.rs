@@ -190,7 +190,7 @@ fn key_code(key: Key) -> Option<u32> {
         Key::Up => 0x52,
         Key::Down => 0x51,
         Key::Ok => 0x28,
-        Key::Back | Key::Quit | Key::Touch(..) => return None,
+        Key::Back | Key::Quit | Key::Touch(..) | Key::PageUp | Key::PageDown => return None,
     })
 }
 

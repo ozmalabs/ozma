@@ -252,6 +252,16 @@ def check(browser,touch=False):
     selected=slider.input_value()
     dial.locator('.dial-scale').click()
     assert slider.get_attribute('max')=='1800' and slider.input_value()==selected
+    preset=dial.get_by_role('button',name='25 minutes',exact=True)
+    if touch: preset.tap()
+    else: preset.click()
+    assert slider.input_value()=='1500' and preset.get_attribute('aria-pressed')=='true'
+    assert illustration.get_attribute('data-level')=='22'
+    if len(sys.argv)>1: dial.screenshot(path=Path(sys.argv[1])/'browser-timer-preset.png')
+    slider.press('PageDown')
+    assert slider.input_value()=='900'
+    slider.press('PageUp')
+    assert slider.input_value()=='1500'
     update({'timer.duration':305})
     assert '5:05' in dial.locator('.dial-current').text_content()
     slider.press('Escape')
@@ -273,9 +283,10 @@ def check(browser,touch=False):
     }'''
     page.evaluate(awaitable,snapshot['definition'])
     dial.locator('.dial-steps button').last.click()
+    dial.get_by_role('button',name='25 minutes',exact=True).click()
     assert page.evaluate('sent')==[]
     dial.locator('.dial-actions button').last.click()
-    assert page.evaluate('sent')==[{'duration':360}]
+    assert page.evaluate('sent')==[{'duration':1500}]
     assert slider.is_disabled()
     page.evaluate('editor.dispose()')
     page.evaluate('''definition=>render({definition,id:definition.id,version:definition.version},

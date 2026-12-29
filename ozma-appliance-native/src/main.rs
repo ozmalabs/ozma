@@ -45,6 +45,8 @@ pub enum Key {
     Right,
     Up,
     Down,
+    PageUp,
+    PageDown,
     Ok,
     Back,
     Quit,
@@ -423,6 +425,23 @@ fn interact(model: &mut Model, key: Key) -> Option<Action> {
             let a = &card.area;
             (a.x..a.x + a.w).contains(&x) && (a.y..a.y + a.h).contains(&y)
         })?;
+        if model.focus == Some(i) {
+            if let Some(buttons) = model
+                .scalar_panel()
+                .and_then(|p| p.buttons(model.cards[i].area))
+            {
+                for (r, key) in buttons.into_iter().zip([Key::Back, Key::Ok]) {
+                    if (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y) {
+                        return model.key(key);
+                    }
+                }
+                model.tap_preset(i, x, y);
+                return None;
+            }
+        }
+        if model.tap_preset(i, x, y) {
+            return None;
+        }
         return model.activate(i);
     }
     model.key(key)
