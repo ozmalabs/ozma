@@ -262,6 +262,7 @@ fn keypad(code: u16, value: i32) -> Option<Key> {
         108 => Key::Down,
         104 => Key::PageUp,
         109 => Key::PageDown,
+        15 => Key::Next,
         28 | 96 | 352 | 353 => Key::Ok,
         1 | 14 | 158 => Key::Back,
         16 | 174 => Key::Quit,

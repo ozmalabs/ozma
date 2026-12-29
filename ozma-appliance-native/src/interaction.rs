@@ -20,17 +20,37 @@ struct Sweep {
     focus: Option<usize>,
     brightness: bool,
     from: f32,
+    tangent: f32,
     target: u32,
     start: Instant,
     next: Option<Instant>,
 }
 
 impl Sweep {
-    fn at(&self, now: Instant, duration: Duration) -> f32 {
+    // Cubic Hermite with a zero final slope. Derivatives are per normalized
+    // duration, which is fixed for the lifetime of a feedback controller.
+    fn sample(&self, now: Instant, duration: Duration) -> (f32, f32) {
         let t = (now.saturating_duration_since(self.start).as_secs_f32() / duration.as_secs_f32())
             .min(1.);
         let end = self.target as f32;
-        end + (self.from - end) * (1. - t).powi(3)
+        let delta = end - self.from;
+        let value = self.from + t * t * (3. - 2. * t) * delta + t * (1. - t).powi(2) * self.tangent;
+        let velocity = (1. - t) * (6. * t * delta + (1. - 3. * t) * self.tangent);
+        (
+            value.clamp(self.from.min(end), self.from.max(end)),
+            velocity,
+        )
+    }
+
+    fn retarget(&self, now: Instant, duration: Duration, target: u32) -> (f32, f32) {
+        let (position, velocity) = self.sample(now, duration);
+        let delta = target as f32 - position;
+        // Preserve compatible velocity. Brake on reversal or a close target
+        // so the marker cannot overshoot even at the ends of the instrument.
+        (
+            position,
+            velocity.clamp((3. * delta).min(0.), (3. * delta).max(0.)),
+        )
     }
 }
 
@@ -54,7 +74,13 @@ impl Feedback {
         };
         if let Event::Display(s) = event {
             let hint = &s.definition["meta"]["ozma_ir"]["interaction"];
-            if !reduced && hint["mode"] == "fluid" {
+            let veto = |v: &serde_json::Value| v["accessibility"]["reduced_motion"] == true;
+            if !reduced
+                && !veto(&s.definition)
+                && !veto(&s.definition["meta"]["ozma_ir"])
+                && !veto(&s.definition["layout"])
+                && hint["mode"] == "fluid"
+            {
                 let timings = ["focus", "press", "reveal", "settle"]
                     .map(|key| hint["durations"][key].as_u64().filter(|ms| *ms <= 300));
                 if let [Some(focus), Some(press), Some(reveal), Some(settle)] = timings {
@@ -116,16 +142,22 @@ impl Feedback {
             .filter(|s| s.focus == model.focus && s.brightness == panel.brightness);
         let mut sweep = match previous {
             Some(s) if s.target == target => s,
-            old => Sweep {
-                focus: model.focus,
-                brightness: panel.brightness,
-                from: old.map_or(panel.actual as f32, |s| s.at(now, duration)),
-                target,
-                start: now,
-                next: None,
-            },
+            old => {
+                let (from, tangent) = old.map_or((panel.actual as f32, 0.), |s| {
+                    s.retarget(now, duration, target)
+                });
+                Sweep {
+                    focus: model.focus,
+                    brightness: panel.brightness,
+                    from,
+                    tangent,
+                    target,
+                    start: now,
+                    next: None,
+                }
+            }
         };
-        let value = sweep.at(now, duration);
+        let value = sweep.sample(now, duration).0;
         let end = sweep.start + duration;
         sweep.next =
             (now < end && sweep.from != target as f32).then_some((now + self.interval).min(end));
@@ -172,6 +204,40 @@ mod tests {
         let mut s = crate::load("examples/studio.json").unwrap();
         s.definition["meta"]["ozma_ir"]["interaction"] = hint;
         Event::Display(s)
+    }
+
+    #[test]
+    fn sweep_carries_velocity_and_brakes_without_overshoot() {
+        let start = Instant::now();
+        let duration = Duration::from_millis(120);
+        let mid = start + duration / 2;
+        let sweep = Sweep {
+            start,
+            focus: Some(1),
+            brightness: true,
+            from: 0.,
+            target: 60,
+            tangent: 0.,
+            next: None,
+        };
+        assert_eq!(sweep.retarget(mid, duration, 100), (30., 90.));
+        assert_eq!(sweep.retarget(mid, duration, 31), (30., 3.));
+        assert_eq!(sweep.retarget(mid, duration, 10), (30., 0.));
+        assert_eq!(sweep.sample(start + duration * 10, duration), (60., 0.));
+    }
+
+    #[test]
+    fn scene_accessibility_veto_wins_over_fluid_hint() {
+        let mut event = display(
+            json!({"mode":"fluid","durations":{"focus":160,"press":90,"reveal":200,"settle":220}}),
+        );
+        let Event::Display(s) = &mut event else {
+            unreachable!()
+        };
+        s.definition["meta"]["ozma_ir"]["accessibility"] = json!({"reduced_motion":true});
+        let mut f = Feedback::new(&event, false);
+        f.input(Instant::now(), true, true);
+        assert_eq!(f.deadline(), None);
     }
 
     #[test]

@@ -19,6 +19,9 @@ const H: usize = 720;
 const FOCUS_INSET: usize = 4;
 
 pub struct Canvas {
+    host: Option<crate::accessibility::Host>,
+    large: bool,
+    scan: Option<&'static str>,
     glyphs: cache::Glyphs,
     artwork: media_art::Cache,
     frame: Option<cache::Frame>,
@@ -38,8 +41,22 @@ pub struct Canvas {
     font: FontRef<'static>,
 }
 impl Canvas {
+    pub fn enable_accessibility(&mut self) -> Result<(), String> {
+        self.host =
+            crate::accessibility::Host::open().map_err(|e| format!("Accessibility socket: {e}"))?;
+        Ok(())
+    }
+    pub fn announce(&mut self, model: &Model) {
+        if let Some(host) = &mut self.host {
+            host.publish(model);
+        }
+    }
+
     pub fn new() -> Self {
         Self {
+            host: None,
+            large: std::env::var("OZMA_LARGE_TEXT").as_deref() == Ok("1"),
+            scan: None,
             glyphs: Default::default(),
             artwork: Default::default(),
             frame: None,
@@ -88,6 +105,12 @@ impl Canvas {
         color: u32,
         card: Option<&Card>,
     ) {
+        let size = if self.large {
+            let cap = card.map_or(44., |c| c.area.h as f32 * 0.54);
+            (size * 1.3).min(cap).max(size)
+        } else {
+            size
+        };
         let tracking = card.map_or(0., |c| c.theme.tracking);
         let limit = card.map_or(1100., |c| {
             let inset = if self.frame.as_ref().is_some_and(|f| f.feature) {
@@ -197,6 +220,7 @@ impl Canvas {
         highlight: u8,
         geometry: Option<f32>,
     ) -> &[u32] {
+        self.announce(m);
         let next = cache::Frame::new(m, pressed, highlight, &mut self.artwork);
         let first_frame = self.frame.is_none();
         let mut dirty = self
@@ -205,6 +229,10 @@ impl Canvas {
             .map_or(Some(cache::Dirty::Region(cache::FULL)), |old| {
                 next.dirty(old, m)
             });
+        if self.scan != m.scan_label() || (self.scan.is_some() && self.notice != m.notice_state()) {
+            self.scan = m.scan_label();
+            dirty = Some(cache::Dirty::Region(cache::FULL));
+        }
         let scrubber = m.scrubber();
         let scalar = m.scalar_panel();
         if self.geometry != geometry {
@@ -335,6 +363,20 @@ impl Canvas {
         }
     }
     fn paint(&mut self, m: &Model, pressed: Option<usize>) {
+        self.paint_content(m, pressed);
+        if let Some(label) = self.scan {
+            let y = if self.notice.is_some() { 0 } else { 682 };
+            self.rect(0, y, W, 38, 0, 0);
+            self.text(
+                &format!("Tab   ·   Next      OK   ·   {label}"),
+                640.,
+                (y + 28) as f32,
+                26.,
+                0xffff00,
+            );
+        }
+    }
+    fn paint_content(&mut self, m: &Model, pressed: Option<usize>) {
         let t = m.theme;
         let clip = self.clip;
         if m.ambient_home() {
@@ -722,7 +764,7 @@ impl Canvas {
             } else if m.focus.is_none() {
                 "Back   ·   Exit"
             } else {
-                "Arrows   ·   Select          OK   ·   Confirm          Back   ·   Exit"
+                "Arrows / Tab   ·   Select          OK   ·   Confirm          Back   ·   Exit"
             },
             640.,
             if m.feature { 698. } else { 662. },
@@ -792,6 +834,22 @@ mod tests {
             }
         }
         assert_eq!(canvas.damage(), changed.map(|a| (a.x, a.y, a.w, a.h)));
+    }
+
+    #[test]
+    fn larger_text_changes_glyph_coverage_and_preserves_focus_damage() {
+        let mut model = Model::default();
+        model.update(Event::Display(crate::load("examples/pages.json").unwrap()));
+        model.key(crate::Key::Ok);
+        let mut normal = Canvas::new();
+        normal.large = false;
+        let mut large = Canvas::new();
+        large.large = true;
+        assert!(normal.draw(&model) != large.draw(&model));
+        model.key(crate::Key::Next);
+        let mut fresh = Canvas::new();
+        fresh.large = true;
+        assert!(large.draw(&model) == fresh.draw(&model));
     }
 
     #[test]

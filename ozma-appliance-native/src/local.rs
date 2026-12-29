@@ -325,6 +325,7 @@ fn run_with(tv: &dyn Television, mode: Mode) -> Result<(), String> {
     let mut window = Window::open()?;
     let mut canvas = Canvas::new();
     canvas.enable_async_artwork();
+    canvas.enable_accessibility()?;
     let mut model = Model::default();
     let mut interaction = Interaction::new(&model);
     let mut video = video::Video::new()?;

@@ -79,6 +79,7 @@ pub struct Area {
     pub h: usize,
 }
 pub struct Card {
+    pub accessible_name: String,
     pub kind: String,
     pub theme: Theme,
     pub align: String,
@@ -156,6 +157,8 @@ fn reading(s: &Snapshot, binding: &Value, kind: &str) -> Option<u8> {
 }
 
 pub struct Model {
+    contrast: bool,
+    pub(crate) scan: Option<usize>,
     notice: Option<outcome::Notice>,
     pub(crate) picker: Option<Picker>,
     pub(crate) feature_image: Option<Feature>,
@@ -173,6 +176,8 @@ pub struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            contrast: std::env::var("OZMA_HIGH_CONTRAST").as_deref() == Ok("1"),
+            scan: None,
             notice: None,
             picker: None,
             feature_image: None,
@@ -463,6 +468,23 @@ fn layout(n: &Value, s: &Snapshot, b: Area, out: &mut Vec<Card>, depth: u8, inhe
         label
     };
     out.push(Card {
+        accessible_name: if ["private", "sensitive", "hidden", "secret"]
+            .iter()
+            .any(|k| n[*k] == true)
+            || n.get("privacy").is_some()
+        {
+            String::new()
+        } else {
+            ["accessibility_label", "label", "title"]
+                .iter()
+                .filter_map(|k| n[*k].as_str())
+                .find(|s| !s.trim().is_empty() && !s.contains(['{', '}', '/', '\\', '@', ':']))
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(64)
+                .collect()
+        },
         segments: n["segments"].as_u64().unwrap_or(20).clamp(1, 100) as usize,
         hold: std::time::Duration::from_millis(
             n["peak_hold_ms"].as_u64().unwrap_or(1000).min(10000),
@@ -729,6 +751,21 @@ impl Model {
         if !same || !self.picker_current() {
             self.picker = None;
         }
+        if !same || (self.edit.is_none() && self.picker.is_none()) {
+            self.scan = None;
+        }
+        if self.contrast {
+            for t in
+                std::iter::once(&mut self.theme).chain(self.cards.iter_mut().map(|c| &mut c.theme))
+            {
+                t.background = 0;
+                t.panel = 0;
+                t.foreground = 0xffffff;
+                t.muted = 0xffffff;
+                t.accent = 0xffff00;
+                t.track = 0x595959;
+            }
+        }
         if !same
             || self
                 .feature_image
@@ -768,6 +805,7 @@ impl Model {
             self.feature_image = None;
         }
         self.edit = None;
+        self.scan = None;
         self.focus = Some(index);
         match target {
             Target::Choices(id) => {
@@ -791,9 +829,61 @@ impl Model {
             }
         }
     }
-    pub fn key(&mut self, key: Key) -> Option<Action> {
+    fn scan_options(&self) -> &'static [(Key, &'static str)] {
+        if let Some(p) = &self.picker {
+            if p.row == 4 {
+                return &[
+                    (Key::Up, "Previous row"),
+                    (Key::Back, "Cancel"),
+                    (Key::Ok, "Apply"),
+                ];
+            }
+            return &[
+                (Key::Right, "Change choice"),
+                (Key::Down, "Next row"),
+                (Key::Up, "Previous row"),
+                (Key::Back, "Cancel"),
+            ];
+        }
+        if self.edit.is_some() {
+            return self.edit_options();
+        }
+        &[]
+    }
+
+    pub(crate) fn scan_label(&self) -> Option<&'static str> {
+        Some(self.scan_options().get(self.scan?)?.1)
+    }
+
+    pub fn key(&mut self, mut key: Key) -> Option<Action> {
+        let scanning = matches!(key, Key::Next | Key::Previous);
+        let options = self.scan_options();
+        if scanning && !options.is_empty() {
+            let n = options.len();
+            self.scan = Some(if key == Key::Next {
+                self.scan.map_or(0, |i| (i + 1) % n)
+            } else {
+                (self.scan.unwrap_or(0) + n - 1) % n
+            });
+            return None;
+        }
+        if let Some(index) = self.scan.take() {
+            if key == Key::Ok {
+                key = options.get(index)?.0;
+                if !matches!(key, Key::Back | Key::Ok) {
+                    self.scan = Some(index);
+                }
+            }
+        }
         if self.picker.is_some() {
-            return self.picker_key(key);
+            let result = self.picker_key(key);
+            if self.scan.is_some() && self.scan_options() != options {
+                self.scan = Some(0);
+            }
+            if self.picker.is_none() {
+                self.scan = None;
+            }
+            return result;
         }
         if self.edit.is_some() && key != Key::Quit {
             return self.edit_key(key);
@@ -809,7 +899,8 @@ impl Model {
         if key == Key::Ok {
             return self.activate(i);
         }
-        if matches!(&self.event, Event::Display(s) if s.definition["layout"]["navigation"] == "spatial")
+        if !scanning
+            && matches!(&self.event, Event::Display(s) if s.definition["layout"]["navigation"] == "spatial")
         {
             let center = |a: Area| (a.x + a.w / 2, a.y + a.h / 2);
             let (x, y) = center(self.cards[i].area);
@@ -838,7 +929,7 @@ impl Model {
             return None;
         }
         let n = self.cards.len();
-        let reverse = matches!(key, Key::Left | Key::Up);
+        let reverse = matches!(key, Key::Left | Key::Up | Key::Previous);
         self.focus = (1..=n)
             .map(|k| {
                 if reverse {
@@ -857,6 +948,29 @@ impl Model {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn contrast_overrides_authored_styles_without_moving_targets() {
+        let mut m = Model::default();
+        let mut s = crate::load("examples/pages.json").unwrap();
+        s.definition["layout"]["pages"]["home"]["children"][1]["color"] = json!("#444444");
+        m.update(Event::Display(s.clone()));
+        let before = m.cards[1].area;
+        let focus = m.focus;
+        m.contrast = true;
+        assert!(m.update(Event::Display(s)));
+        let after = m.cards[1].area;
+        assert_eq!(
+            (before.x, before.y, before.w, before.h),
+            (after.x, after.y, after.w, after.h)
+        );
+        assert_eq!(focus, m.focus);
+        let t = m.cards[1].theme;
+        assert_eq!(
+            (t.background, t.panel, t.foreground, t.accent),
+            (0, 0, 0xffffff, 0xffff00)
+        );
+    }
+
     #[test]
     fn spatial_start_edges_and_disabled_cards() {
         let mut m = Model::default();

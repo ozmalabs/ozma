@@ -329,6 +329,44 @@ pub(super) fn control(
 }
 
 impl Model {
+    pub(super) fn edit_options(&self) -> &'static [(Key, &'static str)] {
+        use Key::*;
+        if self.edit.as_ref().is_some_and(|e| e.waiting) {
+            return &[(Back, "Dismiss")];
+        }
+        if self
+            .scalar_panel()
+            .is_some_and(|p| p.shortcuts[0].is_some())
+        {
+            return &[
+                (Right, "Increase"),
+                (Left, "Decrease"),
+                (PageUp, "Next preset"),
+                (PageDown, "Previous preset"),
+                (Back, "Cancel"),
+                (Ok, "Apply"),
+            ];
+        }
+        if self
+            .control()
+            .is_some_and(|c| c.is_seek() && !c.chapters.is_empty())
+        {
+            return &[
+                (Right, "Forward"),
+                (Left, "Rewind"),
+                (Down, "Next chapter"),
+                (Up, "Previous chapter"),
+                (Back, "Cancel"),
+                (Ok, "Apply"),
+            ];
+        }
+        &[
+            (Right, "Increase"),
+            (Left, "Decrease"),
+            (Back, "Cancel"),
+            (Ok, "Apply"),
+        ]
+    }
     pub(crate) fn scalar_panel(&self) -> Option<ScalarPanel> {
         let Event::Display(s) = &self.event else {
             return None;
@@ -982,6 +1020,34 @@ mod tests {
             .into();
         }
         s
+    }
+
+    #[test]
+    fn switch_scan_drafts_cancel_and_apply_on_explicit_confirmation() {
+        for timer in [false, true] {
+            let mut model = Model::default();
+            let s = paired_scalar(timer);
+            model.update(Event::Display(s.clone()));
+            let focus = model.focus;
+            for key in [Key::Ok, Key::Next, Key::Ok] {
+                assert_eq!(model.key(key), None);
+            }
+            let draft = model.scalar_panel().unwrap().draft.unwrap();
+            assert_ne!(draft, model.scalar_panel().unwrap().actual);
+            assert!(model.update(Event::Display(s)));
+            assert_eq!(model.scan_label(), Some("Increase"));
+            for key in [Key::Previous, Key::Previous, Key::Ok] {
+                assert_eq!(model.key(key), None);
+            }
+            assert_eq!(model.focus, focus);
+            assert_eq!(model.scalar_panel().unwrap().draft, None);
+            for key in [Key::Ok, Key::Next, Key::Ok, Key::Previous] {
+                assert_eq!(model.key(key), None);
+            }
+            assert_eq!(model.scan_label(), Some("Apply"));
+            assert!(matches!(model.key(Key::Ok), Some(Action::Invoke { .. })));
+            assert_eq!(model.key(Key::Ok), None);
+        }
     }
 
     #[test]
