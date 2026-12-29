@@ -43,6 +43,26 @@ certificate, view grant, capture pipeline, encoder and decoder. The second
 request starts only after the prior graph drains. The fixture sends no warmup
 traffic. The first and second observations are always in that order.
 
+`transport_us` measures local candidate selection through opening the QUIC
+control stream. Subtract it from `connected_us` to estimate session setup
+including Hello/HelloAck. These durations include local scheduling costs.
+`--prepare-tls sender|viewer|both` exercises the configured TLS group locally
+once per selected process before reading or issuing offers. It sends no
+traffic and retains no exchange material. The default is `none`. Both peers
+still perform the full pinned handshake and validate each grant. Preparation
+is synchronous in this timing fixture only. The `tls_prepare_us` fields are
+outside `first_us`; add both costs back for a serial comparison. Neither sum
+includes process launch, SSH provisioning or physical display time. A prepared
+first request cannot count as an unprepared cold start.
+
+Use `--prepare-tls background` to start the same asynchronous, once-per-process
+worker on both hosts and immediately continue. In this mode `tls_prepare_us`
+is zero because there is no explicit wait. The worker can still compete for
+CPU and provider initialization. The node starts it alongside service setup;
+the native CLI starts it alongside controller lookup or certificate retrieval.
+The fixture launches the receiver only after the offer arrives, giving the
+worker little lead time. No direct dial waits for a preparation result.
+
 `--incumbent` implies `--both`. Before issuing the second offer, a separate
 local viewer with its own grant assembles the initial keyframe. The remote
 viewer then joins that live encoder and receives a fresh independent picture.

@@ -1129,6 +1129,7 @@ struct ConnectArgs {
 /// creation (and consent), transport discovery, then the existing QUIC probe.
 async fn connect(options: &GlobalOptions, args: ConnectArgs) -> Result<(), ApiError> {
     let controller = controller(options)?;
+    ozma_transport::quic::prepare_session_tls_in_background();
     let node = controller
         .get_node(&args.node_id)
         .await
@@ -1732,6 +1733,7 @@ async fn probe(
                      /api/v1/transport and decode the DER certificate.",
                 )
             })?;
+            ozma_transport::quic::prepare_session_tls_in_background();
             let fetched = fetch_transport_info(
                 node_url,
                 options.controller_token.as_deref(),

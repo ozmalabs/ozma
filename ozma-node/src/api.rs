@@ -192,6 +192,7 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     if let Some(config) = &offline {
         config.verify_mesh(mesh_service.as_ref()).await?;
     }
+    ozma_transport::quic::prepare_session_tls_in_background();
     let backend = backend_with_encoders(
         SessionBackend::new(capabilities, consent_policy)
             .with_turn_credentials(turn_credentials.as_ref()),

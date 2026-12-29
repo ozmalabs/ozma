@@ -118,6 +118,7 @@ async fn run(cli: Cli) -> Result<(), ApiError> {
                     "either --cert or --node is required",
                 )
             })?;
+            ozma_transport::quic::prepare_session_tls_in_background();
             fetch_transport_info(node, None, false)
                 .await?
                 .certificate_der

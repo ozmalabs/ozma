@@ -217,6 +217,7 @@ impl ClientEvent {
 
 /// A connected native session.
 pub struct NativeSessionClient {
+    transport_setup: Duration,
     pub(crate) publisher_pin: [u8; 32],
     transport: QuicTransport,
     channels: ChannelMap,
@@ -257,6 +258,12 @@ impl std::fmt::Debug for NativeSessionClient {
 }
 
 impl NativeSessionClient {
+    /// Local time from connect entry through transport establishment, including
+    /// candidate selection and retries. Excludes session Hello / HelloAck.
+    pub fn transport_setup_duration(&self) -> Duration {
+        self.transport_setup
+    }
+
     /// Connect with the default client configuration.
     pub async fn connect(
         offer: &SessionOffer,
@@ -271,6 +278,7 @@ impl NativeSessionClient {
         certificate_der: impl AsRef<[u8]>,
         config: NativeClientConfig,
     ) -> Result<Self, ApiError> {
+        let started = Instant::now();
         let certificate_der = certificate_der.as_ref();
         if certificate_der.is_empty() {
             return Err(error::certificate(
@@ -342,6 +350,7 @@ impl NativeSessionClient {
 
         let display_channel = channels.channel_for_kind(ChannelKind::Display);
         let mut client = Self {
+            transport_setup: started.elapsed(),
             publisher_pin: <sha2::Sha256 as sha2::Digest>::digest(certificate_der).into(),
             transport,
             channels,

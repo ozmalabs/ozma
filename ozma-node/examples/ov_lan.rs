@@ -53,6 +53,15 @@ async fn main() -> anyhow::Result<()> {
     let established = args[5] == "established";
     let incumbent = args[5] == "incumbent" || established;
     let paired_sender = args[5] == "paired" || incumbent;
+    let mut tls_prepare_us = 0;
+    let background_tls = std::env::var("OV_PREPARE_TLS").as_deref() == Ok("background");
+    if background_tls {
+        ozma_transport::quic::prepare_session_tls_in_background();
+    } else if std::env::var_os("OV_PREPARE_TLS").is_some() {
+        let started = Instant::now();
+        ozma_transport::quic::prepare_session_tls()?;
+        tls_prepare_us = started.elapsed().as_micros();
+    }
     if args[1] == "receive" {
         for index in 0..if startup { 2 } else { 1 } {
             let mut line = String::new();
@@ -73,6 +82,7 @@ async fn main() -> anyhow::Result<()> {
             )
             .await??;
             let connected = start.elapsed().as_micros();
+            let transport_us = client.transport_setup_duration().as_micros();
             if rotate {
                 return handoff(client, offer, cert, start, connected, seconds, count).await;
             }
@@ -157,7 +167,7 @@ async fn main() -> anyhow::Result<()> {
             client.close().await?;
             println!(
                 "{}",
-                json!({"index":index,"connected_us":connected,"first_packet_us":first_packet,"assembled_us":first_assembly,"first_us":frames[0].1,"elapsed_us":elapsed,"frames":frames,"recoveries_us":recoveries,"pending":pending.is_some(),"video_bytes":bytes})
+                json!({"index":index,"tls_prepare_us":if index==0 {tls_prepare_us}else{0},"transport_us":transport_us,"connected_us":connected,"first_packet_us":first_packet,"assembled_us":first_assembly,"first_us":frames[0].1,"elapsed_us":elapsed,"frames":frames,"recoveries_us":recoveries,"pending":pending.is_some(),"video_bytes":bytes})
             );
             std::io::stdout().flush()?;
         }
@@ -526,7 +536,7 @@ async fn main() -> anyhow::Result<()> {
         }
         println!(
             "{}",
-            json!({"join":join,"keys":keys,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
+            json!({"tls_prepare_us":if round==0 {tls_prepare_us}else{0},"join":join,"keys":keys,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
         );
         std::io::stdout().flush()?;
     }
@@ -551,6 +561,7 @@ async fn handoff(
     let mut ids = vec![initial.session_id];
     let mut frames = Vec::new();
     let mut switches = Vec::new();
+    let transport_us = active.transport_setup_duration().as_micros();
     let mut receiver = AvcHandoff::new(active)?;
     let mut last = None;
     let mut last_at = start;
@@ -636,7 +647,7 @@ async fn handoff(
     receiver.close().await?;
     println!(
         "{}",
-        serde_json::json!({"switches":switches,"frames":frames,"first_us":frames[0].1,"connected_us":connected,"elapsed_us":start.elapsed().as_micros(),"video_bytes":bytes,"pending":false,"recoveries_us":[]})
+        serde_json::json!({"switches":switches,"frames":frames,"first_us":frames[0].1,"transport_us":transport_us,"connected_us":connected,"elapsed_us":start.elapsed().as_micros(),"video_bytes":bytes,"pending":false,"recoveries_us":[]})
     );
     Ok(())
 }

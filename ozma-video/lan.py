@@ -15,6 +15,11 @@ from pathlib import Path
 
 REMOTE = """
 import hashlib, os, subprocess, sys, tempfile
+os.environ.pop('OV_PREPARE_TLS', None)
+if sys.argv[4] in ('both','viewer'):
+    os.environ['OV_PREPARE_TLS']='1'
+elif sys.argv[4]=='background':
+    os.environ['OV_PREPARE_TLS']='background'
 with tempfile.TemporaryDirectory(prefix='ov-lan-') as tmp:
     path = os.path.join(tmp, 'viewer')
     blob = sys.stdin.buffer.read(int(sys.argv[1]))
@@ -120,6 +125,10 @@ def trial(args, local, remote, fps, mode):
         }
         env["TMPDIR"] = tmp
         env["OV_AVC_PROVIDER"] = args.provider
+        if args.prepare_tls in ("both", "sender"):
+            env["OV_PREPARE_TLS"] = "1"
+        elif args.prepare_tls == "background":
+            env["OV_PREPARE_TLS"] = "background"
         command = [
             "xvfb-run",
             "-a",
@@ -202,6 +211,11 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--seconds", type=int, default=12)
     parser.add_argument("--pairs", type=int, default=0)
+    parser.add_argument(
+        "--prepare-tls",
+        choices=["none", "sender", "viewer", "both", "background"],
+        default="none",
+    )
     parser.add_argument("--aligned", action="store_true")
     parser.add_argument("--both", action="store_true")
     parser.add_argument("--incumbent", action="store_true")
@@ -228,6 +242,8 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.prepare_tls != "none" and not args.pairs:
+        parser.error("--prepare-tls requires --pairs")
     if args.provider.startswith("auto:") and args.fps != [60]:
         parser.error("automatic trial requires --fps 60")
     if args.provider != "cpu" and not args.rotate:
@@ -272,7 +288,16 @@ def main():
         blob = args.viewer_binary.read_bytes()
     viewer_digest = hashlib.sha256(blob).hexdigest()
     command = shlex.join(
-        ["python3", "-u", "-c", REMOTE, str(len(blob)), viewer_digest, local]
+        [
+            "python3",
+            "-u",
+            "-c",
+            REMOTE,
+            str(len(blob)),
+            viewer_digest,
+            local,
+            args.prepare_tls,
+        ]
     )
     report = {
         "source": socket.gethostname(),
@@ -280,6 +305,7 @@ def main():
         "binary_sha256": digest,
         "viewer_binary_sha256": viewer_digest,
         "paired_sender": args.both,
+        "prepare_tls": args.prepare_tls,
         "incumbent": args.incumbent,
         "established": args.established,
         "runs": [],

@@ -979,6 +979,43 @@ fn relay_api_error(error: ozma_turn::RelaySocketError) -> ApiError {
     }
 }
 
+/// Start at most one local TLS warmup per process while independent setup
+/// runs. A dial never waits on this task or consumes its output. A failed
+/// warmup leaves the full, normally authenticated handshake in place.
+pub fn prepare_session_tls_in_background() {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    if std::thread::Builder::new()
+        .name("ozma-tls-init".into())
+        .spawn(|| {
+            if prepare_session_tls().is_err() {
+                tracing::debug!("optional local TLS preparation failed");
+            }
+        })
+        .is_err()
+    {
+        tracing::debug!("optional TLS preparation worker unavailable");
+    }
+}
+
+/// Exercise the native TLS group's first-use initialization locally. Call once
+/// on a blocking worker during idle startup, never as a prerequisite to dial.
+/// No endpoint, peer data, certificates or key material are retained.
+pub fn prepare_session_tls() -> Result<()> {
+    let provider = session_tls_provider();
+    let group = provider
+        .kx_groups
+        .first()
+        .ok_or_else(|| ApiError::internal("missing session TLS group"))?;
+    let failed = |_| ApiError::internal("session TLS preparation failed");
+    let local = group.start().map_err(failed)?;
+    let peer = group.start_and_complete(local.pub_key()).map_err(failed)?;
+    local.complete(&peer.pub_key).map_err(failed)?;
+    Ok(())
+}
+
 fn session_backend() -> std::result::Result<Arc<dyn QuicBackend>, QuicBackendError> {
     session_backend_for(BackendSelection::from_env()?)
 }
@@ -1292,6 +1329,7 @@ mod tests {
 
     #[test]
     fn session_policy_requires_hybrid_userspace_quic() {
+        prepare_session_tls().unwrap();
         let provider = session_tls_provider();
         assert_eq!(provider.kx_groups.len(), 1);
         assert_eq!(
