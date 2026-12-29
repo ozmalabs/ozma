@@ -1,6 +1,8 @@
 """Explicit, single-use Intent UI controls for paired native Display publications."""
 import asyncio
 from copy import deepcopy
+from dataclasses import dataclass
+from typing import Awaitable, Callable
 import json
 from secrets import token_hex
 
@@ -9,6 +11,7 @@ from .intent_fulfillment import Status, eligible_declarations
 from .media_display import CHOICE_SCHEMA, decode_choices
 from .media_execution import EDITION, SEEK, TRACKS, MediaExecution
 from .mesh_manipulation import ManipulationAction, ManipulationSession
+from .mesh_activity_owner import ActivityLink
 
 
 def _offered(view, payload):
@@ -57,6 +60,8 @@ class AdjustmentPublication(IntentPublication):
                 or not link.reconcile() or not owner.operation.allowed(link.seat)):
             raise PermissionError('Unavailable adjustment')
         self._link, self._seat = link, link.seat
+        self._mesh, self._owner = link.mesh, owner
+        self._identity = owner.owner, owner.instance, owner.key, owner.scope
         self._operation, self._binding = owner.operation, link.binding
         self._modality, self._read_owner = modality, read_owner
         self._snapshot = link.mesh.surface(link.seat.endpoint) if _surface is None else deepcopy(_surface)
@@ -65,7 +70,8 @@ class AdjustmentPublication(IntentPublication):
         doc = self._snapshot['definition']
         number = owner.operation.number
         self._generation = doc['version']
-        self._revision = link.mesh.activities[owner.key].revision
+        activity = link.mesh.activities[owner.key]
+        self._revision, self._incarnation = activity.revision, activity.presentation_id
         self._sequence = owner.sequence
         self._action = next((a for a in doc['actions'] if a['id'] == number), None)
         if (not self._action or not self._action.get('permissions') or not self._valid()
@@ -76,12 +82,20 @@ class AdjustmentPublication(IntentPublication):
         self._used = False
         self.readback = None
 
-    def _valid(self):
+    def _held(self):
         link = self._link
-        return (link.seat == self._seat and link.binding == self._binding
-                and link.authority.operation is self._operation and link.authority.sequence == self._sequence
-                and link._resolved(self._generation, self._operation.number, self._modality)
-                and self._operation.allowed(self._seat))
+        owner = self._owner
+        activity = self._mesh.activities.get(owner.key)
+        return (link.mesh is self._mesh and link.authority is owner
+                and (owner.owner, owner.instance, owner.key, owner.scope) == self._identity
+                and self._mesh.owners.get(owner.key) == owner.owner and activity is not None
+                and activity.owner == owner.owner and activity.presentation_id == self._incarnation
+                and link.seat == self._seat and link.binding == self._binding
+                and owner.operation is self._operation and owner.sequence == self._sequence
+                and link.reconcile() and self._operation.allowed(self._seat))
+
+    def _valid(self):
+        return self._held() and self._link._resolved(self._generation, self._operation.number, self._modality)
 
     async def _dispatch(self, invoke, current):
         if not self._valid():
@@ -116,24 +130,39 @@ class AdjustmentPublication(IntentPublication):
         return AdjustmentPublication(self._link, modality=self._modality, read_owner=self._read_owner)
 
 
+@dataclass(frozen=True)
+class AdjustmentStep:
+    link: ActivityLink
+    target: int
+    read_owner: Callable[[], Awaitable[None]]
+    required: bool = True
+    grant_revision: Callable[[], int] | None = None
+
+
 class ComposedAdjustment(IntentPublication):
     """A host-authored review and one explicit Apply across independent owners.
 
-    Ordered steps are (ActivityLink, requested integer, async owner reader). All must
+    Ordered AdjustmentSteps (or legacy required triples). All must
     already hold the same solo seat. No rollback, retry or ambient execution.
     """
-    def __init__(self, title, steps, *, modality):
+    def __init__(self, title, steps, *, modality, _restoring=False):
         if (not isinstance(title, str) or not title.isprintable() or not title.strip()
-                or len(title) > 48 or not isinstance(steps, (list, tuple)) or not 2 <= len(steps) <= 4
-                or any(link.authority.scope not in ('brightness', 'duration') for link, _, _ in steps)):
+                or len(title) > 48 or not isinstance(steps, (list, tuple))
+                or not (1 if _restoring else 2) <= len(steps) <= 4):
             raise ValueError('Expected a short title and 2–4 lighting or timer adjustments')
-        first = steps[0][0]
+        steps = tuple(AdjustmentStep(*s) if isinstance(s, (tuple, list)) and len(s) == 3 else s for s in steps)
+        if any(not isinstance(s, AdjustmentStep) or type(s.required) is not bool
+               or (s.grant_revision is not None and not callable(s.grant_revision))
+               or s.link.authority.scope not in ('brightness', 'duration') for s in steps):
+            raise ValueError('Invalid adjustment step')
+        self._plan, self._restoring = steps, _restoring
+        first = steps[0].link
         mesh, self._seat = first.mesh, first.seat
         self._mesh = mesh
         if (not self._solo()
-                or any(link.mesh is not mesh or link.seat != self._seat for link, _, _ in steps)):
+                or any(s.link.mesh is not mesh or s.link.seat != self._seat for s in steps)):
             raise PermissionError('Expected one available solo surface')
-        if len({link.authority.key for link, _, _ in steps}) != len(steps):
+        if len({s.link.authority.key for s in steps}) != len(steps):
             raise ValueError('Each activity may appear once')
         surface = mesh.surface(self._seat.endpoint)
         if not surface:
@@ -143,9 +172,10 @@ class ComposedAdjustment(IntentPublication):
         self._title = title
         self._report = None
         self._changed = {}
-        self._finished = False
+        self._grants = {}
         permissions = set()
-        for link, value, reader in steps:
+        for step in steps:
+            link, value, reader = step.link, step.target, step.read_owner
             part = AdjustmentPublication(link, modality=modality, read_owner=reader, _surface=surface)
             activity = mesh.activities[link.authority.key]
             hint = part._operation.adjustment((link.authority.key, link.authority.scope), activity)
@@ -157,10 +187,17 @@ class ComposedAdjustment(IntentPublication):
                 raise ValueError('Expected distinct activity labels')
             self._labels.append(label)
             self._steps.append((part, value, hint['value']))
-        self._action = dict(id=1, key='apply', label='Apply all', params_schema={}, permissions=sorted(permissions))
-        self._available = tuple(self._ready(part) for part, _, _ in self._steps)
-        self._used = not all(self._available)
+            self._grants[part] = self._grant(part, step)
+        self._action = dict(id=1, key='apply', label='Restore' if _restoring else 'Apply all',
+                            params_schema={}, permissions=sorted(permissions))
+        self._available = tuple(bool(g) for g in self._grants.values())
+        self._used = not any(self._available) or any(s.required and not ok for s, ok in zip(steps, self._available))
+        self._state = 'blocked' if self._used else 'review'
         self._snapshot = self._view()
+
+    @property
+    def state(self):
+        return self._state
 
     def _solo(self):
         endpoint = self._mesh.endpoints.get(self._seat.endpoint)
@@ -168,15 +205,22 @@ class ComposedAdjustment(IntentPublication):
                 and endpoint.occupied is False)
 
     @staticmethod
-    def _ready(part):
-        if not part._valid():
-            return False
+    def _grant(part, step):
         op = part._operation
+        try:
+            revision = step.grant_revision() if step.grant_revision is not None else 0
+        except Exception:
+            return None
+        if type(revision) is not int or revision < 0:
+            return None
         available = eligible_declarations(op.intent, op.declarations, op.handlers,
                                           lambda d: op.permitted(part._seat, d) is True)
-        return bool(available) and len({(d.id, d.revision) for d in available}) == len(available)
+        if not available or len({(d.id, d.revision) for d in available}) != len(available):
+            return None
+        return (revision, part._owner.admitted, op.permissions, op.granted, op.permitted,
+                tuple((d, op.handlers[d.operation]) for d in available))
 
-    def _blocked(self, part):
+    def _blocked(self, part, step):
         link = part._link
         if not self._solo() or not part._valid():
             return 'Control unavailable'
@@ -186,8 +230,11 @@ class ComposedAdjustment(IntentPublication):
             if hint:
                 self._changed[part] = hint['value']
             return 'Observation changed'
-        if not self._ready(part):
+        grant = self._grant(part, step)
+        if not grant or not self._grants[part]:
             return 'No eligible provider'
+        if grant != self._grants[part]:
+            return 'Grant changed'
         return None
 
     def _view(self):
@@ -202,6 +249,8 @@ class ComposedAdjustment(IntentPublication):
             def fmt(n):
                 return f'{n}%' if light else f'{n//60}:{n%60:02}'
             label = f'{index + 1}. {self._labels[index]}'
+            if any(not s.required for s in self._plan):
+                label += ' · Required' if self._plan[index].required else ' · Optional'
             cards = [dict(type='text', label=label, text=f'Requested {fmt(target)}')]
             if self._report is not None:
                 status = self._report[index]
@@ -225,15 +274,17 @@ class ComposedAdjustment(IntentPublication):
             children.append(dict(type='row', children=cards))
         composition = dict(mode='grid', anchor='none',
                            comparison='outcome' if self._report is not None else 'review')
-        layout = dict(type='column', name=f'{self._title} · {summary}', children=children)
+        title = f'Restore {self._title}' if self._restoring else self._title
+        layout = dict(type='column', name=f'{title} · {summary}', children=children)
         if not self._used:
             composition['intent_action'] = 1
             # Native local navigation never sends a cancellation to either owner.
             review = deepcopy(layout)
             review['children'].append(dict(type='row', children=[
                 dict(type='text', label='This screen only', text='Dismiss', navigate='dismissed'),
-                dict(type='text', label='Stop if unconfirmed', text='Apply all', action_id=1)]))
-            dismissed = dict(type='column', name=f'{self._title} · Dismissed locally', children=[
+                dict(type='text', label='Stop on required failure' if any(not s.required for s in self._plan)
+                     else 'Stop if unconfirmed', text=self._action['label'], action_id=1)]))
+            dismissed = dict(type='column', name=f'{title} · Dismissed locally', children=[
                 dict(type='text', label='No request sent', text='Review again', navigate={'back': True})])
             layout.update(start_page='review', pages=dict(review=review, dismissed=dismissed))
         return dict(definition=dict(id='intent-' + token_hex(16), version=1, fields=[], layout=layout,
@@ -244,44 +295,96 @@ class ComposedAdjustment(IntentPublication):
         if invoke.params or (invoke.HasField('params_json') and invoke.params_json != b'{}'):
             return 'denied'
         self._used = True
+        self._state = 'applying'
         # Leave time for the receipt before the receiver's six-second timeout.
         try:
             async with asyncio.timeout(5):
                 result = await self._apply(current)
         except TimeoutError:
             result = 'unknown'
-        self._finished = True
+        finally:
+            self._state = 'ended' if self._restoring else 'stopped'
+        if not self._restoring and self._report and 'Confirmed' in self._report and all(
+                not s.required or outcome == 'Confirmed' for s, outcome in zip(self._plan, self._report)):
+            self._state = 'active'
         return result
 
     async def _apply(self, current):
-        reasons = [self._blocked(part) for part, _, _ in self._steps]
-        if any(reasons):
+        reasons = [self._blocked(part, step) for (part, _, _), step in zip(self._steps, self._plan)]
+        if any(reason and step.required for reason, step in zip(reasons, self._plan)):
             self._report = [reason or 'Preflight failed' for reason in reasons]
             return 'denied'
         self._report = ['Earlier step stopped'] * len(self._steps)
         for i, (part, value, _) in enumerate(self._steps):
-            reason = self._blocked(part) if current() is True else 'Review expired'
+            step = self._plan[i]
+            if current() is not True or not self._solo():
+                self._report[i] = 'Review expired'
+                break
+            reason = reasons[i] or self._blocked(part, step)
             if reason:
                 self._report[i] = reason
-                return 'unknown' if i else 'denied'
+                if step.required:
+                    break
+                continue
             message = wire.action_pb2.ActionInvoke(action_id=part._action['id'],
                 params_json=wire.canonical_json_bytes({part._link.authority.scope: value}))
             self._report[i] = 'Unconfirmed'
             try:
                 result = await part._dispatch(message, lambda: self._solo() and current() is True)
             except Exception:
-                return 'unknown'
+                result = 'unknown'
             if result != 'confirmed':
                 if result == 'denied':
                     self._report[i] = 'Declined'
-                return 'unknown' if i else result
-            self._report[i] = 'Confirmed'
-        return 'confirmed'
+                if step.required:
+                    break
+            else:
+                self._report[i] = 'Confirmed'
+        if all(status == 'Confirmed' for status in self._report):
+            return 'confirmed'
+        return 'unknown' if any(s in ('Confirmed', 'Unconfirmed') for s in self._report) else 'denied'
 
     def report(self):
-        if not self._finished or not self._solo() or not all(part._valid() for part, _, _ in self._steps):
+        if (self._state not in ('active', 'stopped', 'ended') or not self._report
+                or not self._solo() or not all(part._valid() for part, _, _ in self._steps)):
             return None
         return self._view()
+
+    def end(self, *, propose_restoration=False):
+        """Retire once. Only an explicit host request may produce another review."""
+        if self._state in ('ended', 'applying'):
+            return None
+        self._used = True
+        self._state = 'ended'
+        if propose_restoration is not True or not self._report or not self._solo():
+            return None
+        candidates = []
+        for step, (part, target, initial), status in zip(self._plan, self._steps, self._report):
+            if (status != 'Confirmed' or target == initial or step.grant_revision is None
+                    or not part._held()):
+                continue
+            owner = part._owner
+            activity = self._mesh.activities[owner.key]
+            hint = part._operation.adjustment((owner.key, owner.scope), activity)
+            if (hint and (activity.revision, hint['value']) == part.readback
+                    and self._grant(part, step) == self._grants[part]):
+                candidates.append((part, AdjustmentStep(step.link, initial, step.read_owner,
+                                                        grant_revision=step.grant_revision)))
+        if not candidates:
+            return None
+        try:
+            proposal = ComposedAdjustment(self._title, [step for _, step in candidates],
+                                          modality=candidates[0][0]._modality, _restoring=True)
+        except (ValueError, PermissionError):
+            return None
+        # Building a new surface retires the old input generation. Never rebase
+        # an inverse on observations or grants that changed during projection.
+        for (old, _), (new, _, value) in zip(candidates, proposal._steps):
+            if (not old._held() or (new._revision, value) != old.readback
+                    or proposal._grants[new] != self._grants[old]):
+                return None
+        return proposal
+
 
 
 class MediaPublication(IntentPublication):
