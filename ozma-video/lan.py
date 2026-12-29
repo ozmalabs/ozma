@@ -131,6 +131,10 @@ def trial(args, local, remote, fps, mode):
         }
         env["TMPDIR"] = tmp
         env["OV_AVC_PROVIDER"] = args.provider
+        if args.rgb_rows:
+            env["OV_RGB_ROWS"] = "1"
+        if args.read_phases:
+            env["OV_READ_PHASES"] = "1"
         if args.resume_dispatch:
             env["OV_RESUME_DISPATCH"] = "1"
         if args.extended_hold:
@@ -236,6 +240,8 @@ def main():
     parser.add_argument("--isolate-cpu", action="store_true")
     parser.add_argument("--extended-hold", action="store_true")
     parser.add_argument("--resume-dispatch", action="store_true")
+    parser.add_argument("--read-phases", action="store_true")
+    parser.add_argument("--rgb-rows", action="store_true")
     parser.add_argument(
         "--prepare-tls",
         choices=["none", "sender", "viewer", "both", "background"],
@@ -267,6 +273,10 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.rgb_rows and not args.read_phases:
+        parser.error("--rgb-rows requires --read-phases")
+    if args.read_phases and (args.updates != "driven" or args.fps != [60]):
+        parser.error("--read-phases requires --updates driven --fps 60")
     if (args.extended_hold or args.resume_dispatch) and (
         not args.rotate or args.fps != [60]
     ):
@@ -395,6 +405,13 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if args.rgb_rows and sender.get("reuse_rgb_rows") is not True:
+                            raise ValueError("RGB row reuse unavailable")
+                        if (
+                            args.read_phases
+                            and len(sender.get("read_phases", [])) != sender["captures"]
+                        ):
+                            raise ValueError("missing read phase trace")
                         if (
                             args.resume_dispatch
                             and sender.get("resume_on_dispatch") is not True

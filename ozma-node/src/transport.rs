@@ -50,8 +50,8 @@ pub(crate) mod shared;
 use crate::client_capture::{ClientCaptureHub, MAX_CAMERA_ACCESS_UNIT};
 #[cfg(feature = "resident-nvenc")]
 pub use adaptive_avc::ProviderEvent;
-pub use shared::AvcTiming;
 use shared::VideoFeed;
+pub use shared::{AvcTiming, ReadTrace};
 
 /// A bound QUIC listener plus the certificate information clients need.
 pub struct QuicRuntime {

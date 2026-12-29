@@ -99,6 +99,8 @@ pub struct X11CaptureConfig {
     pub fast_start: bool,
     /// Experimental: rebase late 60 Hz reads on dispatch instead of completion.
     pub resume_on_dispatch: bool,
+    /// Reuse identical adjacent BGRX rows within a single native read only.
+    pub reuse_rgb_rows: bool,
     /// Opt in to Linux MIT-SHM 1.2 reads and count successful transfers.
     pub shm_reads: Option<ShmReads>,
     /// ffmpeg executable (a bare `ffmpeg` uses `PATH`).
@@ -147,6 +149,7 @@ impl X11CaptureConfig {
             fps: X11_DEFAULT_FPS,
             fast_start: false,
             resume_on_dispatch: false,
+            reuse_rgb_rows: false,
             shm_reads: None,
             ffmpeg_bin: PathBuf::from(X11_DEFAULT_FFMPEG_BIN),
             connect_timeout: X11_DEFAULT_CONNECT_TIMEOUT,
@@ -618,10 +621,39 @@ fn image_pixels(reply: &[u8], pixels: usize) -> Option<&[u8]> {
 }
 
 #[cfg(target_os = "linux")]
+fn pack_rgb(pixels: &[u8], rgb: &mut [u8], width: usize, reuse: bool) {
+    fn pack(src: &[u8], dst: &mut [u8]) {
+        for (dst, src) in dst
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .zip(src.as_chunks::<4>().0)
+        {
+            *dst = [src[2], src[1], src[0]];
+        }
+    }
+    if !reuse {
+        return pack(pixels, rgb);
+    }
+    let stride = width * 3;
+    let mut previous = None;
+    for (i, row) in pixels.chunks_exact(width * 4).enumerate() {
+        let offset = i * stride;
+        if previous == Some(row) {
+            rgb.copy_within(offset - stride..offset, offset);
+        } else {
+            pack(row, &mut rgb[offset..offset + stride]);
+        }
+        previous = Some(row);
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn native_rgb(
     config: &X11CaptureConfig,
     existing: Option<NativeDisplay>,
-) -> Option<(NativeDisplay, Vec<u8>)> {
+) -> Option<(NativeDisplay, Vec<u8>, [Instant; 4])> {
+    let worker = Instant::now();
     use x11rb::protocol::xfixes::ConnectionExt as _;
     use x11rb::{
         connection::Connection,
@@ -737,15 +769,16 @@ fn native_rgb(
         reply = image.raw_reply().ok()?;
         image_pixels(reply.as_ref(), len / 3)?
     };
+    let image_ready = Instant::now();
     let mut rgb = vec![0; len];
-    for (dst, src) in rgb
-        .as_chunks_mut::<3>()
-        .0
-        .iter_mut()
-        .zip(pixels.as_chunks::<4>().0)
-    {
-        *dst = [src[2], src[1], src[0]];
-    }
+    let allocated = Instant::now();
+    pack_rgb(
+        pixels,
+        &mut rgb,
+        config.width as usize,
+        config.reuse_rgb_rows,
+    );
+    let packed = Instant::now();
     let pointer = pointer.reply().ok()?;
     let cursor = cursor.reply().ok()?;
     if pointer.same_screen {
@@ -775,7 +808,15 @@ fn native_rgb(
             segment,
         },
         rgb,
+        [worker, image_ready, allocated, packed],
     ))
+}
+
+#[cfg(target_os = "linux")]
+fn scheduling() -> Option<[u64; 2]> {
+    let line = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let mut fields = line.split_ascii_whitespace();
+    Some([fields.next()?.parse().ok()?, fields.next()?.parse().ok()?])
 }
 
 /// RGB24 from x11grab or the opt-in persistent local X11 reader.
@@ -795,6 +836,9 @@ pub struct X11CaptureSource {
     join_picture: bool,
     #[cfg(target_os = "linux")]
     read_start: Option<Instant>,
+    read_phases: Option<[Instant; 5]>,
+    measure_scheduling: bool,
+    read_scheduling: Option<[u64; 2]>,
     format: FrameFormat,
     origin: Instant,
     stopped: bool,
@@ -854,6 +898,9 @@ impl X11CaptureSource {
             join_picture: false,
             #[cfg(target_os = "linux")]
             read_start: None,
+            read_phases: None,
+            measure_scheduling: false,
+            read_scheduling: None,
             format,
             origin: Instant::now(),
             stopped: false,
@@ -916,6 +963,15 @@ impl CaptureSource for X11CaptureSource {
     #[cfg(target_os = "linux")]
     fn last_read_start(&self) -> Option<Instant> {
         self.read_start
+    }
+    fn last_read_phases(&self) -> Option<[Instant; 5]> {
+        self.read_phases
+    }
+    fn enable_read_scheduling(&mut self) {
+        self.measure_scheduling = true;
+    }
+    fn last_read_scheduling(&self) -> Option<[u64; 2]> {
+        self.read_scheduling
     }
     #[cfg(target_os = "linux")]
     fn set_join_requests(&mut self, requests: tokio::sync::mpsc::Receiver<u64>) {
@@ -1050,10 +1106,20 @@ impl CaptureSource for X11CaptureSource {
                     self.read_start = Some(Instant::now());
                     let seq = next_sequence(self.last_sequence);
                     tracing::debug!(target: "ozma_video::phase", read_seq = seq);
+                    let measure = self.measure_scheduling;
                     let task = tokio::task::spawn_blocking(move || {
                         let _permit = permit;
                         tracing::debug!(target:"ozma_video::phase", worker_seq=seq);
-                        let result = native_rgb(&config, display);
+                        let entered = Instant::now();
+                        let before = measure.then(scheduling).flatten();
+                        let result =
+                            native_rgb(&config, display).map(|(display, rgb, [_, b, c, d])| {
+                                let times = before.and_then(|[cpu, wait]| {
+                                    let [end_cpu, end_wait] = scheduling()?;
+                                    Some([end_cpu.checked_sub(cpu)?, end_wait.checked_sub(wait)?])
+                                });
+                                (display, rgb, [entered, b, c, d, Instant::now()], times)
+                            });
                         tracing::debug!(target:"ozma_video::phase", packed_seq=seq);
                         result
                     });
@@ -1075,7 +1141,9 @@ impl CaptureSource for X11CaptureSource {
                         continuing, timeout_ms=timeout.as_millis() as u64);
                     None
                 };
-                if let Some((display, rgb)) = snapshot {
+                if let Some((display, rgb, phases, times)) = snapshot {
+                    self.read_scheduling = times;
+                    self.read_phases = Some(phases);
                     self.native = Some(display);
                     if !continuing {
                         if let Some(fence) = &self.capture_fence {
@@ -1115,6 +1183,8 @@ impl CaptureSource for X11CaptureSource {
                     ));
                 }
                 self.read_start = None;
+                self.read_phases = None;
+                self.read_scheduling = None;
                 tracing::debug!(target: "ozma_video::startup", x11_fallback=1u64, "native X11 unavailable; using x11grab");
             }
             #[cfg(target_os = "linux")]
@@ -1433,6 +1503,29 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn repeated_rows_match_full_rgb_conversion() {
+        for width in [1, 7, 64, 1919, 1920] {
+            let mut pixels = vec![0u8; width * 4 * 10];
+            for (row, value) in pixels
+                .chunks_exact_mut(width * 4)
+                .zip([1, 1, 2, 3, 3, 3, 4, 4, 5, 5])
+            {
+                for (i, pixel) in row.chunks_exact_mut(4).enumerate() {
+                    pixel.copy_from_slice(&[i as u8, value, 128, 0]);
+                }
+            }
+            pixels[width * 8 - 2] = 207;
+            pixels[width * 4 * 7 + 3] = 11;
+            let mut full = vec![0; width * 3 * 10];
+            let mut reused = vec![255; width * 3 * 10];
+            pack_rgb(&pixels, &mut full, width, false);
+            pack_rgb(&pixels, &mut reused, width, true);
+            assert_eq!(full, reused);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn late_dispatch_never_banks_capture_slots() {
         let start = tokio::time::Instant::now();
         let period = Duration::from_micros(16667);
@@ -1461,6 +1554,7 @@ mod tests {
         let root = conn.setup().roots[index].root;
         let mut shared = config.clone();
         shared.shm_reads = Some(Default::default());
+        shared.reuse_rgb_rows = true;
         let mut previous = None;
         for color in [0x481295, 0xabcd40, 0x90ef34] {
             let gc = conn.generate_id().unwrap();
@@ -1481,8 +1575,9 @@ mod tests {
             .unwrap()
             .check()
             .unwrap();
-            let (display, actual) = native_rgb(&shared, previous).unwrap();
-            let (_, expected) = native_rgb(&config, None).unwrap();
+            let (display, actual, phases) = native_rgb(&shared, previous).unwrap();
+            let (_, expected, core) = native_rgb(&config, None).unwrap();
+            assert!(phases.is_sorted() && core.is_sorted());
             assert_eq!(actual, expected);
             assert_eq!(&actual[..3], &color.to_be_bytes()[1..]);
             previous = Some(display);

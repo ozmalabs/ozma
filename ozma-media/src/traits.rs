@@ -43,6 +43,20 @@ pub trait CaptureSource: Send {
         None
     }
 
+    /// Worker entry, image ready, RGB allocated, packed, and worker exit for
+    /// the last completed native read. These use the dispatch clock.
+    fn last_read_phases(&self) -> Option<[std::time::Instant; 5]> {
+        None
+    }
+
+    /// Opt in to local worker scheduling observations where available.
+    fn enable_read_scheduling(&mut self) {}
+
+    /// CPU execution and runnable wait in nanoseconds during the last read.
+    fn last_read_scheduling(&self) -> Option<[u64; 2]> {
+        None
+    }
+
     /// Whether the most recently returned picture was an extra acquisition.
     fn is_join_picture(&self) -> bool {
         false

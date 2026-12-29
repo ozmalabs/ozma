@@ -149,6 +149,29 @@ Compare captures to received frames only for a single reader. Residuals can
 include unfinished operations at shutdown. `PipelineMetrics.frames_dropped`
 remains the sum of `input_full`, `output_full` and `dependent_drops`.
 
+## Native read timing and RGB packing
+
+Use `--read-phases --fps 60 --rotate --updates driven` on Linux. The sender
+requires a complete native trace; a buffered fallback cannot supply it. Each
+`read_phases` row contains the source sequence and five sender-local offsets
+in microseconds: worker entry, image available, RGB allocation complete, RGB
+packing complete and worker completion. Pair these with `reads` dispatch and
+return offsets. Image time includes connection setup on first use, request
+submission, waiting and copying. Allocation measures `vec!` creation; first
+touch can also cost time during packing. Cursor time includes reply cleanup.
+Keep traced runs to five grants of at most 25 seconds to stay within the
+fixture's 2 MiB report limit. The trace channel holds at most 18,000 rows.
+
+`read_scheduling` records `[sequence, [cpu_ns, runnable_wait_ns]]` from the
+worker's Linux `/proc/thread-self/schedstat`, or `[sequence, null]` when
+unavailable. These samples span the entire worker call. They cannot localize
+CPU time to a particular stage, and the two extra reads add measurement cost.
+
+`--rgb-rows` enables `X11CaptureConfig::reuse_rgb_rows` (default `false`).
+Only adjacent, byte-identical BGRX rows within this acquisition reuse packed
+RGB. The cursor is applied afterward. Compare with the same traced workload
+without the flag. The moving stripe is particularly favorable for this test.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

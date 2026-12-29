@@ -14,6 +14,9 @@ use std::time::Instant as Clock;
 use tokio::sync::Mutex;
 pub(crate) mod load;
 
+/// Sequence, seven local timestamps, optional CPU and runnable-wait nanoseconds.
+pub type ReadTrace = (u64, [Clock; 7], Option<[u64; 2]>);
+
 pub(crate) struct Registry {
     pub(super) extended_hold: bool,
     pub(super) stages: Arc<Stages>,
@@ -30,6 +33,7 @@ pub(crate) struct Registry {
     updates: Option<tokio::sync::watch::Receiver<Clock>>,
     timing: Option<tokio::sync::mpsc::Sender<AvcTiming>>,
     observations: Option<tokio::sync::mpsc::Sender<(u64, Clock, Clock)>>,
+    phases: Option<tokio::sync::mpsc::Sender<ReadTrace>>,
     work: Arc<Work>,
     pub(crate) graph: Arc<Graph>,
     source: String,
@@ -244,6 +248,14 @@ impl SessionBackend {
         self.shared_avc
             .as_ref()
             .map_or_else(Default::default, |p| p.work.snapshot())
+    }
+
+    /// Bounded, nonblocking native read trace including dispatch and return.
+    pub fn with_x11_read_phases(mut self, sink: tokio::sync::mpsc::Sender<ReadTrace>) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.phases = Some(sink);
+        }
+        self
     }
 
     /// Per-reader counters summed across the pool. Queue counts are final only
@@ -480,6 +492,7 @@ impl Registry {
             // No measured CPU win yet. Retention requires an explicit budget.
             graph: Graph::new(0),
             observations: None,
+            phases: None,
             updates: None,
             provider: None,
             #[cfg(feature = "resident-nvenc")]
@@ -551,6 +564,10 @@ impl Registry {
         let work = self.work.clone();
         self.captures.fetch_add(1, Ordering::Release);
         let observations = self.observations.clone();
+        let phases = self.phases.clone();
+        if phases.is_some() {
+            source.enable_read_scheduling();
+        }
         live.fetch_add(1, Ordering::Release);
         tokio::spawn(async move {
             loop {
@@ -560,6 +577,11 @@ impl Registry {
                     result=source.next_frame()=>match result{
                         Ok(frame) if frame.format()==format=>{
                             work.captures.fetch_add(1, Ordering::Relaxed);
+                            if let Some(sink)=&phases {
+                                if let (Some(start),Some([a,b,c,d,e]))=(source.last_read_start(),source.last_read_phases()) {
+                                    let _=sink.try_send((frame.sequence(),[start,a,b,c,d,e,Clock::now()],source.last_read_scheduling()));
+                                }
+                            }
                             if let Some(sink)=&observations {
                                 if let Some(start)=source.last_read_start() {
                                     let _=sink.try_send((frame.sequence(),start,Clock::now()));

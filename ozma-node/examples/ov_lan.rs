@@ -216,6 +216,8 @@ async fn main() -> anyhow::Result<()> {
         capture.fast_start = true;
         let resume = std::env::var_os("OV_RESUME_DISPATCH").is_some();
         capture.resume_on_dispatch = resume;
+        let reuse_rows = std::env::var_os("OV_RGB_ROWS").is_some();
+        capture.reuse_rgb_rows = reuse_rows;
         let shm = ozma_capture::x11::ShmReads::default();
         if std::env::var_os("OV_SHM").is_some() {
             capture.shm_reads = Some(shm.clone());
@@ -226,6 +228,8 @@ async fn main() -> anyhow::Result<()> {
         caps.encode = vec![ozma_encode::H264SoftwareEncoder::capability()];
         let origin = Instant::now();
         let (sink, mut samples) = tokio::sync::mpsc::channel(64);
+        let (phase_tx, mut phase_rx) = tokio::sync::mpsc::channel(18000);
+        let trace_phases = std::env::var_os("OV_READ_PHASES").is_some();
         let (events, mut timings) = tokio::sync::mpsc::channel(if rotate { 640 } else { 128 });
         let (notice, updates) = tokio::sync::watch::channel(origin);
         let backend = SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
@@ -234,6 +238,11 @@ async fn main() -> anyhow::Result<()> {
             .with_x11_read_times(sink)
             .with_avc_timing(events)
             .with_parallel_avc_start();
+        let backend = if trace_phases {
+            backend.with_x11_read_phases(phase_tx)
+        } else {
+            backend
+        };
         let backend = if std::env::var_os("OV_OVERLAP_CAPTURE").is_some() {
             backend.with_avc_capture_overlap()
         } else {
@@ -517,12 +526,31 @@ async fn main() -> anyhow::Result<()> {
             ensure!(handoffs.len() == count - 1);
             let mut report = json!({"handoffs":handoffs,"terminal_grants":grants.len(),"encoders":1,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"drained":true});
             if observe {
+                if trace_phases {
+                    reads.clear();
+                    let mut phases = Vec::new();
+                    let mut scheduling = Vec::new();
+                    while let Ok((seq, marks, times)) = phase_rx.try_recv() {
+                        scheduling.push((seq, times));
+                        let [start, a, b, c, d, e, end] =
+                            marks.map(|t| t.duration_since(origin).as_micros());
+                        reads.push((seq, start, end));
+                        phases.push((seq, a, b, c, d, e));
+                    }
+                    ensure!(
+                        reads.len() == w.capture_frames as usize,
+                        "incomplete read phase trace"
+                    );
+                    report["read_phases"] = json!(phases);
+                    report["read_scheduling"] = json!(scheduling);
+                }
                 report["reads"] = json!(reads);
                 report["updates"] = json!(confirmed);
                 report["driven"] = json!(driven);
             }
             report["provider"] = json!(provider);
             report["resume_on_dispatch"] = json!(resume);
+            report["reuse_rgb_rows"] = json!(reuse_rows);
             report["stages"] = json!(backend.shared_avc_stages());
             report["hold_ms"] = json!(if extended { 9 } else { 4 });
             ensure!(
