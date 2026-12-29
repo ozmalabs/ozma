@@ -199,6 +199,27 @@ and `Model::set_feature_png(handle, bytes)`. The asset handle is scoped to
 the original subject and viewer. Do not use it as a URL or filesystem path.
 Inline `read_asset` remains available for hosts without a resolver.
 
+### Paired HTTPS delivery
+
+The appliance host can opt in with `create_app(..., access=access, origin=origin,
+preview_for=lookup)`. On the host, `lookup(pairing_digest, generation, handle)`
+returns `(assets, viewer_scope, subject)` for an admitted publication or `None`.
+Keep bindings in the publishing process and retire them on replacement or
+expiry. A CLI publishing from another process cannot supply the in-memory PNGs.
+The endpoint is absent by default. Pairing and the active remote publication
+must remain valid; input authority is independent.
+
+For a full Display definition decoded from the paired WebSocket, use
+`renderDefinition(definition, {resolvePreview: pairedPreviewResolver(definition)})`.
+The resolver posts the lowercase hex definition hash and handle (64 characters
+each, concatenated) to same-origin `/display/preview`. The host checks the
+published feature or temporal list, resolves the asset under current grants,
+and checks the publication again before returning an uncached PNG. A socket
+closing does not itself revoke a still-active pairing or publication. Replace
+the rendered scene on disconnect or revocation to remove already decoded pixels.
+This route provides no playback or application control. The TLS Firefox test
+in `tests/test_appliance_timer.py` uses synthetic PNGs and a temporary catalogue.
+
 The in-memory cache holds at most 16 images per viewer for 16 viewers, each
 at most 256 KiB, with five-minute expiry by default. Preparation considers
 the first 64 cues, up to 32 image attempts and the first eligible interval
