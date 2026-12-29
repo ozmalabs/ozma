@@ -38,7 +38,15 @@ async fn main() -> anyhow::Result<()> {
     let aligned = args[5].starts_with("aligned-");
     ensure!(ip.is_private() && matches!(fps, 30 | 60) && (4..=45).contains(&seconds));
     let startup = args[5] == "startup";
-    let count: usize = args[5].strip_prefix("rotate-").unwrap_or("3").parse()?;
+    let driven = args[5].ends_with("-driven");
+    let observe = driven || args[5].ends_with("-observe");
+    let count: usize = args[5]
+        .strip_prefix("rotate-")
+        .unwrap_or("3")
+        .split('-')
+        .next()
+        .unwrap()
+        .parse()?;
     ensure!((3..=8).contains(&count));
     let rotate = args[5] == "rotate" || args[5].starts_with("rotate-");
     ensure!(!rotate || seconds <= 35);
@@ -204,14 +212,18 @@ async fn main() -> anyhow::Result<()> {
         let origin = Instant::now();
         let (sink, mut samples) = tokio::sync::mpsc::channel(64);
         let (events, mut timings) = tokio::sync::mpsc::channel(if rotate { 640 } else { 128 });
-        let backend = Arc::new(
-            SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
-                .with_capture_registry(registry)
-                .with_shared_x11("ov-lan")?
-                .with_x11_read_times(sink)
-                .with_avc_timing(events)
-                .with_parallel_avc_start(),
-        );
+        let (notice, updates) = tokio::sync::watch::channel(origin);
+        let backend = SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
+            .with_capture_registry(registry)
+            .with_shared_x11("ov-lan")?
+            .with_x11_read_times(sink)
+            .with_avc_timing(events)
+            .with_parallel_avc_start();
+        let backend = Arc::new(if driven {
+            backend.with_x11_updates("ov-lan", updates)?
+        } else {
+            backend
+        });
         let runtime = QuicRuntime::bind_on((ip, 0).into())?;
         let cert = runtime.certificate_der().to_vec();
         backend.configure_transport(runtime.endpoint(), runtime.fingerprint());
@@ -319,6 +331,7 @@ async fn main() -> anyhow::Result<()> {
         let stop =
             issued + Duration::from_secs(seconds * if rotate { count as u64 } else { 1 } + 10);
         let mut painted = Vec::new();
+        let mut confirmed = Vec::new();
         let mut reads = Vec::new();
         let mut phase_set = false;
         let mut n = 0;
@@ -372,6 +385,15 @@ async fn main() -> anyhow::Result<()> {
             let pos = ((n * 17) % 1792) as i16;
             paint(pos)?;
             painted.push((pos, origin.elapsed().as_micros()));
+            if observe {
+                // Round-trip on the painter's X connection. No receiver feedback.
+                x.get_input_focus()?.reply()?;
+                let at = Instant::now();
+                confirmed.push((n, pos, at.duration_since(origin).as_micros()));
+                if driven {
+                    notice.send_replace(at);
+                }
+            }
             n += 1;
         }
         if rotate {
@@ -425,10 +447,13 @@ async fn main() -> anyhow::Result<()> {
         ensure!(released == (incumbent && round == 1));
         if rotate {
             ensure!(handoffs.len() == count - 1);
-            println!(
-                "{}",
-                json!({"handoffs":handoffs,"terminal_grants":grants.len(),"encoders":1,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"drained":true})
-            );
+            let mut report = json!({"handoffs":handoffs,"terminal_grants":grants.len(),"encoders":1,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"drained":true});
+            if observe {
+                report["reads"] = json!(reads);
+                report["updates"] = json!(confirmed);
+                report["driven"] = json!(driven);
+            }
+            println!("{report}");
             return Ok(());
         }
         println!(

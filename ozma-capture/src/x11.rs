@@ -671,6 +671,8 @@ pub struct X11CaptureSource {
     #[cfg(target_os = "linux")]
     join_requests: Option<tokio::sync::mpsc::Receiver<u64>>,
     #[cfg(target_os = "linux")]
+    updates: Option<tokio::sync::watch::Receiver<Instant>>,
+    #[cfg(target_os = "linux")]
     join_picture: bool,
     #[cfg(target_os = "linux")]
     read_start: Option<Instant>,
@@ -727,6 +729,8 @@ impl X11CaptureSource {
             capture_fence: None,
             #[cfg(target_os = "linux")]
             join_requests: None,
+            #[cfg(target_os = "linux")]
+            updates: None,
             #[cfg(target_os = "linux")]
             join_picture: false,
             #[cfg(target_os = "linux")]
@@ -786,6 +790,10 @@ impl X11CaptureSource {
 
 #[async_trait]
 impl CaptureSource for X11CaptureSource {
+    #[cfg(target_os = "linux")]
+    fn set_update_hints(&mut self, updates: tokio::sync::watch::Receiver<Instant>) {
+        self.updates = Some(updates);
+    }
     #[cfg(target_os = "linux")]
     fn last_read_start(&self) -> Option<Instant> {
         self.read_start
@@ -854,6 +862,34 @@ impl CaptureSource for X11CaptureSource {
                     }
                     if !extra {
                         tokio::time::sleep_until(due).await;
+                        // A confirmed update may lag the nominal timer slightly.
+                        // Preserve the original cadence; never bank or accelerate
+                        // reads, or hold the initial or extra join picture.
+                        let interval = self.frame_interval();
+                        if let Some(updates) = self.updates.as_mut() {
+                            // A hint nearly a period old can precede another draw
+                            // by less than the cost of a read. Consume it once,
+                            // then wait only within the original slot budget.
+                            let age_limit = interval.saturating_sub(Duration::from_millis(6));
+                            let closed = matches!(
+                                tokio::time::timeout_at(due + Duration::from_millis(7), async {
+                                    updates.changed().await?;
+                                    if due
+                                        .into_std()
+                                        .saturating_duration_since(*updates.borrow_and_update())
+                                        > age_limit
+                                    {
+                                        updates.changed().await?;
+                                    }
+                                    Ok::<_, tokio::sync::watch::error::RecvError>(())
+                                },)
+                                .await,
+                                Ok(Err(_))
+                            );
+                            if closed {
+                                self.updates = None;
+                            }
+                        }
                     }
                 }
                 let continuing = self.last_sequence.is_some();
@@ -879,6 +915,9 @@ impl CaptureSource for X11CaptureSource {
                     let config = self.config.clone();
                     extra &= scheduled.is_some_and(|due| due > tokio::time::Instant::now());
                     let display = self.native.take();
+                    if let Some(updates) = self.updates.as_mut() {
+                        updates.borrow_and_update();
+                    }
                     if let (Some(fence), Some(previous)) = (&self.capture_fence, self.last_sequence)
                     {
                         fence.store(
@@ -1263,6 +1302,43 @@ mod tests {
         assert_eq!(&baseline[4..6], ["-fflags", "nobuffer"]);
         assert_eq!(&fast[4..6], ["-probesize", "32"]);
         assert_eq!(fast[6..], baseline[6..]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[ignore = "requires disposable 640x480 OV_TEST_XVFB"]
+    async fn hints_coalesce_and_silence_or_disconnect_preserve_capture() {
+        let mut config = X11CaptureConfig::new(std::env::var("OV_TEST_XVFB").unwrap())
+            .with_dimensions(640, 480)
+            .with_fps(60)
+            .with_ffmpeg_bin("/nonexistent-ov-ffmpeg");
+        config.fast_start = true;
+        let mut source = X11CaptureSource::new(config).unwrap();
+        let (tx, rx) = tokio::sync::watch::channel(Instant::now());
+        source.set_update_hints(rx);
+        let fence = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+        source.set_capture_fence(fence.clone());
+        let start = Instant::now();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            for seq in 0..10 {
+                if seq == 1 {
+                    for _ in 0..100 {
+                        tx.send_replace(Instant::now());
+                    }
+                }
+                assert_eq!(source.next_frame().await.unwrap().sequence(), seq);
+                assert_eq!(fence.load(std::sync::atomic::Ordering::SeqCst), seq + 1);
+                assert!(!source.updates.as_ref().unwrap().has_changed().unwrap());
+            }
+            drop(tx);
+            assert_eq!(source.next_frame().await.unwrap().sequence(), 10);
+            assert!(source.updates.is_none());
+            assert_eq!(source.next_frame().await.unwrap().sequence(), 11);
+        })
+        .await
+        .unwrap();
+        assert!(start.elapsed() >= Duration::from_millis(180));
+        source.stop().await.unwrap();
     }
 
     #[cfg(target_os = "linux")]

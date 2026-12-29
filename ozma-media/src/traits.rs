@@ -34,6 +34,10 @@ pub trait CaptureSource: Send {
     /// sender supplies its freshness fence. Regular capture keeps its cadence.
     fn set_join_requests(&mut self, _requests: tokio::sync::mpsc::Receiver<u64>) {}
 
+    /// Optional local notification after a source update. Hints coalesce and
+    /// never replace the acquisition fence or grant access to a picture.
+    fn set_update_hints(&mut self, _updates: tokio::sync::watch::Receiver<std::time::Instant>) {}
+
     /// Local monotonic dispatch time for the latest returned acquisition.
     fn last_read_start(&self) -> Option<std::time::Instant> {
         None

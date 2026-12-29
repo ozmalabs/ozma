@@ -106,6 +106,29 @@ absolute expiry to a local monotonic deadline; keep host clocks synchronised.
 Stage only after first decode and completion of any prior graceful close.
 No additional negotiation messages or automatic grants are introduced.
 
+### Publisher update timing
+
+For a matched pair run `--rotate --fps 60 --seconds 10 --updates observe`
+and repeat with `--updates driven` and a new output path. Both modes use
+the same synthetic painter. After submitting each stripe, the painter waits
+for a reply to a subsequent X request on that local connection. `updates`
+records `[tick, stripe_x, confirmed_us]` using the same monotonic origin as
+`reads`. The reply confirms processing of prior requests. It gives an upper
+bound on when the draw completed; it cannot identify the exact instant at
+which a different X connection observed those pixels.
+
+Only `driven` attaches `SessionBackend::with_x11_updates` to the named pool.
+The publisher calls `send_replace(Instant::now())` on a local Tokio watch channel after
+confirmation. Native Linux capture consumes pending notifications at dispatch.
+At a scheduled slot with no new hint it can wait until 7 ms past that slot,
+then falls back to a regular read. If the pending hint was already older than
+one frame period minus 6 ms at the slot boundary, it can wait for one newer
+hint within the same deadline. The initial capture and extra join reads
+never wait for a hint. Disconnecting the publisher removes the extra wait.
+The receiver sends no feedback to the painter. Hints do not raise the admitted
+frame rate or confer access to any source. This opt-in path requires a cooperating
+publisher; a generic desktop does not supply these notifications automatically.
+
 ## Local provider comparison
 
 Run `python3 -B ozma-video/interop/regional/lan_providers.py` on each approved

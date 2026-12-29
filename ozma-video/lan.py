@@ -86,7 +86,7 @@ def read_line(stream, seconds):
     line = bytearray()
     with selectors.DefaultSelector() as selector:
         selector.register(stream, selectors.EVENT_READ)
-        while len(line) < 2**20:
+        while len(line) < 2**21:
             if not selector.select(max(0, deadline - time.monotonic())):
                 raise TimeoutError("fixture reply deadline")
             chunk = os.read(stream.fileno(), 16384)
@@ -181,11 +181,14 @@ def main():
     parser.add_argument("--incumbent", action="store_true")
     parser.add_argument("--established", action="store_true")
     parser.add_argument("--rotate", action="store_true")
+    parser.add_argument("--updates", choices=["observe", "driven"])
     parser.add_argument("--grants", type=int, choices=range(3, 9), default=3)
     parser.add_argument(
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.updates and not args.rotate:
+        parser.error("--updates requires --rotate")
     if args.grants != 3 and not args.rotate:
         parser.error("--grants requires --rotate")
     if args.rotate and (args.seconds > 35 or args.pairs or args.aligned):
@@ -246,7 +249,8 @@ def main():
                     ["startup"] * (2 * args.pairs) if args.pairs else ["clean", "loss"]
                 )
                 if args.rotate:
-                    modes = [f"rotate-{args.grants}"]
+                    suffix = f"-{args.updates}" if args.updates else ""
+                    modes = [f"rotate-{args.grants}{suffix}"]
                 for attempt, mode in enumerate(modes):
                     if args.aligned and not args.pairs:
                         mode = "aligned-" + mode

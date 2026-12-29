@@ -15,6 +15,7 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    updates: Option<tokio::sync::watch::Receiver<Clock>>,
     timing: Option<tokio::sync::mpsc::Sender<AvcTiming>>,
     observations: Option<tokio::sync::mpsc::Sender<(u64, Clock, Clock)>>,
     work: Arc<Work>,
@@ -82,6 +83,22 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// Attach local update hints for this registry's single named X11 source.
+    pub fn with_x11_updates(
+        mut self,
+        source: &str,
+        updates: tokio::sync::watch::Receiver<Clock>,
+    ) -> Result<Self, ApiError> {
+        let pool = self
+            .shared_avc
+            .as_mut()
+            .filter(|p| p.source == source)
+            .ok_or_else(|| {
+                ApiError::invalid("Update hints require the configured shared X11 source")
+            })?;
+        pool.updates = Some(updates);
+        Ok(self)
+    }
     /// Instrument admitted live joins and keyframes without blocking delivery.
     pub fn with_avc_timing(mut self, sink: tokio::sync::mpsc::Sender<AvcTiming>) -> Self {
         if let Some(pool) = &mut self.shared_avc {
@@ -315,6 +332,7 @@ impl Registry {
             // No measured CPU win yet. Retention requires an explicit budget.
             graph: Graph::new(0),
             observations: None,
+            updates: None,
             timing: None,
             work: Arc::default(),
             source: source.to_owned(),
@@ -342,6 +360,9 @@ impl Registry {
         let format = source.format();
         let acquisition = Arc::new(AtomicU64::new(u64::MAX));
         source.set_capture_fence(acquisition.clone());
+        if let Some(updates) = &self.updates {
+            source.set_update_hints(updates.clone());
+        }
         let (join, extra) = if self.immediate_join {
             let (send, requests) = tokio::sync::mpsc::channel(1);
             source.set_join_requests(requests);
@@ -855,6 +876,17 @@ mod tests {
             .unwrap()
             .avc(30, 1000)
             .unwrap()
+    }
+
+    #[test]
+    fn update_hints_require_the_named_pool() {
+        let (_, rx) = tokio::sync::watch::channel(Clock::now());
+        let mut b = Arc::into_inner(backend()).unwrap();
+        assert!(b.shared_avc.is_none());
+        b.shared_avc = Some(Registry::new("primary"));
+        assert!(b.with_x11_updates("secondary", rx.clone()).is_err());
+        let b = Arc::into_inner(backend()).unwrap();
+        assert!(b.with_x11_updates("primary", rx).is_err());
     }
 
     fn backend() -> Arc<SessionBackend> {
