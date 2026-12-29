@@ -5,7 +5,6 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -99,7 +98,8 @@ def inventory():
         return {}
 
 
-def dispatch(job, lease, source, evidence, measured_at, version, devices):
+def dispatch(job, lease, source, evidence, version, devices):
+    measured_at = evidence.get('measured_at')
     start = time.monotonic()
 
     def check():
@@ -162,19 +162,19 @@ def dispatch(job, lease, source, evidence, measured_at, version, devices):
 
 
 def main():
-    with ef.REPORT.open('rb') as file:
-        measured_at = os.fstat(file.fileno()).st_mtime
-        data = file.read()
+    data = ef.REPORT.read_bytes()
     evidence = json.loads(data)
+    measured_at = evidence.get('measured_at')
+    require(positive(measured_at) and 0 <= time.time() - measured_at < MAX_AGE, 'freshness')
     version = ef.run(['ffmpeg', '-version'])[0].decode().splitlines()[0]
     devices = inventory()
     source, _ = ef.run(ef.FF + ['-f', 'lavfi', '-i', f'testsrc2=size={ef.W}x{ef.H}:rate=30',
         '-frames:v', str(ef.N), '-threads', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', '-'])
     digest = hashlib.sha256(source).hexdigest()
     gpu = next(uid for uid in evidence['devices'] if uid in devices)
-    params = dict(source=source, evidence=evidence, measured_at=measured_at,
+    params = dict(source=source, evidence=evidence,
                   version=version, devices=devices)
-    report = dict(evidence_sha256=hashlib.sha256(data).hexdigest(), mtime=measured_at,
+    report = dict(evidence_sha256=hashlib.sha256(data).hexdigest(), measured_at=measured_at,
                   age_seconds=time.time() - measured_at, max_age_seconds=MAX_AGE,
                   source_sha256=digest, ffmpeg=version, devices=devices, refusals={})
 
@@ -194,8 +194,9 @@ def main():
     hard = Job('synthetic', 1, 'h264', digest, (gpu,))
     either = replace(hard, devices=(gpu, 'cpu'))
     av1 = replace(hard, codec='av1')
-    refuse('stale', either, 'freshness', measured_at=time.time() - MAX_AGE)
-    refuse('future', either, 'freshness', measured_at=time.time() + 60)
+    refuse('undated', either, 'freshness', evidence={k:v for k,v in evidence.items() if k!='measured_at'})
+    refuse('stale', either, 'freshness', evidence=dict(evidence, measured_at=time.time() - MAX_AGE))
+    refuse('future', either, 'freshness', evidence=dict(evidence, measured_at=time.time() + 60))
     refuse('version', either, 'profile', version='other')
     refuse('content', either, 'profile', source=bytes(ef.LIMIT))
     refuse('format', either, 'profile', evidence=evidence | {'source': evidence['source'] | {'fps': 60}})

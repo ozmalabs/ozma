@@ -3,10 +3,29 @@ import csv
 import json
 import os
 import re
+import signal
 import statistics
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+
+def run_trial(command, env, timeout=30):
+    # Bound the entire disposable display + fixture, including teardown.
+    with tempfile.TemporaryDirectory(dir=env.get('TMPDIR')) as tmp, subprocess.Popen(
+            command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env=dict(env, TMPDIR=tmp), start_new_session=True) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            stdout, stderr = proc.communicate()
+            return subprocess.CompletedProcess(command, 124, stdout, stderr + '\ntrial deadline exceeded')
+        return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
 
 
 def join_stages(stdout, values):
@@ -144,11 +163,11 @@ def main():
                     env['OV_SHARED'] = '1'
                 if mode == 'fast' or isolated or baseline or phase:
                     env['OV_FAST'] = '1'
-                run = subprocess.run([
+                run = run_trial([
                     'xvfb-run', '-a', '-s', f'-screen 0 {geometry} -screen 1 {geometry}',
                     'sh', '-c', 'OV_TEST_XVFB=$DISPLAY exec "$1" --ignored --nocapture',
                     'fixture', baseline if mode == 'baseline' else binary,
-                ], text=True, capture_output=True, env=env)
+                ], env)
                 values = {}
                 for k, v in re.findall(r'(\w+)=(\d+)', run.stdout):
                     if k in fields:
@@ -175,7 +194,8 @@ def main():
                 if parallel or immediate:
                     expected = values.get('encoder_starts') if use_parallel else 0
                     ok = ok and values['parallel_count'] == expected
-                writer.writerow(dict(values, mode=mode, attempt=i, status='ok' if ok else 'failed',
+                status = 'ok' if ok else 'timeout' if run.returncode == 124 else 'failed'
+                writer.writerow(dict(values, mode=mode, attempt=i, status=status,
                                      x11_fallback=run.stdout.count('x11_fallback=1')))
                 output.flush()
                 if ok:

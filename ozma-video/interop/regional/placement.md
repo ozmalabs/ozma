@@ -6,10 +6,10 @@ GPUs with H.264 support and unavailable AV1 encoding. It writes
 `/tmp/opencode/ov-em.json`. Only generated `testsrc2` frames enter FFmpeg.
 
 The trusted local owner supplies a snapshot of EF evidence and live inventory,
-plus a revocable monotonic lease bound to the entire job. EF has no measurement
-timestamp; preserve its original file mtime. Future or 30-minute-old snapshots
-fail closed. The recorded file digest identifies the input for audit. Copying or
-touching a report can invalidate this freshness assumption.
+plus a revocable monotonic lease bound to the entire job. EF records Unix seconds
+at probe start in `measured_at`. Undated, future or 30-minute-old snapshots fail
+closed, including after a file copy. The recorded digest identifies the input
+for audit. This fixture trusts the local producer and host wall clock.
 
 Device order expresses caller preference. A GPU route includes NVENC, CPU
 reference decode and same-UUID CUVID byte comparison. Only explicit `cpu`

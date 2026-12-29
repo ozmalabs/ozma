@@ -110,6 +110,7 @@ def compare(path, source, codec, gpu, reference):
 
 
 def main():
+    measured_at = time.time()  # Age the entire snapshot from the first observation.
     inventory, _ = run(['nvidia-smi', '--query-gpu=uuid,name,pci.bus_id', '--format=csv,noheader'])
     devices = {uuid: dict(name=name, pci=pci) for uuid, name, pci in
                list(csv.reader(inventory.decode().splitlines(), skipinitialspace=True))[:2]}
@@ -130,7 +131,7 @@ def main():
                     row['hardware_decode'] = {
                         target: compare(raw.with_suffix('.mkv'), source, codec, target, reference)
                         for target in ([gpu] if gpu else devices)}
-    report = dict(ffmpeg=run(['ffmpeg', '-version'])[0].decode().splitlines()[0],
+    report = dict(measured_at=measured_at, ffmpeg=run(['ffmpeg', '-version'])[0].decode().splitlines()[0],
                   devices=devices, source=dict(pattern='testsrc2', frames=N, width=W, height=H,
                   fps=30, format='yuv420p', sha256=hashlib.sha256(source).hexdigest()),
                   max_container_bytes=LIMIT, min_worst_y_psnr_db=FLOOR, candidates=rows)
