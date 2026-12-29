@@ -16,6 +16,8 @@ pub(crate) mod load;
 
 pub(crate) struct Registry {
     #[cfg(feature = "resident-nvenc")]
+    pub(super) fault: Option<u32>,
+    #[cfg(feature = "resident-nvenc")]
     pub(super) auto: Option<(u8, tokio::sync::mpsc::Sender<ProviderEvent>)>,
     pub(super) provider: Option<ozma_encode::registry::AvcProvider>,
     updates: Option<tokio::sync::watch::Receiver<Clock>>,
@@ -86,6 +88,20 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// Local qualification only: inject one encode error after successful GPU pictures.
+    #[cfg(feature = "resident-nvenc")]
+    pub fn with_adaptive_test_failure(
+        mut self,
+        after: std::num::NonZeroU32,
+    ) -> Result<Self, ApiError> {
+        let pool = self
+            .shared_avc
+            .as_mut()
+            .filter(|p| p.auto.is_some())
+            .ok_or_else(|| ApiError::invalid("Automatic AVC required"))?;
+        pool.fault = Some(after.get());
+        Ok(self)
+    }
     /// Experimental 1080p60/2 Mbps SDR AVC: keep CPU startup and request a
     /// single isolated NVENC trial after first output. No general GPU discovery.
     #[cfg(feature = "resident-nvenc")]
@@ -378,6 +394,8 @@ impl Registry {
             provider: None,
             #[cfg(feature = "resident-nvenc")]
             auto: None,
+            #[cfg(feature = "resident-nvenc")]
+            fault: None,
             timing: None,
             work: Arc::default(),
             source: source.to_owned(),

@@ -223,10 +223,10 @@ async fn main() -> anyhow::Result<()> {
         let (auto_tx, mut auto_rx) = tokio::sync::mpsc::channel(36020);
         let backend = match provider.as_str() {
             #[cfg(feature = "resident-nvenc")]
-            "auto:0" | "auto:1" | "auto:unavailable" => backend.with_adaptive_avc(
+            "auto:0" | "auto:1" | "auto:unavailable" | "auto:fault" => backend.with_adaptive_avc(
                 "ov-lan",
                 match provider.as_str() {
-                    "auto:0" => 0,
+                    "auto:0" | "auto:fault" => 0,
                     "auto:1" => 1,
                     _ => 255,
                 },
@@ -247,6 +247,12 @@ async fn main() -> anyhow::Result<()> {
                 ozma_encode::registry::AvcProvider::Nvenc(if provider == "cuda:0" { 0 } else { 1 }),
             )?,
             _ => anyhow::bail!("unknown AVC provider"),
+        };
+        #[cfg(feature = "resident-nvenc")]
+        let backend = if provider == "auto:fault" {
+            backend.with_adaptive_test_failure(std::num::NonZeroU32::new(120).unwrap())?
+        } else {
+            backend
         };
         let backend = Arc::new(if driven {
             backend.with_x11_updates("ov-lan", updates)?
@@ -494,6 +500,8 @@ async fn main() -> anyhow::Result<()> {
                 let mut decisions = Vec::new();
                 while let Ok(event) = auto_rx.try_recv() {
                     match event {
+                        ProviderEvent::Probe(rows) => report["auto_probe"] = json!(rows),
+                        ProviderEvent::Fault(seq) => report["auto_fault"] = json!(seq),
                         ProviderEvent::Published(seq) => {
                             ensure!(published.insert(seq));
                         }

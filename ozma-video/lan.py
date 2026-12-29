@@ -98,6 +98,20 @@ def read_line(stream, seconds):
     raise ValueError("incomplete fixture reply")
 
 
+def validate_fault(sender, viewer):
+    fault = sender.get("auto_fault")
+    events = sender["auto_events"]
+    gpu = [seq for seq, provider, *_ in events if provider == "gpu"]
+    if type(fault) is not int or len(gpu) != 120 or gpu[-1] >= fault:
+        raise ValueError("fault did not follow 120 live GPU pictures")
+    if not any(row[:3] == [fault, "cpu", True] for row in events):
+        raise ValueError("missing software recovery key")
+    if not any(row[0] == fault and row[4] for row in viewer["frames"]):
+        raise ValueError("viewer missed recovery key")
+    if not any(row[0] > fault for row in viewer["switches"]):
+        raise ValueError("no handoff after recovery")
+
+
 def trial(args, local, remote, fps, mode):
     # Never persist the offer, token or certificate in the timing evidence.
     with tempfile.TemporaryDirectory() as tmp:
@@ -204,6 +218,7 @@ def main():
             "auto:0",
             "auto:1",
             "auto:unavailable",
+            "auto:fault",
         ],
         default="cpu",
     )
@@ -318,6 +333,8 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if args.provider == "auto:fault":
+                            validate_fault(sender, viewer)
                         if args.rotate:
                             if (
                                 sender.get("provider", "cpu") != args.provider

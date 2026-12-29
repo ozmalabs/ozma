@@ -938,7 +938,8 @@ async fn start_media(
             && effective_max_fps == 60
             && effective_max_bitrate_kbps == 2000
         {
-            let adaptive = adaptive_avc::Adaptive::new(encoder, *ordinal, events.clone());
+            let mut adaptive = adaptive_avc::Adaptive::new(encoder, *ordinal, events.clone());
+            adaptive.fault = backend.shared_avc.as_ref().and_then(|p| p.fault);
             return Ok((
                 Pipeline::start(source, adaptive, PipelineConfig::default())?,
                 prepared,

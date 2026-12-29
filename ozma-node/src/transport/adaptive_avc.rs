@@ -11,6 +11,8 @@ use tokio::sync::{mpsc, oneshot, Semaphore};
 /// Nonblocking local observations, without pixels or session identifiers.
 #[derive(Debug)]
 pub enum ProviderEvent {
+    Probe(Vec<[u64; 7]>),
+    Fault(u64),
     Published(u64),
     Output(u64, &'static str, bool, u64),
     Decision(&'static str, u64, u64),
@@ -39,6 +41,7 @@ impl super::SessionBackend {
 struct Ready {
     gpu: SelectedEncoder,
     cost: u64,
+    rows: Vec<[u64; 7]>,
 }
 fn micros(start: Instant) -> u64 {
     (start.elapsed().as_micros() as u64).max(1)
@@ -47,13 +50,68 @@ fn prefer(cpu: u64, gpu: u64) -> bool {
     gpu > 0 && gpu <= 12_000 && gpu.saturating_mul(10) < cpu.saturating_mul(9)
 }
 
+fn acceptable(rows: &[[u64; 7]]) -> bool {
+    // 9 frames at 2 Mbps / 60 Hz, plus one frame of burst allowance.
+    let bytes: u64 = rows.iter().map(|r| r[4]).sum();
+    rows.len() == 9
+        && bytes <= 41_667
+        && rows[8][2] <= 16_667
+        && rows
+            .iter()
+            .all(|r| r[6] <= r[5] + 1920 * 1080 && r[6] <= 4 * 1920 * 1080)
+}
+
+async fn sample(
+    encoder: &mut SelectedEncoder,
+    decoder: &mut H264Decoder,
+    frame: Frame,
+) -> Option<[u64; 3]> {
+    let seq = frame.sequence();
+    let start = Instant::now();
+    if seq == 8 {
+        encoder.request_keyframe().await.ok()?;
+    }
+    let unit = encoder.encode(frame).await.ok()?;
+    let elapsed = micros(start);
+    if unit.sequence() != seq || unit.is_keyframe() != matches!(seq, 0 | 8) {
+        return None;
+    }
+    if unit.is_keyframe() {
+        *decoder = H264Decoder::new().ok()?;
+    }
+    let picture = decoder
+        .decode_low_delay(unit.data(), DecodeMeta::new(0, seq, unit.is_keyframe()))
+        .await
+        .ok()?;
+    let x = seq as usize * 64;
+    if (picture.width, picture.height) != (1920, 1080)
+        || picture.yuv.y[x + 64] < 180
+        || picture.yuv.y[1919] > 80
+    {
+        return None;
+    }
+    let mut sse = 0u64;
+    for row in picture.yuv.y.as_chunks::<1920>().0 {
+        for (i, &y) in row.iter().enumerate() {
+            let target = if (x..x + 128).contains(&i) { 235 } else { 16 };
+            sse += u64::from(y.abs_diff(target)).pow(2);
+        }
+    }
+    Some([elapsed, unit.data().len() as u64, sse])
+}
+
 async fn prepare(index: u8, input: FrameFormat, format: MediaFormat) -> Option<Ready> {
     let permit = SLOTS.get(index as usize)?.try_acquire().ok()?;
+    let mut cpu = ozma_encode::registry::AvcProvider::Software
+        .build(input, format.clone())
+        .ok()?;
     let mut gpu = SelectedEncoder::Nvenc(
         VaapiH264Encoder::resident_with_slot(index, input, format, Some(permit)).ok()?,
     );
     // All trial pictures are synthetic. No trial output enters the media graph.
-    let mut decoder = H264Decoder::new().ok()?;
+    let mut cpu_decoder = H264Decoder::new().ok()?;
+    let mut gpu_decoder = H264Decoder::new().ok()?;
+    let mut rows = Vec::new();
     let mut costs = Vec::new();
     for seq in 0..9 {
         let mut raster = vec![0u8; 1920 * 1080 * 3];
@@ -62,29 +120,11 @@ async fn prepare(index: u8, input: FrameFormat, format: MediaFormat) -> Option<R
             row[3 * x..3 * (x + 128)].fill(255);
         }
         let frame = Frame::with_data(input, seq * 16667, seq, false, raster).ok()?;
-        let start = Instant::now();
-        if seq == 8 {
-            gpu.request_keyframe().await.ok()?;
-        }
-        let unit = gpu.encode(frame).await.ok()?;
-        let elapsed = micros(start);
-        if seq == 0 || seq == 8 {
-            if !unit.is_keyframe() || (seq == 8 && elapsed > 16_667) {
-                return None;
-            }
-            decoder = H264Decoder::new().ok()?;
-        } else {
-            costs.push(elapsed);
-        }
-        let picture = decoder
-            .decode_low_delay(unit.data(), DecodeMeta::new(0, seq, unit.is_keyframe()))
-            .await
-            .ok()?;
-        if (picture.width, picture.height) != (1920, 1080)
-            || picture.yuv.y[x + 64] < 180
-            || picture.yuv.y[1919] > 80
-        {
-            return None;
+        let a = sample(&mut cpu, &mut cpu_decoder, frame.clone()).await?;
+        let b = sample(&mut gpu, &mut gpu_decoder, frame).await?;
+        rows.push([seq, a[0], b[0], a[1], b[1], a[2], b[2]]);
+        if (1..8).contains(&seq) {
+            costs.push(b[0]);
         }
         tokio::time::sleep(Duration::from_millis(12)).await;
     }
@@ -92,6 +132,7 @@ async fn prepare(index: u8, input: FrameFormat, format: MediaFormat) -> Option<R
     Some(Ready {
         gpu,
         cost: costs[3],
+        rows,
     })
 }
 
@@ -104,6 +145,7 @@ pub(super) struct Adaptive {
     events: mpsc::Sender<ProviderEvent>,
     force: bool,
     slow: u8,
+    pub(super) fault: Option<u32>,
 }
 impl Adaptive {
     pub(super) fn new(
@@ -120,6 +162,7 @@ impl Adaptive {
             events,
             force: false,
             slow: 0,
+            fault: None,
         }
     }
     fn trial(&mut self) {
@@ -130,12 +173,25 @@ impl Adaptive {
         self.pending = Some(rx);
         let input = self.input_format();
         let format = self.output_format();
-        tokio::spawn(async move {
-            let mut tx = tx;
-            tokio::select! {
-                _=tx.closed()=>{},
-                result=tokio::time::timeout(Duration::from_secs(3),prepare(index,input,format))=>{let _=tx.send(result.ok().flatten());}
-            }
+        // Software encoding and full-frame error accumulation are synchronous.
+        // Keep them off the executor that publishes live pictures. Include
+        // blocking-pool queue time in the trial budget.
+        let runtime = tokio::runtime::Handle::current();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        tokio::task::spawn_blocking(move || {
+            runtime.block_on(async move {
+                let mut tx = tx;
+                tokio::select! {
+                    biased;
+                    _ = tx.closed() => {},
+                    _ = tokio::time::sleep_until(deadline) => {},
+                    result = prepare(index, input, format) => {
+                        if tokio::time::Instant::now() < deadline {
+                            let _ = tx.send(result);
+                        }
+                    }
+                }
+            });
         });
     }
     fn choose(&mut self) {
@@ -150,14 +206,26 @@ impl Adaptive {
         };
         self.pending = None;
         self.cpu_cost.sort_unstable();
-        let cpu = self.cpu_cost[7];
+        let mut cpu = self.cpu_cost[7];
         let gpu = result.as_ref().map_or(0, |r| r.cost);
-        let reason = if prefer(cpu, gpu) {
+        let mut eligible = false;
+        if let Some(candidate) = &result {
+            let mut paired: Vec<_> = candidate.rows[1..8].iter().map(|r| r[1]).collect();
+            paired.sort_unstable();
+            cpu = cpu.min(paired[3]);
+            eligible = acceptable(&candidate.rows);
+            let _ = self
+                .events
+                .try_send(ProviderEvent::Probe(candidate.rows.clone()));
+        }
+        let reason = if eligible && prefer(cpu, gpu) {
             self.ready = result;
             self.force = true;
             "promote"
         } else if gpu == 0 {
             "unavailable"
+        } else if !eligible {
+            "constraints"
         } else {
             "retain"
         };
@@ -191,6 +259,13 @@ impl Encoder for Adaptive {
         }
         if let Some(r) = &mut self.ready {
             let attempt = async {
+                if self.fault == Some(0) {
+                    let _ = self.events.try_send(ProviderEvent::Fault(frame.sequence()));
+                    return Err(MediaError::encode(
+                        "adaptive-avc",
+                        "injected provider failure",
+                    ));
+                }
                 if self.force {
                     r.gpu.request_keyframe().await?;
                 }
@@ -199,6 +274,9 @@ impl Encoder for Adaptive {
             if let Ok(Ok(unit)) = tokio::time::timeout(Duration::from_millis(25), attempt).await {
                 if !self.force || unit.is_keyframe() {
                     self.force = false;
+                    if let Some(left) = &mut self.fault {
+                        *left -= 1;
+                    }
                     let elapsed = micros(start);
                     self.slow = if elapsed > 16667 { self.slow + 1 } else { 0 };
                     let _ = self.events.try_send(ProviderEvent::Output(
@@ -243,6 +321,28 @@ impl Encoder for Adaptive {
 mod tests {
     use super::*;
 
+    #[test]
+    fn compare_quality_and_cost_on_every_picture() {
+        let mut rows = [[0, 6000, 3000, 600, 4166, 0, 0]; 9];
+        assert!(acceptable(&rows));
+        assert!(!acceptable(&rows[..8]));
+        rows[8][2] = 16_668;
+        assert!(!acceptable(&rows));
+        rows[8][2] = 16_667;
+        rows[0][4] += 4_173;
+        assert!(acceptable(&rows));
+        rows[0][4] += 1;
+        assert!(!acceptable(&rows));
+        rows[0][4] = 4166;
+        rows[3][6] = 1920 * 1080 + 1;
+        assert!(!acceptable(&rows));
+        rows[3][5] = 1;
+        assert!(acceptable(&rows));
+        rows[3][5] = 4 * 1920 * 1080;
+        rows[3][6] = rows[3][5] + 1;
+        assert!(!acceptable(&rows));
+    }
+
     #[tokio::test]
     async fn occupied_device_does_not_wait_or_probe() {
         let _slot = SLOTS[0].try_acquire().unwrap();
@@ -279,6 +379,7 @@ mod tests {
                 )
                 .unwrap(),
             cost: 1,
+            rows: Vec::new(),
         });
         let output = encoder.encode(picture(1)).await.unwrap();
         assert!(output.is_keyframe());

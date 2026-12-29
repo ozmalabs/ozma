@@ -168,14 +168,32 @@ RGB24, SDR, 60 fps, 2 Mbps profile. Existing compatible shared encoders
 continue to serve new viewers. Each newly created encoder starts on OpenH264.
 
 After the first CPU encode the node runs at most one synthetic nine-picture
-trial on the selected ordinal, with a three-second deadline. Each ordinal has
+trial on the selected ordinal. A blocking worker runs the paired measurements
+so synchronous CPU encoding and error calculations stay off the live async
+executor. The three-second budget includes queue time; late results are
+discarded. Native calls already in progress may outlive the budget. Each ordinal has
 one process-local adaptive slot, retained until the native worker releases its
 context. Explicit providers have separate admission. The probe checks decoded
 marker positions, including an independent forced refresh within 16.67 ms.
-It compares the median of seven synthetic GPU inter pictures against the first
-15 live CPU inter pictures. GPU promotion requires a median at most 12 ms and
-more than 10% below the CPU median. This heuristic does not establish equivalent
-content complexity, bitrate, or quality. No trial picture enters the viewer feed.
+The probe feeds the same nine RGB stripes to independent OpenH264 and GPU
+encoders. Each stream is decoded locally, with fresh decoders for the first
+and forced keys. `auto_probe` rows contain `[sequence, cpu_us, gpu_us,
+cpu_bytes, gpu_bytes, cpu_luma_sse, gpu_luma_sse]`. The last two fields sum
+squared luma errors over all 1920×1080 pixels against nominal black 16 and
+white 235. GPU promotion requires each picture's mean squared error to be at
+most 4 and at most 1 above CPU. The GPU byte ceiling is 41,667 for the probe
+(nine pictures at the target rate plus one picture of burst allowance).
+The median of seven GPU inter pictures must be at most 12 ms and more than
+10% faster than both the paired CPU median and the first 15 live CPU inter
+pictures' median. These experimental thresholds assess a synthetic stripe;
+they cannot establish general scene quality or colour fidelity. No trial
+picture enters the viewer feed.
+
+`--provider auto:fault` selects the same trial as `auto:0` and injects an
+encoder error on the next input after 120 successful live GPU pictures. The
+harness requires all 120 live GPU publications, the fresh CPU key at the
+`auto_fault` source sequence in both traces, and a later handoff. This simulates
+an encode failure without resetting or disconnecting physical hardware.
 
 Promotion and fallback force an independent picture. A GPU failure or 25 ms
 timeout retries the same input on CPU. Three consecutive encodes above 16.667 ms
