@@ -23,6 +23,8 @@ impl minifb::InputCallback for Keys {
             K::Right => Key::Right,
             K::Up => Key::Up,
             K::Down => Key::Down,
+            K::PageUp => Key::PageUp,
+            K::PageDown => Key::PageDown,
             _ => return,
         };
         let _ = self.0.try_send(key);

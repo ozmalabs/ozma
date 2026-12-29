@@ -453,6 +453,8 @@ fn key(code: u16, value: i32) -> Option<Key> {
     match (code, value) {
         (103, 1 | 2) => Some(Key::Up),
         (108, 1 | 2) => Some(Key::Down),
+        (104, 1) => Some(Key::PageUp),
+        (109, 1) => Some(Key::PageDown),
         (105, 1 | 2) => Some(Key::Left),
         (106, 1 | 2) => Some(Key::Right),
         (28 | 96 | 352 | 353, 1) => Some(Key::Ok),

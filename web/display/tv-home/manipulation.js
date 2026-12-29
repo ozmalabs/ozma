@@ -189,6 +189,9 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
   input.oninput=()=>editor.preview(input.valueAsNumber);
   apply.onclick=()=>editor.submit(); cancel.onclick=close;
   box.onkeydown=e=>{
+    if (dial && param==='duration' && e.target===input && ['PageUp','PageDown'].includes(e.key)) {
+      e.preventDefault();e.stopPropagation();dial.jump(e.key==='PageUp');return;
+    }
     if (dial && param==='duration' && e.target===input && ['ArrowUp','ArrowDown','ArrowRight','ArrowLeft'].includes(e.key)) {
       e.preventDefault(); editor.preview(input.valueAsNumber+({ArrowUp:60,ArrowDown:-60,ArrowLeft:-1,ArrowRight:1})[e.key]); return;
     }
@@ -278,8 +281,26 @@ function mountDial(box,input,output,apply,cancel,hint,preview,close,instrument) 
   find('.dial-current').after(output);
   let drag,limit,latest;
   const scales=[60,300,900,1800,3600,10800,21600,43200,86400];
+  const presets=[5,10,15,25,30,60].filter(n=>n*60<=hint.max);
+  const buttons=[];
+  function jump(forward) {
+    const target=forward ? presets.find(n=>n*60>input.valueAsNumber) :
+      [...presets].reverse().find(n=>n*60<input.valueAsNumber);
+    if (target!==undefined && !input.disabled) preview(target*60);
+  }
   const scaleButton=document.createElement('button');
   if (timer) {
+    if (presets.length) {
+      const group=document.createElement('div');
+      group.className='dial-presets';group.setAttribute('role','group');group.setAttribute('aria-label','Timer presets in minutes');
+      for (const minutes of presets) {
+        const b=document.createElement('button');b.type='button';
+        b.textContent=String(minutes); b.setAttribute('aria-label',`${minutes} minutes`);
+        b.onclick=()=>preview(minutes*60);
+        group.append(b);buttons.push(b);
+      }
+      find('.dial-steps').before(group);
+    }
     scaleButton.type='button';scaleButton.className='dial-scale';
     scaleButton.onclick=()=>{
       const next=scales.find(n=>n>limit);
@@ -298,6 +319,10 @@ function mountDial(box,input,output,apply,cancel,hint,preview,close,instrument) 
     if (!limit || Math.max(draft,live)>limit) limit=timer?Math.min(hint.max,scales.find(n=>n>=Math.max(draft,live))):100;
     input.max=limit;input.value=draft;
     if (timer) {
+      buttons.forEach((b,i)=>{
+        b.disabled=input.disabled;
+        b.setAttribute('aria-pressed',String(draft===presets[i]*60));
+      });
       scaleButton.disabled=input.disabled;
       scaleButton.textContent=limit===hint.max?'Fit scale':`Extend to ${format(Math.min(hint.max,scales.find(n=>n>limit)))}`;
     }
@@ -334,7 +359,7 @@ function mountDial(box,input,output,apply,cancel,hint,preview,close,instrument) 
     if(drag?.id===e.pointerId){const {initial}=drag;drag=null;preview(initial);}
   };
   box.oncancel=e=>{e.preventDefault();close();};
-  return {render,refreshArtwork,artwork:()=>artwork,stop(){drag=null;limit=undefined;latest=undefined;refreshArtwork();box.close();}};
+  return {render,jump,refreshArtwork,artwork:()=>artwork,stop(){drag=null;limit=undefined;latest=undefined;refreshArtwork();box.close();}};
 }
 
 export function chapterTimeline({unit,min,max,step,chapters}) {

@@ -434,7 +434,8 @@ impl Canvas {
                         .filter(|_| m.focus == Some(i) && a.w >= 520 && a.h >= 250)
                     {
                         let cx = a.x + a.w / 2;
-                        let cy = a.y + a.h / 2;
+                        let presets = panel.presets(a).next().is_some();
+                        let cy = a.y + a.h / 2 - if presets { 46 } else { 0 };
                         let value = |n| {
                             if panel.brightness {
                                 format!("{n}%")
@@ -519,6 +520,55 @@ impl Canvas {
                                 26.,
                                 t.muted,
                             );
+                        }
+                        if presets {
+                            for (minutes, r) in panel.presets(a) {
+                                let x = r.x + r.w / 2;
+                                let selected = draft == minutes * 60;
+                                self.rect(
+                                    r.x,
+                                    r.y,
+                                    r.w,
+                                    r.h,
+                                    14,
+                                    if selected { color } else { t.track },
+                                );
+                                self.text(
+                                    &format!("{minutes} min"),
+                                    x as f32,
+                                    (cy + 160) as f32,
+                                    22.,
+                                    if selected { t.background } else { t.foreground },
+                                );
+                            }
+                            if let Some(buttons) = panel.buttons(a) {
+                                for (r, label) in buttons.into_iter().zip(["Cancel", "Apply"]) {
+                                    let apply = label == "Apply";
+                                    self.rect(
+                                        r.x,
+                                        r.y,
+                                        r.w,
+                                        r.h,
+                                        14,
+                                        if apply { t.accent } else { t.track },
+                                    );
+                                    self.text(
+                                        label,
+                                        (r.x + r.w / 2) as f32,
+                                        (r.y + 29) as f32,
+                                        23.,
+                                        if apply { t.background } else { t.foreground },
+                                    );
+                                }
+                            } else if !panel.waiting {
+                                self.text(
+                                    "PgUp / PgDn   ·   Presets",
+                                    cx as f32,
+                                    (cy + 204) as f32,
+                                    20.,
+                                    t.muted,
+                                );
+                            }
                         }
                         continue;
                     }

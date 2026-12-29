@@ -383,6 +383,13 @@ with step 1. Hosts serving `tv-home/manipulation.js` should also serve
 use the increment buttons. The timer's dial and slider share a scale; Extend
 changes the upper bound without changing the draft. Arrow Up/Down adjust
 minutes, Left/Right seconds. Apply or Enter on the slider submits once.
+Timer presets offer 5, 10, 15, 25, 30 and 60 minutes within the owner's
+limits. Select a preset by tapping or clicking it, or use Page Up / Page Down
+to move to the next longer / shorter preset while editing. At either end the
+draft stays unchanged. Selecting a preset never sends a request. The full-size
+native timer panel exposes the same presets and touch Apply / Cancel buttons;
+smaller panels retain keyboard adjustment. These shortcuts require a typed
+duration control with a one-second step and a range beginning at one second.
 Closing before submission discards the draft. Live readings may change
 independently while the editor is open. The paired browser appliance stays
 view-only. The Firefox projection checks use temporary owners, a disconnected

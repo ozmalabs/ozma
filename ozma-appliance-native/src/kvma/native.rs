@@ -145,7 +145,7 @@ fn input(key: Key, enabled: bool, pointer: bool) -> Vec<InputEvent> {
                     })
                     .into()
             }
-            Key::Back | Key::Quit | Key::Touch(..) => return vec![],
+            Key::Back | Key::Quit | Key::Touch(..) | Key::PageUp | Key::PageDown => return vec![],
         };
         return vec![InputEvent::PointerRelative { dx, dy }];
     }
@@ -155,7 +155,7 @@ fn input(key: Key, enabled: bool, pointer: bool) -> Vec<InputEvent> {
         Key::Up => 0x52,
         Key::Down => 0x51,
         Key::Ok => 0x28,
-        Key::Back | Key::Quit | Key::Touch(..) => return vec![],
+        Key::Back | Key::Quit | Key::Touch(..) | Key::PageUp | Key::PageDown => return vec![],
     };
     [true, false]
         .map(|down| InputEvent::Key {

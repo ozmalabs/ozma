@@ -3,6 +3,8 @@ use crate::view::media_art::{decode_png, Image};
 use serde_json::json;
 use std::sync::Arc;
 
+const TIMER_MINUTES: [u32; 6] = [5, 10, 15, 25, 30, 60];
+
 #[derive(Clone)]
 pub(crate) struct Thumbnail(pub Arc<Image>);
 
@@ -286,15 +288,42 @@ impl Model {
         }
         let brightness = match (c.param.as_str(), c.unit.as_str()) {
             ("brightness", "%") if c.max == 100 && c.min == 0 => true,
-            ("duration", "s") if c.max <= 86400 => false,
+            ("duration", "s") if c.min == 1 && c.max <= 86400 => false,
             _ => return None,
         };
         Some(ScalarPanel {
+            max: c.max,
+            step: c.step,
             brightness,
             actual: c.actual,
             draft: self.edit.as_ref().map(|e| e.preview),
             waiting: self.edit.as_ref().is_some_and(|e| e.waiting),
         })
+    }
+    pub(crate) fn tap_preset(&mut self, index: usize, x: usize, y: usize) -> bool {
+        if self.focus != Some(index) {
+            return false;
+        }
+        let Some(panel) = self.scalar_panel() else {
+            return false;
+        };
+        let a = self.cards[index].area;
+        let Some((minutes, _)) = panel
+            .presets(a)
+            .find(|(_, r)| (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y))
+        else {
+            return false;
+        };
+        if panel.waiting || self.blocked_media(self.control().map(|c| c.id)) {
+            return true;
+        }
+        if self.edit.is_none() {
+            self.activate(index);
+        }
+        if let Some(edit) = self.edit.as_mut() {
+            edit.preview = minutes * 60;
+        }
+        true
     }
     /// Opaque local lookup key for the active draft. Never resolve as a URL or path.
     pub fn seek_preview_asset(&self) -> Option<&str> {
@@ -400,6 +429,20 @@ impl Model {
             let previous = edit.preview;
             let minutes = self.scalar_panel().is_some_and(|p| !p.brightness) && c.step == 1;
             match key {
+                Key::PageUp | Key::PageDown if minutes => {
+                    let mut candidates = TIMER_MINUTES
+                        .into_iter()
+                        .map(|m| m * 60)
+                        .filter(|&n| n >= c.min && n <= c.max);
+                    let target = if key == Key::PageUp {
+                        candidates.find(|&n| n > edit.preview)
+                    } else {
+                        candidates.rfind(|&n| n < edit.preview)
+                    };
+                    if let Some(value) = target {
+                        edit.preview = value;
+                    }
+                }
                 Key::Up if minutes => edit.preview = edit.preview.saturating_add(60).min(c.max),
                 Key::Down if minutes => edit.preview = edit.preview.saturating_sub(60).max(c.min),
                 Key::Up | Key::Down if c.is_seek() && !c.chapters.is_empty() => {
@@ -487,10 +530,54 @@ impl Model {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ScalarPanel {
+    pub max: u32,
+    pub step: u32,
     pub brightness: bool,
     pub actual: u32,
     pub draft: Option<u32>,
     pub waiting: bool,
+}
+
+impl ScalarPanel {
+    pub(crate) fn buttons(self, a: super::Area) -> Option<[super::Area; 2]> {
+        if self.draft.is_none() || self.waiting || a.h < 430 || self.presets(a).next().is_none() {
+            return None;
+        }
+        Some(
+            [a.x + a.w / 2 - 158, a.x + a.w / 2 + 8].map(|x| super::Area {
+                x,
+                y: a.y + a.h / 2 + 142,
+                w: 150,
+                h: 44,
+            }),
+        )
+    }
+    pub(crate) fn presets(self, a: super::Area) -> impl Iterator<Item = (u32, super::Area)> {
+        let count = if !self.brightness && self.step == 1 && a.h >= 370 && a.w >= 660 {
+            TIMER_MINUTES
+                .iter()
+                .take_while(|&&n| n * 60 <= self.max)
+                .count()
+        } else {
+            0
+        };
+        let stride = (a.w.saturating_sub(80) / count.max(1)).min(118);
+        TIMER_MINUTES
+            .into_iter()
+            .take(count)
+            .enumerate()
+            .map(move |(i, n)| {
+                (
+                    n,
+                    super::Area {
+                        x: a.x + a.w / 2 + stride * i + 4 - stride * count / 2,
+                        y: a.y + a.h / 2 + 85,
+                        w: stride - 8,
+                        h: 44,
+                    },
+                )
+            })
+    }
 }
 
 #[cfg(test)]
@@ -960,6 +1047,11 @@ mod tests {
             }
             assert_eq!(m.scalar_panel().unwrap().draft, Some(450));
             save("timer-preview", &m);
+            for _ in 0..3 {
+                m.key(Key::PageUp);
+            }
+            assert_eq!(m.scalar_panel().unwrap().draft, Some(1500));
+            save("timer-preset", &m);
             assert!(m.key(Key::Ok).is_some());
             m.media_sent(8, now);
             save("timer-pending", &m);
@@ -1002,6 +1094,51 @@ mod tests {
         assert_eq!(m.notice_state(), Some(Outcome::Reconciled));
         assert_eq!(m.motif(), Some(Motif::Lighting(Some(50))));
         assert_eq!(canvas.draw(&m), Canvas::new().draw(&m));
+    }
+
+    #[test]
+    fn timer_presets_are_bounded_drafts() {
+        let mut m = Model::default();
+        let mut s = paired_scalar(true);
+        s.definition["meta"]["ozma_ir"]["composition"]["adjustments"]["73"]["max"] = json!(1500);
+        m.update(Event::Display(s.clone()));
+        let index = m.focus.unwrap();
+        let (_, button) = m
+            .scalar_panel()
+            .unwrap()
+            .presets(m.cards[index].area)
+            .last()
+            .unwrap();
+        assert!(crate::interact(&mut m, Key::Touch(button.x + 10, button.y + 10)).is_none());
+        assert_eq!(m.scalar_panel().unwrap().draft, Some(1500));
+        let [cancel, apply] = m
+            .scalar_panel()
+            .unwrap()
+            .buttons(m.cards[index].area)
+            .unwrap();
+        assert!(crate::interact(&mut m, Key::Touch(cancel.x + 10, cancel.y + 10)).is_none());
+        assert_eq!(m.scalar_panel().unwrap().draft, None);
+        m.key(Key::Ok);
+        for key in [
+            Key::PageDown,
+            Key::PageUp,
+            Key::PageUp,
+            Key::PageUp,
+            Key::PageUp,
+        ] {
+            assert!(m.key(key).is_none());
+        }
+        assert_eq!(m.scalar_panel().unwrap().draft, Some(1500));
+        assert_eq!(m.event, Event::Display(s));
+        m.key(Key::Back);
+        assert_eq!(m.scalar_panel().unwrap().draft, None);
+        m.key(Key::Ok);
+        m.key(Key::PageUp);
+        assert!(
+            matches!(crate::interact(&mut m,Key::Touch(apply.x+10,apply.y+10)),Some(Action::Invoke{params,..}) if params==json!({"duration":600}))
+        );
+        assert!(m.key(Key::PageDown).is_none());
+        assert_eq!(m.scalar_panel().unwrap().draft, Some(600));
     }
 
     #[test]
