@@ -35,6 +35,7 @@ pub(crate) struct Registry {
 // or receivers present at the time. No per-picture history or retained payloads.
 #[derive(Default)]
 struct Work {
+    resident_joins: AtomicU64,
     captures: AtomicU64,
     outputs: AtomicU64,
     output_bytes: AtomicU64,
@@ -48,6 +49,8 @@ struct Work {
 /// Cumulative shared X11 work since pool creation. Fields are sampled independently.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SharedVideoWork {
+    /// Admissions to a live encoder, before first-picture delivery.
+    pub resident_joins: u64,
     pub capture_frames: u64,
     pub encoder_outputs: u64,
     pub encoder_bytes: u64,
@@ -71,6 +74,7 @@ impl SessionBackend {
 impl Work {
     fn snapshot(&self) -> SharedVideoWork {
         SharedVideoWork {
+            resident_joins: self.resident_joins.load(Ordering::Relaxed),
             capture_frames: self.captures.load(Ordering::Relaxed),
             encoder_outputs: self.outputs.load(Ordering::Relaxed),
             encoder_bytes: self.output_bytes.load(Ordering::Relaxed),
@@ -124,6 +128,7 @@ impl Delivery {
 }
 
 struct Entry {
+    limits: AvcLimits,
     sample: Arc<SyncMutex<Option<Sample>>>,
     encoder: Weak<Lease>,
     conversion: Weak<HostConversion>,
@@ -214,6 +219,27 @@ fn same_capture(a: &SessionSpec, b: &SessionSpec) -> bool {
     let mut key = b.clone();
     key.quality = a.quality;
     compatible(a, &key)
+}
+
+// Snapshot what was actually requested of this encoder. Recomputing limits
+// for an old session after a budget change could misidentify a live stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AvcLimits {
+    fps: u32,
+    kbps: u32,
+}
+
+impl AvcLimits {
+    fn resolve(backend: &SessionBackend, spec: &SessionSpec) -> Self {
+        Self {
+            fps: backend.effective_max_fps(spec),
+            kbps: backend.effective_max_bitrate_kbps(spec).0,
+        }
+    }
+
+    fn accepts(self, original: &SessionSpec, requested: Self, viewer: &SessionSpec) -> bool {
+        self == requested && same_capture(original, viewer)
+    }
 }
 
 impl RawFeed {
@@ -319,7 +345,14 @@ impl Registry {
                                 if let Some(extra)=&extra{let _=extra.send(frame);}
                             } else if tx.send(frame).is_err(){break;}
                         },
-                        _=>break,
+                        Ok(_)=>{
+                            tracing::debug!(target:"ozma_video::phase", capture_end="format_changed");
+                            break;
+                        },
+                        Err(error)=>{
+                            tracing::debug!(target:"ozma_video::phase", capture_end="source_error", %error);
+                            break;
+                        },
                     }
                 }
             }
@@ -484,9 +517,10 @@ pub(super) async fn open(
         ));
     }
     entries.retain(|e| e.frames.strong_count() > 0);
+    let limits = AvcLimits::resolve(backend, &session.spec);
     for entry in entries.iter() {
         // The viewer identity is checked separately on every outgoing fragment.
-        if !compatible(&entry.spec, &session.spec) {
+        if !entry.limits.accepts(&entry.spec, limits, &session.spec) {
             continue;
         }
         let Some(tx) = entry.frames.upgrade() else {
@@ -504,6 +538,7 @@ pub(super) async fn open(
             continue;
         };
         entry.refresh.request(minimum);
+        pool.work.resident_joins.fetch_add(1, Ordering::Relaxed);
         tracing::debug!(target: "ozma_video::phase", join_min = minimum, join_encoder = delivery.node().input.unwrap());
         return Ok((
             VideoFeed::Shared {
@@ -549,10 +584,7 @@ pub(super) async fn open(
     };
     let encoder = conversion
         .lease
-        .avc(
-            backend.effective_max_fps(&session.spec),
-            backend.effective_max_bitrate_kbps(&session.spec).0,
-        )
+        .avc(limits.fps, limits.kbps)
         .ok_or_else(|| ApiError::invalid("Invalid AVC limits"))?;
     let delivery = encoder.delivery().expect("AVC output");
     if reader.minimum != 0 {
@@ -615,6 +647,7 @@ pub(super) async fn open(
     let reads = raw.reads.clone();
     let sample = Arc::new(SyncMutex::new(None));
     entries.push(Entry {
+        limits,
         sample: sample.clone(),
         encoder: encoder.weak(),
         conversion: Arc::downgrade(&conversion),
@@ -992,6 +1025,42 @@ mod tests {
             quality: None,
             ttl_seconds: 60,
         }
+    }
+
+    #[test]
+    fn resident_avc_requires_matching_resolved_limits_and_scope() {
+        let b = backend();
+        let original = spec();
+        let limits = AvcLimits::resolve(&b, &original);
+        let mut viewer = original.clone();
+        viewer.client_id = ClientId::new("second");
+        viewer.quality = Some(ozma_protocol::QualityPreference {
+            max_fps: 30,
+            max_bitrate_kbps: 2000,
+        });
+        let requested = AvcLimits::resolve(&b, &viewer);
+        assert!(limits.accepts(&original, requested, &viewer));
+        assert!(!limits.accepts(
+            &original,
+            AvcLimits {
+                fps: limits.fps + 1,
+                ..limits
+            },
+            &viewer
+        ));
+        assert!(!limits.accepts(
+            &original,
+            AvcLimits {
+                kbps: limits.kbps + 1,
+                ..limits
+            },
+            &viewer
+        ));
+        viewer.principal = "bob".into();
+        assert!(!limits.accepts(&original, requested, &viewer));
+        viewer.principal = original.principal.clone();
+        viewer.privacy.disconnect_on_local_unlock = true;
+        assert!(!limits.accepts(&original, requested, &viewer));
     }
 
     #[test]

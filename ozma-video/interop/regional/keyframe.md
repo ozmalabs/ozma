@@ -24,3 +24,20 @@ The 12-frame synthetic loop runs unpaced from host memory. QP 24 and fast
 low-latency presets do not guarantee equivalent quality or bitrate. Results
 exclude capture, transport, decode and display; they do not predict GPU-resident
 input performance or production tail latency.
+
+## Grant-scoped provider dispatch
+
+With `CUDA_VISIBLE_DEVICES` set to one local GPU UUID, run `python -B resident.py`
+with the same PyAV interpreter. The isolated exercise calibrates both providers
+before creating workloads. These probes belong outside viewer startup. It uses
+one live slot per provider and compares measured cold cost with resident refresh
+p95 only for authorised QP24 profiles. The in-process owner must withdraw its
+opaque grant before reassigning a slot. A new grant always starts independent
+prediction state. The caller supplies a trusted, monotonically increasing tick
+within each active grant. Measurement age is limited to 60 seconds.
+
+The synthetic jobs permit both presets explicitly. Timing estimates and prior
+maximum bytes guide admission; actual deadlines and byte caps are rechecked
+before output. The exercise verifies each selected packet with a fresh decoder
+and writes `/tmp/opencode/fd-provider.json`. This single-owner experiment does
+not switch the native node to a different encoder backend.

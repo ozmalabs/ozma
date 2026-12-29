@@ -478,6 +478,7 @@ async fn run_session(origin: Instant, offset: Option<u64>) {
     }
     if let Ok(count) = std::env::var("OV_FANOUT") {
         let count: usize = count.parse().unwrap();
+        let explicit = std::env::var_os("OV_EXPLICIT_DEFAULTS").is_some();
         assert!((2..=64).contains(&count) && expect_shared && sharing && uncached);
         let mut newcomers = tokio::task::JoinSet::new();
         let barrier = Arc::new(tokio::sync::Barrier::new(count));
@@ -489,6 +490,12 @@ async fn run_session(origin: Instant, offset: Option<u64>) {
             let certificate = certificate.clone();
             let mut other = spec.clone();
             other.client_id = ClientId::new(format!("fanout-{i}"));
+            if explicit && i % 4 == 2 {
+                other.quality = Some(ozma_protocol::QualityPreference {
+                    max_fps: 30,
+                    max_bitrate_kbps: 2000,
+                });
+            }
             if mixed && i % 2 == 1 {
                 other.quality = Some(ozma_protocol::QualityPreference {
                     max_fps: 15,
@@ -557,6 +564,12 @@ async fn run_session(origin: Instant, offset: Option<u64>) {
         .unwrap();
         let encoders = if mixed { 2 } else { 1 };
         assert_eq!(backend.shared_video_counts().await, (encoders, count));
+        let work = backend.shared_video_work();
+        assert_eq!(work.resident_joins, count as u64 - encoders);
+        println!(
+            "resident_joins={} keyframes={} outputs={} viewer_frames={}",
+            work.resident_joins, work.keyframes, work.encoder_outputs, work.viewer_frames
+        );
         assert_eq!(backend.shared_capture_counts(), (1, 1));
         assert_eq!(
             backend.shared_video_operations().len(),

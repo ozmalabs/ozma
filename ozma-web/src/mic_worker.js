@@ -28,11 +28,18 @@ function collectMic() {
         }
         process([input]) {
             if (!this.link || !input.length) return true;
-            for (let i = 0; i < input[0].length; i++) {
+            const left = input[0], right = input[1] ?? left;
+            for (let i = 0; i < left.length;) {
                 // AudioWorkletGlobalScope lacks performance in some browsers.
                 if (this.capture && !this.offset) this.capturedAt = Date.now();
-                this.block[this.offset] = input[0][i];
-                this.block[960 + this.offset++] = (input[1] ?? input[0])[i];
+                // Copy whole render quanta directly on the audio thread. Only
+                // create views when a quantum straddles a 20 ms boundary.
+                const end = Math.min(left.length, i + 960 - this.offset);
+                const whole = i === 0 && end === left.length;
+                this.block.set(whole ? left : left.subarray(i, end), this.offset);
+                this.block.set(whole ? right : right.subarray(i, end), 960 + this.offset);
+                this.offset += end - i;
+                i = end;
                 if (this.offset !== 960) continue;
                 const readyAt = this.isolation ? Date.now() : undefined;
                 if (this.isolation && !this.warning) {

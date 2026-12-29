@@ -899,12 +899,22 @@ impl CaptureSource for X11CaptureSource {
                         tracing::debug!(target:"ozma_video::phase", packed_seq=seq);
                         result
                     });
-                    tokio::time::timeout(timeout, task)
-                        .await
-                        .ok()
-                        .and_then(Result::ok)
-                        .flatten()
+                    match tokio::time::timeout(timeout, task).await {
+                        Ok(Ok(Some(output))) => Some(output),
+                        failure => {
+                            let reason = match failure {
+                                Err(_) => "read_deadline",
+                                Ok(Err(_)) => "worker_exit",
+                                Ok(Ok(_)) => "provider_read",
+                            };
+                            tracing::debug!(target:"ozma_video::phase", capture_failure=reason,
+                                read_failure_seq=seq, continuing, timeout_ms=timeout.as_millis() as u64);
+                            None
+                        }
+                    }
                 } else {
+                    tracing::debug!(target:"ozma_video::phase", capture_failure="slot_unavailable",
+                        continuing, timeout_ms=timeout.as_millis() as u64);
                     None
                 };
                 if let Some((display, rgb)) = snapshot {

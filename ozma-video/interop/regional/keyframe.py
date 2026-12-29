@@ -48,11 +48,7 @@ def verify(packets):
                     raise ValueError(f'isolated decode differs at {i}')
 
 
-def measure(codec):
-    with av.open(SOURCE, format='lavfi') as source:
-        frames = list(source.decode(video=0))
-    if len(frames) != 12 or any(f.format.name != 'yuv420p' for f in frames):
-        raise ValueError('unexpected synthetic frames')
+def open_encoder(codec):
     options = {'forced-idr': '1', 'qp': '24'}
     if codec == 'libx264':
         options.update(preset='ultrafast', tune='zerolatency',
@@ -60,16 +56,25 @@ def measure(codec):
     else:
         options.update(preset='p1', tune='ull', rc='constqp', zerolatency='1',
                        delay='0', **{'rc-lookahead': '0'})
-    start = clock()
     ctx = av.CodecContext.create(codec, 'w')
     ctx.width, ctx.height, ctx.pix_fmt = W, H, 'yuv420p'
     ctx.time_base, ctx.framerate = Fraction(1, 30), Fraction(30)
     ctx.gop_size, ctx.max_b_frames, ctx.thread_count = 1000, 0, 8
     ctx.options = options.copy()
     ctx.open()
-    opened = clock()
     if ctx.options:
         raise ValueError(f'unused options: {ctx.options}')
+    return ctx, options
+
+
+def measure(codec):
+    with av.open(SOURCE, format='lavfi') as source:
+        frames = list(source.decode(video=0))
+    if len(frames) != 12 or any(f.format.name != 'yuv420p' for f in frames):
+        raise ValueError('unexpected synthetic frames')
+    start = clock()
+    ctx, options = open_encoder(codec)
+    opened = clock()
     packets, warm = [], []
     for i in range(3*SAMPLES + 1):
         frame = frames[i % len(frames)]
