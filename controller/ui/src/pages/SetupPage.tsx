@@ -4,6 +4,9 @@ import { semanticIntentPreview } from '../intent/localSemanticPreview'
 import SetupViewer from './SetupViewer'
 import { readRecovery, recoveryKey, SetupRecovery } from './SetupRecovery'
 
+const FRAME_RATES = [15, 24, 30, 60] as const
+type MaxFps = typeof FRAME_RATES[number]
+
 type GraphDevice = {
   id: string
   name?: string
@@ -110,7 +113,7 @@ type SetupProfile = {
     consent: 'always'
     indicate: true
   }
-  quality: { max_fps: 15 | 24 | 30; max_bitrate_kbps: 1000 | 2000 | 4000 }
+  quality: { max_fps: MaxFps; max_bitrate_kbps: 1000 | 2000 | 4000 }
   ui_aperture_level: 'simple' | 'guided' | 'fine' | 'expert'
 }
 
@@ -334,9 +337,9 @@ function decodeSetupProfile(value: unknown): SetupProfile {
   const maxFps = qualityValues.max_fps === undefined ? 30 : qualityValues.max_fps
   const maxBitrateKbps = qualityValues.max_bitrate_kbps === undefined ? 2000 : qualityValues.max_bitrate_kbps
   if (!Object.keys(qualityValues).every(key => ['max_fps', 'max_bitrate_kbps'].includes(key)) ||
-      typeof maxFps !== 'number' || ![15, 24, 30].includes(maxFps) ||
+      !FRAME_RATES.some(rate => rate === maxFps) ||
       typeof maxBitrateKbps !== 'number' || ![1000, 2000, 4000].includes(maxBitrateKbps)) throw unsupported()
-  const migratedQuality = { max_fps: maxFps as 15 | 24 | 30, max_bitrate_kbps: maxBitrateKbps as 1000 | 2000 | 4000 }
+  const migratedQuality = { max_fps: maxFps as MaxFps, max_bitrate_kbps: maxBitrateKbps as 1000 | 2000 | 4000 }
 
   const permissions = profile.permissions
   if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) throw unsupported()
@@ -373,7 +376,7 @@ export default function SetupPage() {
   const [microphone, setMicrophone] = useState(false)
   const [clipboard, setClipboard] = useState(false)
   const [sessionLength, setSessionLength] = useState(3600)
-  const [maxFps, setMaxFps] = useState<15 | 24 | 30>(30)
+  const [maxFps, setMaxFps] = useState<MaxFps>(30)
   const [maxBitrateKbps, setMaxBitrateKbps] = useState<1000 | 2000 | 4000>(2000)
   const [savedSetups, setSavedSetups] = useState<SavedSetup[]>([])
   const [savedSetupId, setSavedSetupId] = useState('')
@@ -1271,11 +1274,13 @@ export default function SetupPage() {
             <label className="rounded-xl border border-oz-border bg-oz-bg p-4 text-sm">
               <span className="block font-medium text-oz-text">Motion smoothness</span>
               <span className="mt-1 block text-xs text-oz-muted">Set a frame-rate ceiling for this session. A higher ceiling makes fast movement smoother; the actual rate can be lower.</span>
-              <select value={maxFps} onChange={event => { setMaxFps(Number(event.target.value) as 15 | 24 | 30) }} className="mt-3 w-full rounded-lg border border-oz-border bg-oz-surface px-3 py-2 text-oz-text">
+              <select value={maxFps} onChange={event => setMaxFps(Number(event.target.value) as MaxFps)} className="mt-3 w-full rounded-lg border border-oz-border bg-oz-surface px-3 py-2 text-oz-text">
                 <option value={15}>Lower motion rate · 15 frames per second</option>
                 <option value={24}>Balanced · 24 frames per second</option>
                 <option value={30}>Smoother motion · 30 frames per second</option>
+                <option value={60}>Experimental · up to 60 frames per second</option>
               </select>
+              {maxFps === 60 && <span className="mt-2 block text-xs text-oz-muted">The node may limit the frame rate to less than 60 fps.</span>}
             </label>
             <label className="rounded-xl border border-oz-border bg-oz-bg p-4 text-sm">
               <span className="block font-medium text-oz-text">Image detail and data use</span>
@@ -1372,6 +1377,7 @@ export default function SetupPage() {
           </div>
         </div>
         <p className="mt-3 text-sm text-oz-muted">Motion preference: up to {maxFps} frames per second. Video data ceiling: up to {maxBitrateKbps / 1000} Mbps.</p>
+        {maxFps === 60 && <p className="mt-1 text-sm text-oz-muted">60 fps is experimental. The node may apply a lower ceiling.</p>}
 
         <div className="mt-5 border-t border-oz-border pt-4" aria-live="polite">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-oz-muted">Node policy evaluation</h3>

@@ -104,10 +104,16 @@ async fn run_session(origin: Instant, offset: Option<u64>) {
         .unwrap()
         .check()
         .unwrap();
+    let fps = if std::env::var_os("OV_MOTION_60").is_some() {
+        assert!(std::env::var_os("OV_MOTION_SECONDS").is_some());
+        60
+    } else {
+        30
+    };
     let mut capture = X11CaptureConfig::new(display)
         .with_identity("ov-test", "fixture")
         .with_dimensions(width.into(), height.into())
-        .with_fps(30);
+        .with_fps(fps);
     capture.fast_start = std::env::var_os("OV_FAST").is_some();
     let native = capture.fast_start;
     let expect_shared = native && std::env::var_os("OV_PRIVATE_JOIN").is_none();
@@ -115,8 +121,13 @@ async fn run_session(origin: Instant, offset: Option<u64>) {
     let mut caps = NodeCapabilities::fake("video-start");
     caps.encode[0].backend = EncoderBackend::Software;
     let sharing = std::env::var_os("OV_SHARED").is_some();
+    let registry = CaptureRegistry::new().with_x11_display(capture);
+    caps.capture = registry.enumerate().unwrap();
+    if fps == 60 {
+        caps.encode = vec![ozma_encode::H264SoftwareEncoder::capability()];
+    }
     let backend = SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
-        .with_capture_registry(CaptureRegistry::new().with_x11_display(capture));
+        .with_capture_registry(registry);
     let local = std::env::var_os("OV_LOCAL_I420").is_some();
     let uncached = std::env::var_os("OV_ZERO_BUDGET").is_some();
     let backend = Arc::new(if sharing {
@@ -185,9 +196,14 @@ async fn run_session(origin: Instant, offset: Option<u64>) {
         input: Default::default(),
         privacy: Default::default(),
         transport: Default::default(),
-        quality: None,
+        quality: (fps == 60).then_some(ozma_protocol::QualityPreference {
+            max_fps: fps,
+            max_bitrate_kbps: 2000,
+        }),
         ttl_seconds: 60,
     };
+    assert_eq!(backend.effective_max_fps(&spec), fps);
+    println!("admitted_fps={fps}");
     let start = Instant::now();
     let session = backend
         .manager()
@@ -343,10 +359,11 @@ async fn run_session(origin: Instant, offset: Option<u64>) {
         let until = begin + Duration::from_secs(seconds);
         let cpu = process_cpu_us();
         let paint_motion = async {
-            let mut interval = tokio::time::interval(Duration::from_nanos(1_000_000_000 / 30));
+            let mut interval =
+                tokio::time::interval(Duration::from_nanos(1_000_000_000 / u64::from(fps)));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut old = 0;
-            for i in 0..seconds * 30 {
+            for i in 0..seconds * u64::from(fps) {
                 interval.tick().await;
                 if Instant::now() >= until {
                     break;

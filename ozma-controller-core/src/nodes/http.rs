@@ -809,8 +809,8 @@ fn validate_session_spec(body: &Map<String, Value>) -> Result<Map<String, Value>
     require_fields(body, "quality", SESSION_QUALITY_FIELDS)?;
     if let Some(q) = body.get("quality").and_then(Value::as_object) {
         if let Some(fps) = q.get("max_fps") {
-            if !matches!(fps.as_i64(), Some(15 | 24 | 30)) || !fps.is_i64() {
-                return Err(NodeError::detail(400, "quality.max_fps must be 15, 24, or 30"));
+            if !matches!(fps.as_i64(), Some(15 | 24 | 30 | 60)) {
+                return Err(NodeError::detail(400, "quality.max_fps must be 15, 24, 30, or 60"));
             }
         }
         if let Some(kbps) = q.get("max_bitrate_kbps") {
@@ -832,6 +832,22 @@ fn validate_session_spec(body: &Map<String, Value>) -> Result<Map<String, Value>
         }
     }
     Ok(body.clone())
+}
+
+#[test]
+fn session_quality_preserves_explicit_fps_and_leaves_omissions_alone() {
+    for fps in [15, 24, 30, 60] {
+        let body = serde_json::json!({"quality": {"max_fps": fps}});
+        let spec = body.as_object().unwrap();
+        assert_eq!(&validate_session_spec(spec).unwrap(), spec);
+    }
+    let body = serde_json::json!({"quality": {"max_bitrate_kbps": 2000}});
+    let spec = body.as_object().unwrap();
+    assert_eq!(&validate_session_spec(spec).unwrap(), spec);
+    for fps in [serde_json::json!(45), serde_json::json!(60.0), serde_json::json!("60")] {
+        let body = serde_json::json!({"quality": {"max_fps": fps}});
+        assert!(validate_session_spec(body.as_object().unwrap()).is_err());
+    }
 }
 
 async fn session_availability(

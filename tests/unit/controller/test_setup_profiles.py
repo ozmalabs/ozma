@@ -30,7 +30,9 @@ def profile_payload():
     }
 
 
-def test_valid_profile_round_trips_intent_aperture_and_session_scope(profile_payload):
+@pytest.mark.parametrize("fps", [15, 24, 30, 60])
+def test_valid_profile_round_trips_intent_aperture_and_session_scope(profile_payload, fps):
+    profile_payload["quality"]["max_fps"] = fps
     profile = SetupProfilePayload.model_validate(profile_payload)
 
     assert profile.model_dump(mode="json") == profile_payload
@@ -42,7 +44,9 @@ def test_valid_profile_round_trips_intent_aperture_and_session_scope(profile_pay
         lambda payload: payload.update(version=2),
         lambda payload: payload.update(ui_aperture_level="hidden"),
         lambda payload: payload.update(quality={"foveation": True}),
-        lambda payload: payload.update(quality={"max_fps": 60}),
+        lambda payload: payload.update(quality={"max_fps": 45}),
+        lambda payload: payload.update(quality={"max_fps": 60.0}),
+        lambda payload: payload.update(quality={"max_fps": "60"}),
         lambda payload: payload.update(quality={"max_bitrate_kbps": 10000}),
         lambda payload: payload["permissions"].update(microphone=True),
         lambda payload: payload["permissions"].update(view=False),

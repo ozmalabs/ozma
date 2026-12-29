@@ -85,6 +85,18 @@ class SetupRecovery(unittest.TestCase):
         self.errors.append(path)
         route.abort()
 
+    def test_experimental_frame_rate_requires_explicit_choice(self):
+        self.assertEqual(self.posts[0][1]['quality']['max_fps'], 30)
+        self.page.get_by_role('button', name='Fine-tune').click()
+        motion = self.page.get_by_role('combobox', name='Motion smoothness')
+        expect(motion).to_have_value('30')
+        motion.select_option('60')
+        expect(self.page.get_by_text('60 fps is experimental.', exact=False)).to_be_visible()
+        expect(self.accept).to_be_disabled()
+        self.check.click()
+        expect(self.accept).to_be_enabled()
+        self.assertEqual(self.posts[-1][1]['quality']['max_fps'], 60)
+
     def test_expired_preview(self):
         self.page.clock.fast_forward(60000)
         expect(self.accept).to_be_disabled(timeout=1000)

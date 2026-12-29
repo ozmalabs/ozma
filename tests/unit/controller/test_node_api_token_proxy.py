@@ -2565,8 +2565,9 @@ def test_native_session_creation_is_rejected_before_target_consent_without_trans
     assert [record["path"] for record in fake_node.requests] == ["/api/v1/transport"]
 
 
+@pytest.mark.parametrize("fps", [15, 24, 30, 60])
 def test_native_session_creation_checks_transport_and_derives_controller_identity(
-    fake_node, tmp_path
+    fake_node, tmp_path, fps
 ):
     def responder(_method, record):
         if record["path"] == "/api/v1/transport":
@@ -2586,7 +2587,7 @@ def test_native_session_creation_checks_transport_and_derives_controller_identit
         f"/api/v1/nodes/{NODE_ID}/sessions",
         json={
             "tracks": [{"track_id": "screen0", "kind": "capture"}],
-            "quality": {"max_fps": 24, "max_bitrate_kbps": 4000},
+            "quality": {"max_fps": fps, "max_bitrate_kbps": 4000},
         },
     )
 
@@ -2598,20 +2599,21 @@ def test_native_session_creation_checks_transport_and_derives_controller_identit
     ]
     created = fake_node.requests[-1]
     assert created["body"]["client_id"] == "controller:none:testclient"
-    assert created["body"]["quality"] == {"max_fps": 24, "max_bitrate_kbps": 4000}
+    assert created["body"]["quality"] == {"max_fps": fps, "max_bitrate_kbps": 4000}
     assert created["headers"]["authorization"] == f"Bearer {TOKEN}"
 
 
-def test_native_session_creation_rejects_unsupported_quality_values(fake_node, tmp_path):
+@pytest.mark.parametrize("fps", [45, 60.0, "60"])
+def test_native_session_creation_rejects_unsupported_quality_values(fake_node, tmp_path, fps):
     app, _ = _build_app(fake_node.server_address[1], tmp_path, global_token=TOKEN)
 
     response = _client(app).post(
         f"/api/v1/nodes/{NODE_ID}/sessions",
-        json={"quality": {"max_fps": 60}},
+        json={"quality": {"max_fps": fps}},
     )
 
     assert response.status_code == 400, response.text
-    assert response.json()["detail"] == "quality.max_fps must be 15, 24, or 30"
+    assert response.json()["detail"] == "quality.max_fps must be 15, 24, 30, or 60"
     assert fake_node.requests == []
 
 

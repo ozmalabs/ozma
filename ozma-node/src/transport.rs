@@ -950,6 +950,14 @@ impl FrameRateLimitedCapture {
     // A delayed X11 read can compress the next pair of completion times. Hold
     // one slightly early picture until the existing admission window opens.
     fn hold_until(&self, now: Instant, seq: u64) -> Option<Instant> {
+        // At 60 Hz the normal tolerance is only 2 ms. A slightly slower
+        // previous read can otherwise discard a fresh picture and leave a
+        // 33 ms gap. Hold at most one picture, never a whole extra slot.
+        if self.interval == Duration::from_secs_f64(1.0 / 60.0) {
+            let due = self.next_frame_at?.checked_sub(self.interval / 8)?;
+            let wait = due.checked_duration_since(now)?;
+            return (!wait.is_zero() && wait <= Duration::from_millis(4)).then_some(due);
+        }
         // Only compensate for jitter from a real extra read. Never penalize
         // scheduled delivery when the optional work was declined.
         let distance = seq.checked_sub(self.last_extra.as_ref()?.load(Ordering::Acquire))?;
@@ -1764,6 +1772,31 @@ mod video_fragment_tests {
         assert!(capture.admit_frame(due));
         assert!(!capture.admit_frame(at(35)));
         assert!(capture.admit_frame(at(67)));
+    }
+
+    #[test]
+    fn sixty_fps_holds_only_minor_jitter_and_limits_faster_sources() {
+        let mut capture =
+            FrameRateLimitedCapture::new(SessionSource::Fake(FakeCapture::default()), 60);
+        let start = Instant::now();
+        assert!(capture.admit_frame(start));
+        assert!(capture
+            .hold_until(start + Duration::from_millis(8), 1)
+            .is_none());
+        let early = start + Duration::from_millis(12);
+        let due = capture.hold_until(early, 2).unwrap();
+        assert!(due - early <= Duration::from_millis(4));
+        assert!(!capture.admit_frame(early));
+        assert!(capture.admit_frame(due));
+        assert!(capture
+            .hold_until(start + Duration::from_millis(34), 3)
+            .is_none());
+        let mut capture =
+            FrameRateLimitedCapture::new(SessionSource::Fake(FakeCapture::default()), 60);
+        let count = (0..120)
+            .filter(|n| capture.admit_frame(start + Duration::from_nanos(n * 1_000_000_000 / 120)))
+            .count();
+        assert_eq!(count, 60);
     }
 
     #[test]

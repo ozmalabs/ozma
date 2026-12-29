@@ -1240,11 +1240,77 @@ impl SessionBackend {
             .min(30)
     }
 
+    // Only trust fixed-geometry named X11 sources for the experimental rate.
+    // Consult existing inventory only: no capture open, probe or negotiation.
+    fn video_ceiling(&self, spec: &SessionSpec) -> (u32, &'static str) {
+        let legacy = self.encoder_max_fps();
+        if Self::requested_max_fps(spec) != 60 {
+            return (legacy, "encoder-capability");
+        }
+        let [track] = spec.tracks.as_slice() else {
+            return (legacy, "capture-capability");
+        };
+        let Some(source) = self.capabilities.capture.iter().find(|source| {
+            track.kind == ozma_protocol::TrackKind::Capture
+                && !track.hdr
+                && track.format.is_none()
+                && track.mode.is_none()
+                && track.display.is_none()
+                && source.kind == ozma_protocol::CaptureKind::X11
+                && track.source_id.as_deref() == Some(source.id.as_str())
+                && !source.id.trim().is_empty()
+                && source.max_width > 0
+                && source.max_height > 0
+        }) else {
+            return (legacy, "capture-capability");
+        };
+        let capture_limit = match source.max_fps {
+            60.. => 60,
+            0 => DEFAULT_VIDEO_MAX_FPS,
+            rate => rate.min(DEFAULT_VIDEO_MAX_FPS),
+        };
+        // A high rate on a smaller encoder does not apply to this source.
+        for fps in [60, 30, 24, 15] {
+            if fps > capture_limit {
+                continue;
+            }
+            let request = ozma_protocol::MediaFormat::new(
+                ozma_protocol::Codec::H264,
+                source.max_width,
+                source.max_height,
+                fps,
+                self.effective_max_bitrate_kbps(spec).0,
+            );
+            if let Ok(selection) = self.encoders.select_buildable(&request) {
+                if matches!(
+                    selection.backend(),
+                    EncoderBackend::Software | EncoderBackend::Vaapi
+                ) && self.capabilities.encode.iter().any(|e| {
+                    e.codec == request.codec
+                        && e.backend == selection.backend()
+                        && e.max_width >= request.width
+                        && e.max_height >= request.height
+                        && e.max_fps >= fps
+                }) {
+                    return (
+                        fps,
+                        if fps == capture_limit {
+                            "capture-capability"
+                        } else {
+                            "encoder-capability"
+                        },
+                    );
+                }
+            }
+        }
+        (legacy.min(capture_limit), "encoder-capability")
+    }
+
     /// Resolve the requested limit against the node's currently usable H.264
     /// encoder capabilities. This same value is passed to encoder selection
     /// and the capture-frame limiter.
     pub fn effective_max_fps(&self, spec: &SessionSpec) -> u32 {
-        Self::requested_max_fps(spec).min(self.encoder_max_fps())
+        Self::requested_max_fps(spec).min(self.video_ceiling(spec).0)
     }
 
     fn max_bitrate_cap(&self) -> (u32, &'static str) {
@@ -1268,9 +1334,9 @@ impl SessionBackend {
 
     fn validate_quality(spec: &SessionSpec) -> Result<(), ApiError> {
         if let Some(quality) = spec.quality {
-            if !matches!(quality.max_fps, 15 | 24 | 30) {
+            if !matches!(quality.max_fps, 15 | 24 | 30 | 60) {
                 return Err(ApiError::invalid(
-                    "The requested maximum frame rate must be 15, 24, or 30 FPS.",
+                    "The requested maximum frame rate must be 15, 24, 30, or 60 FPS.",
                 ));
             }
             if !matches!(quality.max_bitrate_kbps, 1_000 | 2_000 | 4_000) {
@@ -1854,7 +1920,7 @@ impl NodeBackend for SessionBackend {
     fn quality_receipt(&self, session: &Session) -> Result<Option<serde_json::Value>, ApiError> {
         let requested = Self::requested_max_fps(&session.spec);
         let requested_bitrate = Self::requested_max_bitrate_kbps(&session.spec);
-        let capability_max = self.encoder_max_fps();
+        let (capability_max, fps_limit_source) = self.video_ceiling(&session.spec);
         let (bitrate_cap, _) = self.max_bitrate_cap();
         let physiology = Aperture::new()
             .with(Dimension::Fps, Value::number(u64::from(capability_max)))
@@ -1883,11 +1949,11 @@ impl NodeBackend for SessionBackend {
             )
             .with_details(serde_json::json!({ "reason": error.to_string() }))
         })?;
-        let effective = self.effective_max_fps(&session.spec);
+        let effective = requested.min(capability_max);
         let mut limiting = Vec::new();
         if effective < requested {
             limiting.push(serde_json::json!({
-                "source": "encoder-capability",
+                "source": fps_limit_source,
                 "max_fps": effective,
             }));
         }
@@ -2456,6 +2522,55 @@ mod tests {
         assert_eq!(quality["effective"]["max_fps"], 15);
         assert!(quality["limiting"].as_array().unwrap().is_empty());
         assert!(backend.permission_aperture(&session).unwrap().is_some());
+    }
+
+    #[test]
+    fn experimental_fps_requires_a_known_matching_capture_and_encoder() {
+        let mut caps = NodeCapabilities::fake("node");
+        caps.capture[0].kind = ozma_protocol::CaptureKind::X11;
+        caps.capture[0].max_fps = 60;
+        caps.capture[0].max_width = 1920;
+        caps.capture[0].max_height = 1080;
+        let mut request = spec();
+        request.tracks.push(ozma_protocol::TrackSpec {
+            track_id: ozma_protocol::TrackId::new("desktop"),
+            kind: ozma_protocol::TrackKind::Capture,
+            source_id: Some(caps.capture[0].id.clone()),
+            display: None,
+            format: None,
+            mode: None,
+            hdr: false,
+        });
+        caps.encode = vec![ozma_encode::H264SoftwareEncoder::capability()];
+        let mut backend =
+            SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server));
+        assert_eq!(backend.effective_max_fps(&request), 30);
+        request.quality = Some(ozma_protocol::QualityPreference {
+            max_fps: 60,
+            max_bitrate_kbps: 2000,
+        });
+        assert_eq!(backend.effective_max_fps(&request), 60);
+        let session = backend.create_session(request.clone()).unwrap();
+        let receipt = backend.quality_receipt(&session).unwrap().unwrap();
+        assert_eq!(receipt["effective"]["max_fps"], 60);
+        backend.capabilities.capture[0].max_fps = 30;
+        let receipt = backend.quality_receipt(&session).unwrap().unwrap();
+        assert_eq!(receipt["effective"]["max_fps"], 30);
+        assert_eq!(receipt["limiting"][0]["source"], "capture-capability");
+        backend.capabilities.capture[0].max_fps = 60;
+        let mut small = backend.capabilities.encode[0].clone();
+        small.max_width = 1280;
+        let mut large = small.clone();
+        small.backend = EncoderBackend::Vaapi;
+        small.hardware = true;
+        large.max_width = 1920;
+        large.max_fps = 24;
+        backend = backend.with_encoder_registry(EncoderRegistry::from_capabilities([small, large]));
+        assert_eq!(backend.effective_max_fps(&request), 24);
+        request.tracks[0].source_id = None;
+        assert_eq!(backend.effective_max_fps(&request), 30);
+        request.quality.as_mut().unwrap().max_fps = 59;
+        assert!(backend.create_session(request).is_err());
     }
 
     #[test]

@@ -6,6 +6,24 @@ from io import StringIO
 from native_start import join_stages
 from phase_report import report
 from churn import capture_stages, decisions, parse
+import motion
+
+
+class Motion(unittest.TestCase):
+    def test_admission_loss_and_marker_accounting(self):
+        lines = ['motion_start=10', 'motion_cpu=14', 'admitted_fps=60', 'ffmpeg_avc=1', 'ffmpeg_avc=1']
+        for seq, marker in [(1,0),(2,0),(4,17),(5,1920),(6,34)]:
+            lines.append(f'tick_us={seq*100} read_seq={seq}')
+            for i in range(2):
+                lines.append(f'motion_view={i} motion_seq={seq} motion_tick={seq*100+30} marker={marker}')
+        text = '\n'.join(lines)
+        rows = list(motion.parse(text, 5, False, 60))
+        for row in rows:
+            self.assertEqual((row['pictures'], row['marker_changes'], row['absent_markers'],
+                              row['missing_sequences'], row['age_p99_us']), (5,1,1,1,30))
+        for bad in (text.replace('fps=60','fps=30'),text.replace('motion_seq=4','motion_seq=2')):
+            with self.assertRaises(ValueError):
+                list(motion.parse(bad,5,False,60))
 
 
 class Churn(unittest.TestCase):

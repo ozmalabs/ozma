@@ -210,7 +210,7 @@ pub struct SessionSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QualityPreference {
     /// Maximum outgoing video frame rate. Currently supported choices are
-    /// 15, 24, and 30 FPS.
+    /// 15, 24, 30 and opt-in 60 FPS. The node may admit a lower ceiling.
     pub max_fps: u32,
     /// Maximum encoded video bitrate in kilobits per second. Missing values
     /// from older clients retain the historical 2000 kbps default.

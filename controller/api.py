@@ -217,8 +217,15 @@ class SetupProfileSessionOptions(BaseModel):
 class SetupProfileQuality(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    max_fps: Literal[15, 24, 30] = 30
+    max_fps: Literal[15, 24, 30, 60] = 30
     max_bitrate_kbps: Literal[1000, 2000, 4000] = 2000
+
+    @field_validator("max_fps", mode="before")
+    @classmethod
+    def validate_fps_type(cls, value: Any) -> int:
+        if type(value) is not int:
+            raise ValueError("max_fps must be an integer")
+        return value
 
 
 class SetupProfilePayload(BaseModel):
@@ -6838,9 +6845,9 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if quality is not None:
             if "max_fps" in quality and (
                 type(quality["max_fps"]) is not int
-                or quality["max_fps"] not in {15, 24, 30}
+                or quality["max_fps"] not in {15, 24, 30, 60}
             ):
-                raise HTTPException(status_code=400, detail="quality.max_fps must be 15, 24, or 30")
+                raise HTTPException(status_code=400, detail="quality.max_fps must be 15, 24, 30, or 60")
             if "max_bitrate_kbps" in quality and (
                 type(quality["max_bitrate_kbps"]) is not int
                 or quality["max_bitrate_kbps"] not in {1000, 2000, 4000}

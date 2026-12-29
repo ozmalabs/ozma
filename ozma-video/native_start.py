@@ -136,6 +136,7 @@ def main():
                 env.pop('OV_CHURN', None)
                 env.pop('OV_FANOUT', None)
                 env.pop('OV_MOTION_SECONDS', None)
+                env.pop('OV_MOTION_60', None)
                 env.pop('OV_DROP', None)
                 env.pop('OV_JOIN_BYTES', None)
                 env.pop('OV_CPU_LIMIT', None)

@@ -19476,7 +19476,7 @@ export interface components {
              * @default 30
              * @enum {integer}
              */
-            max_fps: 15 | 24 | 30;
+            max_fps: 15 | 24 | 30 | 60;
         };
         /** SetupProfileSessionOptions */
         SetupProfileSessionOptions: {
