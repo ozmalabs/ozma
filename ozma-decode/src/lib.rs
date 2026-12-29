@@ -55,8 +55,12 @@
 pub mod audio;
 pub mod buffer;
 pub mod error;
+#[cfg(feature = "ffmpeg-avc")]
+mod ffmpeg;
 pub mod frame;
 pub mod h264;
+#[cfg(feature = "ffmpeg-avc")]
+pub use ffmpeg::FfmpegAvc;
 pub mod stats;
 pub mod video;
 

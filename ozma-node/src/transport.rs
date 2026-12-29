@@ -43,7 +43,9 @@ use tracing::{debug, info, warn};
 
 use crate::audio_runtime::AudioRuntime;
 use crate::backend::SessionBackend;
+pub(crate) mod shared;
 use crate::client_capture::{ClientCaptureHub, MAX_CAMERA_ACCESS_UNIT};
+use shared::VideoFeed;
 
 /// A bound QUIC listener plus the certificate information clients need.
 pub struct QuicRuntime {
@@ -580,7 +582,12 @@ async fn handle_connection_on(
         .await;
         return Ok(());
     }
-    if !session.state.is_active() || (setup.is_some() && session.started_at.is_none()) {
+    if !claims.permissions.contains(Permission::View)
+        || !backend
+            .manager()
+            .allows_video(&session.id, &claims.client_id)
+        || (setup.is_some() && session.started_at.is_none())
+    {
         let _ = send_control(
             &transport,
             WireFormat::Json,
@@ -683,7 +690,13 @@ async fn handle_connection_on(
         return Err(error.into());
     }
 
-    let (mut pipeline, prepared_video) = match start_media(&backend, &session).await {
+    let (mut pipeline, prepared_video) = match shared::open(
+        &backend,
+        &session,
+        listener == SetupListener::Direct && !scene,
+    )
+    .await
+    {
         Ok(pipeline) => pipeline,
         Err(error) => {
             debug!(session_id = %session_id, error = %error, "Session media preparation failed");
@@ -751,6 +764,9 @@ async fn handle_connection_on(
     )
     .await;
 
+    if camera_channel.is_some() || mic_channel.is_some() {
+        capture.stop(camera_channel.is_some(), mic_channel.is_some());
+    }
     drop(input_connection);
     if !session.permissions.contains(Permission::Control) {
         let _ = backend
@@ -760,8 +776,7 @@ async fn handle_connection_on(
     if let Some(mut audio) = audio {
         audio.stop();
     }
-    pipeline.cancel();
-    let _ = pipeline.wait().await;
+    pipeline.stop().await;
     if setup.is_some() {
         let _ = backend
             .manager()
@@ -775,6 +790,9 @@ async fn handle_connection_on(
 async fn start_media(
     backend: &Arc<SessionBackend>,
     session: &ozma_protocol::Session,
+    shared_source: Option<Box<dyn CaptureSource>>,
+    conversion: Option<Arc<ozma_encode::software::SharedI420>>,
+    last_extra: Option<Arc<AtomicU64>>,
 ) -> Result<(RunningPipeline, bool), ozma_protocol::ApiError> {
     let source_id = session
         .spec
@@ -782,6 +800,7 @@ async fn start_media(
         .first()
         .and_then(|track| track.source_id.as_deref());
     let setup = backend.manager().setup_admission(&session.id);
+    let shared = shared_source.is_some();
     let opened = if let Some(admission) = &setup {
         let backend = backend.clone();
         let admission = admission.clone();
@@ -792,11 +811,13 @@ async fn start_media(
         })
         .await
         .map_err(|error| ozma_protocol::ApiError::internal(error.to_string()))?
+    } else if let Some(source) = shared_source {
+        Ok(source)
     } else {
         backend.open_capture(source_id)
     };
     let capture_opened = opened.is_ok();
-    let requires_capture = setup.is_some() || backend.is_offline_session(&session.id);
+    let requires_capture = shared || setup.is_some() || backend.is_offline_session(&session.id);
     let mut source = match opened {
         Ok(real) => {
             tracing::info!(source = ?source_id, "Using named capture provider for session");
@@ -833,8 +854,11 @@ async fn start_media(
     let input = first
         .as_ref()
         .map_or_else(|| source.format(), Frame::format);
-    let encoder = match backend.build_encoder(input, effective_max_fps, effective_max_bitrate_kbps)
-    {
+    let mut encoder = match backend.build_encoder(
+        input,
+        effective_max_fps,
+        effective_max_bitrate_kbps,
+    ) {
         Ok(ozma_encode::SelectedEncoder::Fake(_)) if requires_capture => {
             return Err(ApiError::new(
                 ozma_protocol::codes::UNSUPPORTED,
@@ -855,7 +879,29 @@ async fn start_media(
             SessionBackend::fake_fallback_encoder(input, effective_max_bitrate_kbps)
         }
     };
+    if shared
+        && backend
+            .shared_avc
+            .as_ref()
+            .is_some_and(|pool| pool.parallel_start)
+    {
+        if let ozma_encode::SelectedEncoder::Software(software) = &mut encoder {
+            software.enable_parallel_start();
+        }
+    }
+    if let Some(cache) = conversion {
+        match &mut encoder {
+            ozma_encode::SelectedEncoder::Software(software) => software.share_i420(cache),
+            ozma_encode::SelectedEncoder::Vaapi(vaapi) => vaapi.share_i420(cache),
+            ozma_encode::SelectedEncoder::Fake(_) => {
+                unreachable!("shared capture requires a real encoder")
+            }
+        }
+    }
     let mut source = FrameRateLimitedCapture::new(source, effective_max_fps);
+    if effective_max_fps == 30 {
+        source.last_extra = last_extra;
+    }
     source.first = first;
     let prepared = capture_opened && !matches!(&encoder, ozma_encode::SelectedEncoder::Fake(_));
     Ok((
@@ -883,6 +929,7 @@ impl SessionSource {
 /// Enforce the admitted maximum on outgoing media even when a capture device
 /// or the fake fallback produces frames faster than the selected encoder rate.
 struct FrameRateLimitedCapture {
+    last_extra: Option<Arc<AtomicU64>>,
     source: SessionSource,
     interval: Duration,
     next_frame_at: Option<Instant>,
@@ -894,8 +941,30 @@ impl FrameRateLimitedCapture {
         Self {
             source,
             interval: Duration::from_secs_f64(1.0 / f64::from(max_fps.max(1))),
+            last_extra: None,
             next_frame_at: None,
             first: None,
+        }
+    }
+
+    // A delayed X11 read can compress the next pair of completion times. Hold
+    // one slightly early picture until the existing admission window opens.
+    fn hold_until(&self, now: Instant, seq: u64) -> Option<Instant> {
+        // Only compensate for jitter from a real extra read. Never penalize
+        // scheduled delivery when the optional work was declined.
+        let distance = seq.checked_sub(self.last_extra.as_ref()?.load(Ordering::Acquire))?;
+        // Keep the limiter stable across a short burst of joins. Expiring
+        // after only three reads dropped frames during cadence recovery.
+        if !(1..=30).contains(&distance) {
+            return None;
+        }
+        let deadline = self.next_frame_at?;
+        let early = deadline.saturating_duration_since(now);
+        let tolerance = self.interval / 8;
+        if early > tolerance && early <= tolerance + Duration::from_millis(8) {
+            deadline.checked_sub(tolerance)
+        } else {
+            None
         }
     }
 
@@ -930,10 +999,18 @@ impl CaptureSource for FrameRateLimitedCapture {
                 Some(frame) => frame,
                 None => self.source.next_frame().await?,
             };
+            if let Some(due) = self.hold_until(Instant::now(), frame.sequence()) {
+                tracing::debug!(target:"ozma_video::phase",held_seq=frame.sequence());
+                tokio::time::sleep_until(due.into()).await;
+            }
             if self.admit_frame(Instant::now()) {
                 return Ok(frame);
             }
         }
+    }
+
+    async fn stop(&mut self) -> Result<(), MediaError> {
+        self.source.stop().await
     }
 }
 
@@ -979,14 +1056,25 @@ fn video_fragment_count(len: usize) -> Result<u16, ozma_protocol::ApiError> {
     })
 }
 
+#[cfg(test)]
+mod regional;
+
 async fn send_video_frame(
     transport: &dyn SessionTransport,
     frame: &ozma_media::EncodedFrame,
+    authorized: impl Fn() -> bool,
 ) -> Result<(), ozma_protocol::ApiError> {
     use ozma_protocol::media::VideoFragmentHeader;
     let data = frame.data();
     let count = video_fragment_count(data.len())?;
     for (index, chunk) in data.chunks(VIDEO_FRAGMENT_PAYLOAD).enumerate() {
+        // The previous fragment's send may have yielded during revocation.
+        if !authorized() {
+            return Err(ApiError::new(
+                ozma_protocol::codes::FORBIDDEN,
+                "Video session ended",
+            ));
+        }
         let header = VideoFragmentHeader::new(
             frame.is_keyframe(),
             0,
@@ -1122,7 +1210,7 @@ async fn session_loop(
     input_connection: Option<&crate::backend::NativeInputConnection<'_>>,
     prepared_video: bool,
     wire_format: WireFormat,
-    pipeline: &mut RunningPipeline,
+    pipeline: &mut VideoFeed,
     audio: &mut Option<AudioRuntime>,
     events: &mut broadcast::Receiver<SessionEvent>,
     latest_frame_sequence: &AtomicU64,
@@ -1132,11 +1220,25 @@ async fn session_loop(
     mut scene_stream: Option<SceneStream<'_>>,
 ) -> Result<()> {
     let mut camera_assembler = VideoAssembler::new(MAX_CAMERA_ACCESS_UNIT, 4);
+    let telemetry = transport
+        .channel_map()
+        .channel_for_kind(ChannelKind::Telemetry);
     let planned = backend.manager().is_setup_session(session_id);
     let offline = backend.is_offline_session(session_id);
     let mut first_frame = true;
+    let mut pending: Option<tokio::sync::mpsc::Receiver<(std::time::SystemTime, Vec<u8>)>> = None;
     loop {
         tokio::select! {
+            response = async { pending.as_mut().unwrap().recv().await }, if pending.is_some() => {
+                if response.is_none() { pending = None; }
+                if let (Some((expiry, payload)),Some(channel)) = (response,telemetry) {
+                    if payload.starts_with(b"OVO1") && payload.len() <= 4096
+                        && std::time::SystemTime::now() < expiry
+                        && backend.manager().allows_video(session_id,client_id) {
+                        transport.send(channel,Bytes::from(payload)).await?;
+                    }
+                }
+            }
             event = transport.recv() => {
                 match event {
                     TransportEvent::Payload { channel, payload }
@@ -1157,6 +1259,14 @@ async fn session_loop(
                             .await
                             {
                                 let _ = send_control(&*transport, wire_format, &ControlMessage::Error { error }).await;
+                            }
+                        } else if Some(channel) == telemetry && !planned && !offline {
+                            if let (Some(tx), Some(body)) = (&backend.video_reports, payload.strip_prefix(b"OVR1")) {
+                                if body.len() <= 1024 && backend.manager().allows_video(session_id, client_id) {
+                                    let (reply,wait)=tokio::sync::mpsc::channel(2);
+                                    pending=None;
+                                    if tx.try_send(crate::backend::VideoObservation{session:session_id.clone(),body:body.to_vec(),reply}).is_ok(){pending=Some(wait);}
+                                }
                             }
                         } else if Some(channel) == camera_channel {
                             feed_camera(capture, &mut camera_assembler, &payload);
@@ -1180,7 +1290,11 @@ async fn session_loop(
                             && backend.manager().mark_streaming(session_id).is_err() {
                                 break;
                             }
-                        if let Err(error) = send_video_frame(&*transport, &frame).await {
+                        // Capture and encoding may outlive the grant. Do not
+                        // wait for the control event before stopping video.
+                        if let Err(error) = send_video_frame(&*transport, &frame, || {
+                            backend.manager().allows_video(session_id, client_id)
+                        }).await {
                             debug!(error = %error, "sending video frame failed");
                             break;
                         }
@@ -1288,7 +1402,7 @@ async fn handle_control(
     can_control: bool,
     latest_frame_sequence: &AtomicU64,
     capture: &ClientCaptureHub,
-    pipeline: &RunningPipeline,
+    pipeline: &VideoFeed,
     transport: &dyn SessionTransport,
     wire_format: WireFormat,
     payload: &[u8],
@@ -1629,6 +1743,30 @@ mod video_fragment_tests {
     use super::*;
 
     #[test]
+    fn bounded_hold_preserves_admission_window() {
+        let mut capture =
+            FrameRateLimitedCapture::new(SessionSource::Fake(FakeCapture::default()), 30);
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(capture.admit_frame(start));
+        assert!(capture.hold_until(at(25), 5).is_none());
+        let last = Arc::new(AtomicU64::new(u64::MAX));
+        capture.last_extra = Some(last.clone());
+        assert!(capture.hold_until(at(25), 5).is_none());
+        last.store(4, Ordering::Release);
+        assert!(capture.hold_until(at(25), 34).is_some());
+        assert!(capture.hold_until(at(25), 35).is_none());
+        assert!(capture.hold_until(at(15), 5).is_none());
+        assert!(capture.hold_until(at(32), 5).is_none());
+        let due = capture.hold_until(at(25), 5).unwrap();
+        assert!(due - at(25) <= Duration::from_millis(8));
+        assert!(!capture.admit_frame(at(25)));
+        assert!(capture.admit_frame(due));
+        assert!(!capture.admit_frame(at(35)));
+        assert!(capture.admit_frame(at(67)));
+    }
+
+    #[test]
     fn capture_cadence_accepts_jitter_without_banking_frames() {
         let start = Instant::now();
         let mut capture =
@@ -1668,6 +1806,40 @@ mod protocol_tests {
     use ozma_auth::{ConsentPolicy, MachineClass};
     use ozma_protocol::{NodeCapabilities, ProtocolVersion};
     use ozma_transport::LoopbackTransport;
+
+    #[tokio::test]
+    async fn video_revocation_between_fragments_stops_delivery() {
+        let (server, mut client) = LoopbackTransport::pair(8);
+        let frame = ozma_media::EncodedFrame::new(
+            ozma_protocol::MediaFormat::new(ozma_protocol::Codec::H264, 640, 480, 30, 1000),
+            0,
+            0,
+            true,
+            vec![1; VIDEO_FRAGMENT_PAYLOAD * 3],
+        )
+        .unwrap();
+        let checks = AtomicU64::new(0);
+        let error = send_video_frame(&server, &frame, || {
+            checks.fetch_add(1, Ordering::Relaxed) == 0
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(error.code, ozma_protocol::codes::FORBIDDEN);
+        assert_eq!(checks.load(Ordering::Relaxed), 2);
+        assert!(matches!(
+            client.recv().await,
+            TransportEvent::Datagram {
+                channel: ChannelId::VIDEO,
+                ..
+            } | TransportEvent::Payload {
+                channel: ChannelId::VIDEO,
+                ..
+            }
+        ));
+        assert!(timeout(Duration::from_millis(20), client.recv())
+            .await
+            .is_err());
+    }
 
     /// The typed error must reach the peer before the connection closes. The
     /// loopback adapter drains queued payloads first, so this pins the contract

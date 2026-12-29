@@ -93,7 +93,7 @@ use tokio::task::JoinHandle;
 use crate::probe::{EncoderProbe, ProbeResult};
 use crate::software::{
     annex_b_is_keyframe, annex_b_nal_types, coded_dimensions, convert_to_i420, encode_failed,
-    ColorMatrix,
+    ColorMatrix, I420Frame, SharedI420,
 };
 
 /// Default render node used when the environment does not override it.
@@ -185,6 +185,7 @@ pub fn detect_vaapi_device() -> Option<PathBuf> {
 /// Construct with [`VaapiH264Encoder::new`] (auto-detected device) or
 /// [`VaapiH264Encoder::new_on`] (explicit device, used by probes).
 pub struct VaapiH264Encoder {
+    conversions: Option<Arc<SharedI420>>,
     id: String,
     ffmpeg: OsString,
     device: PathBuf,
@@ -220,6 +221,10 @@ impl fmt::Debug for VaapiH264Encoder {
 }
 
 impl VaapiH264Encoder {
+    /// Reuse the host I420 surface before the provider's FFmpeg upload.
+    pub fn share_i420(&mut self, cache: Arc<SharedI420>) {
+        self.conversions = Some(cache);
+    }
     /// Build a VAAPI H.264 encoder on the auto-detected render node.
     ///
     /// # Errors
@@ -317,6 +322,7 @@ impl VaapiH264Encoder {
             encoded: 0,
             stopped: false,
             sidecar: None,
+            conversions: None,
         };
         // The process starts on the first encode, so constructing an encoder
         // works outside an async runtime and a registered-but-unused encoder
@@ -659,8 +665,12 @@ impl VaapiH264Encoder {
         }
     }
 
-    fn encode_frame(&self, frame: &Frame) -> Result<Vec<u8>, MediaError> {
-        let converted = convert_to_i420(frame.format(), frame.data()).map_err(|message| {
+    fn encode_frame(&self, frame: &Frame) -> Result<Arc<I420Frame>, MediaError> {
+        let converted = match &self.conversions {
+            Some(cache) => cache.get(frame),
+            None => convert_to_i420(frame.format(), frame.data()).map(Arc::new),
+        }
+        .map_err(|message| {
             encode_failed(
                 format!(
                     "Encoder `{}` rejected a {} frame: {message}",
@@ -678,7 +688,7 @@ impl VaapiH264Encoder {
                 self.input.to_string(),
             ));
         }
-        Ok(converted.data)
+        Ok(converted)
     }
 }
 
@@ -754,7 +764,8 @@ impl ozma_media::Encoder for VaapiH264Encoder {
         self.restart_if_needed().await?;
 
         let data = self.encode_frame(&frame)?;
-        self.write_i420(&data).await?;
+        self.write_i420(&data.data).await?;
+        drop(data);
         let annex_b = self.read_access_unit().await?;
 
         let keyframe = annex_b_is_keyframe(&annex_b);

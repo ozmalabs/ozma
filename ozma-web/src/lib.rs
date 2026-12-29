@@ -37,6 +37,8 @@ mod mic;
 #[cfg(target_arch = "wasm32")]
 mod stats;
 #[cfg(target_arch = "wasm32")]
+mod transport;
+#[cfg(target_arch = "wasm32")]
 mod video;
 
 #[cfg(target_arch = "wasm32")]

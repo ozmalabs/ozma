@@ -10,6 +10,7 @@ name = "ozma-node"
 path = "src/main.rs"
 
 [features]
+ffmpeg-avc = ["ozma-decode/ffmpeg-avc"]
 default = ["webtransport"]
 # Enable to compile without a real ConfigFS/USB gadget subsystem (e.g. CI).
 # When set, uac2_active() always returns false without touching the kernel.
@@ -34,6 +35,7 @@ ozma-protocol = { path = "../ozma-protocol" }
 ozma-protocol-convert = { path = "../ozma-protocol-convert" }
 ozma-api      = { path = "../ozma-api" }
 ozma-media    = { path = "../ozma-media" }
+ozma-video    = { path = "../ozma-video" }
 ozma-capture  = { path = "../ozma-capture" }
 ozma-encode   = { path = "../ozma-encode" }
 ozma-session  = { path = "../ozma-session" }
@@ -209,6 +211,9 @@ tempfile = "3"
 ozma-client = { path = "../ozma-client" }
 ozma-device-ir = { path = "../ozma-device-ir" }
 ozma-turn = { path = "../ozma-turn", features = ["test-server"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+x11rb = "0.13.2"
 
 [[bin]]
 name = "ozma-device-ir-audit-export"

@@ -1,5 +1,7 @@
 # Parity matrix
 
+**OzmaVideo OV10–18 (partial):** [Pipelined QUIC loopback](../ozma-video/README.md) reached 59.86 fps forwarding 1080p AVC with one late picture in 240. HEVC exceeded the latency budget. Live node integration remains open.
+
 **OzmaVideo OV7 (partial):** external FIFO calendar covers cross-batch contention, admission rollback and expiry. Live completion feedback remains open.
 
 **OzmaVideo OV7/8:** offline resource admission verified for regional and shared relay selection. Compute, storage, per-link capacity, latency and deadline controls are experimental. Runtime parity remains partial.

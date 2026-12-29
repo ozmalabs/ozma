@@ -107,7 +107,7 @@ impl VideoAssembler {
                 received: 0,
                 bytes: 0,
             });
-            if entry.count != header.count {
+            if entry.count != header.count || entry.keyframe != header.keyframe {
                 return Err(VideoAssemblyError::InvalidFragment);
             }
             let slot = &mut entry.fragments[header.index as usize];

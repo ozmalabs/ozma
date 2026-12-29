@@ -25,6 +25,25 @@ pub trait CaptureSource: Send {
     /// Format of the frames this source will produce.
     fn format(&self) -> FrameFormat;
 
+    /// Optional admission fence. Publish the next eligible sequence before
+    /// each actual capture, after pacing. MAX means freshness is unknown
+    /// (e.g. an externally buffered stream), so new joins must stay private.
+    fn set_capture_fence(&mut self, _next: std::sync::Arc<std::sync::atomic::AtomicU64>) {}
+
+    /// Optional extra acquisition for a newly admitted representation. The
+    /// sender supplies its freshness fence. Regular capture keeps its cadence.
+    fn set_join_requests(&mut self, _requests: tokio::sync::mpsc::Receiver<u64>) {}
+
+    /// Local monotonic dispatch time for the latest returned acquisition.
+    fn last_read_start(&self) -> Option<std::time::Instant> {
+        None
+    }
+
+    /// Whether the most recently returned picture was an extra acquisition.
+    fn is_join_picture(&self) -> bool {
+        false
+    }
+
     /// Wait for the next frame.
     async fn next_frame(&mut self) -> Result<Frame, MediaError>;
 

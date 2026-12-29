@@ -44,6 +44,73 @@ fn rgb_frame(format: FrameFormat, sequence: u64) -> Frame {
     Frame::with_data(format, pts, sequence, sequence == 0, packed).unwrap()
 }
 
+#[tokio::test]
+async fn parallel_initialization_preserves_real_first_frame_and_history() {
+    for (width, height, start) in [(128, 96, 0), (129, 97, 5), (1280, 720, 4)] {
+        let format = FrameFormat::rgb24(width, height);
+        let build = || H264SoftwareEncoder::new(format, request(width, height)).unwrap();
+        let (mut serial, mut parallel) = (build(), build());
+        parallel.enable_parallel_start();
+        for seq in start..start + 5 {
+            if seq == start + 3 {
+                serial.request_keyframe().await.unwrap();
+                parallel.request_keyframe().await.unwrap();
+            }
+            let frame = rgb_frame(format, seq);
+            let expected = serial.encode(frame.clone()).await.unwrap();
+            let actual = parallel.encode(frame).await.unwrap();
+            assert_eq!(actual, expected);
+            if seq == start {
+                assert!(actual.is_keyframe());
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn parallel_start_rejects_short_input_without_consuming_the_first_picture() {
+    let input = FrameFormat::rgb24(128, 96);
+    let build = || H264SoftwareEncoder::new(input, request(128, 96)).unwrap();
+    let mut encoder = build();
+    encoder.enable_parallel_start();
+    let short = Frame::with_data(input, 0, 0, true, vec![1; 6]).unwrap();
+    assert!(encoder.encode(short).await.is_err());
+    assert_eq!(encoder.encoded_count(), 0);
+    let frame = rgb_frame(input, 0);
+    assert_eq!(
+        encoder.encode(frame.clone()).await.unwrap(),
+        build().encode(frame).await.unwrap()
+    );
+}
+
+#[tokio::test]
+async fn shared_planes_preserve_bitstreams_and_encoder_history() {
+    use ozma_encode::software::{ConversionCounts, SharedI420};
+    use std::sync::Arc;
+    let input = FrameFormat::rgb24(128, 96);
+    let counts = Arc::new(ConversionCounts::default());
+    let cache = Arc::new(SharedI420::new(counts.clone()));
+    let encoder = || H264SoftwareEncoder::new(input, request(128, 96)).unwrap();
+    let (mut a, mut b, mut control_a, mut control_b) = (encoder(), encoder(), encoder(), encoder());
+    a.share_i420(cache.clone());
+    a.enable_parallel_start();
+    b.share_i420(cache);
+    for i in 0..12 {
+        let frame = rgb_frame(input, i);
+        if i == 4 {
+            b.request_keyframe().await.unwrap();
+            control_b.request_keyframe().await.unwrap();
+        }
+        let got = a.encode(frame.clone()).await.unwrap();
+        assert_eq!(got, control_a.encode(frame.clone()).await.unwrap());
+        if i % 2 == 0 {
+            let got = b.encode(frame.clone()).await.unwrap();
+            assert_eq!(got, control_b.encode(frame).await.unwrap());
+        }
+    }
+    assert_eq!(counts.snapshot(), (12, 6));
+}
+
 fn pattern_rgb(width: u32, height: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity((width * height * 3) as usize);
     for y in 0..height {

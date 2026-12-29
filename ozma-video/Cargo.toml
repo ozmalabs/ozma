@@ -1,0 +1,20 @@
+[package]
+name = "ozma-video"
+edition = "2021"
+version = "0.1.0"
+license = "AGPL-3.0-only"
+
+[features]
+runtime-probe = ["dep:ozma-transport", "dep:tokio", "dep:bytes", "dep:anyhow"]
+
+[dependencies]
+ozma-media = { path = "../ozma-media" }
+ozma-transport = { path = "../ozma-transport", default-features = false, features = ["quic"], optional = true }
+tokio = { workspace = true, optional = true }
+bytes = { version = "1", optional = true }
+anyhow = { version = "1", optional = true }
+
+[[bin]]
+name = "video-loopback"
+path = "src/bin/loopback.rs"
+required-features = ["runtime-probe"]

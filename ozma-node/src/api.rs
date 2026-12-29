@@ -201,6 +201,11 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         Some(captures) => backend.with_capture_registry(captures),
         None => backend,
     };
+    let backend = match std::env::var("OZMA_SHARED_X11_SOURCE") {
+        Ok(source) => backend.with_shared_x11(&source)?,
+        Err(std::env::VarError::NotPresent) => backend,
+        Err(error) => return Err(error.into()),
+    };
     let backend = match input_sink {
         Some(sink) => backend.with_input_sink(sink),
         None => match HidGadgetSink::open() {

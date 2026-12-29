@@ -1,5 +1,13 @@
 # Plan execution status
 
+2026-12-28 · [Continuous native X11](../ozma-video/README.md): opt-in persistent capture with XFixes cursor. 400/400 cold starts and changes verified across 640×480 and 1080p at 30 fps. Fast p95 decode 71.149 / 100.223 ms missed the 50 ms target. Keep off by default.
+
+2026-12-28 · [Native AVC startup](../ozma-video/README.md): 100 paired Xvfb starts, 640×480. Opt-in X11 first picture lowered cold decode p95 to 47.539 ms. Virtual readback p95 50.620 ms; next-change gap p95 regressed to 66.127 ms. Physical and distributed qualification pending.
+
+2026-12-28 · [Bounded video pipeline](../ozma-video/README.md): native frame handling and per-viewer delayed delivery verified. Replay selected HEVC at 320×180 and AVC at 1080p after accounting for restart bytes and measured latency.
+
+2026-12-28 · [Continuous video loopback](../ozma-video/README.md): two viewers and one relay recovered an invalidated reference. Low-resolution payload improved; 1080p latency and payload regressed. Qualification remains open.
+
 Offline OzmaVideo queue replay switched to dual forwarding during relay contention and restored shared conversion after expiry. External suite: 54 tests passed.
 
 2026-12-28 · OzmaVideo offline resource-aware compilation complete. A 35 ms simulated sender limit selected local repair over global refresh; 600 KB receiver memory selected flat AVC. Relay constraints forced dual forwarding or refusal. External integration: 52 tests, format, strict Clippy and release composition replay passed. No live deployment.

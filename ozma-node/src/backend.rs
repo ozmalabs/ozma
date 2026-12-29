@@ -125,9 +125,17 @@ struct CachedCandidates {
     set: CandidateSet,
 }
 
+/// Optional, connection-scoped response to a resource observation.
+pub struct VideoObservation {
+    pub session: SessionId,
+    pub body: Vec<u8>,
+    pub reply: tokio::sync::mpsc::Sender<(std::time::SystemTime, Vec<u8>)>,
+}
+
 /// The node's production backend: the session manager plus display state and
 /// capability/diagnostic reporting.
 pub struct SessionBackend {
+    pub(crate) shared_avc: Option<crate::transport::shared::Registry>,
     manager: SessionManager,
     candidate_config: CandidateConfig,
     candidate_cache: Mutex<Option<CachedCandidates>>,
@@ -143,6 +151,7 @@ pub struct SessionBackend {
     native_focus: Mutex<NativeFocus>,
     scene_producer: Option<Arc<dyn SceneProducer>>,
     client_captures: Mutex<HashMap<SessionId, ClientCaptureHub>>,
+    pub(crate) video_reports: Option<tokio::sync::mpsc::Sender<VideoObservation>>,
     setup_instance: [u8; 16],
     setup_connections: Mutex<HashMap<SessionId, bool>>,
     offline: Mutex<Option<OfflineAdmission>>,
@@ -253,6 +262,7 @@ impl SessionBackend {
         };
         Self {
             manager: SessionManager::new(consent_policy),
+            shared_avc: None,
             candidate_config,
             candidate_cache: Mutex::new(None),
             capabilities,
@@ -270,6 +280,7 @@ impl SessionBackend {
             native_focus: Mutex::new(NativeFocus::default()),
             scene_producer: None,
             client_captures: Mutex::new(HashMap::new()),
+            video_reports: None,
             setup_instance,
             setup_connections: Mutex::new(HashMap::new()),
             offline: Mutex::new(None),
@@ -772,6 +783,16 @@ impl SessionBackend {
         }
     }
 
+    /// Opt in to bounded telemetry from authenticated sessions. Reports are
+    /// untrusted estimates. Consumers must recheck session authority on use.
+    pub fn with_video_reports(
+        mut self,
+        reports: tokio::sync::mpsc::Sender<VideoObservation>,
+    ) -> Self {
+        self.video_reports = Some(reports);
+        self
+    }
+
     /// The browser camera/microphone hub for `session_id`, creating it on
     /// first use.
     ///
@@ -816,8 +837,115 @@ impl SessionBackend {
     /// Hardware keeps the default V4L2+PipeWire registry; the VM profile passes
     /// a QMP screendump registry and must not inherit host capture devices.
     pub fn with_capture_registry(mut self, captures: CaptureRegistry) -> Self {
+        self.shared_avc = None;
         self.captures = captures;
         self
+    }
+
+    /// Opt in one static, named X11 source. Never share dynamic or implicit inputs.
+    pub fn with_shared_x11(mut self, source: &str) -> Result<Self, ApiError> {
+        let captures = self.captures.enumerate()?;
+        if source.trim().is_empty()
+            || captures.len() != 1
+            || captures[0].id != source
+            || captures[0].kind != ozma_protocol::CaptureKind::X11
+        {
+            return Err(ApiError::invalid(
+                "Shared AVC requires a single named X11 capture",
+            ));
+        }
+        self.shared_avc = Some(crate::transport::shared::Registry::new(source));
+        Ok(self)
+    }
+
+    /// Current shared pipeline starts and live subscriptions, for qualification.
+    pub async fn shared_video_counts(&self) -> (u64, usize) {
+        match &self.shared_avc {
+            Some(pool) => pool.counts().await,
+            None => (0, 0),
+        }
+    }
+
+    /// Opt in to a bounded extra X11 read for a newly admitted encoder.
+    pub fn with_immediate_x11_join(mut self) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.immediate_join = true;
+        }
+        self
+    }
+
+    /// Apply after selecting the shared X11 source. Declines only optional reads.
+    pub fn with_x11_join_budget(mut self, budget: ozma_video::join::JoinBudget) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.immediate_join = true;
+            pool.admission = Some(std::sync::Mutex::new(ozma_video::join::Admission::new(
+                budget,
+            )));
+        }
+        self
+    }
+
+    /// Also require recent process and host load measurements before extra X11 reads.
+    #[cfg(target_os = "linux")]
+    pub fn with_x11_headroom(
+        self,
+        budget: ozma_video::join::JoinBudget,
+        limits: ozma_video::join::Headroom,
+    ) -> Self {
+        let mut backend = self.with_x11_join_budget(budget);
+        if let Some(pool) = &mut backend.shared_avc {
+            pool.monitor = Some(crate::transport::shared::load::Monitor::new(limits));
+        }
+        backend
+    }
+
+    /// Experimental overlap of first RGB conversion and software AVC initialization.
+    pub fn with_parallel_avc_start(mut self) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.parallel_start = true;
+        }
+        self
+    }
+
+    /// Set retained RGB/I420 payload budget after enabling shared X11.
+    pub fn with_i420_budget(mut self, bytes: u64) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.graph = ozma_video::operations::Graph::new(bytes);
+        }
+        self
+    }
+
+    pub fn shared_video_operations(&self) -> Vec<ozma_video::operations::Node> {
+        self.shared_avc
+            .as_ref()
+            .map_or_else(Vec::new, |p| p.graph.snapshot())
+    }
+
+    /// Qualification control: use one conversion cache per encoder instead of per source.
+    pub fn with_encoder_local_i420(mut self) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.reuse_conversion = false;
+        }
+        self
+    }
+
+    /// Successful host conversions and reuse across software encoders.
+    pub fn i420_counts(&self) -> (u64, u64) {
+        self.shared_avc
+            .as_ref()
+            .map_or((0, 0), |pool| pool.conversions.snapshot())
+    }
+
+    /// Includes pipelines still draining after the final viewer disconnects.
+    pub fn active_shared_video_pipelines(&self) -> u64 {
+        self.shared_avc.as_ref().map_or(0, |pool| pool.live())
+    }
+
+    /// Physical X11 source starts and currently live sources, independent of encoders.
+    pub fn shared_capture_counts(&self) -> (u64, u64) {
+        self.shared_avc
+            .as_ref()
+            .map_or((0, 0), |pool| pool.capture_counts())
     }
 
     /// Install an optional scene producer. The default node remains video-only
@@ -1326,6 +1454,26 @@ impl SessionBackend {
         ttl_seconds: u64,
         certificate_fingerprint: Option<&str>,
     ) -> Vec<ozma_protocol::TransportCandidate> {
+        // A listener bound to loopback cannot receive on the machine's LAN
+        // interfaces. Preserve the direct candidate alongside any TURN path.
+        let address = endpoint
+            .strip_prefix("quic://")
+            .unwrap_or(endpoint)
+            .trim_end_matches('/');
+        if address
+            .parse::<std::net::SocketAddr>()
+            .is_ok_and(|a| a.ip().is_loopback())
+        {
+            return vec![ozma_protocol::TransportCandidate {
+                kind: ozma_protocol::TransportCandidateKind::Host,
+                mode: ozma_protocol::TransportMode::Quic,
+                endpoint: address.to_owned(),
+                priority: ozma_transport::HOST_PRIORITY,
+                expires_at: now_ms().saturating_add(ttl_seconds.saturating_mul(1000)),
+                certificate_fingerprint: certificate_fingerprint.map(str::to_owned),
+                relay: None,
+            }];
+        }
         let Some(port) = endpoint_port(endpoint) else {
             return Vec::new();
         };
