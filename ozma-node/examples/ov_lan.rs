@@ -228,6 +228,11 @@ async fn main() -> anyhow::Result<()> {
             .with_x11_read_times(sink)
             .with_avc_timing(events)
             .with_parallel_avc_start();
+        let backend = if std::env::var_os("OV_OVERLAP_CAPTURE").is_some() {
+            backend.with_avc_capture_overlap()
+        } else {
+            backend
+        };
         let provider = std::env::var("OV_AVC_PROVIDER").unwrap_or_else(|_| "cpu".into());
         #[cfg(feature = "resident-nvenc")]
         let (auto_tx, mut auto_rx) = tokio::sync::mpsc::channel(36020);
@@ -499,6 +504,7 @@ async fn main() -> anyhow::Result<()> {
                 report["driven"] = json!(driven);
             }
             report["provider"] = json!(provider);
+            report["overlap_count"] = json!(backend.avc_overlap_count());
             #[cfg(feature = "resident-nvenc")]
             if provider.starts_with("auto:") {
                 use ozma_node::transport::ProviderEvent;
@@ -536,7 +542,7 @@ async fn main() -> anyhow::Result<()> {
         }
         println!(
             "{}",
-            json!({"tls_prepare_us":if round==0 {tls_prepare_us}else{0},"join":join,"keys":keys,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
+            json!({"overlap_count":backend.avc_overlap_count(),"tls_prepare_us":if round==0 {tls_prepare_us}else{0},"join":join,"keys":keys,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
         );
         std::io::stdout().flush()?;
     }

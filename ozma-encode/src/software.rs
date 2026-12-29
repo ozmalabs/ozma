@@ -198,6 +198,7 @@ impl SharedI420 {
 /// [`ozma_media::Encoder`] trait. The type is `Send` and can be moved to a
 /// pipeline worker; encoding is synchronous CPU work with no internal delay.
 pub struct H264SoftwareEncoder {
+    early: Option<Box<EarlyRgb>>,
     parallel_start: bool,
     conversions: Option<Arc<SharedI420>>,
     id: String,
@@ -380,6 +381,7 @@ impl H264SoftwareEncoder {
         };
 
         Ok(Self {
+            early: None,
             parallel_start: false,
             conversions: None,
             id,
@@ -400,6 +402,23 @@ impl H264SoftwareEncoder {
     /// Allow one bounded RGB conversion worker during the first real encode.
     pub fn enable_parallel_start(&mut self) {
         self.parallel_start = true;
+    }
+
+    /// Overlap native dimension initialization with authorized acquisition.
+    /// The original, unused encoder remains available if preparation fails.
+    pub fn overlap_first_capture(&mut self, completed: Arc<std::sync::atomic::AtomicU64>) -> bool {
+        if self.encoded != 0
+            || self.early.is_some()
+            || self.conversions.is_some()
+            || self.input != FrameFormat::rgb24(1920, 1080)
+            || self.output.fps != 60
+            || self.output.bitrate_kbps != 2000
+        {
+            return false;
+        }
+        self.early = EarlyRgb::start(self.input, self.output.clone(), completed).map(Box::new);
+        self.parallel_start = true;
+        self.early.is_some()
     }
 
     /// Use only for encoders reading the same authorized acquisition.
@@ -547,7 +566,14 @@ impl ozma_media::Encoder for H264SoftwareEncoder {
                     && frame.format() == self.input
                     && self.coded_width <= MAX_WIDTH as usize
                     && self.coded_height <= MAX_HEIGHT as usize;
-                let prepared = if parallel {
+                let early = self
+                    .early
+                    .take()
+                    .filter(|_| parallel)
+                    .and_then(|job| job.finish(&frame, encoder));
+                let prepared = if early.is_some() {
+                    early
+                } else if parallel {
                     first_rgb(encoder, &frame, force)?
                 } else {
                     None
@@ -875,15 +901,31 @@ fn require_len(data: &[u8], expected: usize, layout: &str) -> Result<(), String>
 // OpenH264 0.9 initializes for the dimensions before requesting plane slices.
 // Every slice accessor waits for publication, even if that call order changes.
 struct PendingRgb {
+    bounded: bool,
     size: (usize, usize),
     planes: OnceLock<I420Frame>,
     ready: std::sync::mpsc::Receiver<I420Frame>,
+    cancelled: std::cell::Cell<bool>,
 }
 impl PendingRgb {
     fn data(&self) -> &[u8] {
         &self
             .planes
-            .get_or_init(|| self.ready.recv().expect("RGB worker terminated"))
+            .get_or_init(|| {
+                if !self.bounded {
+                    self.ready.recv().expect("RGB worker terminated")
+                } else {
+                    self.ready
+                        .recv_timeout(std::time::Duration::from_millis(250))
+                        .unwrap_or_else(|_| {
+                            // YUVSource cannot signal cancellation. Supply private scratch
+                            // planes to finish the native call, then discard the context.
+                            self.cancelled.set(true);
+                            I420Frame::new(self.size.0, self.size.1)
+                                .expect("bounded RGB dimensions")
+                        })
+                }
+            })
             .data
     }
 }
@@ -910,6 +952,76 @@ impl YUVSource for PendingRgb {
 
 type FirstOutput = (I420Frame, (Vec<u8>, FrameType));
 
+struct EarlyRgb {
+    completed: Arc<std::sync::atomic::AtomicU64>,
+    input: std::sync::mpsc::SyncSender<I420Frame>,
+    result: std::sync::mpsc::Receiver<(Box<Encoder>, FirstOutput)>,
+}
+
+impl EarlyRgb {
+    fn start(
+        input: FrameFormat,
+        format: MediaFormat,
+        completed: Arc<std::sync::atomic::AtomicU64>,
+    ) -> Option<Self> {
+        static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+        let permit = SLOT.try_acquire().ok()?;
+        let (send, ready) = std::sync::mpsc::sync_channel(1);
+        let (done, result) = std::sync::mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("avc-first".into())
+            .spawn(move || {
+                let _permit = permit;
+                let Ok(mut fresh) = H264SoftwareEncoder::new(input, format) else {
+                    return;
+                };
+                let Some(Mode::Software(mut encoder)) = fresh.mode.take() else {
+                    return;
+                };
+                let pending = PendingRgb {
+                    bounded: true,
+                    size: (1920, 1080),
+                    planes: OnceLock::new(),
+                    ready,
+                    cancelled: std::cell::Cell::new(false),
+                };
+                let Ok(stream) = encoder.encode(&pending) else {
+                    return;
+                };
+                if pending.cancelled.get() {
+                    return;
+                }
+                let output = (stream.to_vec(), stream.frame_type());
+                let types = annex_b_nal_types(&output.0);
+                if ![7, 8, 5].iter().all(|t| types.contains(t)) {
+                    return;
+                }
+                if let Some(planes) = pending.planes.into_inner() {
+                    let _ = done.send((encoder, (planes, output)));
+                }
+            })
+            .ok()?;
+        Some(Self {
+            input: send,
+            result,
+            completed,
+        })
+    }
+
+    fn finish(self, frame: &Frame, encoder: &mut Box<Encoder>) -> Option<FirstOutput> {
+        let planes = convert_to_i420(frame.format(), frame.data()).ok()?;
+        self.input.try_send(planes).ok()?;
+        let (ready, output) = self
+            .result
+            .recv_timeout(std::time::Duration::from_millis(45))
+            .ok()?;
+        *encoder = ready;
+        self.completed
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(output)
+    }
+}
+
 fn first_rgb(
     encoder: &mut Encoder,
     frame: &Frame,
@@ -929,7 +1041,9 @@ fn first_rgb(
     let size = even_crop(w, h);
     let (tx, ready) = std::sync::mpsc::sync_channel(1);
     let pending = PendingRgb {
+        bounded: false,
         size,
+        cancelled: std::cell::Cell::new(false),
         planes: OnceLock::new(),
         ready,
     };
@@ -1234,6 +1348,59 @@ pub fn annex_b_is_keyframe(data: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn overlap_preserves_real_first_idr_and_prediction() {
+        use ozma_media::Encoder as _;
+        let input = FrameFormat::rgb24(1920, 1080);
+        let make = |fps| {
+            H264SoftwareEncoder::new(input, MediaFormat::new(Codec::H264, 1920, 1080, fps, 2000))
+                .unwrap()
+        };
+        let count = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let mut baseline = make(60);
+        let mut candidate = make(60);
+        assert!(!make(30).overlap_first_capture(count.clone()));
+        assert!(candidate.overlap_first_capture(count.clone()));
+        assert!(!make(60).overlap_first_capture(count.clone()));
+        for seq in 17..20 {
+            let mut rgb = vec![0; 1920 * 1080 * 3];
+            for row in rgb.chunks_exact_mut(1920 * 3) {
+                let x = seq as usize * 30;
+                row[x..x + 384].fill(255);
+            }
+            let frame = Frame::with_data(input, seq * 16667, seq, false, rgb).unwrap();
+            if seq == 19 {
+                candidate.request_keyframe().await.unwrap();
+                baseline.request_keyframe().await.unwrap();
+            }
+            let actual = candidate.encode(frame.clone()).await.unwrap();
+            let expected = baseline.encode(frame).await.unwrap();
+            assert_eq!(actual.data(), expected.data());
+            assert_eq!(actual.sequence(), seq);
+            assert_eq!(actual.pts_micros(), seq * 16667);
+            if seq != 18 {
+                assert!(actual.is_keyframe());
+            }
+        }
+        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(candidate.encoded_count(), 3);
+    }
+
+    #[test]
+    fn disconnected_first_capture_marks_scratch_planes_for_discard() {
+        let (send, ready) = std::sync::mpsc::sync_channel(1);
+        drop(send);
+        let pending = PendingRgb {
+            bounded: true,
+            size: (16, 16),
+            planes: OnceLock::new(),
+            ready,
+            cancelled: std::cell::Cell::new(false),
+        };
+        assert_eq!(pending.y().len(), 256);
+        assert!(pending.cancelled.get());
+    }
 
     #[test]
     fn repeated_rgb_rows_preserve_independent_chroma_pairs() {

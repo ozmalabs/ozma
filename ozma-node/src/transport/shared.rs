@@ -15,6 +15,8 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    pub(super) overlap_capture: bool,
+    pub(super) overlap_count: Arc<AtomicU64>,
     #[cfg(feature = "resident-nvenc")]
     pub(super) fault: Option<u32>,
     #[cfg(feature = "resident-nvenc")]
@@ -88,6 +90,19 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// First pictures successfully returned by the overlapping AVC worker.
+    pub fn avc_overlap_count(&self) -> u64 {
+        self.shared_avc
+            .as_ref()
+            .map_or(0, |p| p.overlap_count.load(Ordering::Relaxed))
+    }
+    /// Experimental: initialize one software AVC instance alongside the first X11 read.
+    pub fn with_avc_capture_overlap(mut self) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.overlap_capture = true;
+        }
+        self
+    }
     /// Local qualification only: inject one encode error after successful GPU pictures.
     #[cfg(feature = "resident-nvenc")]
     pub fn with_adaptive_test_failure(
@@ -407,6 +422,8 @@ impl Registry {
             conversions: Arc::default(),
             reuse_conversion: true,
             parallel_start: false,
+            overlap_capture: false,
+            overlap_count: Arc::default(),
             immediate_join: false,
             admission: None,
             monitor: None,

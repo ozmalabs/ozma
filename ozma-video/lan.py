@@ -131,6 +131,8 @@ def trial(args, local, remote, fps, mode):
         }
         env["TMPDIR"] = tmp
         env["OV_AVC_PROVIDER"] = args.provider
+        if args.overlap_capture:
+            env["OV_OVERLAP_CAPTURE"] = "1"
         if args.prepare_tls in ("both", "sender"):
             env["OV_PREPARE_TLS"] = "1"
         elif args.prepare_tls == "background":
@@ -221,6 +223,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--seconds", type=int, default=12)
     parser.add_argument("--pairs", type=int, default=0)
+    parser.add_argument("--overlap-capture", action="store_true")
     parser.add_argument(
         "--prepare-tls",
         choices=["none", "sender", "viewer", "both", "background"],
@@ -252,6 +255,8 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.overlap_capture and (args.fps != [60] or args.provider != "cpu"):
+        parser.error("--overlap-capture requires --fps 60 and CPU")
     if args.prepare_tls != "none" and not args.pairs:
         parser.error("--prepare-tls requires --pairs")
     if args.provider.startswith("auto:") and args.fps != [60]:
@@ -315,6 +320,7 @@ def main():
         "binary_sha256": digest,
         "viewer_binary_sha256": viewer_digest,
         "paired_sender": args.both,
+        "overlap_capture": args.overlap_capture,
         "prepare_tls": args.prepare_tls,
         "incumbent": args.incumbent,
         "established": args.established,

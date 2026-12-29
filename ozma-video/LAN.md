@@ -85,6 +85,25 @@ thereafter. A new viewer joining an older source does not restart that window.
 This covers the transition from slower initial reads to faster repeated reads.
 The 30 fps default and the post-admission acquisition fence remain unchanged.
 
+## Overlapping first capture and AVC initialization
+
+For a CPU-only comparison run `--fps 60 --pairs 20 --established --prepare-tls
+background` twice with separate output files, adding `--overlap-capture` to
+the second run. Repeat with `--prepare-tls both` to isolate first-picture cost.
+`sender.overlap_count` records successful worker outputs, including the local
+incumbent's first picture in the established case. The default is off.
+
+`SessionBackend::with_avc_capture_overlap` applies to named shared 1080p60
+RGB24 software AVC at 2 Mbps without a conversion cache or Setup admission.
+One worker per process can enter OpenH264 initialization alongside capture.
+The first published access unit must include SPS, PPS and IDR from the actual
+input. If planes are absent after 250 ms or the sender disconnects, the worker
+uses private scratch planes to finish the native call and discards the entire
+context and output. If a slot is busy or no usable output arrives within 45 ms
+of supplying planes, the ordinary encoder handles the original input. A timeout
+can therefore add delay and duplicate computation. No preparation crosses a
+session boundary. Established viewers still need a newly authorized picture.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

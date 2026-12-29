@@ -909,6 +909,15 @@ async fn start_media(
             software.enable_parallel_start();
         }
     }
+    if let Some(pool) = backend
+        .shared_avc
+        .as_ref()
+        .filter(|p| shared && setup.is_none() && conversion.is_none() && p.overlap_capture)
+    {
+        if let ozma_encode::SelectedEncoder::Software(software) = &mut encoder {
+            software.overlap_first_capture(pool.overlap_count.clone());
+        }
+    }
     if let Some(cache) = conversion {
         match &mut encoder {
             ozma_encode::SelectedEncoder::Software(software) => software.share_i420(cache),
