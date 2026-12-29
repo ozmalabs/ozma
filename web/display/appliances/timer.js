@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
-import { renderDefinition, applyDataUpdate } from '../client.js';
+import { renderDefinition, applyDataUpdate, clearDisplay, pairedPreviewResolver } from '../client.js';
 import {
   decodeFrame, encodeFrame, encodeActionInvoke, encodeInteractionEvent,
   TAG_ACTION_INVOKE, TAG_INTERACTION_EVENT,
@@ -12,7 +12,7 @@ const screen = document.querySelector('#screen');
 const connection = document.querySelector('#connection');
 const renew = document.querySelector('#renew');
 const diagnostics = document.querySelector('#diagnostics');
-let socket, retry, watchdog, definition, revision, sequence, admitted;
+let socket, retry, watchdog, definition, revision, sequence, admitted, previews;
 const buttons = () => [...screen.querySelectorAll('[role=button]')];
 const enabled = () => buttons().filter(b => b.getAttribute('aria-disabled') === 'false');
 
@@ -24,7 +24,9 @@ function disconnect() {
   definition = null;
   sequence = 0;
   screen.hidden = renew.hidden = true;
-  screen.replaceChildren();
+  previews?.abort();
+  previews = null;
+  clearDisplay();
   connection.textContent = 'Disconnected';
   socket?.close();
   socket = null;
@@ -60,14 +62,28 @@ async function connect() {
   ws.binaryType = 'arraybuffer';
   watchdog = setTimeout(recover, 4000);
   ws.onopen = () => {
-    if (ws === socket) ws.send(JSON.stringify({ type: 'register', device_id: source, protocol: 'protobuf', method: 'browser-definition' }));
+    if (ws === socket) ws.send(JSON.stringify({ type: 'register', device_id: source, protocol: 'protobuf',
+      method: 'browser-definition', paired_previews: secure && source === 'remote' }));
   };
   ws.onclose = () => { if (ws === socket) recover(); };
   ws.onmessage = ({ data }) => {
     if (socket !== ws || typeof data === 'string') return; // Receipts never drive local state.
-    const frame = decodeFrame(data);
+    let frame;
+    try { frame = decodeFrame(data); } catch { return recover(); }
     if (frame.definition) {
+      admitted = false;
+      sequence = 0;
+      renew.hidden = true;
+      previews?.abort();
+      previews = null;
       definition = frame.definition;
+      if (definition.id !== 'room-timer') {
+        if (!secure || source !== 'remote') return recover();
+        previews = new AbortController();
+        renderDefinition(definition, {resolvePreview:pairedPreviewResolver(definition, previews.signal)});
+        screen.hidden = true;
+        return;
+      }
       renderDefinition(definition);
       screen.hidden = true;
       for (const button of buttons()) {
@@ -86,6 +102,12 @@ async function connect() {
     watchdog = setTimeout(recover, 3000);
     sequence = update.sequence;
     applyDataUpdate(update);
+    if (previews) {
+      screen.hidden = false;
+      connection.textContent = 'View only';
+      for (const button of buttons()) button.setAttribute('aria-disabled', 'true');
+      return;
+    }
     const values = Object.fromEntries(definition.definition.fields.map(field =>
       [field.key, update.values.find(v => v.fieldId === field.id)?.value]));
     revision = values.revision;

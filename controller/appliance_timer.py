@@ -374,7 +374,9 @@ def create_app(
                 await ws.close(code=1008)
                 return ws
             native = (
-                publications is not None and source == "remote" and native_offer(hello)
+                publications is not None and source == "remote" and (
+                    native_offer(hello) or (preview_for is not None and hello.get('paired_previews') is True)
+                )
             )
             digest = bytes.fromhex(lease_key) if native else None
             version = None

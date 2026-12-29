@@ -320,7 +320,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_paired_display_preview(self):
         from playwright.async_api import async_playwright, expect
-        from controller.appliance_publish import Publications, MIME
+        from controller.appliance_publish import Publications
         from controller.media_preview_assets import review_fixture
         from controller.tv_home import build_tv_home
 
@@ -344,31 +344,19 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         comp = snapshot['definition']['meta']['ozma_ir']['composition']
         comp['adjustments'] = {'7': {'previews': cues}}
         publications.change('publish', snapshot)
-        generation, _, _ = publications.current(digest)
+        generation, frame, _ = publications.current(digest)
         for item in (entry, cues[0]):
             self.bindings[digest, generation, item['asset']] = assets, scope, subject
-        await page.evaluate('''async mime => {
-          const {pairedPreviewResolver,renderDefinition} = await import('/client.js');
-          const {decodeFrame} = await import('/protocol.js');
-          const ws = new WebSocket(`wss://${location.host}/ws`);
-          ws.binaryType = 'arraybuffer';
-          await new Promise((resolve,reject)=>{
-            ws.onerror = reject;
-            ws.onopen = ()=>ws.send(JSON.stringify({type:'register',device_id:'remote',
-              protocol:'protobuf',method:'browser-definition',display:{methods:[{id:'native-widgets',
-              location:'device',accepts:[mime],interactions:['buttons','focus']}]}}));
-            ws.onmessage = e=>{
-              if (typeof e.data === 'string') return;
-              const {definition} = decodeFrame(new Uint8Array(e.data));
-              if (!definition) return;
-              const resolveAsset = pairedPreviewResolver(definition);
-              renderDefinition(definition,{resolvePreview:resolveAsset, reducedMotion:true});
-              window.getPreview = async id => Array.from(await resolveAsset(id) || []);
-              ws.close();resolve();
-            };
-          });
-        }''', MIME)
-        await page.wait_for_function('''()=>document.querySelector('.ozma-feature img')?.naturalWidth>0''',timeout=5000)
+        # The existing paired page receives the publication on its own socket.
+        image = page.locator('#screen .ozma-feature img')
+        await expect(image).to_be_visible(timeout=10000)
+        await expect(page.locator('#connection')).to_have_text('View only')
+        await page.keyboard.press('Enter')
+        await page.evaluate('''async hash => {
+          const {pairedPreviewResolver} = await import('/client.js');
+          const resolveAsset = pairedPreviewResolver({hash:new Uint8Array(hash)});
+          window.getPreview = async id => Array.from(await resolveAsset(id) || []);
+        }''', list(display.decode_frame(frame)[1].hash))
         async def read(item):
             return bytes(await page.evaluate('id=>getPreview(id)',item['asset']))
         for item in (entry, cues[0]):
@@ -380,8 +368,15 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         publications.change('publish', snapshot)
         self.bindings[digest, generation+1, entry['asset']] = assets, scope, subject
         self.assertEqual(await read(entry), b'')
+        publications.change('clear')
+        await expect(page.locator('#screen')).to_contain_text('Ready')
+        await expect(image).to_have_count(0)
+        self.bindings[digest, generation+2, entry['asset']] = assets, scope, subject
+        publications.change('publish', snapshot)
+        await expect(image).to_be_visible(timeout=10000)
         self.operator.revoke('remote')
-        self.assertEqual(await read(cues[0]), b'')
+        await expect(image).to_have_count(0)
+        await expect(page.locator('#definition-meta')).to_be_empty()
         self.assertEqual(self.owner.state()[0], 0)
 
     async def test_browser_pair_revoke(self):

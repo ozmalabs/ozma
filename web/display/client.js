@@ -1379,7 +1379,7 @@ function revealScene(root, motion, duration) {
 }
 
 // Explicit opt-in for a paired Display host. Never derive a destination from IR.
-export function pairedPreviewResolver(definition) {
+export function pairedPreviewResolver(definition, signal) {
   const hash = definition?.hash;
   if (!(hash instanceof Uint8Array) || hash.length !== 32 || location.protocol !== 'https:') return;
   const fingerprint = Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
@@ -1387,7 +1387,8 @@ export function pairedPreviewResolver(definition) {
     if (typeof handle !== 'string' || !/^[a-f0-9]{64}$/.test(handle)) return;
     const response = await fetch('/display/preview', {
       method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
-      cache: 'no-store', signal: AbortSignal.timeout(5000), body: fingerprint + handle,
+      cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(5000)]) : AbortSignal.timeout(5000),
+      body: fingerprint + handle,
     });
     const size = Number(response.headers.get('content-length'));
     if (response.status !== 200 || response.headers.get('content-type') !== 'image/png' ||
@@ -1400,24 +1401,12 @@ export function pairedPreviewResolver(definition) {
   };
 }
 
-export function renderDefinition(definition, { reducedMotion = false, resolvePreview } = {}) {
+export function clearDisplay() {
   disposeScene();
   for (const image of state.images) image.dispose();
   state.images.clear();
   teardownSandboxFrames('definition');
-  const documentData = definition.definition || {};
-  state.definition = definition;
-  state.document = documentData;
-  // Appliance hosts can serve the base client without the optional modules.
-  const { appearance, interaction, composition } = documentData.meta?.ozma_ir || {};
-  const feature = composition?.mode === 'feature' && composition.anchor === 'focus';
-  const search = new URLSearchParams(globalThis.location?.search);
-  const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
-  if (appearance || fluid || feature || composition?.adjustments || composition?.choices) {
-    state.scene = { motion: null, editors: [],
-      resolvePreview: composition?.artwork === false || search.get('artwork') === 'off' ? undefined : resolvePreview };
-  }
-
+  state.definition = state.document = null;
   state.fieldById.clear();
   state.fieldByKey.clear();
   state.values.clear();
@@ -1430,6 +1419,29 @@ export function renderDefinition(definition, { reducedMotion = false, resolvePre
   state.fieldRows.clear();
   state.actionsById.clear();
   state.actionsByKey.clear();
+  els.screen.replaceChildren();
+  els.screen.hidden = true;
+  els.screen.style.background = '';
+  els.empty.hidden = false;
+  els.definitionMeta.textContent = '';
+  renderFieldTable([]);
+  document.title = 'Ozma Display';
+}
+
+export function renderDefinition(definition, { reducedMotion = false, resolvePreview } = {}) {
+  clearDisplay();
+  const documentData = definition.definition || {};
+  state.definition = definition;
+  state.document = documentData;
+  // Appliance hosts can serve the base client without the optional modules.
+  const { appearance, interaction, composition } = documentData.meta?.ozma_ir || {};
+  const feature = composition?.mode === 'feature' && composition.anchor === 'focus';
+  const search = new URLSearchParams(globalThis.location?.search);
+  const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
+  if (appearance || fluid || feature || composition?.adjustments || composition?.choices) {
+    state.scene = { motion: null, editors: [],
+      resolvePreview: composition?.artwork === false || search.get('artwork') === 'off' ? undefined : resolvePreview };
+  }
 
   const fields = normaliseFields(documentData.fields);
   for (const raw of fields) {
@@ -1456,7 +1468,6 @@ export function renderDefinition(definition, { reducedMotion = false, resolvePre
 
   els.definitionMeta.textContent =
     `${definition.id || '(unnamed)'} · v${definition.version} · ${fields.length} fields · ${actions.length} actions`;
-  els.screen.innerHTML = '';
   els.screen.hidden = false;
   els.empty.hidden = true;
   els.screen.style.background = layout.background || '';

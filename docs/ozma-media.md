@@ -215,9 +215,18 @@ The resolver posts the lowercase hex definition hash and handle (64 characters
 each, concatenated) to same-origin `/display/preview`. The host checks the
 published feature or temporal list, resolves the asset under current grants,
 and checks the publication again before returning an uncached PNG. A socket
-closing does not itself revoke a still-active pairing or publication. Replace
-the rendered scene on disconnect or revocation to remove already decoded pixels.
-This route provides no playback or application control. The TLS Firefox test
+closing does not itself revoke a still-active pairing or publication.
+
+The HTTPS appliance page advertises `paired_previews: true` for the paired
+remote role. Only hosts configured with `preview_for` opt into showing those
+publications in the browser. While a publication is active the page is view
+only. On replacement it aborts outstanding preview requests, disposes the
+scene and resets update sequencing. Clearing or expiring the publication
+restores the timer. Pairing revocation closes the socket; the page also clears
+on disconnect, loss of updates, going offline or hiding the page. Other hosts
+can use `clearDisplay()` on session loss. Revoking just an individual image
+grant blocks subsequent requests; replace the publication to remove pixels
+already displayed. This route provides no playback or application control. The TLS Firefox test
 in `tests/test_appliance_timer.py` uses synthetic PNGs and a temporary catalogue.
 
 The in-memory cache holds at most 16 images per viewer for 16 viewers, each
