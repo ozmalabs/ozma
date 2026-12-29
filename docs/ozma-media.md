@@ -398,6 +398,14 @@ authored reveal and settle timings are capped at 300 ms. Missing styles or
 motion support skip the transition. The review gallery includes a single-play
 WebP sampled from Firefox; timings are authored samples, not frame-rate evidence.
 
+When the focused feature already shows a procedural lighting or time motif,
+the browser dial reuses that motif and palette. Its opening animation starts
+at the feature illustration's centre. The source is hidden while the dial is
+open and restored immediately on close. Lamp geometry follows the local draft
+while previewing; the hourglass continues to use owner-reported remaining
+percentage, independent of the proposed duration. Artwork suppression and
+reduced motion are independent. No media asset or arbitrary markup is copied.
+
 ![Native lighting at 0, 36 and 180 ms; timer current, preview and request](ozma-control-motion.jpg)
 
 The paired native controls use the authored fluid focus timing, capped at

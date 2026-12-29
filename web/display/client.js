@@ -2570,7 +2570,8 @@ function attachAction(card, action, node) {
       if (!module || scene!==state.scene) return;
       editor=module.displayAdjustment(card,action.action,adjustments[action.id],state.document,state.values,
         params=>scene===state.scene && sendAction(action.id,params),scene.resolvePreview,
-        (...args)=>scene===state.scene ? scene.motion?.surface?.(...args) : undefined);
+        (...args)=>scene===state.scene ? scene.motion?.surface?.(...args) : undefined,
+        motif=>scene===state.scene ? scene.feature?.instrument(card,motif) : undefined);
       if (editor) { scene.editors.push(editor); card.dataset.adjustable='true'; }
     });
   }

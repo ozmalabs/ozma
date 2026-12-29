@@ -8,16 +8,23 @@
 .ozma-dial[open] {display:grid; grid-template-columns:1.12fr 1fr; align-items:center; gap:clamp(1rem,4vw,3rem)}
 .ozma-dial::backdrop {background:#030b13c9}
 .ozma-dial[data-expanding] {background:transparent;border-color:transparent;box-shadow:none}
+@media(min-height:700px) { .ozma-dial[data-expanding][data-illustrated] {overflow:visible} }
 .ozma-dial section {min-width:0}
 .ozma-dial .dial-face {position:relative;aspect-ratio:1;touch-action:none;user-select:none;cursor:crosshair;container-type:inline-size;
   background:radial-gradient(circle,rgb(112 229 204 / var(--intensity)),transparent 68%)}
-.ozma-dial svg {width:100%;height:100%;fill:none;stroke-linecap:round;display:block}
-.ozma-dial path {stroke:#354d59;stroke-width:8}
-.ozma-dial .reading {stroke:var(--mint)}
+.ozma-dial .dial-face > svg {width:100%;height:100%;fill:none;stroke-linecap:round;display:block}
+.ozma-dial .dial-face > svg > path {stroke:#354d59;stroke-width:8}
+.ozma-dial .dial-face > svg > .reading {stroke:var(--mint)}
 .ozma-dial line {stroke:#91aebd;stroke-width:1.5}
-.ozma-dial circle {fill:var(--mint);stroke:#122331;stroke-width:3}
-.ozma-dial .marker {fill:var(--gold)}
+.ozma-dial .dial-face > svg > circle {fill:var(--mint);stroke:#122331;stroke-width:3}
+.ozma-dial .dial-face > svg > .marker {fill:var(--gold)}
 .ozma-dial .dial-value,.ozma-dial .dial-limit {position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center}
+.ozma-dial .dial-illustration {display:none;position:absolute;pointer-events:none;top:22%;left:28%;width:44%;height:20%}
+@media (forced-colors:none) and (prefers-contrast:no-preference) {
+  .ozma-dial[data-illustrated] .dial-illustration {display:block}
+  .ozma-dial[data-illustrated] .dial-value {top:59%}
+  .ozma-dial .dial-illustration svg {width:100%;height:100%;display:block}
+}
 .ozma-dial small {text-transform:uppercase;letter-spacing:.14em;color:var(--gold);font-size:clamp(.68rem,4cqw,.9rem)}
 .ozma-dial strong {display:block;font-size:clamp(1.45rem,13cqw,3.5rem);letter-spacing:-.045em}
 .ozma-dial .dial-limit {top:85%;color:#bfd2db;font-size:.875rem;white-space:pre}

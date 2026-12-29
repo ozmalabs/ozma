@@ -149,6 +149,16 @@ export function mountFeature(root, { startActionId, appearance, reveal, motifs, 
   root.addEventListener('focusin', onFocus);
   return {
     refresh,
+    // Only expose an already-visible procedural illustration for the exact
+    // focused control. No media bytes, arbitrary SVG or catalogue lookups.
+    instrument(card, motif) {
+      if (card !== current || panel.dataset.motif !== motif || !art.getClientRects().length) return;
+      const rect = art.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const style = doc.defaultView.getComputedStyle(art);
+      return {rect, element:art, level:panel.dataset.level === undefined ? undefined : Number(panel.dataset.level),
+        colors:['--base','--light','--sun','--haze'].map(k=>[k,style.getPropertyValue(k)])};
+    },
     dispose() {
       root.removeEventListener('focusin', onFocus);
       current = null;

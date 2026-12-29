@@ -1,4 +1,4 @@
-import {previewSource} from '../activity-art.js';
+import {activityArt,previewSource} from '../activity-art.js';
 
 // The editor owns a draft. Only an observation from Home can move the live mark.
 export function adjustment(spec, render) {
@@ -106,7 +106,7 @@ function previewFrame(doc, {previews,max}, resolvePreview) {
 
 // Generic Display uses the same draft lifecycle with a native range control.
 // A successful socket write alone cannot establish receipt or execution.
-export function displayAdjustment(card, action, hint, doc, values, dispatch, resolvePreview, transition) {
+export function displayAdjustment(card, action, hint, doc, values, dispatch, resolvePreview, transition, sourceArt) {
   const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
   if (!hint || typeof hint !== 'object' || !action || action.requires_confirmation ||
       !Array.isArray(doc.fields) || !Array.isArray(doc.actions)) return;
@@ -140,7 +140,7 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
   let dial;
   if (instrument) {
     box.removeAttribute('style');
-    dial=mountDial(box,input,output,apply,cancel,hint,value=>editor.preview(value),close);
+    dial=mountDial(box,input,output,apply,cancel,hint,value=>editor.preview(value),close,sourceArt);
     card.setAttribute('aria-haspopup','dialog');
   } else if (art) {
     const header=document.createElement('div');
@@ -183,7 +183,7 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
     else card.after(box);
     editor.open(); (input.disabled?cancel:input).focus();
     if (dial && getComputedStyle(box).display==='grid') {
-      cancelMotion=transition?.(box,origin,box.getBoundingClientRect());
+      cancelMotion=transition?.(box,origin,box.getBoundingClientRect(),false,dial.artwork());
     }
   }
   input.oninput=()=>editor.preview(input.valueAsNumber);
@@ -201,7 +201,9 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
     if(e.key==='Enter' && e.target===input) { e.preventDefault(); if(!e.repeat) editor.submit(); }
   };
   return {open,dispose,update(items){
-    if (!editor || !items.some(i=>i.fieldId===source.id)) return;
+    if (!editor) return;
+    if (dial && box.isConnected) dial.refreshArtwork();
+    if (!items.some(i=>i.fieldId===source.id)) return;
     const actual=values.get(source.id);
     if (valid(actual)) editor.observe(actual);
     else { if (box.isConnected) close(); editor=null; }
@@ -214,7 +216,7 @@ export function dialValue(x,y,limit) {
   return Math.round(limit*(Math.max(-135,Math.min(135,angle))+135)/270);
 }
 
-function mountDial(box,input,output,apply,cancel,hint,preview,close) {
+function mountDial(box,input,output,apply,cancel,hint,preview,close,instrument) {
   const timer=hint.param==='duration';
   const title=timer?'Timer duration':'Brightness';
   if (!document.querySelector('link[data-ozma-dial]')) {
@@ -241,6 +243,29 @@ function mountDial(box,input,output,apply,cancel,hint,preview,close) {
     <section class="dial-controls"><h2>${title}</h2><div class="dial-current"></div>
     <div class="dial-steps"></div><div class="dial-actions"></div></section>`;
   const find=s=>box.querySelector(s),face=find('.dial-face');
+  const motif=timer?'time':'lighting';
+  const illustration=document.createElement('span');
+  illustration.className='dial-illustration';
+  illustration.setAttribute('aria-hidden','true');
+  face.append(illustration);
+  const paint=activityArt(illustration,illustration,{control:motif});
+  let artwork;
+  function refreshArtwork() {
+    const source=latest && box.open && instrument?.(motif);
+    if (artwork && artwork.source!==source?.element) artwork.source.style.removeProperty('visibility');
+    if (!source) {
+      artwork=undefined;
+      paint(null);
+      delete box.dataset.illustrated;
+      return;
+    }
+    box.dataset.illustrated=motif;
+    for (const [key,color] of source.colors) illustration.style.setProperty(key,color);
+    const level=timer?source.level:latest.phase==='preview'?latest.draft:latest.live;
+    paint('control',timer?'remaining':'brightness',level);
+    source.element.style.visibility='hidden';
+    artwork={element:illustration,origin:source.rect,source:source.element};
+  }
   const step=timer?60:5;
   for(const sign of [-1,1]) {
     const button=document.createElement('button');button.type='button';
@@ -286,6 +311,7 @@ function mountDial(box,input,output,apply,cancel,hint,preview,close) {
     output.textContent=phase==='preview'?'Drag the dial or use the slider.':messages[phase];
     for(const b of box.querySelectorAll('.dial-steps button')) b.disabled=input.disabled;
     face.style.setProperty('--intensity',timer?0.09:0.03+draft/450);
+    refreshArtwork();
   }
   function move(e) {
     if (!drag || e.pointerId!==drag.id || input.disabled) return;
@@ -308,7 +334,7 @@ function mountDial(box,input,output,apply,cancel,hint,preview,close) {
     if(drag?.id===e.pointerId){const {initial}=drag;drag=null;preview(initial);}
   };
   box.oncancel=e=>{e.preventDefault();close();};
-  return {render,stop(){drag=null;limit=undefined;box.close();}};
+  return {render,refreshArtwork,artwork:()=>artwork,stop(){drag=null;limit=undefined;latest=undefined;refreshArtwork();box.close();}};
 }
 
 export function chapterTimeline({unit,min,max,step,chapters}) {

@@ -119,7 +119,7 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
 
   // Animate a presentation-only shell. The real controls retain their final
   // layout, focus and hit targets, including during rapid reopen and resize.
-  function surface(dialog, from, to, closing = false) {
+  function surface(dialog, from, to, closing = false, artwork) {
     for (const cancel of surfaces) cancel();
     const host = closing ? page.body : dialog;
     const kind = closing ? 'settle' : 'reveal';
@@ -163,8 +163,19 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
         {duration,easing:'cubic-bezier(.2,0,.2,1)'});
       animation.onfinish = animation.oncancel = cancel;
       if (!closing) {
+        const target=artwork?.element.getBoundingClientRect();
+        if (target?.width && target.height) {
+          const {origin,element}=artwork;
+          const x=origin.left+origin.width/2-target.left-target.width/2;
+          const y=origin.top+origin.height/2-target.top-target.height/2;
+          const scale=Math.min(origin.width/target.width,origin.height/target.height);
+          content.push(element.animate([{transform:`translate(${x}px,${y}px) scale(${scale})`},
+            {transform:'none'}],{duration,easing:'cubic-bezier(.2,0,.2,1)'}));
+        }
         for (const child of dialog.children) {
-          if (child!==shell) content.push(child.animate([{opacity:0},{opacity:0,offset:.13},{opacity:1}],
+          if (child===shell) continue;
+          const carriesArt=artwork && child.contains(artwork.element);
+          content.push(child.animate([{opacity:carriesArt ? .7 : 0},{opacity:1}],
             {duration:duration*.8,easing:'ease-out'}));
         }
       }

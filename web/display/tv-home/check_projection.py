@@ -141,7 +141,7 @@ def check(browser,touch=False):
             for step in range(8):
                 shell.evaluate('''(el,t)=>{
                   el.getAnimations()[0].currentTime=t;
-                  for(const child of document.querySelectorAll('dialog[open] > section'))
+                  for(const child of document.querySelectorAll('dialog[open] > section,.dial-illustration'))
                     for(const a of child.getAnimations()) a.currentTime=t;
                 }''',duration*step/8)
                 record(round(duration*(step+1)/8)-round(duration*step/8))
@@ -160,8 +160,16 @@ def check(browser,touch=False):
       a.currentTime=a.effect.getTiming().duration/2;
       return ['left','top','width','height'].every(k=>Math.abs(card[k]-start[k])<1);
     }''')
-    dial_motion = '''()=>{for(const child of document.querySelectorAll('dialog[open] > section'))
-        for(const a of child.getAnimations()) a.currentTime=a.effect.getTiming().duration*.625;}'''
+    dial_motion = '''()=>{for(const child of document.querySelectorAll('dialog[open] > section,.dial-illustration'))
+        for(const a of child.getAnimations()) a.currentTime=a.effect.getTiming().duration*.5;}'''
+    illustration=page.locator('.dial-illustration')
+    assert illustration.evaluate('''el=>{
+      const a=el.getAnimations()[0];a.currentTime=0;
+      const source=document.querySelector('.ozma-feature .activity-art').getBoundingClientRect();
+      const initial=el.getBoundingClientRect();
+      return Math.abs(initial.x+initial.width/2-source.x-source.width/2)<1 &&
+        Math.abs(initial.y+initial.height/2-source.y-source.height/2)<1;
+    }''')
     page.evaluate(dial_motion)
     if capture:
         page.screenshot(path=Path(sys.argv[1])/'browser-dial-expansion.png')
@@ -183,11 +191,14 @@ def check(browser,touch=False):
         page.mouse.move(*point(.9,.5),steps=8)
         page.mouse.up()
     assert abs(int(slider.input_value())-83)<=1 and panel.get_attribute('data-level')=='35', (slider.input_value(),bounds,errors)
+    assert illustration.get_attribute('data-level')==slider.input_value()
+    assert not panel.locator('.activity-art').is_visible()
     if len(sys.argv)>1:
         dial.screenshot(path=Path(sys.argv[1])/'browser-light-dial.png')
     if capture: record(950)
     slider.press('Escape')
     assert tile.evaluate('el=>el===document.activeElement')
+    assert panel.locator('.activity-art').is_visible()
     assert shell.count()==1 and shell.evaluate('el=>getComputedStyle(el).pointerEvents==="none"')
     if capture:
         transition_frames()
@@ -231,6 +242,10 @@ def check(browser,touch=False):
         page.mouse.click(*point(.5,.1))
     assert abs(int(slider.input_value())-450)<=2,slider.input_value()
     assert slider.get_attribute('max')=='900'
+    assert illustration.get_attribute('data-level')=='35'
+    assert illustration.locator('circle').first.evaluate('el=>getComputedStyle(el).fill')=='none'
+    update({'timer.level':22})
+    assert illustration.get_attribute('data-level')=='22'
     assert dial.evaluate('el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight')
     if len(sys.argv)>1:
         dial.screenshot(path=Path(sys.argv[1])/'browser-timer-dial.png')
@@ -263,7 +278,21 @@ def check(browser,touch=False):
     assert page.evaluate('sent')==[{'duration':360}]
     assert slider.is_disabled()
     page.evaluate('editor.dispose()')
+    page.evaluate('''definition=>render({definition,id:definition.id,version:definition.version},
+      {reducedMotion:true})''',snapshot['definition'])
+    update(snapshot['values'])
+    page.wait_for_selector('[data-adjustable]')
     tile.press('Enter')
+    assert not shell.count() and illustration.locator('svg').count()==1
+    slider.press('Escape')
+    page.evaluate('''definition=>{
+      definition.meta.ozma_ir.composition.artwork=false;
+      render({definition,id:definition.id,version:definition.version});
+    }''',snapshot['definition'])
+    update(snapshot['values'])
+    page.wait_for_selector('[data-adjustable]')
+    tile.press('Enter')
+    assert not illustration.locator('svg').count()
     assert shell.count()==1
     present(composition='grid',reduced_motion=True)
     assert not shell.count() and not dial.count()
