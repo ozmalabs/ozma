@@ -106,7 +106,7 @@ function previewFrame(doc, {previews,max}, resolvePreview) {
 
 // Generic Display uses the same draft lifecycle with a native range control.
 // A successful socket write alone cannot establish receipt or execution.
-export function displayAdjustment(card, action, hint, doc, values, dispatch, resolvePreview) {
+export function displayAdjustment(card, action, hint, doc, values, dispatch, resolvePreview, transition) {
   const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
   if (!hint || typeof hint !== 'object' || !action || action.requires_confirmation ||
       !Array.isArray(doc.fields) || !Array.isArray(doc.actions)) return;
@@ -149,12 +149,20 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
     header.append(art.frame,output);
     box.append(header,input,apply,cancel);
   } else box.append(output,input,apply,cancel);
-  let editor,phase;
-  function dispose() { dial?.stop(); art?.clear(); editor?.close(); box.remove(); }
-  function close() { dispose(); card.focus(); }
+  let editor,phase,cancelMotion;
+  function interrupt() { cancelMotion?.(); cancelMotion=undefined; }
+  function dispose() { interrupt(); dial?.stop(); art?.clear(); editor?.close(); box.remove(); }
+  function close() {
+    interrupt();
+    const exiting=dial && box.isConnected && card.isConnected ?
+      transition?.(box,card.getBoundingClientRect(),box.getBoundingClientRect(),true) : undefined;
+    dispose(); card.focus(); cancelMotion=exiting;
+  }
   function open() {
     const value=values.get(source.id);
     if (!valid(value) || box.isConnected) return;
+    interrupt();
+    const origin=dial && card.getBoundingClientRect();
     editor ??= adjustment({...hint,value,request:n=>({status:dispatch({[param]:n})?'uncertain':'rejected'})},state=>{
       phase=state.phase;
       art?.show(state);
@@ -174,6 +182,9 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
     if (dial) {document.body.append(box);box.showModal();}
     else card.after(box);
     editor.open(); (input.disabled?cancel:input).focus();
+    if (dial && getComputedStyle(box).display==='grid') {
+      cancelMotion=transition?.(box,origin,box.getBoundingClientRect());
+    }
   }
   input.oninput=()=>editor.preview(input.valueAsNumber);
   apply.onclick=()=>editor.submit(); cancel.onclick=close;

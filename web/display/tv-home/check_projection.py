@@ -123,10 +123,51 @@ def check(browser,touch=False):
     update(snapshot['values'])
     tile=page.locator('[data-action-id="41"]')
     page.wait_for_selector('[data-adjustable]',timeout=3000)
+    page.wait_for_function('document.querySelector("link[data-ozma-dial]")?.sheet')
+    capture=len(sys.argv)>1 and not touch
+    if capture:
+        from io import BytesIO
+        from PIL import Image
+        page.add_style_tag(path=DISPLAY/'style.css')
+        page.add_style_tag(content='body>div:not(#screen,.ozma-expansion){display:none} #screen{padding:2rem}')
+        page.locator('#screen').evaluate('el=>el.classList.add("screen")')
+        frames, delays = [], []
+        def record(delay):
+            with Image.open(BytesIO(page.screenshot())) as image:
+                frames.append(image.resize((800,450),Image.Resampling.LANCZOS))
+            delays.append(delay)
+        def transition_frames():
+            duration=shell.evaluate('el=>el.getAnimations()[0].effect.getTiming().duration')
+            for step in range(8):
+                shell.evaluate('''(el,t)=>{
+                  el.getAnimations()[0].currentTime=t;
+                  for(const child of document.querySelectorAll('dialog[open] > section'))
+                    for(const a of child.getAnimations()) a.currentTime=t;
+                }''',duration*step/8)
+                record(round(duration*(step+1)/8)-round(duration*step/8))
+        tile.focus()
+        record(600)
     tile.press('Enter')
     slider=page.locator('input[type=range]')
     assert slider.input_value()=='35'
+    shell=page.locator('.ozma-expansion')
+    assert shell.count()==1 and slider.evaluate('el=>el===document.activeElement')
+    assert shell.evaluate('''el=>{
+      const a=el.getAnimations()[0];
+      a.currentTime=0;
+      const card=document.querySelector('[data-action-id="41"]').getBoundingClientRect();
+      const start=el.getBoundingClientRect();
+      a.currentTime=a.effect.getTiming().duration/2;
+      return ['left','top','width','height'].every(k=>Math.abs(card[k]-start[k])<1);
+    }''')
+    dial_motion = '''()=>{for(const child of document.querySelectorAll('dialog[open] > section'))
+        for(const a of child.getAnimations()) a.currentTime=a.effect.getTiming().duration*.625;}'''
+    page.evaluate(dial_motion)
+    if capture:
+        page.screenshot(path=Path(sys.argv[1])/'browser-dial-expansion.png')
+        transition_frames()
     slider.press('ArrowRight')
+    assert not shell.count()
     assert slider.input_value()=='36' and panel.get_attribute('data-level')=='35'
     dial = page.locator('.ozma-dial')
     face = dial.locator('.dial-face')
@@ -144,9 +185,26 @@ def check(browser,touch=False):
     assert abs(int(slider.input_value())-83)<=1 and panel.get_attribute('data-level')=='35', (slider.input_value(),bounds,errors)
     if len(sys.argv)>1:
         dial.screenshot(path=Path(sys.argv[1])/'browser-light-dial.png')
+    if capture: record(950)
     slider.press('Escape')
     assert tile.evaluate('el=>el===document.activeElement')
+    assert shell.count()==1 and shell.evaluate('el=>getComputedStyle(el).pointerEvents==="none"')
+    if capture:
+        transition_frames()
+        shell.evaluate('el=>el.getAnimations()[0].finish()')
+        page.wait_for_selector('.ozma-expansion',state='detached')
+        record(650)
+        frames[0].save(Path(sys.argv[1])/'browser-dial-motion.webp',save_all=True,
+                       append_images=frames[1:],duration=delays,loop=1,quality=90,method=2)
     tile.press('Enter')
+    assert shell.count()==1
+    page.emulate_media(reduced_motion='reduce')
+    page.wait_for_selector('.ozma-expansion',state='detached')
+    slider.press('Escape')
+    assert not shell.count()
+    tile.press('Enter')
+    assert not shell.count()
+    page.emulate_media(reduced_motion='no-preference')
     assert slider.input_value()=='35'
     slider.press('ArrowRight')
     slider.press('Enter')
@@ -161,6 +219,9 @@ def check(browser,touch=False):
     assert not dial.count()
     page.wait_for_selector('[data-adjustable]')
     tile.press('Enter')
+    assert shell.count()==1
+    page.evaluate('window.dispatchEvent(new Event("resize"))')
+    assert not shell.count()
     slider.press('ArrowUp')
     assert slider.input_value()=='360'
     bounds=face.bounding_box()
@@ -202,6 +263,10 @@ def check(browser,touch=False):
     assert page.evaluate('sent')==[{'duration':360}]
     assert slider.is_disabled()
     page.evaluate('editor.dispose()')
+    tile.press('Enter')
+    assert shell.count()==1
+    present(composition='grid',reduced_motion=True)
+    assert not shell.count() and not dial.count()
     if touch:
         assert not errors,errors
         page.close()
@@ -274,7 +339,7 @@ def check(browser,touch=False):
     import tempfile
     with tempfile.TemporaryDirectory() as directory:
         choices,_,_,_ = offline_fixture(directory)
-        base = build_tv_home('mixed',audience='solo',action_ids={'film':7,'stock':1},reduced_motion=True)
+        base = build_tv_home('mixed',audience='solo',action_ids={'film':7,'stock':1},reduced_motion=False)
         action = next(a for a in base['definition']['actions'] if a['id']==7)
         action.update(key='film:choices',label='Playback options',params_schema=CHOICE_SCHEMA)
         snapshot = bind_choices(base,7,choices.project('alice',WORK,REQUEST,at=NOW))
@@ -283,9 +348,19 @@ def check(browser,touch=False):
         page.evaluate('definition=>render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
         update(snapshot['values'])
         picker=page.locator('[data-action-id="7"][aria-haspopup="dialog"]')
+        page.wait_for_function('document.querySelector("link[data-media-options]")?.sheet')
+        picker.press('Enter')
+        page.wait_for_selector('#media-options[open]')
+        assert shell.count()==1
+        shell.evaluate('el=>el.getAnimations()[0].finish()')
+        page.wait_for_selector('.ozma-expansion',state='detached')
+        page.keyboard.press('Escape')
+        page.wait_for_selector('#media-options[open]',state='detached')
+        assert shell.count()==1
         picker.press('Enter')
         page.wait_for_selector('#media-options[open]')
         page.keyboard.press('ArrowRight')
+        assert not shell.count()
         assert page.locator('#media-options [name=representation_id] option').count()==1
         page.locator('#media-options [type=submit]').click()
         page.wait_for_function('document.querySelector("#media-options output").textContent.includes("unavailable")')

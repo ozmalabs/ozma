@@ -69,9 +69,11 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
   const view = page?.defaultView ?? globalThis.window ?? globalThis;
   const preference = view.matchMedia?.('(prefers-reduced-motion: reduce)');
   const active = new Map();
+  const surfaces = new Set();
   let disposed = false;
 
   function stop() {
+    for (const cancel of surfaces) cancel();
     for (const animation of active.values()) animation.cancel();
     active.clear();
   }
@@ -115,6 +117,65 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
     animation.onfinish = animation.oncancel = release;
   }
 
+  // Animate a presentation-only shell. The real controls retain their final
+  // layout, focus and hit targets, including during rapid reopen and resize.
+  function surface(dialog, from, to, closing = false) {
+    for (const cancel of surfaces) cancel();
+    const host = closing ? page.body : dialog;
+    const kind = closing ? 'settle' : 'reveal';
+    const duration = Math.min(300, durations?.[kind] ?? responses.get(kind).duration);
+    if (suspended() || !duration || !from?.width || !from.height || !to?.width || !to.height ||
+        !host?.ownerDocument?.createElement) return;
+    const shell = host.ownerDocument.createElement('div');
+    if (!shell.animate) return;
+    shell.className = 'ozma-expansion';
+    shell.setAttribute('aria-hidden','true');
+    shell.inert = true;
+    // Fixed position is relative to the viewport in both the top layer and body.
+    const style = view.getComputedStyle(dialog);
+    Object.assign(shell.style, {position:'fixed',boxSizing:'border-box',pointerEvents:'none',transformOrigin:'0 0',
+      zIndex:closing?'2147483646':'-1',borderRadius:style.borderRadius,border:style.border,
+      background:style.background,boxShadow:style.boxShadow,
+      left:`${to.left}px`,top:`${to.top}px`,width:`${to.width}px`,height:`${to.height}px`});
+    const dx = from.left - to.left, dy = from.top - to.top;
+    const small = {transform:`translate(${dx}px,${dy}px) scale(${from.width/to.width},${from.height/to.height})`,opacity:.75};
+    const full = {transform:'none',opacity:closing ? .55 : 1};
+    const scrollX=view.scrollX, scrollY=view.scrollY;
+    const onScroll=()=>{if(view.scrollX!==scrollX || view.scrollY!==scrollY) cancel();};
+    let animation;
+    const content=[];
+    const cancel = () => {
+      if (!surfaces.delete(cancel)) return;
+      view.removeEventListener?.('resize',cancel);
+      view.removeEventListener?.('scroll',onScroll);
+      page.removeEventListener('pointerdown',cancel,true);
+      page.removeEventListener('keydown',cancel,true);
+      for (const effect of content) effect.cancel();
+      animation?.cancel();
+      shell.remove();
+      if (!closing) host.removeAttribute('data-expanding');
+    };
+    surfaces.add(cancel);
+    if (!closing) host.setAttribute('data-expanding','');
+    host.prepend(shell);
+    try {
+      animation = shell.animate(closing ? [full,{...small,opacity:0}] : [small,full],
+        {duration,easing:'cubic-bezier(.2,0,.2,1)'});
+      animation.onfinish = animation.oncancel = cancel;
+      if (!closing) {
+        for (const child of dialog.children) {
+          if (child!==shell) content.push(child.animate([{opacity:0},{opacity:0,offset:.13},{opacity:1}],
+            {duration:duration*.8,easing:'ease-out'}));
+        }
+      }
+      view.addEventListener?.('resize',cancel);
+      view.addEventListener?.('scroll',onScroll);
+      page.addEventListener('pointerdown',cancel,true);
+      page.addEventListener('keydown',cancel,true);
+      return cancel;
+    } catch { cancel(); }
+  }
+
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -124,5 +185,5 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
     stop();
   }
 
-  return { respond, dispose };
+  return { respond, surface, dispose };
 }

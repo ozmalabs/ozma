@@ -7,6 +7,7 @@
 }
 .ozma-dial[open] {display:grid; grid-template-columns:1.12fr 1fr; align-items:center; gap:clamp(1rem,4vw,3rem)}
 .ozma-dial::backdrop {background:#030b13c9}
+.ozma-dial[data-expanding] {background:transparent;border-color:transparent;box-shadow:none}
 .ozma-dial section {min-width:0}
 .ozma-dial .dial-face {position:relative;aspect-ratio:1;touch-action:none;user-select:none;cursor:crosshair;container-type:inline-size;
   background:radial-gradient(circle,rgb(112 229 204 / var(--intensity)),transparent 68%)}

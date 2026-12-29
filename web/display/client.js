@@ -2561,14 +2561,16 @@ function attachAction(card, action, node) {
     importOptional('./tv-home/media-options.js').then(module=>{
       if (!module || scene!==state.scene) return;
       editor=module.displayOptions(card,action.action,choices[action.id],
-        params=>scene===state.scene && sendAction(action.id,params));
+        params=>scene===state.scene && sendAction(action.id,params),
+        (...args)=>scene===state.scene ? scene.motion?.surface?.(...args) : undefined);
       if (editor) { scene.editors.push(editor); card.setAttribute('aria-haspopup','dialog'); }
     });
   } else if (!picker && adjustable && !Array.isArray(adjustments) && !Object.keys(actionParams(node)).length) {
     importOptional('./tv-home/manipulation.js').then(module=>{
       if (!module || scene!==state.scene) return;
       editor=module.displayAdjustment(card,action.action,adjustments[action.id],state.document,state.values,
-        params=>scene===state.scene && sendAction(action.id,params),scene.resolvePreview);
+        params=>scene===state.scene && sendAction(action.id,params),scene.resolvePreview,
+        (...args)=>scene===state.scene ? scene.motion?.surface?.(...args) : undefined);
       if (editor) { scene.editors.push(editor); card.dataset.adjustable='true'; }
     });
   }

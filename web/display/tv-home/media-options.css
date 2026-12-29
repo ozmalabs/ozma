@@ -2,6 +2,7 @@
 #home:not(:has([data-id=film]:focus)) .media-options-trigger:not(:focus),#home[data-manipulation] .media-options-trigger {display:none}
 #media-options {width:min(92vw,42rem);max-height:94vh;padding:clamp(1rem,4vh,2rem);border:1px solid #ffffff30;border-radius:1.4rem;color:#fff5ec;background:radial-gradient(ellipse at top right,#493345,transparent 68%),#171927;box-shadow:0 2rem 5rem #0009;font-size:clamp(1rem,1.45vw,1.25rem);--accent:#ffd7b3}
 #media-options::backdrop {background:#080b17bb}
+#media-options[data-expanding] {background:#171927b8;border-color:transparent;box-shadow:none}
 #media-options small {font-weight:650;text-transform:uppercase;letter-spacing:.12em;color:#ffd7b3;font-size:.72em}
 #media-options h2 {font:normal 2.1em/1.15 Georgia,serif;letter-spacing:-.04em;color:inherit;margin:.25em 0 .65em;overflow-wrap:anywhere}
 #media-options label {display:grid;grid-template-columns:23% minmax(0,1fr);align-items:center;gap:1em;padding:.42em 0;border-top:1px solid #ffffff20}

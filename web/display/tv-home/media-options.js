@@ -1,6 +1,6 @@
 // Receives only a scoped projection. Submission passes opaque choices to the
 // host; the host decides whether they remain eligible. No player operations.
-export function mountMediaOptions(root, tile, {project, submit, standalone=false}) {
+export function mountMediaOptions(root, tile, {project, submit, standalone=false, transition}) {
   const dialog=document.createElement('dialog');
   dialog.id='media-options';
   dialog.setAttribute('aria-labelledby','options-title');
@@ -17,6 +17,8 @@ export function mountMediaOptions(root, tile, {project, submit, standalone=false
   if (!standalone) root.querySelector('footer').append(trigger);
   document.body.append(dialog);
   let generation=0, committed, pending=false;
+  let cancelMotion;
+  function interrupt() { cancelMotion?.(); cancelMotion=undefined; }
   const names=['edition_id','representation_id','audio_id','subtitle_id'];
   const fields=['Edition','Video','Audio','Subtitles'].map((title,i)=>{
     const label=document.createElement('label');
@@ -33,8 +35,14 @@ export function mountMediaOptions(root, tile, {project, submit, standalone=false
     field.disabled=options.length<=1;
     if (committed && options.some(o=>o.value===committed[field.name])) field.value=committed[field.name];
   }
-  function close() { if (!pending) dialog.close(); }
+  function close() {
+    if (pending) return;
+    interrupt();
+    if (tile.isConnected && dialog.open) cancelMotion=transition?.(dialog,tile.getBoundingClientRect(),dialog.getBoundingClientRect(),true);
+    dialog.close();
+  }
   function reset() {
+    if (dialog.open) return;
     generation++;
     fields.forEach(field=>field.replaceChildren());
     edition.onchange=version.onchange=null;
@@ -43,6 +51,8 @@ export function mountMediaOptions(root, tile, {project, submit, standalone=false
   }
   async function open() {
     if (root.inert || root.dataset.manipulation || dialog.open || pending || !tile.isConnected) return;
+    interrupt();
+    const origin=transition && tile.getBoundingClientRect();
     const ticket=++generation;
     dialog.querySelector('h2').textContent=tile.querySelector('strong,.widget-label')?.textContent || 'Playback options';
     dialog.showModal(); list.hidden=true; apply.disabled=true;
@@ -64,6 +74,9 @@ export function mountMediaOptions(root, tile, {project, submit, standalone=false
       'Choose a version and tracks. This preview leaves playback unchanged.';
     list.hidden=false;apply.disabled=false;
     (fields.find(f=>!f.disabled) || apply).focus();
+    if (transition && document.querySelector('link[data-media-options]')?.sheet) {
+      cancelMotion=transition(dialog,origin,dialog.getBoundingClientRect());
+    }
   }
   form.onsubmit=async event=>{
     event.preventDefault();
@@ -78,7 +91,7 @@ export function mountMediaOptions(root, tile, {project, submit, standalone=false
     if (!dialog.open || ticket!==generation) return;
     if (accepted===true) {
       committed=choice;
-      dialog.close();
+      close();
       if (!standalone) root.querySelector('output').textContent='Choices accepted · Playback unchanged';
     } else {
       status.textContent=accepted==='unknown'?'Player confirmation unavailable. Check playback before retrying.':
@@ -100,7 +113,7 @@ export function mountMediaOptions(root, tile, {project, submit, standalone=false
       controls[controls.indexOf(event.target)+delta]?.focus();
     }
   };
-  dialog.oncancel=e=>{if(pending)e.preventDefault();};dialog.onclose=reset;
+  dialog.oncancel=e=>{e.preventDefault();close();};dialog.onclose=reset;
   cancel.onclick=close;trigger.onclick=open;
   function shortcut(e) {
     if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && ['c','C','ContextMenu'].includes(e.key)) {
@@ -109,6 +122,7 @@ export function mountMediaOptions(root, tile, {project, submit, standalone=false
   }
   if (!standalone) tile.addEventListener('keydown',shortcut);
   const dispose=()=>{
+    interrupt();
     generation++;tile.removeEventListener('keydown',shortcut);
     dialog.onclose=null;dialog.close();dialog.remove();trigger.remove();committed=null;
   };
@@ -116,7 +130,7 @@ export function mountMediaOptions(root, tile, {project, submit, standalone=false
   return dispose;
 }
 
-export function displayOptions(tile,action,view,dispatch) {
+export function displayOptions(tile,action,view,dispatch,transition) {
   const schema={edition_id:'string',representation_id:'string',audio_id:'string?',subtitle_id:'string?'};
   if (!action || action.requires_confirmation || !action.params_schema || Object.keys(action.params_schema).length!==4 ||
       !Object.entries(schema).every(([k,v])=>action.params_schema[k]===v)) return;
@@ -131,5 +145,5 @@ export function displayOptions(tile,action,view,dispatch) {
     sheet.dataset.mediaOptions='';sheet.rel='stylesheet';sheet.href=new URL('media-options.css',import.meta.url).href;
     document.head.append(sheet);
   }
-  return mountMediaOptions(tile,tile,{standalone:true,project:()=>view,submit:choice=>dispatch(choice)?'unknown':false});
+  return mountMediaOptions(tile,tile,{standalone:true,transition,project:()=>view,submit:choice=>dispatch(choice)?'unknown':false});
 }

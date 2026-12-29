@@ -388,6 +388,16 @@ independently while the editor is open. The paired browser appliance stays
 view-only. The Firefox projection checks use temporary owners, a disconnected
 adapter and a local dispatch callback.
 
+For fluid browser Display scenes the brightness and duration dials and the
+playback picker expand from the initiating card. A temporary, inert background
+uses the card and dialog bounds. Controls have final hit targets and keyboard
+focus immediately. Closing restores focus immediately and uses only a blank
+background for the return. Input, resize, viewport scroll, scene disposal,
+visibility loss or a reduced-motion change cancel the visual effect. The
+authored reveal and settle timings are capped at 300 ms. Missing styles or
+motion support skip the transition. The review gallery includes a single-play
+WebP sampled from Firefox; timings are authored samples, not frame-rate evidence.
+
 ![Native lighting at 0, 36 and 180 ms; timer current, preview and request](ozma-control-motion.jpg)
 
 The paired native controls use the authored fluid focus timing, capped at
