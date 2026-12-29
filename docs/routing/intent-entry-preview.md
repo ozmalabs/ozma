@@ -208,7 +208,7 @@ For an alternative requirement, try “Find a computer in Office with (under
 free memory”. Setup displays the parsed grouping before checking the room.
 Use parentheses when combining AND and OR in the filters. Commas mean AND.
 Up to eight filter terms and three nested parenthesis levels are supported.
-End with one ranking: lowest latency, lowest CPU usage, lowest GPU usage or
+Optionally end with one ranking: lowest latency, lowest CPU usage, lowest GPU usage or
 most free memory. “Ranked by” separates the filters from the ranking; “and”
 before the final ranking is also accepted.
 
@@ -221,6 +221,18 @@ an eligible node, and ties all withhold the recommendation. Unrequested metrics
 do not affect selection. Percentages compare utilisation, not computing power.
 
 ### Activity goals and preferences
+
+The selection engine takes candidates, required predicates, preferences and an
+optional ranking. Evidence providers return normalized values, provenance and
+remaining validity. The engine has no knowledge of activity names, applications,
+hardware or media. Resolution of candidates, obtaining consent, collecting facts
+and constructing any proposed route happen outside the engine.
+
+An activity name can be new. Try “Find a computer in Office for cartography
+with Blender installed and a dedicated GPU”. Without a preset, only explicit
+criteria apply. Without a ranking, a unique match is required. Multiple matches
+prompt for another criterion, and a new goal without criteria needs clarification.
+The language parser still accepts a bounded set of predicates.
 
 In Ocelot-enabled Setup, signed-in users can create, edit and delete personal
 activities under **Activity goals**. For example, name an activity “animation”,

@@ -1,5 +1,6 @@
 import type { Endpoint, RequestContext, Substrate } from './contextGraph'
 import type { Capabilities } from './endpointMemory'
+import { select, type Fact, type Predicate, type Objective } from './selection'
 
 type Metric = 'cpu_usage' | 'ram_usage' | 'gpu_usage'
 type Rule = { kind: 'overload' } | { kind: 'lower'; metric: Metric } | { kind: 'below'; metric: Metric; limit: number }
@@ -9,7 +10,8 @@ type Filter = { field: Field; limit: number } | { op: 'And' | 'Or'; items: Filte
 export const goals = { 'video editing': 'bytes', 'gaming': 'latency', 'software development': 'bytes', 'compiling': 'cpu', '3d rendering': 'gpu' } satisfies Record<string, Field>
 export type Activity = { name: string; rank: Field; required: string; preferred: string }
 type RoomCondition = {
-  nodes: Endpoint[]; room: string; display?: Endpoint; filter?: Filter; rank: Field
+  nodes: Endpoint[]; room: string; display?: Endpoint; filter?: Filter; rank?: Field
+  customGoal?: boolean
   goal?: string; prefer?: Filter; latencyOverride?: number
   declarations?: (Capabilities | undefined)[]
 }
@@ -25,10 +27,10 @@ function describeFilter(filter: Filter): string {
   return `${filter.field === 'bytes' ? '≥' : '<'} ${format(filter.field, filter.limit)}`
 }
 export function describeRoom(condition: RoomCondition) {
-  return [condition.goal && `Goal: ${condition.goal} (resource estimate only)`,
+  return [condition.goal && `Goal: ${condition.goal} (${condition.customGoal ? 'using only your explicit criteria' : 'resource estimate only'})`,
     condition.filter && describeFilter(condition.filter),
     condition.prefer && `Prefer ${describeFilter(condition.prefer)}; otherwise rank all eligible computers`,
-    descriptions[condition.rank], condition.latencyOverride !== undefined && `Prioritise lowest TCP time over preferences if any eligible node exceeds ${condition.latencyOverride / 100} ms`,
+    condition.rank ? descriptions[condition.rank] : 'Select only a unique match', condition.latencyOverride !== undefined && `Prioritise lowest TCP time over preferences if any eligible node exceeds ${condition.latencyOverride / 100} ms`,
   ].filter(Boolean).join(' · ')
 }
 
@@ -132,12 +134,13 @@ export function videoCondition(text: string, devices: Endpoint[], context: Reque
         preset = checked
         if (!prefer && preset.preferred) prefer = parseFilter(preset.preferred)
       }
-      if ((!preset && !Object.hasOwn(goals, goal)) || rest.length > 1) return `Choose a supported goal: ${Object.keys(goals).join(', ')}. Or create a personal activity.`
+      if (rest.length > 1 || !/^[\p{L}\p{N}][\p{L}\p{N} +_-]{0,47}$/u.test(goal) || /\b(?:without|except|not|unless|and|or|if|only)\b/.test(goal)) return 'Separate the activity name from its criteria using “with”.'
       requirements = rest[0] ?? ''
     }
     const ranking = /(?:^|, (?:and )?| and | ranked by )(?:the )?(lowest (?:network |tcp )?latency|lowest (?:cpu|gpu) (?:usage|load)|most free (?:memory|ram))$/i.exec(requirements)
-    if (!ranking && !goal) return 'End with lowest latency, lowest CPU or GPU usage, or most free memory.'
-    const rank: Field = !ranking ? preset?.rank ?? goals[goal as keyof typeof goals] : /cpu/i.test(ranking[1]) ? 'cpu' : /gpu/i.test(ranking[1]) ? 'gpu' : /memory|ram/i.test(ranking[1]) ? 'bytes' : 'latency'
+    const customGoal = !!goal && !preset && !Object.hasOwn(goals, goal)
+    if (customGoal && !requirements && !prefer) return `What should a computer for ${goal} have? Add “with” and your criteria, or define a personal activity.`
+    const rank = !ranking ? preset?.rank ?? (goal && !customGoal ? goals[goal as keyof typeof goals] : undefined) : /cpu/i.test(ranking[1]) ? 'cpu' : /gpu/i.test(ranking[1]) ? 'gpu' : /memory|ram/i.test(ranking[1]) ? 'bytes' : 'latency'
     const hard = requirements.slice(0, ranking?.index ?? requirements.length)
     let filter = hard ? parseFilter(hard) : undefined
     if (hard && !filter) return 'Check the filters. Group mixed “and” and “or” conditions with parentheses.'
@@ -159,7 +162,7 @@ export function videoCondition(text: string, devices: Endpoint[], context: Reque
     const displays = devices.filter(d => d.id === context.originId)
     if (video && (!here || displays.length !== 1 || !displays[0].name || displays[0].ports?.filter(p => p.direction === 'sink' && p.media_type === 'video').length !== 1)) return 'Set “Here” to a display and end the video request with “here”.'
     const declarations = nodes.map(node => context.hints?.find(h => h.deviceId === node.id && h.name === node.name)?.capabilities)
-    return { nodes, room: name, filter, rank, goal, prefer, latencyOverride, declarations, display: video ? displays[0] : undefined }
+    return { nodes, room: name, filter, rank, goal, customGoal, prefer, latencyOverride, declarations, display: video ? displays[0] : undefined }
   }
   const match = /^if (.+?) is overloaded and (.+?) is (?:online|available),? (?:then )?(?:suggest )?(?:(?:moving|move|switching|switch) my session there|(?:show|showing|put|putting) (.+?) here)$/i.exec(wording)
   const lower = /^(?:between |of )?([^,]+?) (?:and|or) ([^,]+?), (?:show|use) whichever (?:one )?has (?:the )?(?:lower|lowest) (cpu|gpu|ram|memory) (?:usage|load) here$/i.exec(wording)
@@ -231,15 +234,15 @@ export function evaluateCondition(graph: Substrate, condition: NamedCondition, c
     const label = metricName(policy.metric)
     if (!first || (policy.kind === 'lower' && !second)) return reject(`Insufficient fresh ${label} measurements for this check.`)
     const right = policy.kind === 'below' ? policy.limit : second!.median
-    graph.add_node('Comparison', JSON.stringify({ left: first.median * 10, right: Math.round(right * 10) }))
-    const a = attr('Comparison', 'left'), b = attr('Comparison', 'right')
-    const less = test({ type: 'Lt', a, b })
+    const pool = [{ node: condition.current, sample: first }]
+    if (second) pool.push({ node: condition.candidate, sample: second })
+    const result = select(graph, second ? { rank: { key: policy.metric, direction: 'min' } }
+      : { required: { key: policy.metric, op: 'Lt', value: Math.round(right * 10) } }, pool,
+      ({ sample }) => ({ value: Math.round(sample.median * 10), source: label, validMs: 1000 * (20 - sample.age) }))
     const message = `${label} one-minute median: ${condition.current.name} ${first.median}%, `
       + (second ? `${condition.candidate.name} ${right}%.` : `requested below ${right}%.`)
-    if (!less && !second) return reject(`${message} The threshold was not met.`)
-    if (!less && !test({ type: 'Lt', a: b, b: a })) return reject(`${message} No unique lower reading.`)
-    return { message, source: less ? condition.current : condition.candidate,
-      validMs: 1000 * Math.min(60 - contactAge, 20 - first.age, 20 - (second?.age ?? 0)) }
+    if (!result.winner) return reject(`${message} ${second ? 'No unique lower reading.' : 'The threshold was not met.'}`)
+    return { message, source: result.winner.node, validMs: Math.min(1000 * (60 - contactAge), result.validMs) }
   }
   const readings = (Object.keys(thresholds) as Metric[]).flatMap(key => reading(current, key, seconds) ?? [])
   if (!readings.length) return reject('Insufficient recent resource measurements. The condition is unknown.')
@@ -253,113 +256,73 @@ export function evaluateCondition(graph: Substrate, condition: NamedCondition, c
     source: condition.candidate, validMs: 1000 * Math.min(60 - contactAge, ...evidence.map(r => 20 - r.age)) }
 }
 
-export function evaluateRoom(graph: Substrate, condition: RoomCondition, observations: Status[], elapsed: number) {
-  const seconds = Math.ceil(elapsed / 1000)
-  const details: string[] = []
-  const { filter, prefer, latencyOverride } = condition
-  const eligible: { node: Endpoint; values: Record<string, number>; type: string; preferred: boolean }[] = []
-  const fields = new Set<Field>([condition.rank])
-  const capabilities: Extract<Filter, { capability: string }>[] = []
-  function collect(f: Filter) {
-    if ('field' in f) fields.add(f.field)
-    else if ('op' in f) f.items.forEach(collect)
-    else capabilities.push(f)
+type Key = Field | 'dedicated' | `app:${string}`
+function predicate(f?: Filter): Predicate<Key> | undefined {
+  if (!f) return
+  if ('op' in f) return { op: f.op, items: f.items.map(item => predicate(item)!) }
+  if ('field' in f) return { key: f.field, op: f.field === 'bytes' ? 'Gte' : 'Lt', value: f.limit }
+  return { key: f.capability === 'gpu' ? 'dedicated' : `app:${f.name}`, op: 'Eq', value: 1 }
+}
+const objective = (key: Field): Objective<Key> => ({ key, direction: key === 'bytes' ? 'max' : 'min' })
+function observation(key: Key, status: Status, declared: Capabilities | undefined, seconds: number): Fact | undefined {
+  const measured = (value: number, age: number, source: string) => ({ value, source, validMs: (20 - age - seconds) * 1000 })
+  if (key === 'cpu' || key === 'gpu') {
+    const s = reading(status, metricKey(key), seconds)
+    if (s) return measured(Math.round(s.median * 10), s.age - seconds, `${s.median}% ${key.toUpperCase()}`)
+  } else if (key === 'bytes') {
+    const s = status.remaining_memory
+    if (s && validAge(s.latest_age_s) && validAge(s.samples) && s.samples >= 3 && validAge(s.median_bytes))
+      return measured(s.median_bytes, s.latest_age_s, format(key, s.median_bytes))
+  } else if (key === 'latency') {
+    const s = status.tcp_connect, ms = s?.current?.median_ms
+    if (s && validAge(s.latest_success_age_s) && validAge(s.current?.successes) && s.current.successes >= 3 && typeof ms === 'number' && ms >= 0)
+      return measured(Math.round(ms * 100), s.latest_success_age_s, `${ms} ms`)
+  } else if (key === 'dedicated') {
+    const gpu = declared?.dedicatedGpu
+    if (typeof gpu === 'boolean') return { value: Number(gpu), source: `user-declared dedicated GPU: ${gpu ? 'yes' : 'no'}`, validMs: Infinity }
+  } else {
+    const name = key.slice(4), apps = status.desktop_apps
+    if (seconds < 20 && desktopApps.has(name) && apps?.evidence === 'desktop.system_executable' && Array.isArray(apps.found) && apps.found.includes(name))
+      return measured(1, 0, `desktop reported ${name} executable`)
+    if (declared?.apps?.includes(name)) return { value: 1, source: `user-declared ${name} installed: yes`, validMs: Infinity }
   }
-  if (filter) collect(filter)
-  if (prefer) collect(prefer)
-  if (latencyOverride !== undefined) fields.add('latency')
+}
+
+export function evaluateRoom(graph: Substrate, condition: RoomCondition, observations: Status[], elapsed: number) {
+  const seconds = Math.ceil(elapsed / 1000), details: string[] = []
+  const { display, filter, prefer, latencyOverride } = condition
   let unknown = false, ttl = 20
-  const test = (term: object) => graph.evaluate(JSON.stringify(term)) === true
-  const fresh = (age: number) => validAge(age) && age + seconds < 20
-  for (const [i, node] of condition.nodes.entries()) {
-    const status = observations[i]
-    const report = (why: string) => details.push(`${node.name} (${node.id}): ${why}`)
-    if (condition.display && (node.id === condition.display.id || node.ports?.filter(p => p.media_type === 'video' && p.direction === 'source').length !== 1)) {
-      report('No distinct compatible video source.'); continue
+  const candidates = condition.nodes.flatMap((node, i) => {
+    const status = observations[i], label = `${node.name} (${node.id})`
+    if (display && (node.id === display.id || node.ports?.filter(p => p.media_type === 'video' && p.direction === 'source').length !== 1)) {
+      details.push(`${label}: No distinct compatible video source.`); return []
     }
     if (!status || status.node_id !== node.id.slice(5) || !validAge(status.last_seen_age_s)) {
-      unknown = true; report('Contact unknown.'); continue
+      unknown = true; details.push(`${label}: Contact unknown.`); return []
     }
-    if (status.last_seen_age_s + seconds >= 60) { report('No recent contact.'); continue }
+    if (status.last_seen_age_s + seconds >= 60) { details.push(`${label}: No recent contact.`); return [] }
     ttl = Math.min(ttl, 60 - status.last_seen_age_s - seconds)
-    const mem = status.remaining_memory
-    const tcp = status.tcp_connect
-    const values: Record<string, number> = {}
-    const labels: string[] = [], missing: string[] = []
-    const type = `RoomNode${i}`
-    if (fields.has('bytes')) {
-      if (mem && fresh(mem.latest_age_s) && validAge(mem.samples) && mem.samples >= 3 && validAge(mem.median_bytes)) {
-        values.bytes = mem.median_bytes
-        ttl = Math.min(ttl, 20 - mem.latest_age_s - seconds)
-        labels.push(`${mem.median_bytes / 1e9} GB remaining`)
-      } else missing.push('memory')
-    }
-    for (const field of ['cpu', 'gpu'] as const) {
-      if (!fields.has(field)) continue
-      const usage = reading(status, metricKey(field), seconds)
-      if (usage) {
-        values[field] = Math.round(usage.median * 10)
-        ttl = Math.min(ttl, 20 - usage.age)
-        labels.push(format(field, values[field]))
-      } else missing.push(field.toUpperCase())
-    }
-    const latency = tcp?.current?.median_ms
-    if (fields.has('latency') && tcp && fresh(tcp.latest_success_age_s) && validAge(tcp.current?.successes) && tcp.current.successes >= 3
-      && typeof latency === 'number' && latency >= 0 && Number.isSafeInteger(Math.round(latency * 100))) {
-      values.latency = Math.round(latency * 100)
-      ttl = Math.min(ttl, 20 - tcp.latest_success_age_s - seconds)
-      labels.push(`${latency} ms`)
-    } else if (fields.has('latency')) missing.push('TCP timing')
-    const declared = condition.declarations?.[i]
-    for (const [index, item] of capabilities.entries()) {
-      const label = item.capability === 'gpu' ? 'dedicated GPU' : `${item.name} installed`
-      const observed = item.capability === 'app' && desktopApps.has(item.name) && seconds < 20
-        && status.desktop_apps?.evidence === 'desktop.system_executable' && Array.isArray(status.desktop_apps.found)
-        && status.desktop_apps.found.includes(item.name)
-      const value = item.capability === 'gpu' ? declared?.dedicatedGpu
-        : observed || declared?.apps?.includes(item.name) ? true : undefined
-      if (value === undefined) missing.push(`evidence for ${label}`)
-      else {
-        if (observed) ttl = Math.min(ttl, 20 - seconds)
-        values[`capability${index}`] = Number(value)
-        labels.push(observed ? `desktop reported ${item.capability === 'app' ? item.name : ''} executable` : `user-declared ${label}: ${value ? 'yes' : 'no'}`)
-      }
-    }
-    graph.add_node(type, JSON.stringify(values))
-    // Positive AND/OR expressions are monotone: run with missing predicates
-    // false and true to distinguish definite acceptance, rejection and unknown.
-    function term(f: Filter, fallback: boolean): object {
-      if ('op' in f) return { type: f.op, items: f.items.map(item => term(item, fallback)) }
-      if ('capability' in f) {
-        const key = `capability${capabilities.indexOf(f)}`
-        return values[key] === undefined ? lit(fallback) : { type: 'Eq', a: attr(type, key), b: lit(1) }
-      }
-      if (values[f.field] === undefined) return lit(fallback)
-      return { type: f.field === 'bytes' ? 'Gte' : 'Lt', a: attr(type, f.field), b: lit(f.limit) }
-    }
-    if (filter && !test(term(filter, true))) { report(`Excluded · ${labels.join(', ')}`); continue }
-    if (filter && !test(term(filter, false))) {
-      unknown = true; report(`Missing evidence: ${missing.join(', ')}.`); continue
-    }
-    if (missing.length) labels.push(`unavailable: ${missing.join(', ')}`)
-    const preferred = !!prefer && test(term(prefer, false))
-    if (prefer) labels.push(preferred ? 'preference met' : test(term(prefer, true)) ? 'preference unknown' : 'preference unmet')
-    report(`Eligible · ${labels.join(', ')}`)
-    eligible.push({ node, type, values, preferred })
+    return [{ node, label, status, declared: condition.declarations?.[i] }]
+  })
+  const result = select(graph, {
+    required: predicate(filter), preferred: predicate(prefer), rank: condition.rank && objective(condition.rank),
+    override: latencyOverride === undefined ? undefined : { whenAny: { key: 'latency', op: 'Gte', value: latencyOverride + 1 }, rank: objective('latency') },
+  }, candidates, (c, key) => observation(key, c.status, c.declared, seconds))
+  for (const row of result.rows) {
+    const labels = [...row.facts.values()].map(f => f.source)
+    if (row.missing.length) labels.push(`unavailable: ${row.missing.join(', ')}`)
+    if (prefer && row.eligible) labels.push(row.preferred === undefined ? 'preference unknown' : row.preferred ? 'preference met' : 'preference unmet')
+    details.push(`${row.candidate.label}: ${row.eligible === undefined ? 'Missing evidence' : row.eligible ? 'Eligible' : 'Excluded'} · ${labels.join(', ')}`)
   }
   const reject = (message: string) => ({ message, details, source: undefined, validMs: 0 })
-  if (unknown) return reject('Incomplete evidence could change the result. No recommendation.')
-  if (!eligible.length) return reject('No computer met all requirements.')
-  const prioritiseLatency = latencyOverride !== undefined && eligible.some(e => e.values.latency !== undefined && test({ type: 'Lt', a: lit(latencyOverride), b: attr(e.type, 'latency') }))
-  if (latencyOverride !== undefined && eligible.some(e => e.values.latency === undefined)) return reject('Recent TCP timing is required to check the priority rule.')
-  const rank = prioritiseLatency ? 'latency' : condition.rank
-  const preferred = eligible.filter(e => e.preferred)
-  const pool = !prioritiseLatency && preferred.length ? preferred : eligible
-  if (pool.some(e => e.values[rank] === undefined)) return reject('Incomplete evidence could change the result. No recommendation.')
-  const winner = pool.find(a => pool.every(b => a === b || test({ type: 'Lt',
-    a: attr(rank === 'bytes' ? b.type : a.type, rank), b: attr(rank === 'bytes' ? a.type : b.type, rank) })))
-  if (!winner) return reject('The best readings are tied. No unique selection.')
-  const title = rank === 'latency' ? 'Lowest eligible TCP connection time' : descriptions[rank]
-  const reason = prioritiseLatency ? 'Latency priority triggered. ' : !prefer ? '' : preferred.length ? 'Ranked confirmed preference matches. ' : 'No confirmed preference match; ranked all eligible computers. '
-  return { source: winner.node, details, message: `${reason}${title}: ${winner.node.name} (${format(rank, winner.values[rank])}).`, validMs: ttl * 1000 }
+  if (unknown || result.reason === 'unknown') return reject('Incomplete evidence could change the result. No recommendation.')
+  if (result.reason === 'none') return reject('No computer met all requirements.')
+  if (result.reason === 'priority') return reject('Recent TCP timing is required to check the priority rule.')
+  if (result.reason === 'multiple') return reject('Multiple matches. Add a ranking or another requirement.')
+  if (!result.winner) return reject('The best readings are tied. No unique selection.')
+  const source = result.winner.node, rank = result.rank?.key as Field | undefined
+  const reason = result.override ? 'Latency priority triggered. ' : !prefer ? '' : result.matched ? 'Ranked confirmed preference matches. ' : 'No confirmed preference match; ranked all eligible computers. '
+  const title = rank === 'latency' ? 'Lowest eligible TCP connection time' : rank ? descriptions[rank] : 'Unique match'
+  const value = rank ? ` (${format(rank, result.rows.find(r => r.candidate === result.winner)!.facts.get(rank)!.value)})` : ''
+  return { source, details, message: `${reason}${title}: ${source.name}${value}.`, validMs: Math.min(ttl * 1000, result.validMs) }
 }

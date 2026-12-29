@@ -139,6 +139,10 @@ def probe(root, groups=None):
           }
           const installed={capability:'app',name:'blender'}, discrete={capability:'gpu'}
           const yes={apps:['blender'],dedicatedGpu:true}, no={apps:['blender'],dedicatedGpu:false}
+          for (const [declarations,expected] of [[[no,yes,no],'node:laptop'],[[yes,yes,no],null],[[{},yes,no],null]]) {
+            const r=await conditionalPreview({...room,goal:'cartography',rank:undefined,filter:discrete,declarations},catalog,inventory,[work,laptop,third],performance.now())
+            if((r.source?.id??null)!==expected) throw Error('Unranked selection: '+JSON.stringify(r))
+          }
           for (const [filter,prefer,declarations,expected] of [
             [{op:'And',items:[installed,discrete]},undefined,[no,yes,no],'node:laptop'],
             [installed,undefined,[yes,{apps:['blender pro']},no],null],

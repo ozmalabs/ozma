@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/intent/conditionalVideo.ts', import.meta.url), 'utf8')
-const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 })
+const selectionSource = await readFile(new URL('../src/intent/selection.ts', import.meta.url), 'utf8')
+const js = ts.transpile(selectionSource + '\n' + source.replace(/^import .* from '.\/selection'$/m, ''), { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 })
 const { videoCondition, validateActivity } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
 const node = name => ({ id: `node:${name}`, name, type: 'node', ports: [{ direction: 'source', media_type: 'video' }] })
 const devices = [node('Atlas'), node('Vega'), { id: 'display', name: 'Desk', ports: [{ direction: 'sink', media_type: 'video' }] }]
@@ -56,7 +57,12 @@ assert.deepEqual(videoCondition(goal.replace('under 40% GPU usage', 'a dedicated
 const appGoal = videoCondition('Find a computer in Office for video editing with Blender installed and a dedicated GPU',devices,office)
 assert.deepEqual(appGoal.filter,{op:'And',items:[{capability:'app',name:'blender'},{capability:'gpu'}]})
 assert.match(videoCondition('Find a computer in Office for video editing with no Blender installed',devices,office), /filter/)
-assert.match(videoCondition(goal.replace('video editing', 'astrology'), devices, office), /supported goal/)
+const novel = videoCondition(goal.replace('video editing', 'cartography'), devices, office)
+assert.equal(novel.rank, undefined)
+assert.deepEqual(novel.filter,edit.filter)
+assert.deepEqual(novel.prefer,edit.prefer)
+assert.match(videoCondition('Find a computer in Office for cartography',devices,office), /criteria/)
+assert.equal(videoCondition('Find a computer in Office for cartography with Blender installed ranked by lowest latency',devices,office).rank,'latency')
 for (const [activity,rank] of [['gaming','latency'],['software development','bytes'],['compiling','cpu'],['3D rendering','gpu']]) {
   assert.equal(videoCondition(`Find a computer in Office for ${activity}`,devices,office).rank, rank)
 }
