@@ -1,0 +1,232 @@
+"""Pass an actual controller snapshot into the browser Display renderer, offline."""
+from pathlib import Path
+import sys
+
+from playwright.sync_api import sync_playwright
+
+DISPLAY = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(DISPLAY.parents[1]))
+from controller.tv_home import build_tv_home
+from media_fixture import fixture as media_sample
+
+
+def check(browser):
+    page = browser.new_page(service_workers='block')
+    origin = 'https://projection.invalid/'
+    resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js','activity-art.js')}
+    errors = []
+    resources[origin+'tv-home/manipulation.js'] = DISPLAY/'tv-home/manipulation.js'
+    for name in ('media-options.css','media-options.js'):
+        resources[origin+'tv-home/'+name] = DISPLAY/'tv-home'/name
+    page.on('pageerror',lambda error: errors.append(str(error)))
+    page.on('websocket',lambda _: errors.append('Unexpected socket'))
+
+    def route(request):
+        url = request.request.url
+        if url == origin:
+            # Intentionally omit connect-form so the adapter never opens a connection.
+            ids = 'screen empty-state definition-meta stats fields-empty fields-table fields-body log'
+            request.fulfill(content_type='text/html',body=''.join(f'<div id="{id}"></div>' for id in ids.split()))
+        elif url in resources:
+            request.fulfill(path=resources[url])
+        else:
+            errors.append(url)
+            request.abort()
+
+    page.route('**/*',route)
+    page.goto(origin)
+    page.evaluate('''async () => {
+      window.observed = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function(frames, timing) {
+        const animation = animate.call(this,frames,timing);
+        animation.pause();
+        observed.push(animation);
+        return animation;
+      };
+      const client = await import('./client.js');
+      window.render = client.renderDefinition;
+      window.update = client.applyDataUpdate;
+    }''')
+    def present(**options):
+        definition = build_tv_home('gaming',action_ids={'hdmi':1,'stock':2,'pc':3,'audio':4},**options)['definition']
+        page.evaluate('definition => render({definition, id: definition.id, version: definition.version})',definition)
+        return {field['key']:field['id'] for field in definition['fields']}
+
+    present()
+    page.wait_for_function('observed.length === 3 && document.querySelector("[data-ozma-palette=cool]")',timeout=3000)
+    card = page.locator('[data-action-id="1"]')
+    assert card.evaluate('el=>getComputedStyle(el).borderRadius') == '2px'
+    card.focus()
+    card.press('Enter')
+    assert page.evaluate('observed.map(a=>a.effect.getTiming().duration)') == [112,126,140,110,90]
+    present(reduced_motion=True,look='evening')
+    page.wait_for_selector('[data-ozma-palette=warm]',state='attached')
+    assert card.evaluate('el=>getComputedStyle(el).borderRadius') == '16px'
+    assert not page.locator('[data-ozma-palette=cool]').count()
+    card.focus()
+    assert page.evaluate('observed.length === 5 && observed.every(a=>a.playState==="idle")')
+    fields = present(composition='feature',start='pc',reduced_motion=True)
+    page.wait_for_selector('.ozma-feature',state='attached')
+    def update(values):
+        page.evaluate('values => update({values})',
+                      [dict(fieldId=fields[key],value=value) for key,value in values.items()])
+    update({'pc.label':'Studio PC','pc.detail':'Ready','hdmi.label':'Console','hdmi.detail':'Standby'})
+    title = page.locator('.ozma-feature-title')
+    detail = page.locator('.ozma-feature-detail')
+    assert title.text_content() == 'Studio PC',title.text_content()
+    panel = page.locator('.ozma-feature')
+    assert panel.get_attribute('data-motif') == 'play'
+    assert not page.locator('#screen :focus').count()
+    page.locator('[data-action-id="4"]').focus()
+    assert panel.get_attribute('data-motif') == 'audio'
+    card.focus()
+    assert title.text_content() == 'Console'
+    update({'hdmi.detail':'Running'})
+    assert detail.text_content() == 'Running' and card.evaluate('el=>el===document.activeElement')
+    assert panel.get_attribute('data-motif') == 'play'
+    present(composition='grid',reduced_motion=True)
+    assert not page.locator('.ozma-feature').count()
+    assert 'Studio PC' not in page.locator('#screen').inner_text()
+    page.add_style_tag(content='''body{margin:0;background:#10151f;--bg-panel:#141c2b;--border:#303947;
+      --text:#fff;--text-muted:#c9cdda;--accent:#fdc48c;--radius:16px;font-family:system-ui}''')
+    keys = {'timer':73,'lights':18,'job':91,'stock':2}
+    snapshot = build_tv_home('mixed',audience='solo',action_ids=keys,live={k:{'level':0} for k in keys},
+                             reduced_motion=True,start='timer')
+    fields = {f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.evaluate('definition => render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    page.wait_for_selector('.ozma-feature',state='attached')
+    update(snapshot['values'])
+    for key,kind in [('timer','remaining'),('lights','brightness'),('job','progress')]:
+        tile = page.locator(f'[data-action-id="{keys[key]}"]')
+        tile.focus()
+        regions = set()
+        for value in (0,50,100):
+            update({key+'.level':value})
+            assert panel.get_attribute('data-level') == str(value), (kind,value,panel.inner_text())
+            assert tile.evaluate('el=>document.activeElement===el')
+            regions.add(panel.locator('.activity-art svg').screenshot())
+            if len(sys.argv)>1:
+                panel.screenshot(path=Path(sys.argv[1])/f'browser-{kind}-{value}.png')
+        assert len(regions)==3, f'Static browser {kind} artwork'
+        for bad in (None,False,'50',-1,101,0.5):
+            update({key+'.level':bad})
+            assert panel.get_attribute('data-level') is None
+    page.locator('[data-action-id="2"]').focus()
+    assert panel.get_attribute('data-level') is None
+    from controller.tests.test_mesh_manipulation import Manipulations
+    fixture = Manipulations()
+    fixture.setUp()
+    snapshot = fixture.mesh.surface('panel')
+    fields = {f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.evaluate('definition => render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    update(snapshot['values'])
+    tile=page.locator('[data-action-id="41"]')
+    page.wait_for_selector('[data-adjustable]',timeout=3000)
+    tile.press('Enter')
+    slider=page.locator('input[type=range]')
+    assert slider.input_value()=='35'
+    slider.press('ArrowRight')
+    assert slider.input_value()=='36' and panel.get_attribute('data-level')=='35'
+    slider.press('Escape')
+    assert tile.evaluate('el=>el===document.activeElement')
+    tile.press('Enter')
+    assert slider.input_value()=='35'
+    slider.press('ArrowRight')
+    slider.press('Enter')
+    page.wait_for_selector('[data-manipulation=rejected]',timeout=2000)
+    assert panel.get_attribute('data-level')=='35'
+    fixture.setup_link('film','seek')
+    chapters=[dict(start_ms=0,end_ms=4000000,title='The ascent'),
+              dict(start_ms=4000000,end_ms=6000000,title='Above the clouds')]
+    from controller.media_preview_assets import review_fixture
+    from controller.ozma_media import MediaId
+    with review_fixture(subject=MediaId('fixture','movie','cut-a'),duration_seconds=6000) as (assets,scope,subject):
+        snapshot=fixture.mesh.surface('panel',chapters_for=lambda identity,duration: chapters,
+            previews_for=lambda identity,duration:assets.prepare(scope,identity,duration))
+        rows=snapshot['definition']['meta']['ozma_ir']['composition']['adjustments']['41']['previews']
+        assert len(rows)==3 and 'data:image' not in str(snapshot)
+        decoded={r['asset']:list(assets.resolve(scope,subject,r['asset'])) for r in rows}
+    page.evaluate('data=>window.fixtures=data',decoded)
+    fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.evaluate('''definition=>render({definition,id:definition.id,version:definition.version},
+        {resolvePreview:async key=>new Uint8Array(window.fixtures[key])})''',snapshot['definition'])
+    update(snapshot['values'])
+    page.wait_for_selector('[data-adjustable]',timeout=3000)
+    tile.press('Enter')
+    assert slider.input_value()=='3720'
+    page.wait_for_selector(f'img[data-preview-asset="{rows[1]["asset"]}"]')
+    slider.press('PageDown')
+    assert slider.input_value()=='4000'
+    page.wait_for_selector(f'img[data-preview-asset="{rows[2]["asset"]}"]')
+    assert 'Above the clouds' in page.locator('#screen').inner_text()
+    slider.press('Escape')
+    assert not page.locator('img[data-preview-asset]').count()
+    tile.press('Enter')
+    assert slider.input_value()=='3720'
+    present()
+    assert not slider.count()
+    snapshot=build_tv_home('mixed',audience='solo',action_ids={'film':7,'music':9,'stock':1},
+                           media_for=media_sample,reduced_motion=True)
+    fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.evaluate('definition=>render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    update(snapshot['values'])
+    page.wait_for_selector('.ozma-feature[data-media-art=backdrop]')
+    for key,number,role in [('film',7,'backdrop'),('music',9,'cover')]:
+        page.locator(f'[data-action-id="{number}"]').focus()
+        page.wait_for_selector(f'.ozma-feature[data-media-art={role}]')
+        assert media_sample(key)['caption'] in panel.inner_text()
+        if len(sys.argv)>1: panel.screenshot(path=Path(sys.argv[1])/f'browser-media-{key}.png')
+    page.locator('[data-action-id="1"]').focus()
+    assert not panel.locator('img').count() and 'Ambient' not in panel.inner_text()
+    present(composition='grid')
+    assert not page.locator('.ozma-media').count()
+    from controller.media_preview_assets import feature_review_fixture
+    from controller.media_presentation import catalogue_features
+    with feature_review_fixture() as (index,repo,assets,scope,subject):
+        media_for=catalogue_features(index,repo,scope,{'film':subject},assets=assets)
+        snapshot=build_tv_home('mixed',action_ids={'film':7,'stock':1},audience='solo',media_for=media_for,
+                               reduced_motion=True)
+        fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+        entry=snapshot['definition']['meta']['ozma_ir']['composition']['media']['7']
+        assert 'data:image' not in str(snapshot) and 'artwork' not in entry
+        page.expose_function('assetBytes',lambda handle:list(assets.resolve(scope,subject,handle) or b''))
+        page.evaluate('''definition=>render({definition,id:definition.id,version:definition.version},
+          {resolvePreview:async handle=>new Uint8Array(await assetBytes(handle))})''',snapshot['definition'])
+        update(snapshot['values'])
+        page.wait_for_selector(f'.ozma-feature[data-media-art="{entry["role"]}"]')
+        assert panel.locator('img').evaluate('el=>el.naturalWidth>0')
+        present(composition='grid')
+        assert not page.locator('.ozma-media').count()
+    from controller.media_display import bind_choices, CHOICE_SCHEMA
+    from controller.tests.test_media_choices import offline_fixture, WORK, REQUEST, NOW
+    from controller.appliance_publish import compile_example
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        choices,_,_,_ = offline_fixture(directory)
+        base = build_tv_home('mixed',audience='solo',action_ids={'film':7,'stock':1},reduced_motion=True)
+        action = next(a for a in base['definition']['actions'] if a['id']==7)
+        action.update(key='film:choices',label='Playback options',params_schema=CHOICE_SCHEMA)
+        snapshot = bind_choices(base,7,choices.project('alice',WORK,REQUEST,at=NOW))
+        compile_example(snapshot)
+        fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+        page.evaluate('definition=>render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+        update(snapshot['values'])
+        picker=page.locator('[data-action-id="7"][aria-haspopup="dialog"]')
+        picker.press('Enter')
+        page.wait_for_selector('#media-options[open]')
+        page.keyboard.press('ArrowRight')
+        assert page.locator('#media-options [name=representation_id] option').count()==1
+        page.locator('#media-options [type=submit]').click()
+        page.wait_for_function('document.querySelector("#media-options output").textContent.includes("unavailable")')
+        present(composition='grid')
+        assert not page.locator('#media-options').count()
+    assert not errors, errors
+    print('Controller → browser Display reveal, focus, press and replacement veto passed')
+
+
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        browser = pw.firefox.launch()
+        check(browser)
+        browser.close()

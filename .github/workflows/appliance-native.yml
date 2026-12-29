@@ -1,0 +1,44 @@
+name: Native appliance
+on:
+  pull_request:
+    paths: &native_paths
+      - '.github/workflows/appliance-native.yml'
+      - 'ozma-appliance-native/**'
+      - 'tests/fixtures/display_ir/interaction_motion.json'
+      - 'ozma-display-*/**'
+      - 'ozma-client*/**'
+      - 'controller/screen_*.py'
+  push:
+    paths: *native_paths
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: ozma-appliance-native
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - run: git -C .. submodule update --init --recursive sdk
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev libasound2-dev libpipewire-0.3-dev libspa-0.2-dev \
+            libpam0g-dev libxdo-dev libclang-dev clang cmake nasm libdbus-1-dev libssl-dev \
+            libxtst6 xvfb xauth tesseract-ocr imagemagick ffmpeg libx11-dev
+          python -m pip install aiohttp blake3 'protobuf>=7.36.1' websockets
+      - run: cargo test --locked --features kvma
+      - run: cargo test --locked --features portable-kvma -- --include-ignored
+      - run: cargo test --locked --no-default-features --features framebuffer,network
+      - run: cargo test --locked --no-default-features --features vidaa,network
+      - run: cargo build --locked
+      - run: xvfb-run -a -s '-screen 0 1280x720x24' python check_window.py
+      - run: OZMA_BIN=target/debug/ozma-appliance-native xvfb-run -a -s '-screen 0 1280x720x24' python check_latency.py

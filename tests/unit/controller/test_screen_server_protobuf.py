@@ -99,6 +99,43 @@ async def test_registration_defaults_to_json_driver():
     assert manager.drivers_unregistered == ["json-device"]
 
 
+async def test_method_negotiation_and_unmatched_requirement():
+    from screen_server import DEFINITION_TYPE, SCENE_TYPE
+    registration = {'type': 'register', 'protocol': 'protobuf', 'device_id': 'panel',
+                    'display': {'methods': [
+                        {'id': 'widgets', 'location': 'device', 'accepts': [DEFINITION_TYPE],
+                         'interactions': ['buttons'], 'schemas': ['status']},
+                        {'id': 'scenes', 'location': 'device', 'accepts': [SCENE_TYPE]},
+                    ]}}
+    for key, value in [('interactions', ['buttons']), ('interactions', ['pen']), ('schema', 'other')]:
+        manager = FakeScreenManager()
+        requirement = {'content_type': DEFINITION_TYPE, key: value}
+        ws = FakeWebSocket([json.dumps(registration)])
+        await ScreenWebSocketServer(manager, display_requirement=requirement)._handle_client(ws)
+        if value == ['buttons']:
+            assert json.loads(ws.sent[0])['method'] == 'widgets'
+            assert manager.last_screen.to_dict()['display_method'] == 'widgets'
+            assert dp.decode_frame(ws.sent[1])[0] == dp.TAG_DEFINITION
+        else:
+            assert not manager.registered and not ws.sent
+
+
+async def test_scene_only_server_sends_snapshot_and_commit():
+    from screen_server import SCENE_TYPE
+    server = ScreenWebSocketServer(FakeScreenManager(), display_requirement={'content_type': SCENE_TYPE})
+    class SceneSocket(FakeWebSocket):
+        async def send(self, message):
+            self.sent.append(message)
+            if isinstance(message, str):
+                await server.push_scene('panel', dp.scene_pb2.SceneSnapshot(revision=1))
+                await server.push_scene('panel', dp.scene_pb2.SceneCommit(revision=2, base_revision=1))
+    ws = SceneSocket([json.dumps({'type':'register','device_id':'panel','protocol':'protobuf',
+        'display':{'methods':[{'id':'scene','location':'device','accepts':[SCENE_TYPE]}]}})])
+    await server._handle_client(ws)
+    assert json.loads(ws.sent[0])['method'] == 'scene'
+    assert [dp.decode_frame(frame)[0] for frame in ws.sent[1:]] == [dp.TAG_SCENE_SNAPSHOT,dp.TAG_SCENE_COMMIT]
+
+
 async def test_registration_selects_protobuf_driver_only_when_requested():
     manager = FakeScreenManager()
     ws, screen = await _run_register(manager, {
@@ -202,6 +239,23 @@ async def test_inbound_interaction_frame_reaches_controller_callback():
     assert received.node_id == 21
     assert received.semantic.name == "media.play_pause"
 
+
+async def test_action_receipt_is_opt_in_and_preserves_full_key():
+    for enabled in (False, True):
+        manager = FakeScreenManager()
+        event = action_pb2.InteractionEvent(node_id=21)
+        event.action.action_id = 11
+        event.action.idempotency_key = 2**64 - 1
+        ws = FakeWebSocket([
+            json.dumps({'type': 'register', 'device_id': 'panel', 'protocol': 'protobuf',
+                        'action_receipts': enabled}),
+            dp.encode_frame(dp.TAG_INTERACTION_EVENT, event),
+        ])
+        await ScreenWebSocketServer(manager)._handle_client(ws)
+        assert len(manager.actions) == 1
+        replies = [json.loads(m) for m in ws.sent if isinstance(m, str)]
+        assert [r for r in replies if r['type'] == 'receipt'] == (
+            [{'type': 'receipt', 'result': 'received', 'key': str(2**64 - 1)}] if enabled else [])
 
 async def test_malformed_binary_frame_is_ignored_and_client_unregistered():
     manager = FakeScreenManager()

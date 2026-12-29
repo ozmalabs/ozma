@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pair this display</title>
+<style>
+  body { padding: 5vw; background: #101a2a; color: white; font: 1.5rem system-ui; text-align: center; }
+  button { padding: 1rem; font: inherit; }
+  button:focus { outline: .25rem solid #ffdb62; outline-offset: .25rem; }
+  output { display: block; font: bold clamp(1.4rem, 8vw, 5rem) monospace; color: #71ecd1; }
+</style>
+<main>
+  <h1>Pair this display</h1>
+  <button disabled>Request pairing</button>
+  <output></output>
+  <p role="status">Checking access…</p>
+</main>
+<script type="module" src="pair.js"></script>
+</html>

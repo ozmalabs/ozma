@@ -26,6 +26,7 @@ pub mod composition;
 pub mod error;
 pub mod fake;
 pub mod frame;
+pub mod ozma_media;
 pub mod pipeline;
 pub mod traits;
 pub mod video_plan;
@@ -34,6 +35,7 @@ pub use cancel::CancelToken;
 pub use error::{media_codes, MediaError};
 pub use fake::{FakeCapture, FakeEncoder};
 pub use frame::{EncodedFrame, Frame, FrameBuffer, FrameFormat, PixelFormat};
+pub use ozma_media::OzmaMedia;
 pub use pipeline::{Pipeline, PipelineConfig, PipelineMetrics, RunningPipeline, TrackPipeline};
 pub use traits::{CaptureSource, Encoder};
 

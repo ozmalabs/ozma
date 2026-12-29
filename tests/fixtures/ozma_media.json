@@ -1,0 +1,15 @@
+{
+  "identity": {"source":"jellyfin","kind":"episode","id":"7"},
+  "metadata": [
+    {"provenance":{"source":"jellyfin","kind":"episode","id":"7"},"kind":"title","value":"Tide pools"},
+    {"provenance":{"source":"jellyfin","kind":"episode","id":"7"},"kind":"year","value":2025},
+    {"provenance":{"source":"jellyfin","kind":"episode","id":"7"},"kind":"genre","value":"Nature"},
+    {"provenance":{"source":"jellyfin","kind":"episode","id":"7"},"kind":"season","value":0},
+    {"provenance":{"source":"jellyfin","kind":"episode","id":"7"},"kind":"episode","value":1},
+    {"provenance":{"source":"jellyfin","kind":"series","id":"9"},"kind":"show_title","value":"The Coast"}
+  ],
+  "associations": [
+    {"kind":"artwork","provenance":{"source":"jellyfin","kind":"episode","id":"7"},"target":{"source":"local","kind":"image","id":"cover"}},
+    {"kind":"series","provenance":{"source":"jellyfin","kind":"episode","id":"7"},"target":{"source":"jellyfin","kind":"series","id":"9"}}
+  ]
+}

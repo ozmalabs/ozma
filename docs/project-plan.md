@@ -66,6 +66,10 @@ fixture work or unrelated releases.
 
 ## Work packages
 
+The [TV and smart display implementation plan](appliance-endpoints-plan.md)
+joins D1, P1/P3/P4, F5 and W1 on two named endpoints. Its tests contribute
+evidence to the packages below; each package retains its own prerequisites.
+
 Use the IDs below in PRs and lab reports. Dependencies apply to the listed
 acceptance outcome; scaffolding and fixture preparation can start earlier.
 The archive cross-references prior task IDs such as C1–C7, N0–N6 and D0–D4.
@@ -168,6 +172,8 @@ independently.
 
 #### Client and presentation checks
 
+[Beauty, responsiveness and engagement across endpoints](interaction-design.md),
+[Mesh interaction policy across surfaces](mesh-hci.md),
 [Display authoring](display-platform-execution-plan.md#p1-p4-w2--compare-rendering-and-actions-across-clients),
 [remote UI](remote-ui-ir-plan.md#p1-f3--restore-scenes-and-interaction-independently),
 [spatial calibration](spatial-environment-execution-plan.md#p2-x1--measure-the-entire-calibration-chain),

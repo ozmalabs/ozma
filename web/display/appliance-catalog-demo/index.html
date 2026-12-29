@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'">
+<title>Synthetic appliance demo · Ozma</title>
+<link rel="stylesheet" href="demo.css">
+<main>
+  <header><strong>Synthetic demo · local fixtures only</strong>
+    <h1>Room displays</h1>
+    <p>Use arrows and OK, or tap. No TV or Home Assistant connection.</p>
+  </header>
+  <div id="panel"></div>
+  <section aria-labelledby="controls">
+    <h2 id="controls">Simulation</h2>
+    <div class="actions">
+      <button id="network" aria-pressed="false">Outage</button>
+      <button id="remove" aria-pressed="false">Remove Gallery</button>
+      <button id="share">Share reading · 10 s</button>
+      <button id="revoke">Revoke both</button>
+      <button id="audience" aria-pressed="false">Guest audience</button>
+    </div>
+    <p id="state" role="status"></p>
+  </section>
+</main>
+<script type="module" src="demo.js"></script>
+</html>

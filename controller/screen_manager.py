@@ -194,6 +194,7 @@ class Screen:
     canvas_rotation: float = 0.0  # Degrees clockwise
     canvas_scale: float = 1.0   # Scale factor (1.0 = native resolution)
     canvas_group: str = ""      # Swordfish canvas group ID
+    display_method: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = {
@@ -205,6 +206,8 @@ class Screen:
             "refresh_hz": self.refresh_hz,
             "enabled": self.enabled,
         }
+        if self.display_method:
+            d["display_method"] = self.display_method
         if self.wall_group:
             d["wall_group"] = self.wall_group
             d["wall_position"] = [self.wall_x, self.wall_y]

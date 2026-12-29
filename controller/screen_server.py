@@ -75,6 +75,33 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+DEFINITION_TYPE = 'application/vnd.ozma.display-definition+json'
+SCENE_TYPE = 'application/vnd.ozma.scene+protobuf'
+
+
+def select_display_method(offer, requirement):
+    """Match a device method, never infer support from a rendering tier."""
+    methods = offer.get('methods') if isinstance(offer, dict) else None
+    if not isinstance(methods, list) or len(methods) > 32:
+        return None
+    matches = []
+    for method in methods:
+        if not isinstance(method, dict) or method.get('location') != 'device':
+            continue
+        name = method.get('id')
+        if not isinstance(name, str) or not 0 < len(name) <= 128:
+            continue
+        if not all(isinstance(method.get(k, []), list) for k in ('accepts', 'schemas', 'interactions')):
+            continue
+        if requirement['content_type'] not in method.get('accepts', []):
+            continue
+        if requirement.get('schema') and requirement['schema'] not in method.get('schemas', []):
+            continue
+        if all(i in method.get('interactions', []) for i in requirement.get('interactions', [])):
+            matches.append(name)
+    return min(matches, default=None)
+
+
 class ScreenWebSocketServer:
     """WebSocket server for native-rendering screen devices."""
 
@@ -84,6 +111,7 @@ class ScreenWebSocketServer:
         *,
         action_handler: Any = None,
         interaction_handler: Any = None,
+        display_requirement: dict | None = None,
     ) -> None:
         self._screen_mgr = screen_manager
         self._server: Any = None
@@ -91,6 +119,38 @@ class ScreenWebSocketServer:
         self._protocols: dict[str, str] = {}  # device_id → "json" | "protobuf"
         self._action_handler = action_handler
         self._interaction_handler = interaction_handler
+        if display_requirement is not None and display_requirement.get('content_type') not in (DEFINITION_TYPE, SCENE_TYPE):
+            raise ValueError('Unsupported screen representation')
+        self._requirement = display_requirement
+
+    async def push_scene(self, device_id: str, message: Any) -> None:
+        """Push one admitted snapshot or commit on a scene-only connection."""
+        import display_protocol as protocol
+        if not self._requirement or self._requirement['content_type'] != SCENE_TYPE:
+            raise ValueError('This server is configured for definitions')
+        if isinstance(message, protocol.scene_pb2.SceneSnapshot):
+            tag = protocol.TAG_SCENE_SNAPSHOT
+        elif isinstance(message, protocol.scene_pb2.SceneCommit):
+            tag = protocol.TAG_SCENE_COMMIT
+        else:
+            raise TypeError('Expected a scene snapshot or commit')
+        ws, screen = self._clients[device_id]
+        if not screen.display_method or not screen.enabled:
+            raise ValueError('Scene delivery unavailable')
+        await ws.send(protocol.encode_frame(tag, message))
+
+    async def push_scene_png(self, device_id: str, resource_id: int, png: bytes) -> None:
+        """ImageResource framing; high byte zero keeps IDs distinct from Display tags."""
+        if not self._requirement or self._requirement['content_type'] != SCENE_TYPE:
+            raise ValueError('This server is configured for definitions')
+        if type(resource_id) is not int or not 0 < resource_id < (1 << 56):
+            raise ValueError('Expected a positive 56-bit resource ID')
+        if len(png) > 1024 * 1024 - 8 or not png.startswith(b'\x89PNG\r\n\x1a\n'):
+            raise ValueError('Invalid or oversized scene image')
+        ws, screen = self._clients[device_id]
+        if not screen.display_method or not screen.enabled:
+            raise ValueError('Scene delivery unavailable')
+        await ws.send(resource_id.to_bytes(8, 'big') + png)
 
     @staticmethod
     def _protocol_for(msg: dict) -> str:
@@ -170,6 +230,7 @@ class ScreenWebSocketServer:
     async def _handle_client(self, ws: Any, path: str = "") -> None:
         """Handle a WebSocket client connection."""
         device_id = ""
+        receipts = False
         expected_token = screen_token()
         authenticated = not expected_token
         if expected_token:
@@ -192,7 +253,13 @@ class ScreenWebSocketServer:
                     # binary WebSocket messages.  Preserve that path; anything
                     # else is a protobuf Display frame.
                     if not raw.lstrip().startswith(b"{"):
-                        await self._handle_binary_message(device_id, raw)
+                        decoded = await self._handle_binary_message(device_id, raw)
+                        if receipts and decoded:
+                            import display_protocol as protocol
+                            tag, event = decoded
+                            if tag == protocol.TAG_INTERACTION_EVENT and event.WhichOneof('event') == 'action':
+                                await ws.send(json.dumps({'type': 'receipt', 'result': 'received',
+                                                          'key': str(event.action.idempotency_key)}))
                         continue
                     message = raw
 
@@ -207,6 +274,15 @@ class ScreenWebSocketServer:
                 msg_type = msg.get("type", "")
 
                 if msg_type == "register":
+                    receipts = msg.get('action_receipts') is True
+                    selection = {}
+                    need = self._requirement or {'content_type': DEFINITION_TYPE, 'interactions': []}
+                    if 'display' in msg or self._requirement is not None:
+                        selected = select_display_method(msg.get('display'), need)
+                        if not selected or self._protocol_for(msg) != 'protobuf':
+                            await self._close(ws, 1008, 'No compatible display method')
+                            return
+                        selection = {'method': selected, 'requirement': need}
                     device_id = msg.get("device_id", f"device-{id(ws)}")
                     width = msg.get("width", 320)
                     height = msg.get("height", 240)
@@ -237,8 +313,9 @@ class ScreenWebSocketServer:
                         width=width,
                         height=height,
                         driver=driver,
-                        layout_id=msg.get("layout", "panel-status"),
+                        layout_id=msg.get("layout", "panel-status") if need['content_type'] == DEFINITION_TYPE else '',
                         refresh_hz=msg.get("refresh_hz", 10),
+                        display_method=selection.get('method'),
                     )
                     self._screen_mgr.register_screen(screen)
                     self._clients[device_id] = (ws, screen)
@@ -246,7 +323,7 @@ class ScreenWebSocketServer:
 
                     # Push initial layout (a DisplayDefinition frame for
                     # protobuf devices, legacy JSON for everyone else).
-                    if screen.layout:
+                    if screen.layout and not selection:
                         await driver.push_layout(screen.layout.to_dict())
 
                     # Acknowledge. Registration and the ack stay JSON even for
@@ -257,7 +334,10 @@ class ScreenWebSocketServer:
                         "layout_id": screen.layout_id,
                         "protocol": protocol,
                         "wire_format": protocol,
+                        **selection,
                     }))
+                    if selection and screen.layout:
+                        await driver.push_layout(screen.layout.to_dict())
 
                 elif msg_type == "capabilities":
                     log.debug("Device %s capabilities: %s", device_id, msg.get("widgets", []))
@@ -276,7 +356,7 @@ class ScreenWebSocketServer:
                 self._protocols.pop(device_id, None)
                 log.info("Native screen disconnected: %s", device_id)
 
-    async def _handle_binary_message(self, device_id: str, frame: bytes) -> None:
+    async def _handle_binary_message(self, device_id: str, frame: bytes) -> tuple[int, Any] | None:
         """Decode an inbound Display frame from a protobuf client."""
         if not device_id:
             log.debug("Ignoring binary screen frame received before registration")
@@ -290,7 +370,7 @@ class ScreenWebSocketServer:
             log.debug("Ignoring binary frame from JSON client %s", device_id)
             return
         try:
-            await handler(frame)
+            return await handler(frame)
         except Exception as exc:
             log.debug("Rejected malformed display frame from %s: %s", device_id, exc)
 

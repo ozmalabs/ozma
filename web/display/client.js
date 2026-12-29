@@ -92,6 +92,7 @@ const state = {
   reconnectAttempt: 0,
   reconnectTimer: null,
   definition: null,
+  scene: null,
   document: null,
   frameCount: 0,
   updateCount: 0,
@@ -107,6 +108,8 @@ const state = {
   actionsById: new Map(),
   actionsByKey: new Map(),
   gaugeModule: null,
+  hdrImageModule: null,
+  images: new Set(),
   sparklineModule: null,
   chartModule: null,
   vuModule: null,
@@ -1171,6 +1174,7 @@ function connect() {
 
   ws.addEventListener('close', (event) => {
     if (state.ws !== ws) return;
+    disposeScene();
     state.connected = false;
     state.ws = null;
     const reason = event.reason ? ` (${event.reason})` : '';
@@ -1187,6 +1191,7 @@ function connect() {
 }
 
 function disconnect() {
+  disposeScene();
   state.manualClose = true;
   clearReconnect();
   const ws = state.ws;
@@ -1348,11 +1353,48 @@ function normaliseActions(value) {
   return [];
 }
 
-function renderDefinition(definition) {
+function disposeScene() {
+  for (const editor of state.scene?.editors ?? []) editor.dispose();
+  state.scene?.motion?.dispose();
+  state.scene?.feature?.dispose();
+  state.scene?.clearAppearance?.();
+  state.scene = null;
+}
+
+function revealScene(root, motion, duration) {
+  // Start siblings together, with a slight progression in their finish times.
+  // Large grids share one animation. No delayed work can outlive the scene.
+  const count = root.childElementCount;
+  if (!root.classList.contains('node-container') || count < 2 || count > 12 ||
+      !Number.isInteger(duration) || duration <= 0 || duration > 300) {
+    motion.respond(root, 'reveal');
+    return;
+  }
+  const spread = Math.min(48, duration * 0.2);
+  Array.from(root.children).forEach((child, index) => {
+    motion.respond(child, 'reveal', {
+      duration: Math.round(duration - spread * (count - 1 - index) / (count - 1)),
+    });
+  });
+}
+
+export function renderDefinition(definition, { reducedMotion = false, resolvePreview } = {}) {
+  disposeScene();
+  for (const image of state.images) image.dispose();
+  state.images.clear();
   teardownSandboxFrames('definition');
   const documentData = definition.definition || {};
   state.definition = definition;
   state.document = documentData;
+  // Appliance hosts can serve the base client without the optional modules.
+  const { appearance, interaction, composition } = documentData.meta?.ozma_ir || {};
+  const feature = composition?.mode === 'feature' && composition.anchor === 'focus';
+  const search = new URLSearchParams(globalThis.location?.search);
+  const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
+  if (appearance || fluid || feature || composition?.adjustments || composition?.choices) {
+    state.scene = { motion: null, editors: [],
+      resolvePreview: composition?.artwork === false || search.get('artwork') === 'off' ? undefined : resolvePreview };
+  }
 
   state.fieldById.clear();
   state.fieldByKey.clear();
@@ -1401,6 +1443,38 @@ function renderDefinition(definition) {
   const root = renderNode(layout);
   if (root) {
     els.screen.append(root);
+    const scene = state.scene;
+    const explicitTheme = search.get('theme')?.trim() || document.documentElement?.dataset?.theme ||
+      document.body?.dataset?.theme;
+    if (feature) {
+      importOptional('./interaction-composition.js').then(module => {
+        if (!module || state.scene !== scene) return;
+        scene.feature = module.mountFeature(root, {
+          startActionId: layout.start_action_id,
+          resolvePreview: scene.resolvePreview,
+          motifs: composition.artwork === false || search.get('artwork') === 'off' ? undefined : composition.motifs,
+          media: composition.artwork === false || search.get('artwork') === 'off' ? undefined : composition.media,
+          readings: composition.readings,
+          fieldByKey: state.fieldByKey,
+          values: state.values,
+          appearance: explicitTheme ? null : appearance,
+          reveal: element => scene.motion?.respond(element, 'reveal'),
+        });
+      });
+    }
+    if (appearance) {
+      importOptional('./interaction-appearance.js').then(module => {
+        if (!module || state.scene !== scene) return;
+        scene.clearAppearance = module.applyAppearance(root, appearance, { explicitTheme });
+      });
+    }
+    if (fluid) {
+      importOptional('./interaction-motion.js').then(module => {
+        if (!module || state.scene !== scene) return;
+        scene.motion = module.createDisplayMotion(documentData);
+        revealScene(root, scene.motion, interaction.durations?.reveal);
+      });
+    }
   } else {
     const message = document.createElement('p');
     message.className = 'muted';
@@ -1498,7 +1572,42 @@ function renderWidget(node) {
     const heading = document.createElement('div');
     heading.className = 'widget-label';
     heading.textContent = headingText;
+    if (typeof headingText === 'string' && hasPlaceholders(headingText)) {
+      registerTextBinding(heading, headingText);
+    }
     card.append(heading);
+  }
+
+  if (type === 'image') {
+    // Only serve local Display assets. No arbitrary fetches from a definition.
+    const asset = (path) => typeof path === 'string' &&
+      /^(?:\.\/)?(?:assets|fixtures)\/[\w-]+\.(?:avif|jpe?g|png|webp)$/i.test(path);
+    if (asset(node.src) && (!node.hdrSrc || asset(node.hdrSrc))) {
+      const config = {
+        src: node.src, hdrSrc: node.hdrSrc,
+        hdrType: node.hdrSrc?.toLowerCase().endsWith('.avif') ? 'image/avif' : undefined,
+        alt: String(node.alt ?? headingText ?? ''),
+      };
+      const mount = (module) => {
+        if (!module) {
+          const img = document.createElement('img');
+          img.src = config.src;
+          img.alt = config.alt;
+          card.append(img);
+          return;
+        }
+        const image = module.mountHdrImage(card, config);
+        image.img.style.maxWidth = '100%';
+        image.img.style.maxHeight = '100%';
+        state.images.add(image);
+      };
+      if (state.hdrImageModule) mount(state.hdrImageModule);
+      else importOptional('./hdr-image.js').then(module => {
+        if (card.isConnected) mount(module);
+      });
+      if (action) attachAction(card, action, node);
+      return card;
+    }
   }
 
   if (vuMode) {
@@ -2397,6 +2506,7 @@ function actionParams(node) {
 }
 
 function attachAction(card, action, node) {
+  card.dataset.actionId = String(action.id);
   card.classList.add('has-action');
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
@@ -2405,9 +2515,35 @@ function attachAction(card, action, node) {
     `${action.action?.label || action.action?.key || 'Action'} ${action.id}`,
   );
 
+  const scene = state.scene;
+  if (scene) card.addEventListener('focus', () => scene.motion?.respond(card, 'focus'));
+  const adjustments=state.document.meta?.ozma_ir?.composition?.adjustments;
+  const adjustable=adjustments && Object.hasOwn(adjustments,action.id);
+  const choices=state.document.meta?.ozma_ir?.composition?.choices;
+  const declared=action.action?.params_schema;
+  const picker=(choices && Object.hasOwn(choices,action.id)) ||
+    (declared && ['edition_id','representation_id','audio_id','subtitle_id'].every(k=>Object.hasOwn(declared,k)));
+  let editor;
+  if (picker && choices && !adjustable && !Array.isArray(choices) && !Object.keys(actionParams(node)).length) {
+    importOptional('./tv-home/media-options.js').then(module=>{
+      if (!module || scene!==state.scene) return;
+      editor=module.displayOptions(card,action.action,choices[action.id],
+        params=>scene===state.scene && sendAction(action.id,params));
+      if (editor) { scene.editors.push(editor); card.setAttribute('aria-haspopup','dialog'); }
+    });
+  } else if (!picker && adjustable && !Array.isArray(adjustments) && !Object.keys(actionParams(node)).length) {
+    importOptional('./tv-home/manipulation.js').then(module=>{
+      if (!module || scene!==state.scene) return;
+      editor=module.displayAdjustment(card,action.action,adjustments[action.id],state.document,state.values,
+        params=>scene===state.scene && sendAction(action.id,params),scene.resolvePreview);
+      if (editor) { scene.editors.push(editor); card.dataset.adjustable='true'; }
+    });
+  }
   const invoke = (event) => {
     event.preventDefault();
+    if (adjustable || picker) { if (!event.repeat) editor?.open(); return; }
     sendAction(action.id, actionParams(node));
+    scene?.motion?.respond(card, 'press');
   };
 
   card.addEventListener('click', invoke);
@@ -2442,13 +2578,14 @@ function sendAction(actionId, params) {
   });
   ws.send(encodeFrame(TAG_ACTION_INVOKE, payload));
   log(`→ ActionInvoke #${actionId} ${JSON.stringify(params)}`, 'action');
+  return true;
 }
 
 /* ------------------------------------------------------------------------- */
 /* Data updates and fallback field table                                      */
 /* ------------------------------------------------------------------------- */
 
-function applyDataUpdate(update) {
+export function applyDataUpdate(update) {
   if (!update || !Array.isArray(update.values)) return;
   state.updateCount += 1;
 
@@ -2471,6 +2608,8 @@ function applyDataUpdate(update) {
   }
 
   updateTextBindings();
+  state.scene?.feature?.refresh();
+  for (const editor of state.scene?.editors ?? []) editor.update(update.values);
   state.lastUpdate = new Date();
 }
 
@@ -2601,14 +2740,16 @@ async function applySelectedTheme(themeModule) {
 }
 
 async function bootstrapOptionalModules() {
-  const [themeModule, gaugeModule, sparklineModule, chartModule, sandboxModule, vuModule] = await Promise.all([
+  const [themeModule, gaugeModule, sparklineModule, chartModule, sandboxModule, vuModule, hdrImageModule] = await Promise.all([
     loadThemeModule(),
     importOptional(GAUGE_MODULE_URL),
     importOptional(SPARKLINE_MODULE_URL),
     importOptional(CHART_MODULE_URL),
     importOptional(SANDBOX_MODULE_URL),
     importOptional(VU_MODULE_URL),
+    importOptional('./hdr-image.js'),
   ]);
+  if (hdrImageModule) state.hdrImageModule = hdrImageModule;
   if (gaugeModule) state.gaugeModule = gaugeModule;
   if (sparklineModule) state.sparklineModule = sparklineModule;
   if (chartModule) state.chartModule = chartModule;
@@ -2642,7 +2783,10 @@ function bootAdapter() {
   });
   window.addEventListener('beforeunload', () => {
     state.manualClose = true;
+    disposeScene();
     teardownSandboxFrames('unload');
+    for (const image of state.images) image.dispose();
+    state.images.clear();
     clearReconnect();
     if (state.ws) {
       try {
@@ -2665,6 +2809,6 @@ function bootAdapter() {
   }
 }
 
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && els.form) {
   bootAdapter();
 }

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser diagnostics</title>
+<style>
+  body { max-width: 56rem; padding: 1rem 5vw; margin: auto; background: #101a2a; color: #f2f6ff; font: 1.2rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+  a, dt { color: #71ecd1; }
+  a { display: inline-block; padding: .6rem; }
+  a:focus { outline: .25rem solid #ffdb62; }
+  dd { margin: 0 0 .6rem; }
+</style>
+<main>
+  <a href="/" id="back">Return to room timer</a>
+  <h1>Browser diagnostics</h1>
+  <p>Local browser reports only. No results are stored or uploaded. No media is played.</p>
+  <p><strong>HDR output: unverified.</strong> Confirm HDR10 or Dolby Vision independently on the panel during playback.</p>
+  <noscript>Enable JavaScript to run these checks.</noscript>
+  <h2>Display and input</h2>
+  <dl id="display"></dl>
+  <h2>Codec reports</h2>
+  <p>MP4 video at 1920 × 1080, 24 fps, 8 Mbps. Audio tested separately. MediaCapabilities estimates decoding for a file.</p>
+  <dl id="codecs"></dl>
+  <p role="status" id="progress"></p>
+  <a href="/">Return to room timer</a>
+</main>
+<script src="/diagnostics.js"></script>
+</html>
