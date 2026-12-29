@@ -2,6 +2,11 @@
 
 ## Ozma Fabric
 
+The [Ozma family](ozma-family.md) groups tasks by what people want to do.
+For example, OzmaDesk and OzmaVideo can refer to the same display. A view
+of that display conveys no right to send input to the computer behind it.
+Each action still needs the appropriate grant from its owner.
+
 Ozma connects hardware, applications, and services so that a user can ask for
 an outcome such as “continue this window on the desk display.” Ozma evaluates
 what is available, what is permitted, and which participants can fulfil the

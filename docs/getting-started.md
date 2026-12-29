@@ -3,6 +3,11 @@
 Choose the smallest environment that answers your question. Run commands from
 the repository root. Local use does not require an Ozma Connect account.
 
+For **OzmaDesk**, the [Linux preview](https://ozma.sh/#install) starts a
+local controller and registers a desktop node. For a development controller
+alone, follow the steps below. For media, rooms or other tasks, see the
+[Ozma family guide](ozma-family.md).
+
 ## Controller only
 
 Follow [Run the controller locally](../README.md#run-the-controller-locally)

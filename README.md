@@ -10,6 +10,12 @@
 
 Viewing and controlling a second computer from your desk is one of the most mature examples. Ozma can route keyboard, video, mouse, and audio (KVMA) across machines. In a hardware-node setup, the node stays attached to its target over USB; changing focus changes which node receives input. The same architecture is designed to support outcomes such as continuing a running app window on another display while leaving the app on its original machine. That full handoff is still in development.
 
+## Start with a task
+
+**OzmaDesk** is the place to start. Try the [Linux desk preview](https://ozma.sh/#install) to register a desktop node, or [review a session](docs/getting-started.md#review-a-session) with a supported target.
+
+The [Ozma family guide](docs/ozma-family.md) shows where the same equipment fits elsewhere. On a living-room TV, **OzmaMedia** starts with the film, **OzmaVideo** with the source to show, and **OzmaHome** with the room. These names describe overlapping uses of one Fabric. The guide distinguishes working examples from design goals.
+
 ## Project status
 
 **Ozma is preparing for an alpha.** The code covers a wide range of setups, with uneven maturity across features and platforms. Start with the documented workflows below and treat other combinations as experimental. Local Ozma runs without a Connect account.
