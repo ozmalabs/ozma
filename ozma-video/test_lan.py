@@ -1,11 +1,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
+import os
 import runpy
 import unittest
 from pathlib import Path
 
-validate_fault = runpy.run_path(str(Path(__file__).with_name("lan.py")))[
-    "validate_fault"
-]
+lan = runpy.run_path(str(Path(__file__).with_name("lan.py")))
+validate_fault = lan["validate_fault"]
+
+
+class TimeoutTest(unittest.TestCase):
+    def test_partial_reply_stays_private(self):
+        reader, writer = os.pipe()
+        with (
+            os.fdopen(reader, "rb") as stream,
+            os.fdopen(writer, "wb", buffering=0) as out,
+        ):
+            out.write(b"private partial reply")
+            with self.assertRaises(lan["FixtureTimeout"]) as raised:
+                lan["read_line"](stream, 0.01, "offer-1")
+        self.assertEqual(raised.exception.stage, "offer-1")
+        self.assertNotIn("private", str(raised.exception))
 
 
 class RecoveryTest(unittest.TestCase):

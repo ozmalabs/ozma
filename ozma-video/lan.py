@@ -84,7 +84,13 @@ with tempfile.TemporaryDirectory(prefix='ov-lan-') as tmp:
 """
 
 
-def read_line(stream, seconds):
+class FixtureTimeout(TimeoutError):
+    def __init__(self, stage):
+        self.stage = stage
+        super().__init__(f"fixture deadline: {stage}")
+
+
+def read_line(stream, seconds, stage="reply"):
     import selectors
 
     deadline = time.monotonic() + seconds
@@ -93,7 +99,7 @@ def read_line(stream, seconds):
         selector.register(stream, selectors.EVENT_READ)
         while len(line) < 2**21:
             if not selector.select(max(0, deadline - time.monotonic())):
-                raise TimeoutError("fixture reply deadline")
+                raise FixtureTimeout(stage)
             chunk = os.read(stream.fileno(), 16384)
             if not chunk:
                 break
@@ -164,18 +170,22 @@ def trial(args, local, remote, fps, mode):
                     if index:
                         proc.stdin.write(b"next\n")
                         proc.stdin.flush()
-                    offer = read_line(proc.stdout, 10)
+                    offer = read_line(proc.stdout, 10, f"offer-{index}")
                     remote.stdin.write(f"{fps} {args.seconds} {mode} ".encode() + offer)
                     remote.stdin.flush()
                     if args.rotate:
                         for _ in range(args.grants - 1):
-                            remote.stdin.write(read_line(proc.stdout, args.seconds + 8))
+                            remote.stdin.write(
+                                read_line(proc.stdout, args.seconds + 8, "successor")
+                            )
                             remote.stdin.flush()
-                    answer = read_line(remote.stdout, args.seconds + 20)
+                    answer = read_line(
+                        remote.stdout, args.seconds + 20, f"viewer-{index}"
+                    )
                     if answer == b"failed\n":
                         raise RuntimeError("remote viewer failed")
                     viewer = json.loads(answer)
-                    sender = json.loads(read_line(proc.stdout, 12))
+                    sender = json.loads(read_line(proc.stdout, 12, f"sender-{index}"))
                     if not sender["drained"]:
                         raise RuntimeError("sender graph still active")
                     results.append((sender, viewer))
@@ -394,6 +404,10 @@ def main():
                             raise ValueError("no motion")
                         run["status"] = "ok"
                     except Exception as error:
+                        if isinstance(error, FixtureTimeout):
+                            run["timeout_stage"] = error.stage
+                        elif isinstance(error, subprocess.TimeoutExpired):
+                            run["timeout_stage"] = "sender-exit"
                         if hasattr(args, "partial_rotation"):
                             run["sender"], run["viewer"] = args.partial_rotation
                         run["error"] = type(error).__name__
