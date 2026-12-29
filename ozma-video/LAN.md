@@ -119,6 +119,18 @@ harness rejects trials without sufficient completed segment transfers.
 This experiment adds a `shm_reads` field to `X11CaptureConfig`; callers
 using struct literals should specify `None` for the default path.
 
+## Isolated CPU encoding experiment
+
+Compare `--rotate --fps 60 --grants 5 --seconds 10 --updates driven
+--overlap-capture` with and without `--isolate-cpu`. The latter selects
+`SessionBackend::with_isolated_cpu_avc` on the shared software path. One
+dedicated thread owns the OpenH264 instance, with a single pending job and
+an ordered refresh flag. Two concurrent isolated workers are allowed per
+process; exhausted slots reject a new isolated pipeline. Idle threads exit
+when their pipeline drops. The harness checks `cpu_workers: [1, 0]` (started,
+still active) after drain. The experiment is off by default. Worker isolation
+can increase scheduling cost and reduce delivered cadence under contention.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

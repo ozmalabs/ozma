@@ -238,6 +238,12 @@ async fn main() -> anyhow::Result<()> {
             backend
         };
         let provider = std::env::var("OV_AVC_PROVIDER").unwrap_or_else(|_| "cpu".into());
+        let isolated = std::env::var_os("OV_ISOLATE_CPU").is_some();
+        let backend = if isolated {
+            backend.with_isolated_cpu_avc()
+        } else {
+            backend
+        };
         #[cfg(feature = "resident-nvenc")]
         let (auto_tx, mut auto_rx) = tokio::sync::mpsc::channel(36020);
         let backend = match provider.as_str() {
@@ -510,6 +516,16 @@ async fn main() -> anyhow::Result<()> {
             report["provider"] = json!(provider);
             report["overlap_count"] = json!(backend.avc_overlap_count());
             report["shm_reads"] = json!(shm.count());
+            if isolated {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while backend.avc_cpu_workers().1 != 0 {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                })
+                .await?;
+                ensure!(backend.avc_cpu_workers() == (1, 0));
+                report["cpu_workers"] = json!(backend.avc_cpu_workers());
+            }
             #[cfg(feature = "resident-nvenc")]
             if provider.starts_with("auto:") {
                 use ozma_node::transport::ProviderEvent;

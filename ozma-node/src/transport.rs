@@ -45,6 +45,7 @@ use crate::audio_runtime::AudioRuntime;
 use crate::backend::SessionBackend;
 #[cfg(feature = "resident-nvenc")]
 mod adaptive_avc;
+mod cpu_avc;
 pub(crate) mod shared;
 use crate::client_capture::{ClientCaptureHub, MAX_CAMERA_ACCESS_UNIT};
 #[cfg(feature = "resident-nvenc")]
@@ -951,6 +952,20 @@ async fn start_media(
             adaptive.fault = backend.shared_avc.as_ref().and_then(|p| p.fault);
             return Ok((
                 Pipeline::start(source, adaptive, PipelineConfig::default())?,
+                prepared,
+            ));
+        }
+    }
+    if let Some(pool) = backend
+        .shared_avc
+        .as_ref()
+        .filter(|p| shared && setup.is_none() && p.isolate_cpu)
+    {
+        if let ozma_encode::SelectedEncoder::Software(cpu) = encoder {
+            let worker = cpu_avc::Worker::start(cpu, pool.cpu_live.clone())?;
+            pool.cpu_starts.fetch_add(1, Ordering::Relaxed);
+            return Ok((
+                Pipeline::start(source, worker, PipelineConfig::default())?,
                 prepared,
             ));
         }

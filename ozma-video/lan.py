@@ -131,6 +131,8 @@ def trial(args, local, remote, fps, mode):
         }
         env["TMPDIR"] = tmp
         env["OV_AVC_PROVIDER"] = args.provider
+        if args.isolate_cpu:
+            env["OV_ISOLATE_CPU"] = "1"
         if args.overlap_capture:
             env["OV_OVERLAP_CAPTURE"] = "1"
         if args.shm:
@@ -227,6 +229,7 @@ def main():
     parser.add_argument("--pairs", type=int, default=0)
     parser.add_argument("--overlap-capture", action="store_true")
     parser.add_argument("--shm", action="store_true")
+    parser.add_argument("--isolate-cpu", action="store_true")
     parser.add_argument(
         "--prepare-tls",
         choices=["none", "sender", "viewer", "both", "background"],
@@ -258,6 +261,8 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.isolate_cpu and (not args.rotate or args.provider != "cpu"):
+        parser.error("--isolate-cpu requires --rotate and CPU")
     if args.overlap_capture and (args.fps != [60] or args.provider != "cpu"):
         parser.error("--overlap-capture requires --fps 60 and CPU")
     if args.prepare_tls != "none" and not args.pairs:
@@ -325,6 +330,7 @@ def main():
         "paired_sender": args.both,
         "overlap_capture": args.overlap_capture,
         "shm": args.shm,
+        "isolate_cpu": args.isolate_cpu,
         "prepare_tls": args.prepare_tls,
         "incumbent": args.incumbent,
         "established": args.established,
@@ -379,6 +385,8 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if args.isolate_cpu and sender.get("cpu_workers") != [1, 0]:
+                            raise ValueError("isolated CPU worker did not drain")
                         if args.shm and sender.get("shm_reads", 0) < sender["captures"]:
                             raise ValueError("incomplete MIT-SHM capture")
                         if args.provider == "auto:fault":

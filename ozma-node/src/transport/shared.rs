@@ -15,6 +15,9 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    pub(super) isolate_cpu: bool,
+    pub(super) cpu_live: Arc<AtomicU64>,
+    pub(super) cpu_starts: AtomicU64,
     pub(super) overlap_capture: bool,
     pub(super) overlap_count: Arc<AtomicU64>,
     #[cfg(feature = "resident-nvenc")]
@@ -90,6 +93,22 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// Experimental isolation for shared software AVC; two workers per process.
+    pub fn with_isolated_cpu_avc(mut self) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.isolate_cpu = true;
+        }
+        self
+    }
+    /// Number of isolated CPU workers started and currently active in this pool.
+    pub fn avc_cpu_workers(&self) -> (u64, u64) {
+        self.shared_avc.as_ref().map_or((0, 0), |p| {
+            (
+                p.cpu_starts.load(Ordering::Acquire),
+                p.cpu_live.load(Ordering::Acquire),
+            )
+        })
+    }
     /// First pictures successfully returned by the overlapping AVC worker.
     pub fn avc_overlap_count(&self) -> u64 {
         self.shared_avc
@@ -423,6 +442,9 @@ impl Registry {
             reuse_conversion: true,
             parallel_start: false,
             overlap_capture: false,
+            isolate_cpu: false,
+            cpu_live: Arc::default(),
+            cpu_starts: AtomicU64::new(0),
             overlap_count: Arc::default(),
             immediate_join: false,
             admission: None,
