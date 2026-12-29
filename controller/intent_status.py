@@ -1,5 +1,6 @@
 """Project stored observations and handle explicit desktop application checks."""
 
+import json
 import math
 import statistics
 import time
@@ -27,10 +28,29 @@ async def desktop_apps(url, node_id, token, requested):
                 if len(raw) + len(chunk) > 4096:
                     return None
                 raw.extend(chunk)
-        import json
+    except (httpx.HTTPError, ValueError):
+        return None
+    return _desktop_evidence(raw, node_id, requested)
 
+
+async def core_desktop_apps(request, node_id, requested):
+    """The paired Rust gateway owns the per-node credential and HTTP transport."""
+    path = '/activity/apps?apps=' + ','.join(sorted(requested))
+    try:
+        response = await request(node_id, 'GET', path, timeout=2.0)
+    except Exception:  # noqa: BLE001 - optional gateway faults leave the check unknown
+        return None
+    if response.status_code != 200:
+        return None
+    return _desktop_evidence(response.content, node_id, requested)
+
+
+def _desktop_evidence(raw, node_id, requested):
+    if len(raw) > 4096:
+        return None
+    try:
         data = json.loads(raw)
-    except (httpx.HTTPError, ValueError, UnicodeError):
+    except (ValueError, RecursionError):
         return None
     if (
         not isinstance(data, dict)

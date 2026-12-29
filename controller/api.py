@@ -68,7 +68,7 @@ from auth import (
     MEDIA_CONTENT_AUDIENCE, MediaTicketAuthority, IdentityKeyPair,
 )
 from intent_context import intent_context, verified_origin
-from intent_status import ACTIVITY_APPS, desktop_apps, node_status
+from intent_status import ACTIVITY_APPS, core_desktop_apps, desktop_apps, node_status
 from turn_credentials import TurnCredentialError, TurnCredentialIssuer
 from mesh_ca import MeshCaError, MeshCaIssuer, inspect_csr, validate_node_id
 from mesh_enrollment import (
@@ -1363,15 +1363,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             requested = set(apps.split(','))
             if len(apps) > 64 or not requested <= ACTIVITY_APPS:
                 raise HTTPException(400, 'Unsupported application check')
-            token = state.node_tokens.get(node_id) if getattr(state, 'core_node_http', None) is None else None
-            if token and token != _node_api_token and node.api_port:
-                endpoint = (node.host, node.api_port)
+            core = getattr(state, 'core_node_http', None)
+            endpoint = (node.host, node.api_port)
+            token = state.node_tokens.get(node_id) if core is None else None
+            if core is not None:
+                evidence = await core_desktop_apps(core, node_id, requested)
+            elif token and token != _node_api_token and node.api_port:
                 url = _node_api_url(*endpoint, '/activity/apps')
                 evidence = await desktop_apps(url, node_id, token, requested)
-                if (state.nodes.get(node_id) is not node or endpoint != (node.host, node.api_port)
-                        or state.node_tokens.get(node_id) != token
-                        or not check_node_permission(node, ctx.user_id, 'use', state, allow_unowned=False)):
-                    raise HTTPException(404, 'Node unavailable')
+            if (state.nodes.get(node_id) is not node or endpoint != (node.host, node.api_port)
+                    or (core is None and state.node_tokens.get(node_id) != token)
+                    or not check_node_permission(node, ctx.user_id, 'use', state, allow_unowned=False)):
+                raise HTTPException(404, 'Node unavailable')
         result = node_status(node, net_health, metrics_collector)
         if evidence is not None:
             result['desktop_apps'] = evidence

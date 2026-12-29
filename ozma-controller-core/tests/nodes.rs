@@ -373,6 +373,12 @@ async fn scopes_and_fallback_token() {
     assert_eq!(meta["fallback_configured"], true);
     assert_eq!(f.registry.node_bearer_identity("global"), Some(NodeBearer::Controller));
     assert_eq!(f.registry.node_api_token("unknown").as_deref(), Some("global"));
+    assert_eq!(f.registry.desktop_api_token("unknown"), None);
+    for (value, expected) in [("global", None), ("local-fixture", Some("local-fixture"))] {
+        let (s, _) = call(&f.app, "PUT", &format!("{HW}/token"), Some(ADMIN), Some(json!({"token": value}))).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(f.registry.desktop_api_token("hw-1._ozma._udp.local.").as_deref(), expected);
+    }
     let off = fixture(true);
     assert_eq!(off.registry.node_bearer_identity("global"), None, "fallback is off unless enabled");
 }

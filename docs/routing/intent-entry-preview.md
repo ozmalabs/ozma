@@ -269,10 +269,12 @@ Review and update declarations after changing hardware or software.
 
 ### Optional desktop executable checks
 
-Direct node credential lookup and per-user focus transition recording are
-limited to standalone Python controller mode. When the Rust core owns node
-HTTP and activation, Setup retains the core's focus path, uses its metrics
-gateway and leaves executable checks unavailable. Declarations still work.
+In standalone mode the Python controller checks the per-node credential.
+In core mode the Rust gateway handles both metrics and executable checks.
+It requires a per-node credential distinct from the controller-wide fallback
+for `/activity/apps`. Upgrade the gateway and Python adapter together: older
+gateways lack that credential restriction. Gateway failures leave executable
+evidence unknown. Per-user focus history is limited to standalone mode.
 
 Start a Linux `ozma-node` with `--profile desktop --share-activity-apps`
 and a configured per-node API credential also stored for that node by the

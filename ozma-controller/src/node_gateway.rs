@@ -288,7 +288,14 @@ impl NodeAccess {
     fn request(&self, node_id: &str, method: &str, url: &str, timeout: Duration) -> Result<reqwest::RequestBuilder, FaultError> {
         let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| bad("method"))?;
         let mut b = self.client.request(m, url).timeout(timeout);
-        if let Some(t) = self.registry.node_api_token(node_id).filter(|t| !t.is_empty()) {
+        let token = if reqwest::Url::parse(url).map_err(|_| bad("node URL"))?.path() == "/activity/apps" {
+            Some(self.registry.desktop_api_token(node_id).ok_or_else(|| {
+                FaultError::new(Fault::Unavailable, "desktop checks require a per-node credential")
+            })?)
+        } else {
+            self.registry.node_api_token(node_id)
+        };
+        if let Some(t) = token.filter(|t| !t.is_empty()) {
             b = b.bearer_auth(t);
         }
         Ok(b)

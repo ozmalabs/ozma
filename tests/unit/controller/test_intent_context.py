@@ -2,13 +2,14 @@ import time
 from unittest.mock import Mock
 
 import pytest
+from fastapi.testclient import TestClient
+
 from controller.api import build_app
 from controller.auth import AuthConfig, create_jwt
 from controller.intent_status import connection_summary
 from controller.scenarios import ScenarioManager
 from controller.state import AppState, NodeInfo
 from controller.transport import IdentityKeyPair
-from fastapi.testclient import TestClient
 
 PATH = "/api/v1/intent/context"
 UNKNOWN = {
@@ -82,7 +83,13 @@ def test_core_mode_does_not_use_legacy_token_or_focus_signature(api, monkeypatch
         assert node_id == 'desk'
     state.set_active_node = activate
     assert client.post('/api/v1/nodes/desk/activate', headers=jwt('alice', 'write')).status_code == 200
-    response = client.get('/api/v1/intent/status?node_id=desk&apps=blender', headers=jwt('alice'))
+    url = '/api/v1/intent/status?node_id=desk&apps=krita,blender'
+    state.core_node_http.return_value = Mock(status_code=200, content=b'{"node_id":"desk","evidence":"desktop.system_executable","found":["krita"]}')
+    response = client.get(url, headers=jwt('alice'))
+    assert response.json()['desktop_apps']['found'] == ['krita']
+    state.core_node_http.assert_awaited_once_with('desk', 'GET', '/activity/apps?apps=blender,krita', timeout=2.0)
+    state.core_node_http.side_effect = TimeoutError
+    response = client.get(url, headers=jwt('alice'))
     assert response.status_code == 200
     assert 'desktop_apps' not in response.json()
 

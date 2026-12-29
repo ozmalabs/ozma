@@ -641,6 +641,16 @@ impl NodeRegistry {
         }
     }
 
+    /// For opt-in desktop evidence, never use a controller-wide credential.
+    pub fn desktop_api_token(&self, node_id: &str) -> Option<String> {
+        let guard = self.lock();
+        let token = guard.state.tokens.get(node_id)?.trim();
+        if token.is_empty() || matches!(&self.config.fallback, FallbackToken::Enabled(t) if ct_eq(t.trim().as_bytes(), token.as_bytes())) {
+            return None;
+        }
+        Some(token.to_owned())
+    }
+
     // ── Registration ────────────────────────────────────────────────────────
 
     /// Direct registration (`POST /api/v1/nodes/register`).
