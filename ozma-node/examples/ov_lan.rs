@@ -219,7 +219,19 @@ async fn main() -> anyhow::Result<()> {
             .with_avc_timing(events)
             .with_parallel_avc_start();
         let provider = std::env::var("OV_AVC_PROVIDER").unwrap_or_else(|_| "cpu".into());
+        #[cfg(feature = "resident-nvenc")]
+        let (auto_tx, mut auto_rx) = tokio::sync::mpsc::channel(36020);
         let backend = match provider.as_str() {
+            #[cfg(feature = "resident-nvenc")]
+            "auto:0" | "auto:1" | "auto:unavailable" => backend.with_adaptive_avc(
+                "ov-lan",
+                match provider.as_str() {
+                    "auto:0" => 0,
+                    "auto:1" => 1,
+                    _ => 255,
+                },
+                auto_tx,
+            )?,
             #[cfg(feature = "resident-nvenc")]
             "resident:0" | "resident:1" => {
                 backend.with_shared_avc_provider(
@@ -471,6 +483,36 @@ async fn main() -> anyhow::Result<()> {
                 report["driven"] = json!(driven);
             }
             report["provider"] = json!(provider);
+            #[cfg(feature = "resident-nvenc")]
+            if provider.starts_with("auto:") {
+                use ozma_node::transport::ProviderEvent;
+                let releasing = Instant::now();
+                backend.wait_for_adaptive_release().await?;
+                report["release_wait_us"] = json!(releasing.elapsed().as_micros());
+                let mut outputs = Vec::new();
+                let mut published = std::collections::BTreeSet::new();
+                let mut decisions = Vec::new();
+                while let Ok(event) = auto_rx.try_recv() {
+                    match event {
+                        ProviderEvent::Published(seq) => {
+                            ensure!(published.insert(seq));
+                        }
+                        ProviderEvent::Output(seq, id, key, us) => outputs.push((seq, id, key, us)),
+                        ProviderEvent::Decision(reason, cpu, gpu) => {
+                            decisions.push((reason, cpu, gpu))
+                        }
+                    }
+                }
+                let (emitted, discarded): (Vec<_>, Vec<_>) =
+                    outputs.into_iter().partition(|e| published.contains(&e.0));
+                ensure!(
+                    published.len() == w.encoder_outputs as usize
+                        && emitted.len() == published.len()
+                );
+                report["auto_events"] = json!(emitted);
+                report["auto_unpublished"] = json!(discarded);
+                report["auto_decisions"] = json!(decisions);
+            }
             println!("{report}");
             return Ok(());
         }

@@ -158,6 +158,36 @@ a blocked native call cannot be forcibly cancelled by dropping the worker.
 Cold initialization, quality and device capacity must be measured separately.
 The optional feature changes no default provider ranking.
 
+### Experimental CPU startup with measured GPU selection
+
+Use the `resident-nvenc` build above and `--rotate --fps 60 --seconds 5
+--grants 3 --updates driven --provider auto:0`. Repeat with `auto:1` or
+`auto:unavailable` (an out-of-range slot for testing the CPU path). The
+configuration is scoped to one named shared X11 pool and the 1920×1080
+RGB24, SDR, 60 fps, 2 Mbps profile. Existing compatible shared encoders
+continue to serve new viewers. Each newly created encoder starts on OpenH264.
+
+After the first CPU encode the node runs at most one synthetic nine-picture
+trial on the selected ordinal, with a three-second deadline. Each ordinal has
+one process-local adaptive slot, retained until the native worker releases its
+context. Explicit providers have separate admission. The probe checks decoded
+marker positions, including an independent forced refresh within 16.67 ms.
+It compares the median of seven synthetic GPU inter pictures against the first
+15 live CPU inter pictures. GPU promotion requires a median at most 12 ms and
+more than 10% below the CPU median. This heuristic does not establish equivalent
+content complexity, bitrate, or quality. No trial picture enters the viewer feed.
+
+Promotion and fallback force an independent picture. A GPU failure or 25 ms
+timeout retries the same input on CPU. Three consecutive encodes above 16.667 ms
+return to CPU on the next picture. No further promotion is attempted on that
+encoder. These limits are experimental and do not guarantee a display deadline.
+`auto_events` is a bounded local trace `[sequence, provider, keyframe, encode_us]`;
+`auto_decisions` records `[reason, cpu_median_us, gpu_median_us]` with zero for
+unavailable measurements. `auto_events` includes only outputs observed at the
+shared publication boundary. `auto_unpublished` retains any completed encodes
+discarded before that boundary, including during shutdown. The harness waits
+for slot release after graph drain.
+
 ### FFmpeg process and software controls
 
 Build `--example ov_avc_cost` alongside `ov_lan` in `ozma-node` for the native

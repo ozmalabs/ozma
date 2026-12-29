@@ -228,9 +228,21 @@ impl VaapiH264Encoder {
         input: FrameFormat,
         request: MediaFormat,
     ) -> Result<Self, ApiError> {
+        Self::resident_with_slot(index, input, request, None)
+    }
+
+    /// Keep an optional admission permit until the GPU thread actually releases
+    /// the device, even if a timeout cancels the caller's pending future.
+    #[cfg(feature = "resident-nvenc")]
+    pub fn resident_with_slot(
+        index: u8,
+        input: FrameFormat,
+        request: MediaFormat,
+        permit: Option<tokio::sync::SemaphorePermit<'static>>,
+    ) -> Result<Self, ApiError> {
         let mut encoder = Self::nvenc_on(index, input, request)?;
         encoder.id = "resident-nvenc-h264".into();
-        encoder.resident = Some(resident::Worker::start(index, &encoder.output)?);
+        encoder.resident = Some(resident::Worker::start(index, &encoder.output, permit)?);
         Ok(encoder)
     }
     /// Reuse the host I420 surface before the provider's FFmpeg upload.
@@ -924,7 +936,11 @@ mod resident {
         done: oneshot::Receiver<()>,
     }
     impl Worker {
-        pub(super) fn start(index: u8, format: &MediaFormat) -> Result<Self, ApiError> {
+        pub(super) fn start(
+            index: u8,
+            format: &MediaFormat,
+            permit: Option<tokio::sync::SemaphorePermit<'static>>,
+        ) -> Result<Self, ApiError> {
             let (tx, mut rx) = mpsc::channel::<Job>(1);
             let (finish, done) = oneshot::channel();
             let format = format.clone();
@@ -950,6 +966,7 @@ mod resident {
                         }
                     }
                     drop(context);
+                    drop(permit);
                     let _ = finish.send(());
                 })
                 .map_err(|e| ApiError::new(codes::ENCODER_UNAVAILABLE, e.to_string()))?;

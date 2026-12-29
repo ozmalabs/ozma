@@ -156,7 +156,13 @@ def trial(args, local, remote, fps, mode):
                     if not sender["drained"]:
                         raise RuntimeError("sender graph still active")
                     results.append((sender, viewer))
-                if proc.wait(timeout=5):
+                try:
+                    status = proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    if args.rotate:
+                        args.partial_rotation = results[-1]
+                    raise
+                if status:
                     raise RuntimeError("sender teardown")
                 return results
             finally:
@@ -189,7 +195,16 @@ def main():
     parser.add_argument("--rotate", action="store_true")
     parser.add_argument(
         "--provider",
-        choices=["cpu", "cuda:0", "cuda:1", "resident:0", "resident:1"],
+        choices=[
+            "cpu",
+            "cuda:0",
+            "cuda:1",
+            "resident:0",
+            "resident:1",
+            "auto:0",
+            "auto:1",
+            "auto:unavailable",
+        ],
         default="cpu",
     )
     parser.add_argument("--updates", choices=["observe", "driven"])
@@ -198,6 +213,8 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.provider.startswith("auto:") and args.fps != [60]:
+        parser.error("automatic trial requires --fps 60")
     if args.provider != "cpu" and not args.rotate:
         parser.error("explicit hardware qualification requires --rotate")
     if args.updates and not args.rotate:
@@ -334,6 +351,8 @@ def main():
                             raise ValueError("no motion")
                         run["status"] = "ok"
                     except Exception as error:
+                        if hasattr(args, "partial_rotation"):
+                            run["sender"], run["viewer"] = args.partial_rotation
                         run["error"] = type(error).__name__
                         raise
         finally:

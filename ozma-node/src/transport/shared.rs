@@ -15,6 +15,8 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    #[cfg(feature = "resident-nvenc")]
+    pub(super) auto: Option<(u8, tokio::sync::mpsc::Sender<ProviderEvent>)>,
     pub(super) provider: Option<ozma_encode::registry::AvcProvider>,
     updates: Option<tokio::sync::watch::Receiver<Clock>>,
     timing: Option<tokio::sync::mpsc::Sender<AvcTiming>>,
@@ -84,6 +86,26 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// Experimental 1080p60/2 Mbps SDR AVC: keep CPU startup and request a
+    /// single isolated NVENC trial after first output. No general GPU discovery.
+    #[cfg(feature = "resident-nvenc")]
+    pub fn with_adaptive_avc(
+        mut self,
+        source: &str,
+        ordinal: u8,
+        events: tokio::sync::mpsc::Sender<ProviderEvent>,
+    ) -> Result<Self, ApiError> {
+        let pool = self
+            .shared_avc
+            .as_mut()
+            .filter(|p| p.source == source && p.provider.is_none())
+            .ok_or_else(|| {
+                ApiError::invalid("Adaptive AVC requires a matching pool without a forced provider")
+            })?;
+        pool.provider = Some(ozma_encode::registry::AvcProvider::Software);
+        pool.auto = Some((ordinal, events));
+        Ok(self)
+    }
     /// Explicit local qualification override. Applies only to the named shared
     /// X11 pool. The regular capability and quality ceilings remain in force.
     pub fn with_shared_avc_provider(
@@ -96,6 +118,10 @@ impl SessionBackend {
             .as_mut()
             .filter(|p| p.source == source)
             .ok_or_else(|| ApiError::invalid("AVC provider requires matching shared X11 source"))?;
+        #[cfg(feature = "resident-nvenc")]
+        if pool.auto.is_some() {
+            return Err(ApiError::invalid("Adaptive AVC already configured"));
+        }
         pool.provider = Some(provider);
         Ok(self)
     }
@@ -350,6 +376,8 @@ impl Registry {
             observations: None,
             updates: None,
             provider: None,
+            #[cfg(feature = "resident-nvenc")]
+            auto: None,
             timing: None,
             work: Arc::default(),
             source: source.to_owned(),
@@ -752,6 +780,8 @@ pub(super) async fn open(
     let live = pool.live.clone();
     let work = pool.work.clone();
     let timing = pool.timing.clone();
+    #[cfg(feature = "resident-nvenc")]
+    let auto_events = pool.auto.as_ref().map(|(_, events)| events.clone());
     live.fetch_add(1, Ordering::Release);
     tokio::spawn(async move {
         loop {
@@ -760,6 +790,10 @@ pub(super) async fn open(
                 next=pipeline.recv()=>{
                     let Some(frame)=next else{break};
                     work.output(&frame);
+                    #[cfg(feature="resident-nvenc")]
+                    if let Some(events)=&auto_events {
+                        let _=events.try_send(ProviderEvent::Published(frame.sequence()));
+                    }
                     if let Some(times)=&reads {
                         let observed=times.lock().unwrap().sample(frame.sequence(),Clock::now());
                         *sample.lock().unwrap()=observed;

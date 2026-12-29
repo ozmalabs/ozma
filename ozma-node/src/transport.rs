@@ -43,8 +43,12 @@ use tracing::{debug, info, warn};
 
 use crate::audio_runtime::AudioRuntime;
 use crate::backend::SessionBackend;
+#[cfg(feature = "resident-nvenc")]
+mod adaptive_avc;
 pub(crate) mod shared;
 use crate::client_capture::{ClientCaptureHub, MAX_CAMERA_ACCESS_UNIT};
+#[cfg(feature = "resident-nvenc")]
+pub use adaptive_avc::ProviderEvent;
 pub use shared::AvcTiming;
 use shared::VideoFeed;
 
@@ -922,6 +926,25 @@ async fn start_media(
     }
     source.first = first;
     let prepared = capture_opened && !matches!(&encoder, ozma_encode::SelectedEncoder::Fake(_));
+    #[cfg(feature = "resident-nvenc")]
+    if let Some((ordinal, events)) = backend
+        .shared_avc
+        .as_ref()
+        .filter(|_| shared && setup.is_none())
+        .and_then(|p| p.auto.as_ref())
+    {
+        if matches!(encoder, ozma_encode::SelectedEncoder::Software(_))
+            && input == FrameFormat::rgb24(1920, 1080)
+            && effective_max_fps == 60
+            && effective_max_bitrate_kbps == 2000
+        {
+            let adaptive = adaptive_avc::Adaptive::new(encoder, *ordinal, events.clone());
+            return Ok((
+                Pipeline::start(source, adaptive, PipelineConfig::default())?,
+                prepared,
+            ));
+        }
+    }
     Ok((
         Pipeline::start(source, encoder, PipelineConfig::default())?,
         prepared,
