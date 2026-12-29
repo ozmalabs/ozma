@@ -369,10 +369,11 @@ fn main() -> Result<(), String> {
                     true
                 }
                 _ => {
-                    canvas.draw_feedback(
+                    canvas.draw_motion(
                         &model,
                         pressed.map(|(i, ..)| i),
                         feedback.highlight(input),
+                        feedback.draft_geometry(&model, input),
                     );
                     if full {
                         window.present(canvas.presented())?;

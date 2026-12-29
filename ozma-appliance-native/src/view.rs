@@ -26,6 +26,7 @@ pub struct Canvas {
     notice: Option<crate::layout::Outcome>,
     scrubber: Option<crate::layout::Scrubber>,
     scalar: Option<crate::layout::ScalarPanel>,
+    geometry: Option<f32>,
     damage: Option<Area>,
     clip: Area,
     card_bounds: Option<Area>,
@@ -46,6 +47,7 @@ impl Canvas {
             notice: None,
             scrubber: None,
             scalar: None,
+            geometry: None,
             damage: None,
             clip: cache::FULL,
             card_bounds: None,
@@ -186,6 +188,15 @@ impl Canvas {
         }
     }
     pub fn draw_feedback(&mut self, m: &Model, pressed: Option<usize>, highlight: u8) -> &[u32] {
+        self.draw_motion(m, pressed, highlight, None)
+    }
+    pub fn draw_motion(
+        &mut self,
+        m: &Model,
+        pressed: Option<usize>,
+        highlight: u8,
+        geometry: Option<f32>,
+    ) -> &[u32] {
         let next = cache::Frame::new(m, pressed, highlight, &mut self.artwork);
         let first_frame = self.frame.is_none();
         let mut dirty = self
@@ -196,6 +207,21 @@ impl Canvas {
             });
         let scrubber = m.scrubber();
         let scalar = m.scalar_panel();
+        if self.geometry != geometry {
+            self.geometry = geometry;
+            if dirty.is_none() && scalar == self.scalar {
+                self.damage = None;
+                self.frame = Some(next);
+                if let Some(card) = m.focus.and_then(|i| m.cards.get(i)) {
+                    self.repaint(m, pressed, card.area);
+                }
+                if m.feature && scalar.is_some_and(|s| s.brightness) {
+                    self.repaint(m, pressed, composition::ART);
+                }
+                return &self.presented;
+            }
+            dirty = Some(cache::Dirty::Region(cache::FULL));
+        }
         if scalar != self.scalar {
             self.scalar = scalar;
             dirty = Some(cache::Dirty::Region(cache::FULL));
@@ -444,8 +470,46 @@ impl Canvas {
                             self.rect(left, cy + 48, pos(panel.actual) - left, 10, 5, t.accent);
                             self.rect(pos(panel.actual) - 10, cy + 43, 20, 20, 10, t.accent);
                             if panel.draft.is_some() {
-                                self.rect(pos(draft) - 3, cy + 35, 6, 36, 3, color);
+                                let mark = left
+                                    + (width as f32 * self.geometry.unwrap_or(draft as f32) / 100.)
+                                        .round() as usize;
+                                self.rect(mark - 3, cy + 35, 6, 36, 3, color);
                             }
+                        } else {
+                            let width = (a.w - 120).min(780);
+                            let left = cx - width / 2;
+                            let displayed = self.geometry.unwrap_or(draft as f32);
+                            let extent = panel.actual.max(draft).max(displayed.ceil() as u32);
+                            let scale = [60, 300, 900, 1800, 3600, 10800, 21600, 43200, 86400]
+                                .into_iter()
+                                .find(|&n| n >= extent)
+                                .unwrap_or(extent);
+                            let pos =
+                                |v: f32| left + (width as f32 * v / scale as f32).round() as usize;
+                            let live = pos(panel.actual as f32);
+                            for i in 0..=60 {
+                                let x = left + width * i / 60;
+                                let h = if i % 5 == 0 { 24 } else { 12 };
+                                self.rect(
+                                    x - 2,
+                                    cy + 53 - h / 2,
+                                    4,
+                                    h,
+                                    2,
+                                    if x <= live { t.accent } else { t.track },
+                                );
+                            }
+                            self.rect(live - 7, cy + 46, 14, 14, 7, t.accent);
+                            if panel.draft.is_some() {
+                                self.rect(pos(displayed) - 3, cy + 34, 6, 38, 3, color);
+                            }
+                            self.text("0", left as f32, (cy + 98) as f32, 20., t.muted);
+                            let end = if scale < 3600 {
+                                format!("{} min", scale / 60)
+                            } else {
+                                format!("{} h", scale / 3600)
+                            };
+                            self.text(&end, (left + width) as f32, (cy + 98) as f32, 20., t.muted);
                         }
                         if panel.draft.is_some() {
                             self.text(

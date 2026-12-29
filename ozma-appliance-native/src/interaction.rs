@@ -11,6 +11,27 @@ pub(crate) struct Feedback {
     pub press: Duration,
     pulse: Option<Pulse>,
     interval: Duration,
+    sweep: Option<Sweep>,
+}
+
+// Only local draft geometry moves. Text, owner readings and dispatched values
+// always use the exact integers from the model.
+struct Sweep {
+    focus: Option<usize>,
+    brightness: bool,
+    from: f32,
+    target: u32,
+    start: Instant,
+    next: Option<Instant>,
+}
+
+impl Sweep {
+    fn at(&self, now: Instant, duration: Duration) -> f32 {
+        let t = (now.saturating_duration_since(self.start).as_secs_f32() / duration.as_secs_f32())
+            .min(1.);
+        let end = self.target as f32;
+        end + (self.from - end) * (1. - t).powi(3)
+    }
 }
 
 struct Pulse {
@@ -29,6 +50,7 @@ impl Feedback {
             settle: Duration::ZERO,
             pulse: None,
             interval: FRAME,
+            sweep: None,
         };
         if let Event::Display(s) = event {
             let hint = &s.definition["meta"]["ozma_ir"]["interaction"];
@@ -70,7 +92,45 @@ impl Feedback {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        self.pulse.as_ref().map(|p| p.next)
+        self.pulse
+            .as_ref()
+            .map(|p| p.next)
+            .into_iter()
+            .chain(self.sweep.as_ref().and_then(|s| s.next))
+            .min()
+    }
+
+    pub fn draft_geometry(&mut self, model: &crate::Model, now: Instant) -> Option<f32> {
+        let Some(panel) = model
+            .scalar_panel()
+            .filter(|p| p.draft.is_some() && !p.waiting && !self.focus.is_zero())
+        else {
+            self.sweep = None;
+            return None;
+        };
+        let duration = self.focus.min(Duration::from_millis(180));
+        let target = panel.draft?;
+        let previous = self
+            .sweep
+            .take()
+            .filter(|s| s.focus == model.focus && s.brightness == panel.brightness);
+        let mut sweep = match previous {
+            Some(s) if s.target == target => s,
+            old => Sweep {
+                focus: model.focus,
+                brightness: panel.brightness,
+                from: old.map_or(panel.actual as f32, |s| s.at(now, duration)),
+                target,
+                start: now,
+                next: None,
+            },
+        };
+        let value = sweep.at(now, duration);
+        let end = sweep.start + duration;
+        sweep.next =
+            (now < end && sweep.from != target as f32).then_some((now + self.interval).min(end));
+        self.sweep = Some(sweep);
+        Some(value)
     }
 
     // Sample elapsed time, skipping missed frames on slow displays.

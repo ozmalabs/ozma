@@ -240,7 +240,9 @@ impl Illustration<'_> {
             Motif::Audio => self.audio(),
             Motif::Workspace(n) => self.workspace(n),
             Motif::Lighting(n) => self.lighting(n),
-            Motif::LightingPreview(n) => self.lighting(Some(n)),
+            Motif::LightingPreview(n) => {
+                self.lighting(Some(self.canvas.geometry.map_or(n, |v| v.round() as u8)))
+            }
             Motif::Play => self.play(),
             Motif::Time(n) => self.time(n),
         }

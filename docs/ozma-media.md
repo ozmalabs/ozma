@@ -376,6 +376,17 @@ illustration previews brightness only while editing. During submission the
 illustration returns to the owner reading; the amber marker shows the request.
 The native timer displays duration separately from the remaining-time motif.
 
+![Native lighting at 0, 36 and 180 ms; timer current, preview and request](ozma-control-motion.jpg)
+
+The paired native controls use the authored fluid focus timing, capped at
+180 ms, for the local draft marker and lamp illumination. Retargeting starts
+at the interpolated position. Text and submission use the exact draft on
+every input. Reduced motion, missing timing metadata, cancellation and
+submission bypass the sweep. The timer scale fits the current and proposed
+durations, from one minute through 24 hours. For one-second timer controls,
+Left/Right adjust seconds and Up/Down adjust minutes. The hourglass continues
+to use the independent remaining percentage reported by the owner.
+
 ### Native interaction feedback
 
 The paired Rust client advertises `media_receipts: true`. For a publication

@@ -286,7 +286,7 @@ impl Model {
         }
         let brightness = match (c.param.as_str(), c.unit.as_str()) {
             ("brightness", "%") if c.max == 100 && c.min == 0 => true,
-            ("duration", "s") => false,
+            ("duration", "s") if c.max <= 86400 => false,
             _ => return None,
         };
         Some(ScalarPanel {
@@ -398,7 +398,10 @@ impl Model {
         }
         if !edit.waiting {
             let previous = edit.preview;
+            let minutes = self.scalar_panel().is_some_and(|p| !p.brightness) && c.step == 1;
             match key {
+                Key::Up if minutes => edit.preview = edit.preview.saturating_add(60).min(c.max),
+                Key::Down if minutes => edit.preview = edit.preview.saturating_sub(60).max(c.min),
                 Key::Up | Key::Down if c.is_seek() && !c.chapters.is_empty() => {
                     edit.preview = c.jump(edit.preview, key == Key::Down);
                 }
@@ -463,6 +466,14 @@ impl Model {
                         "Up/Down chapters   ·   "
                     }
                 ),
+            });
+        }
+        if self.scalar_panel().is_some_and(|p| !p.brightness) && c.step == 1 {
+            let actual = timestamp(c.actual);
+            return Some(match &self.edit {
+                None => format!("Current {actual}   ·   OK to adjust duration"),
+                Some(e) if e.waiting => format!("Current {actual}   ·   Requested {}",timestamp(e.preview)),
+                Some(e) => format!("Preview {}   ·   Left/Right seconds   ·   Up/Down minutes   ·   OK apply   ·   Back cancel",timestamp(e.preview)),
             });
         }
         let actual = format!("Actual {}{}", c.actual, c.unit);
@@ -752,6 +763,82 @@ mod tests {
         assert!(m.edit.is_some());
     }
 
+    fn paired_scalar(timer: bool) -> Snapshot {
+        let mut s = snapshot();
+        s.definition["meta"]["ozma_ir"]["interaction"] =
+            json!({"mode":"fluid","durations":{"focus":180,"reveal":200,"settle":200,"press":100}});
+        s.definition["meta"]["ozma_ir"]["composition"]["intent_action"] = json!(73);
+        if timer {
+            s.definition["layout"]["children"][0] = json!({"text":"Timer","action":"duration"});
+            s.definition["actions"][0] =
+                json!({"id":73,"key":"duration","params_schema":{"duration":"uint"}});
+            s.definition["fields"] = json!([{"id":31,"key":"timer.duration","type":"uint"},{"id":32,"key":"timer.level","type":"uint"}]);
+            let c = &mut s.definition["meta"]["ozma_ir"]["composition"];
+            c["motifs"]["73"] = json!("time");
+            c["readings"]["73"] = json!({"field":"timer.level","kind":"remaining"});
+            c["adjustments"]["73"] = json!({"field":"timer.duration","param":"duration","min":1,"max":86400,"step":1,"unit":"s"});
+            s.values = [
+                ("timer.duration".into(), json!(300)),
+                ("timer.level".into(), json!(35)),
+            ]
+            .into();
+        }
+        s
+    }
+
+    #[test]
+    fn draft_motion_retargets_without_moving_observations_or_delaying_input() {
+        use crate::interaction::Feedback;
+        use std::time::{Duration, Instant};
+        for timer in [false, true] {
+            let mut m = Model::default();
+            let s = paired_scalar(timer);
+            m.update(Event::Display(s.clone()));
+            let mut feedback = Feedback::new(&m.event, false);
+            let mut still = Feedback::new(&m.event, true);
+            let mut canvas = Canvas::new();
+            let start = Instant::now();
+            let mid = start + Duration::from_millis(48);
+            m.key(Key::Ok);
+            for _ in 0..8 {
+                m.key(Key::Right);
+            }
+            let panel = m.scalar_panel().unwrap();
+            let target = panel.draft.unwrap();
+            assert_eq!(still.draft_geometry(&m, start), None);
+            assert_eq!(still.deadline(), None);
+            let first = feedback.draft_geometry(&m, start);
+            assert_eq!(first, Some(panel.actual as f32));
+            canvas.draw_motion(&m, None, 0, first);
+            let moving = feedback.draft_geometry(&m, mid);
+            assert!(moving.unwrap() > first.unwrap() && moving.unwrap() < target as f32);
+            assert!(
+                canvas.draw_motion(&m, None, 0, moving)
+                    == Canvas::new().draw_motion(&m, None, 0, moving)
+            );
+            for _ in 0..6 {
+                m.key(Key::Left);
+            }
+            assert_eq!(feedback.draft_geometry(&m, mid), moving);
+            let end = feedback.draft_geometry(&m, mid + Duration::from_secs(1));
+            assert_eq!(end, Some(m.scalar_panel().unwrap().draft.unwrap() as f32));
+            assert_eq!(feedback.deadline(), None);
+            assert_eq!(m.event, Event::Display(s));
+            m.key(Key::Right);
+            let draft = m.scalar_panel().unwrap().draft.unwrap();
+            feedback.draft_geometry(&m, mid + Duration::from_secs(2));
+            let Some(Action::Invoke { params, .. }) = m.key(Key::Ok) else {
+                panic!()
+            };
+            assert_eq!(params[if timer { "duration" } else { "brightness" }], draft);
+            assert_eq!(
+                feedback.draft_geometry(&m, mid + Duration::from_secs(2)),
+                None
+            );
+            assert_eq!(feedback.deadline(), None);
+        }
+    }
+
     #[test]
     #[ignore = "writes PPM screenshots into OZMA_SEEK_PREVIEW_DIR"]
     fn seek_preview_screenshots() {
@@ -761,16 +848,17 @@ mod tests {
         let mut canvas = Canvas::new();
         let mut m = Model::default();
         m.update(Event::Display(movie()));
-        let mut save = |name: &str, m: &Model| {
+        let mut render = |name: &str, m: &Model, geometry: Option<f32>| {
             let mut out = std::io::BufWriter::new(
                 std::fs::File::create(dir.join(format!("{name}.ppm"))).unwrap(),
             );
             write!(out, "P6\n1280 720\n255\n").unwrap();
-            for pixel in canvas.draw(m) {
+            for pixel in canvas.draw_motion(m, None, 0, geometry) {
                 out.write_all(&pixel.to_be_bytes()[1..]).unwrap();
             }
             out.flush().unwrap();
         };
+        let mut save = |name: &str, m: &Model| render(name, m, None);
         let load = |name: &str, m: &mut Model| {
             let path = dir.join(format!("{name}.png"));
             let bytes = if path.exists() {
@@ -823,7 +911,7 @@ mod tests {
             }
             m.update(Event::Display(publication(2, 1242)));
             save("reconciled", &m);
-            let mut lamp = snapshot();
+            let mut lamp = paired_scalar(false);
             lamp.definition["id"] = json!("intent-light");
             lamp.definition["meta"]["ozma_ir"]["composition"]["intent_action"] = json!(73);
             lamp.values.insert("lights.level".into(), json!(20));
@@ -833,7 +921,18 @@ mod tests {
             for _ in 0..13 {
                 m.key(Key::Right);
             }
-            save("light-preview", &m);
+            let mut feedback = crate::interaction::Feedback::new(&m.event, false);
+            let start = std::time::Instant::now();
+            for (name, ms) in [
+                ("light-start", 0),
+                ("light-moving", 36),
+                ("light-preview", 180),
+            ] {
+                let level =
+                    feedback.draft_geometry(&m, start + std::time::Duration::from_millis(ms));
+                render(name, &m, level);
+            }
+            let mut save = |name: &str, m: &Model| render(name, m, None);
             assert!(m.key(Key::Ok).is_some());
             let now = std::time::Instant::now();
             m.media_sent(7, now);
@@ -846,6 +945,24 @@ mod tests {
             lamp.values.insert("lights.level".into(), json!(85));
             m.update(Event::Display(lamp));
             save("light-confirmed", &m);
+            let mut timer = paired_scalar(true);
+            timer.generation = 120;
+            m.update(Event::Display(timer));
+            save("timer-live", &m);
+            m.key(Key::Ok);
+            m.key(Key::Down);
+            assert_eq!(m.scalar_panel().unwrap().draft, Some(240));
+            for _ in 0..4 {
+                m.key(Key::Up);
+            }
+            for _ in 0..30 {
+                m.key(Key::Left);
+            }
+            assert_eq!(m.scalar_panel().unwrap().draft, Some(450));
+            save("timer-preview", &m);
+            assert!(m.key(Key::Ok).is_some());
+            m.media_sent(8, now);
+            save("timer-pending", &m);
         }
     }
 

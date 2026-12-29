@@ -19,7 +19,8 @@ args = parser.parse_args()
 OUT = args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 SEEK_STATES = ('live','fallback','preview','chapter','pending','confirmed','denied','unknown','reconciled')
-LIGHT_STATES = ('light-live','light-preview','light-pending','light-confirmed')
+CONTROL_STATES = ('light-live','light-start','light-moving','light-preview','light-pending','light-confirmed',
+                  'timer-live','timer-preview','timer-pending')
 commands = {
     'extraction': [sys.executable,'-B','-m','unittest','controller.tests.test_media_frame_extraction'],
     'execution': [sys.executable,'-B','-m','unittest','controller.tests.test_media_execution'],
@@ -95,12 +96,12 @@ def run(stage):
                                 frame.save(OUT/f'native-seek-{name}.png')
                         if len(frames)!=len(SEEK_STATES): return 'failed'
                         frames.clear()
-                        for name in LIGHT_STATES:
+                        for name in CONTROL_STATES:
                             with Image.open(directory/f'{name}.ppm') as frame:
                                 if frame.size != (1280,720): return 'failed'
                                 frames.add(frame.tobytes())
                                 frame.save(OUT/f'native-{name}.png')
-                        if len(frames)!=len(LIGHT_STATES): return 'failed'
+                        if len(frames)!=len(CONTROL_STATES): return 'failed'
                     build = subprocess.run(['cargo','build','--offline','--locked','-j','1','--message-format=json'],
                                            cwd=native,stdout=subprocess.PIPE,stderr=log,check=True,timeout=600,text=True)
                     binary = next(item['executable'] for item in map(json.loads,build.stdout.splitlines())
@@ -181,7 +182,7 @@ def report():
             contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
     contents.append('</main><h2>OzmaMedia · timeline and tracks</h2><main>')
     native_options = ['native-options-feature','native-options-picker'] if args.rust else []
-    if args.rust: native_options.extend('native-'+name for name in LIGHT_STATES)
+    if args.rust: native_options.extend('native-'+name for name in CONTROL_STATES)
     for name in ['edition-tracks']+native_options+(['native-seek-'+k for k in SEEK_STATES] if args.rust else []):
         if not (OUT/f'{name}.png').is_file(): return 'failed'
         contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
