@@ -9,11 +9,12 @@ export function representationJob({stream,epoch,sequence,limits,offers,profiles,
   const routes=[];
   for(const offer of offers){
     const {kind,profile,width,height,maxError,base}=offer;
-    if(!['avc','hevc','av1','spatial','temporal','progressive','raw','regional'].includes(kind)||
+    if(!['avc','hevc','av1','spatial','temporal','progressive','raw','regional'].includes(kind)||offer.compatible===false||
        offer.ready!==true||!Number.isInteger(maxError)||maxError<0||maxError>limits.maxError||
        (kind==='temporal'&&base===null)||typeof offer.prepare!=='function')continue;
     const codec=['avc','hevc','av1'].indexOf(kind)+1;
-    if(codec&&(profile?.codec!==codec||(!profile.corrected&&(profile.error??0)>maxError)))continue;
+    if(codec&&(profile?.codec!==codec||(!profile.corrected&&(profile.error??0)>maxError)||
+       (base!==null&&!offer.reference)))continue;
     const lease=()=>offer.lease()===true&&(!codec||profiles?.lookup({...profile,width,height})===true);
     routes.push({...offer,lease,commit,compatible:true,exact:maxError===0});
   }
@@ -33,7 +34,8 @@ export function batchDispatcher({capacity,reserved={},clock=Date.now}) {
       const now=clock(),prior=history.get(job.stream);
       return !closed&&!withdrawn.has(job.stream)&&route.resources.observedMs<=now&&now<route.resources.expiresMs&&
         (!prior||job.epoch>prior.epoch||(job.epoch===prior.epoch&&job.sequence>prior.sequence))&&
-        (route.base===null||(prior?.epoch===job.epoch&&prior.sequence===route.base))&&
+        (route.base===null||(prior?.epoch===job.epoch&&prior.sequence===route.base&&
+          prior.reference===route.reference&&(prior.error===0||route.reference!==undefined)))&&
         route.lease()===true&&route.work.every(op=>typeof op.execute!=='function'||op.lease()===true)&&
         !closed&&!withdrawn.has(job.stream);
     }catch{return false;}
@@ -75,7 +77,8 @@ export function batchDispatcher({capacity,reserved={},clock=Date.now}) {
         };
         const staged=await r.prepare(once);
         if(!current(job,r)||staged==null||r.commit(staged)!==true)return null;
-        if(!closed&&!withdrawn.has(job.stream))history.set(job.stream,{epoch:job.epoch,sequence:job.sequence});
+        if(!closed&&!withdrawn.has(job.stream))history.set(job.stream,{epoch:job.epoch,sequence:job.sequence,
+          reference:r.reference,error:r.maxError??(r.exact?0:255)});
         return r.kind;
       }));
       return results.map(r=>r.status==='fulfilled'?r.value:null);
@@ -85,6 +88,35 @@ export function batchDispatcher({capacity,reserved={},clock=Date.now}) {
     }
   }
   return {submit,usage:()=>({...held}),revoke(stream){withdrawn.add(stream);history.delete(stream);},close(){closed=true;}};
+}
+
+// One stream per instance. Retry only independent representations if no commit
+// occurred. Failed preparations must leave prior decoder state untouched.
+export function representationStream({dispatcher,profiles,canView,present,clock=Date.now}){
+  const stream={};let closed=false,busy=false;
+  const allowed=()=>!closed&&canView()===true&&!closed;
+  return {
+    async deliver({epoch,sequence,offers,limits}){
+      if(closed||busy||!Array.isArray(offers)||offers.length>32)return null;
+      busy=true;
+      try{
+        const expires=clock()+limits.latencyMs;
+        let attempted=false;
+        for(let pass=0;pass<2;pass++){
+          const latencyMs=expires-clock();
+          if(!allowed()||latencyMs<0||attempted)return null;
+          const routes=offers.filter(o=>!pass||o.base===null&&o.kind==='raw').map(o=>({...o,
+            lease:()=>allowed()&&clock()<=expires&&o.lease()===true}));
+          const job=representationJob({stream,epoch,sequence,offers:routes,limits:{...limits,latencyMs},profiles,
+            commit:value=>{attempted=true;return allowed()&&present(value,epoch,sequence)===true;}});
+          const result=await dispatcher.submit([job]);
+          if(result?.[0])return result[0];
+        }
+        return null;
+      }finally{busy=false;}
+    },
+    close(){closed=true;dispatcher.revoke(stream);}
+  };
 }
 
 // One local scheduling epoch. Shared work is identified by object identity:

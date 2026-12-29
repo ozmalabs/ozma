@@ -1,4 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+// Session-owned observations only. Match both the capture device/environment
+// and concurrent work. A different profile cannot inherit a successful trial.
+export function captureAdmission({scope,workload,profiles,canReduce,now=Date.now(),linkBps,audioBps,freeBytes}){
+  const valid=n=>Number.isSafeInteger(n)&&n>=0;
+  if(!scope||!workload||!Array.isArray(profiles)||profiles.length>16||
+     ![now,linkBps,audioBps,freeBytes].every(valid)||audioBps>=linkBps)return null;
+  for(const width of [1280,640]){
+    if(width===640&&canReduce?.()!==true)continue;
+    const recent=profiles.filter(p=>p?.scope===scope&&p.workload===workload&&p.width===width&&
+      p.height===width*9/16&&valid(p.observedMs)&&valid(p.expiresMs)&&p.observedMs<=now&&p.expiresMs>now)
+      .sort((a,b)=>b.observedMs-a.observedMs);
+    const p=recent[0];
+    if(!p||recent[1]?.observedMs===p.observedMs||p.compatible!==true||p.micDrops!==0||
+       ![p.maxAgeMs,p.bps,p.bytes,p.samples].every(valid)||!p.bps||!p.bytes||p.samples<50||
+       p.maxAgeMs>=80||p.bps>linkBps-audioBps||p.bytes>freeBytes)continue;
+    return width===1280?'hd':'compact';
+  }
+  return null;
+}
+
 // Explicitly opt in only when the session permits a reduction in resolution.
 export function adaptCamera(client, {canReduce, bandwidthBps=()=>Infinity, onError=console.error,
   intervalMs=1000}={}) {

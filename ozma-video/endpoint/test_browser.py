@@ -27,6 +27,16 @@ async def native(page, binary, revoke):
             raise ValueError('expected a 1–40 second window')
         isolated = os.getenv('OV_ISOLATED_MIC') == '1'
         low = os.getenv('OV_SMALL_CAMERA') == '1'
+        profile_path=os.getenv('OV_CAPTURE_OBSERVATIONS')
+        if profile_path:
+            snapshot=json.loads(Path(profile_path).read_text())
+            if low or os.getenv('OV_ADAPT_CAMERA')=='1':raise ValueError('choose one capture policy')
+            admission=await page.evaluate('''async snapshot=>{
+              const {captureAdmission}=await import('/pkg/session.js');
+              return captureAdmission({...snapshot,now:Date.now(),canReduce:()=>snapshot.allowCompact===true});
+            }''',snapshot)
+            if not admission:raise RuntimeError('no qualified capture profile')
+            low=admission=='compact'
         adapt = os.getenv('OV_ADAPT_CAMERA') == '1'
         priority = os.getenv('OV_AUDIO_PRIORITY') == '1'
         direct = os.getenv('OV_DIRECT_MIC') == '1'
@@ -72,6 +82,11 @@ async def native(page, binary, revoke):
                 if(next>drops||mean>40)holdUntil=now+1000;
                 const count=stats.micWorkletPressure+stats.micWorkerPressure;
                 const level=predict?predict(stats,performance.now()):now<holdUntil?2:mean>25||count>signals?1:0;
+                if(window.pressureChannel&&(level||next>drops)){
+                  const events=window.mediaEvents??=[];
+                  if(events.length<800)events.push({at:now,level,drops:stats.micQueueDrops,cameraDrops:stats.cameraDropped,
+                    meanMs:mean,pcmPeakMs:stats.micPcmQueueMaxMs,encodePeakMs:stats.micEncodeMaxMs});
+                }
                 window.pressureCounts[level]++;
                 signals=count;globalThis.ozmaMediaPressure=level;
                 window.pressureChannel?.postMessage({level,at:now});drops=next;
@@ -140,6 +155,7 @@ async def native(page, binary, revoke):
             }
             throw Error(`media timeout: ${JSON.stringify(client.stats())} ${client.last_error()}`);
         }''',[config, seconds, isolated, low, adapt, priority]), 25+seconds)
+        if profile_path:result['captureAdmission']=admission
         if direct and (not result['direct_packets'] or result['direct_packets']!=result['microphone']):
             raise AssertionError(('direct microphone path inactive',result))
         if os.getenv('OV_WORKER_CAMERA')=='1' and not result['worker_camera']:

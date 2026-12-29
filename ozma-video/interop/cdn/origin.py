@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -24,6 +25,9 @@ def initialize(db):
                              path TEXT PRIMARY KEY, body BLOB NOT NULL);
         CREATE TABLE grants(digest BLOB PRIMARY KEY, clip INTEGER REFERENCES clips
                             ON DELETE CASCADE, expires REAL NOT NULL);
+        CREATE TABLE transforms(grant_id BLOB PRIMARY KEY REFERENCES grants ON DELETE CASCADE);
+        CREATE TABLE compact(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE,
+                             body BLOB NOT NULL, checksum BLOB NOT NULL);
     ''')
 
 
@@ -31,11 +35,13 @@ def digest(token):
     return hashlib.sha256(token.encode()).digest()
 
 
-def issue(db, clip, seconds):
+def issue(db, clip, seconds, *, allow_compact=False):
     token = secrets.token_urlsafe(32)
     with db:
         db.execute('INSERT INTO grants VALUES(?,?,?)',
                    (digest(token), clip, time.time() + seconds))
+        if allow_compact:
+            db.execute('INSERT INTO transforms VALUES(?)', (digest(token),))
     return token
 
 
@@ -79,6 +85,50 @@ def record(file, seed, count, budget):
         print(clip, hashlib.sha256(pixels).hexdigest())
 
 
+def compact(db, path, grant):
+    # Only the fixture's immutable, fixed-duration clips are accepted. One
+    # derivative per clip, independently bounded by the clip-count policy.
+    def authorized():
+        return db.execute('''SELECT clip FROM grants JOIN transforms ON digest=grant_id
+            WHERE digest=? AND expires>? AND '/'||clip||'/compact.yuv'=?''',
+            (grant, time.time(), path)).fetchone()
+    clip = authorized()
+    if not clip:
+        return None
+    if not compact_slot.acquire(blocking=False):
+        return False
+    try:
+        row = db.execute('SELECT body,checksum FROM compact WHERE clip=?', clip).fetchone()
+        if row and hashlib.sha256(row[0]).digest() == row[1]:
+            return (row[0], 'retained') if authorized() else None
+        parts = [db.execute('SELECT body FROM objects WHERE clip=? AND path=?',
+                 (clip[0], f'/{clip[0]}/{name}')).fetchone()
+                 for name in ('init.mp4','part1.m4s','part2.m4s')]
+        if not all(parts) or not authorized():
+            return None
+        try:
+            body = subprocess.check_output(['ffmpeg','-v','error','-nostdin','-threads','1',
+                '-protocol_whitelist','pipe','-f','mov','-i','pipe:0','-vf','scale=160:90:flags=area',
+                '-frames:v','50','-threads','1','-pix_fmt','yuv420p','-f','rawvideo','pipe:1'],
+                input=b''.join(p[0] for p in parts), timeout=5)
+        except (subprocess.SubprocessError, OSError):
+            return False
+        if len(body)!=50*160*90*3//2:
+            return False
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            if not authorized():
+                return None
+            db.execute('INSERT OR REPLACE INTO compact VALUES(?,?,?)',
+                       (clip[0],body,hashlib.sha256(body).digest()))
+        return (body,'computed') if authorized() else None
+    finally:
+        compact_slot.release()
+
+
+compact_slot=threading.BoundedSemaphore(1)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -89,18 +139,23 @@ class Handler(BaseHTTPRequestHandler):
         if len(values) == 1 and values[0].startswith('Bearer '):
             db = connect(self.server.file)
             try:
-                row = db.execute('''SELECT body FROM objects JOIN grants USING(clip)
+                if self.path.endswith('/compact.yuv'):
+                    row=compact(db,self.path,digest(values[0][7:]))
+                else:
+                    row = db.execute('''SELECT body FROM objects JOIN grants USING(clip)
                                     WHERE path=? AND digest=? AND expires>?''',
                                  (self.path, digest(values[0][7:]), time.time())).fetchone()
             finally:
                 db.close()
-        self.send_response(200 if row else 401)
+        self.send_response(200 if row else 503 if row is False else 401)
         self.send_header('Cache-Control', 'private, no-store')
         if row:
             mime = {'.mpd': 'application/dash+xml', '.m3u8': 'application/vnd.apple.mpegurl',
-                    '.mp4': 'video/mp4', '.m4s': 'video/iso.segment'}
+                    '.mp4': 'video/mp4', '.m4s': 'video/iso.segment','.yuv':'application/octet-stream'}
             self.send_header('Content-Type', mime[Path(self.path).suffix])
-        else:
+            if len(row)>1:
+                self.send_header('X-Representation',row[1])
+        elif row is None:
             self.send_header('WWW-Authenticate', 'Bearer')
         self.send_header('Content-Length', str(len(row[0]) if row else 0))
         self.end_headers()

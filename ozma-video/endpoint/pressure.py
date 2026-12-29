@@ -3,9 +3,10 @@ sum across processes (shared pages may count more than once). Short-lived
 tasks between polls can be missed. No process names or arguments are logged.
 """
 from collections import deque
+from heapq import heappush, heapreplace
 import os
 from threading import Event, Thread
-from time import monotonic
+from time import monotonic, time_ns
 
 
 def _read(path):
@@ -49,6 +50,9 @@ def _tree():
         if len(stat) < 22:
             continue
         ident = (pid, int(stat[19]))  # start tick distinguishes reused PIDs
+        # Fields 10 and 12 exclude waited-for children, sampled separately.
+        counters[ident, 'minorFaults'] = int(stat[7])
+        counters[ident, 'majorFaults'] = int(stat[9])
         counters[ident, 'cpuTicks'] = int(stat[11]) + int(stat[12])
         rss += int(stat[21])
         for line in _read(base + '/io').splitlines():
@@ -75,7 +79,10 @@ class Pressure:
     """Call start before launching fixtures, then stop for a JSON-ready report.
 
     treeCpuPct uses 100% per core. schedWaitMs sums runnable time waiting for
-    CPU across threads and can exceed wall time. Missing counters are omitted.
+    CPU across threads and can exceed wall time. topThreadWaitMs lists up to
+    five largest positive per-thread interval sums, not individual wakeups.
+    monotonicMs and wallMs (Unix epoch) mark the poll in milliseconds.
+    Missing counters are omitted.
     """
 
     def start(self):
@@ -99,6 +106,7 @@ class Pressure:
             dt = now - self._last
             if done and dt < .025 and self._count:
                 return
+            wall_ms = time_ns() // 1_000_000
             host, counters = _system()
             tree, tasks = _tree()
             delta = {k: max(0, v - self._host[k]) for k, v in counters.items() if k in self._host}
@@ -109,20 +117,31 @@ class Pressure:
                 host['cpuIoWaitPct'] = round(100 * io / total, 2)
             # Difference each task separately so exits cannot erase siblings'
             # work. New descendants start at zero; existing ones were baselined.
+            waits = []
             for key, value in tasks.items():
                 metric = key[1]
-                delta[metric] = delta.get(metric, 0) + max(0, value - self._tasks.get(key, 0))
+                change = max(0, value - self._tasks.get(key, 0))
+                delta[metric] = delta.get(metric, 0) + change
+                if metric == 'waitNs' and change:
+                    if len(waits) < 5:
+                        heappush(waits, change)
+                    elif change > waits[0]:
+                        heapreplace(waits, change)
             if 'cpuTicks' in delta:
                 delta['treeCpuMs'] = delta.pop('cpuTicks') * 1000 / os.sysconf('SC_CLK_TCK')
                 tree['treeCpuPct'] = round(delta['treeCpuMs'] / (10 * dt), 2)
             if 'waitNs' in delta:
                 delta['schedWaitMs'] = round(delta.pop('waitNs') / 1e6, 3)
+                tree['maxThreadWaitMs'] = round(max(waits, default=0) / 1e6, 3)
             for k, v in delta.items():
                 self._totals[k] = self._totals.get(k, 0) + v
             row = {**host, **tree, **delta}
             for k, v in row.items():
                 self._peaks[k] = max(self._peaks.get(k, v), v)
+            if 'schedWaitMs' in delta:
+                row['topThreadWaitMs'] = [round(ns / 1e6, 3) for ns in sorted(waits, reverse=True)]
             self._samples.append(dict(row, atMs=round((now - self._start) * 1000),
+                                      monotonicMs=round(now * 1000, 3), wallMs=wall_ms,
                                       intervalMs=round(dt * 1000, 2)))
             self._count += 1
             self._last, self._host, self._tasks = now, counters, tasks
