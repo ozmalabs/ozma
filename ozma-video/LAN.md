@@ -30,3 +30,35 @@ measures decode, not scanout. No host clock subtraction is valid here. A clean
 exit checks sender graph teardown; inspect failures and skipped sequences before
 drawing conclusions about cadence. This is a synthetic LAN trial, not a WAN or
 physical display qualification.
+
+## Paired starts and source timing
+
+Add `--fps 60 --pairs 100 --seconds 4` to run 100 independent pairs. The
+viewer exits after its second session. Each session stops after decoding an
+independent first picture. The seconds argument bounds setup and teardown
+in this mode; it does not specify playback time. By default each request gets
+a new sender process. Add `--both` to keep the sender process and disposable
+X display alive for the second request too. Each session gets a new listener,
+certificate, view grant, capture pipeline, encoder and decoder. The second
+request starts only after the prior graph drains. The fixture sends no warmup
+traffic. The first and second observations are always in that order.
+
+`--incumbent` implies `--both`. Before issuing the second offer, a separate
+local viewer with its own grant assembles the initial keyframe. The remote
+viewer then joins that live encoder and receives a fresh independent picture.
+The sender verifies that only one encoder started and that the graph drains
+when both viewers depart. This is a join measurement. It excludes the cost of
+establishing the incumbent; it must not be credited as cold startup.
+
+For motion runs, sender `reads` entries are `[sequence, dispatch_us, ready_us]`
+and `paint_flushes` entries are `[stripe_x, flush_us]`, relative to a sender
+clock origin. The bounded observation channel drops telemetry on overload.
+Flush means X requests were submitted; it does not establish presentation.
+`--aligned` shifts the synthetic paint timer once to fall midway between
+nominal capture starts. This tests phase sensitivity and does not alter the
+production capture schedule. Never subtract the sender and viewer clocks.
+
+`reverse_lan.py BINARY SENDER_IP NEW.json --fps 60 --seconds 12` runs the
+synthetic publisher on the trusted remote Linux host. The remote host must
+have Xvfb and permit the direct incoming QUIC session. A failed route is
+recorded without changing firewall settings or tunnelling media through SSH.

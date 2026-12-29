@@ -24,8 +24,36 @@ with tempfile.TemporaryDirectory(prefix='ov-lan-') as tmp:
         f.write(blob)
     os.chmod(path, 0o700)
     print('ready', flush=True)
+    import selectors
     for line in sys.stdin.buffer:
         fps, seconds, mode, offer = line.split(b' ', 3)
+        if mode == b'startup':
+            with subprocess.Popen([path,'receive',sys.argv[3],fps,seconds,mode],
+                                  stdin=subprocess.PIPE,stdout=subprocess.PIPE) as viewer:
+                try:
+                    for index in range(2):
+                        if index:
+                            line = sys.stdin.buffer.readline()
+                            if not line:
+                                break
+                            offer = line.split(b' ',3)[3]
+                        viewer.stdin.write(offer)
+                        viewer.stdin.flush()
+                        with selectors.DefaultSelector() as sel:
+                            sel.register(viewer.stdout,selectors.EVENT_READ)
+                            if not sel.select(16):
+                                raise TimeoutError('viewer deadline')
+                        result = viewer.stdout.readline()
+                        if not result:
+                            raise RuntimeError('no startup result')
+                        sys.stdout.buffer.write(result)
+                        sys.stdout.buffer.flush()
+                    viewer.stdin.close()
+                    viewer.wait(timeout=3)
+                finally:
+                    if viewer.poll() is None:
+                        viewer.kill()
+            continue
         p = subprocess.run([path, 'receive', sys.argv[3], fps, seconds, mode], input=offer,
                            stdout=subprocess.PIPE, timeout=int(seconds)+15)
         print(p.stdout.decode().strip() if p.returncode == 0 else 'failed',flush=True)
@@ -72,23 +100,35 @@ def trial(args, local, remote, fps, mode):
             local,
             str(fps),
             str(args.seconds),
-            mode,
+            "incumbent" if args.incumbent else "paired" if args.both else mode,
         ]
         with subprocess.Popen(
-            command, env=env, stdout=subprocess.PIPE, start_new_session=True
+            command,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            start_new_session=True,
         ) as proc:
             try:
-                offer = read_line(proc.stdout, 10)
-                remote.stdin.write(f"{fps} {args.seconds} {mode} ".encode() + offer)
-                remote.stdin.flush()
-                answer = read_line(remote.stdout, args.seconds + 20)
-                if answer == b"failed\n":
-                    raise RuntimeError("remote viewer failed")
-                viewer = json.loads(answer)
-                sender = json.loads(read_line(proc.stdout, 12))
-                if proc.wait(timeout=5) or not sender["drained"]:
+                results = []
+                for index in range(2 if args.both else 1):
+                    if index:
+                        proc.stdin.write(b"next\n")
+                        proc.stdin.flush()
+                    offer = read_line(proc.stdout, 10)
+                    remote.stdin.write(f"{fps} {args.seconds} {mode} ".encode() + offer)
+                    remote.stdin.flush()
+                    answer = read_line(remote.stdout, args.seconds + 20)
+                    if answer == b"failed\n":
+                        raise RuntimeError("remote viewer failed")
+                    viewer = json.loads(answer)
+                    sender = json.loads(read_line(proc.stdout, 12))
+                    if not sender["drained"]:
+                        raise RuntimeError("sender graph still active")
+                    results.append((sender, viewer))
+                if proc.wait(timeout=5):
                     raise RuntimeError("sender teardown")
-                return sender, viewer
+                return results
             finally:
                 if proc.poll() is None:
                     try:
@@ -106,10 +146,20 @@ def main():
     parser.add_argument("receiver", type=ipaddress.IPv4Address)
     parser.add_argument("output", type=Path)
     parser.add_argument("--seconds", type=int, default=12)
+    parser.add_argument("--pairs", type=int, default=0)
+    parser.add_argument("--aligned", action="store_true")
+    parser.add_argument("--both", action="store_true")
+    parser.add_argument("--incumbent", action="store_true")
     parser.add_argument(
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.incumbent:
+        args.both = True
+    if (args.both and not args.pairs) or (args.aligned and args.pairs):
+        parser.error("use --both with --pairs and --aligned only for motion")
+    if not 0 <= args.pairs <= 100 or (args.pairs and len(args.fps) != 1):
+        parser.error("startup requires one --fps and at most 100 pairs")
     if (
         not any(
             args.receiver in ipaddress.ip_network(n)
@@ -135,6 +185,8 @@ def main():
         "source": socket.gethostname(),
         "receiver": subprocess.check_output(ssh + ["hostname"], text=True).strip(),
         "binary_sha256": digest,
+        "paired_sender": args.both,
+        "incumbent": args.incumbent,
         "runs": [],
     }
     with (
@@ -149,21 +201,33 @@ def main():
             if read_line(remote.stdout, 15) != b"ready\n":
                 raise RuntimeError("receiver unavailable")
             for fps in args.fps:
-                for mode in ["clean", "loss"]:
+                modes = (
+                    ["startup"] * (2 * args.pairs) if args.pairs else ["clean", "loss"]
+                )
+                for attempt, mode in enumerate(modes):
+                    if args.aligned and not args.pairs:
+                        mode = "aligned-" + mode
                     run = {
                         "fps": fps,
                         "seconds": args.seconds,
-                        "loss": mode == "loss",
+                        "loss": mode.endswith("loss"),
                         "status": "failed",
                     }
                     report["runs"].append(run)
+                    if args.pairs:
+                        run.update(
+                            pair=attempt // 2,
+                            lifecycle="resident" if attempt % 2 else "cold",
+                        )
                     try:
                         if (
                             hashlib.sha256(args.binary.read_bytes()).hexdigest()
                             != digest
                         ):
                             raise ValueError("sender binary changed")
-                        sender, viewer = trial(args, local, remote, fps, mode)
+                        if not args.both or attempt % 2 == 0:
+                            results = trial(args, local, remote, fps, mode)
+                        sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
                         expected = args.seconds // 2 if run["loss"] else 0
                         if (
@@ -171,7 +235,14 @@ def main():
                             or len(viewer["recoveries_us"]) != expected
                         ):
                             raise ValueError("incomplete recovery")
-                        if len({f[2] for f in viewer["frames"] if f[2] != 1920}) < 2:
+                        if args.pairs:
+                            if (
+                                viewer["index"] != attempt % 2
+                                or len(viewer["frames"]) != 1
+                                or not viewer["frames"][0][4]
+                            ):
+                                raise ValueError("invalid first frame")
+                        elif len({f[2] for f in viewer["frames"] if f[2] != 1920}) < 2:
                             raise ValueError("no motion")
                         run["status"] = "ok"
                     except Exception as error:

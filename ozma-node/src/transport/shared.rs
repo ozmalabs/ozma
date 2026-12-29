@@ -15,6 +15,7 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    observations: Option<tokio::sync::mpsc::Sender<(u64, Clock, Clock)>>,
     work: Arc<Work>,
     pub(crate) graph: Arc<Graph>,
     source: String,
@@ -64,6 +65,19 @@ pub struct SharedVideoWork {
 }
 
 impl SessionBackend {
+    /// Optional nonblocking local telemetry for a single shared X11 source.
+    /// Samples are sequence, read dispatch and completion; a full channel
+    /// drops telemetry, never a picture. No pixel data leaves the pool.
+    pub fn with_x11_read_times(
+        mut self,
+        sink: tokio::sync::mpsc::Sender<(u64, Clock, Clock)>,
+    ) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.observations = Some(sink);
+        }
+        self
+    }
+
     pub fn shared_video_work(&self) -> SharedVideoWork {
         self.shared_avc
             .as_ref()
@@ -276,6 +290,7 @@ impl Registry {
         Self {
             // No measured CPU win yet. Retention requires an explicit budget.
             graph: Graph::new(0),
+            observations: None,
             work: Arc::default(),
             source: source.to_owned(),
             entries: Mutex::default(),
@@ -329,6 +344,7 @@ impl Registry {
         let live = self.live_captures.clone();
         let work = self.work.clone();
         self.captures.fetch_add(1, Ordering::Release);
+        let observations = self.observations.clone();
         live.fetch_add(1, Ordering::Release);
         tokio::spawn(async move {
             loop {
@@ -338,6 +354,11 @@ impl Registry {
                     result=source.next_frame()=>match result{
                         Ok(frame) if frame.format()==format=>{
                             work.captures.fetch_add(1, Ordering::Relaxed);
+                            if let Some(sink)=&observations {
+                                if let Some(start)=source.last_read_start() {
+                                    let _=sink.try_send((frame.sequence(),start,Clock::now()));
+                                }
+                            }
                             if let Some(times)=&reads {times.lock().unwrap().record(frame.sequence(),source.last_read_start());}
                             tracing::debug!(target: "ozma_video::phase", raw_seq = frame.sequence());
                             if source.is_join_picture(){
