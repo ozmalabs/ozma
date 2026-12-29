@@ -124,12 +124,14 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         self.clock = Clock()
         self.owner = TimerOwner(":memory:", self.clock)
         self.operator = TimerAccess(self.path, self.clock)
+        self.bindings = {}
         self.addCleanup(self.operator.db.close)
         runner = web.AppRunner(
             create_app(
                 self.owner,
                 origin=self.origin,
                 access=TimerAccess(self.path, self.clock),
+                preview_for=lambda *key: self.bindings.get(key),
             )
         )
         await runner.setup()
@@ -314,6 +316,72 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
             await expect(page.locator("#codecs")).to_contain_text("MediaCapabilities: " + result)
         self.assertNotIn("private detail", await page.inner_text("body"))
         self.assertFalse(errors)
+        self.assertEqual(self.owner.state()[0], 0)
+
+    async def test_paired_display_preview(self):
+        from playwright.async_api import async_playwright, expect
+        from controller.appliance_publish import Publications, MIME
+        from controller.media_preview_assets import review_fixture
+        from controller.tv_home import build_tv_home
+
+        assets, scope, subject = self.enterContext(review_fixture())
+        pw = await async_playwright().start()
+        self.addAsyncCleanup(pw.stop)
+        browser = await pw.firefox.launch()
+        self.addAsyncCleanup(browser.close)
+        page = await browser.new_page(ignore_https_errors=True)
+        await page.goto(self.origin)
+        await page.get_by_role('button', name='Request pairing').click()
+        await expect(page.locator('output')).not_to_be_empty()
+        self.operator.grant(await page.locator('output').inner_text(), 'remote', 60)
+        await expect(page.locator('#screen')).to_contain_text('Ready')
+        digest, = self.operator.db.execute("SELECT digest FROM timer_access WHERE role='remote'").fetchone()
+        publications = Publications(self.operator)
+        entry = assets.prepare_feature(scope, subject)
+        cues = assets.prepare(scope, subject, 60)
+        snapshot = build_tv_home('mixed', action_ids={'film':7,'stock':1}, audience='solo',
+                                 media_for=lambda key: entry if key == 'film' else None)
+        comp = snapshot['definition']['meta']['ozma_ir']['composition']
+        comp['adjustments'] = {'7': {'previews': cues}}
+        publications.change('publish', snapshot)
+        generation, _, _ = publications.current(digest)
+        for item in (entry, cues[0]):
+            self.bindings[digest, generation, item['asset']] = assets, scope, subject
+        await page.evaluate('''async mime => {
+          const {pairedPreviewResolver,renderDefinition} = await import('/client.js');
+          const {decodeFrame} = await import('/protocol.js');
+          const ws = new WebSocket(`wss://${location.host}/ws`);
+          ws.binaryType = 'arraybuffer';
+          await new Promise((resolve,reject)=>{
+            ws.onerror = reject;
+            ws.onopen = ()=>ws.send(JSON.stringify({type:'register',device_id:'remote',
+              protocol:'protobuf',method:'browser-definition',display:{methods:[{id:'native-widgets',
+              location:'device',accepts:[mime],interactions:['buttons','focus']}]}}));
+            ws.onmessage = e=>{
+              if (typeof e.data === 'string') return;
+              const {definition} = decodeFrame(new Uint8Array(e.data));
+              if (!definition) return;
+              const resolveAsset = pairedPreviewResolver(definition);
+              renderDefinition(definition,{resolvePreview:resolveAsset, reducedMotion:true});
+              window.getPreview = async id => Array.from(await resolveAsset(id) || []);
+              ws.close();resolve();
+            };
+          });
+        }''', MIME)
+        await page.wait_for_function('''()=>document.querySelector('.ozma-feature img')?.naturalWidth>0''',timeout=5000)
+        async def read(item):
+            return bytes(await page.evaluate('id=>getPreview(id)',item['asset']))
+        for item in (entry, cues[0]):
+            self.assertEqual(await read(item), assets.resolve(scope, subject, item['asset']))
+        self.assertEqual(await read(cues[1]), b'')
+        unpublished = assets.prepare_feature(scope, subject)
+        self.bindings[digest, generation, unpublished['asset']] = assets, scope, subject
+        self.assertEqual(await read(unpublished), b'')
+        publications.change('publish', snapshot)
+        self.bindings[digest, generation+1, entry['asset']] = assets, scope, subject
+        self.assertEqual(await read(entry), b'')
+        self.operator.revoke('remote')
+        self.assertEqual(await read(cues[0]), b'')
         self.assertEqual(self.owner.state()[0], 0)
 
     async def test_browser_pair_revoke(self):

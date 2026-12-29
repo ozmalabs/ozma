@@ -1378,6 +1378,28 @@ function revealScene(root, motion, duration) {
   });
 }
 
+// Explicit opt-in for a paired Display host. Never derive a destination from IR.
+export function pairedPreviewResolver(definition) {
+  const hash = definition?.hash;
+  if (!(hash instanceof Uint8Array) || hash.length !== 32 || location.protocol !== 'https:') return;
+  const fingerprint = Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
+  return async handle => {
+    if (typeof handle !== 'string' || !/^[a-f0-9]{64}$/.test(handle)) return;
+    const response = await fetch('/display/preview', {
+      method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+      cache: 'no-store', signal: AbortSignal.timeout(5000), body: fingerprint + handle,
+    });
+    const size = Number(response.headers.get('content-length'));
+    if (response.status !== 200 || response.headers.get('content-type') !== 'image/png' ||
+        response.headers.has('content-encoding') || !Number.isInteger(size) || size < 1 || size > 262144) {
+      await response.body?.cancel();
+      return;
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length === size) return bytes;
+  };
+}
+
 export function renderDefinition(definition, { reducedMotion = false, resolvePreview } = {}) {
   disposeScene();
   for (const image of state.images) image.dispose();

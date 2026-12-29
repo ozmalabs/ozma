@@ -232,8 +232,15 @@ def create_app(
     access=None,
     origin=None,
     lease_seconds=300,
+    preview_for=None,
     allow_input=lambda source: source in ("remote", "touch"),
 ):
+    """Optional preview_for(pairing_digest, generation, handle) returns a trusted
+    (MediaPreviewAssets, viewer_scope, subject) binding or None. Register only
+    handles published for this pairing. No viewer identity comes from the body.
+    """
+    if preview_for is not None and (access is None or not callable(preview_for)):
+        raise ValueError('Preview delivery requires paired HTTPS access and a host binding')
     app = web.Application(middlewares=[guard(access, origin)])
     sockets = set()
     publications = Publications(access) if access is not None else None
@@ -269,6 +276,49 @@ def create_app(
         if name not in assets:
             raise web.HTTPNotFound()
         return web.FileResponse(root / assets[name])
+
+    async def preview(request):
+        # Fixed-length POST keeps opaque handles out of URLs and access logs.
+        if (request.content_length != 128 or request.content_type != 'text/plain'
+                or 'Content-Encoding' in request.headers):
+            raise web.HTTPBadRequest()
+        raw = await request.read()
+        if len(raw) != 128 or any(c not in b'0123456789abcdef' for c in raw):
+            raise web.HTTPBadRequest()
+        fingerprint, handle = raw[:64].decode(), raw[64:].decode()
+        digest = access.digest(request.cookies[COOKIE])
+        generation, frame, _ = publications.current(digest)
+        if not frame:
+            raise web.HTTPNotFound()
+        _, definition = display.decode_frame(frame)
+        if definition.hash.hex() != fingerprint:
+            raise web.HTTPNotFound()
+        composition = json.loads(definition.definition_json)
+        for name in ('meta', 'ozma_ir', 'composition'):
+            if not isinstance(composition, dict):
+                raise web.HTTPNotFound()
+            composition = composition.get(name)
+        if not isinstance(composition, dict) or composition.get('artwork') is False:
+            raise web.HTTPNotFound()
+        def entries(name):
+            table = composition.get(name)
+            if isinstance(table, dict):
+                yield from (v for v in table.values() if isinstance(v, dict))
+        featured = any(v.get('asset') == handle for v in entries('media'))
+        temporal = any(p.get('asset') == handle for v in entries('adjustments')
+                       if isinstance(v.get('previews'), list) for p in v['previews'] if isinstance(p, dict))
+        if not (featured or temporal):
+            raise web.HTTPNotFound()
+        binding = preview_for(digest, generation, handle)
+        if not binding:
+            raise web.HTTPNotFound()
+        store, scope, subject = binding
+        png = store.resolve(scope, subject, handle)
+        if (not png or len(png) > 256 * 1024
+                or publications.current(digest)[:2] != (generation, frame)):
+            raise web.HTTPNotFound()
+        return web.Response(body=png, content_type='image/png', headers={
+            'Cross-Origin-Resource-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff'})
 
     async def channel(request):
         ws = web.WebSocketResponse(max_msg_size=4096, heartbeat=10)
@@ -446,6 +496,8 @@ def create_app(
             "base-uri 'none'; object-src 'none'; connect-src 'self' "
             + (origin.replace("https:", "wss:") if origin else "ws://127.0.0.1:*")
         )
+        if preview_for is not None and request.path == '/':
+            response.headers['Content-Security-Policy'] += "; img-src 'self' data:"
         if request.path == "/diagnostics":
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
@@ -456,6 +508,8 @@ def create_app(
     app.on_response_prepare.append(protect)
     app.on_shutdown.append(shutdown)
     app.router.add_get("/ws", channel)
+    if preview_for is not None:
+        app.router.add_post('/display/preview', preview)
     app.router.add_get("/{name:.*}", asset)
     return app
 
