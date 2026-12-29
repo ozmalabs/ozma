@@ -586,6 +586,7 @@ struct NativeDisplay {
 
 #[cfg(target_os = "linux")]
 struct DamageHistory {
+    metadata: ozma_media::FrameDamage,
     dense: u8,
     bypass: u8,
     damage: u32,
@@ -613,6 +614,10 @@ impl DamageHistory {
             .check()
             .ok()?;
         Some(Self {
+            metadata: ozma_media::FrameDamage {
+                history: Default::default(),
+                regions: [None; 3],
+            },
             dense: 0,
             bypass: 0,
             damage,
@@ -660,6 +665,7 @@ impl DamageHistory {
         let width = usize::from(full.width);
         let area = width * usize::from(full.height);
         let dirty = usize::from(bounds.width) * usize::from(bounds.height);
+        self.metadata.regions = [None, self.metadata.regions[2], None];
         let (rect, reason) = if force {
             (full, "admission")
         } else if self.base.is_empty() {
@@ -680,6 +686,15 @@ impl DamageHistory {
             (bounds, "region")
         };
         let count = usize::from(rect.width) * usize::from(rect.height);
+        if count == area {
+            self.metadata.history = Default::default();
+            self.metadata.regions = [None; 3];
+        } else {
+            let x = rect.x as u32;
+            let y = rect.y as u32;
+            self.metadata.regions[0] =
+                Some([x, y, x + u32::from(rect.width), y + u32::from(rect.height)]);
+        }
         self.dense = if dirty > area / 2 && !self.base.is_empty() {
             self.dense + 1
         } else {
@@ -969,6 +984,20 @@ fn native_rgb(
     let pointer = pointer.reply().ok()?;
     let cursor = cursor.reply().ok()?;
     if pointer.same_screen {
+        if let Some(history) = &mut damage {
+            let x = i32::from(cursor.x) - i32::from(cursor.xhot);
+            let y = i32::from(cursor.y) - i32::from(cursor.yhot);
+            let right = (x + i32::from(cursor.width)).min(config.width as i32);
+            let bottom = (y + i32::from(cursor.height)).min(config.height as i32);
+            if right > x.max(0) && bottom > y.max(0) {
+                history.metadata.regions[2] = Some([
+                    x.max(0) as u32,
+                    y.max(0) as u32,
+                    right as u32,
+                    bottom as u32,
+                ]);
+            }
+        }
         let width = config.width as usize;
         let stride = usize::from(cursor.width);
         if cursor.cursor_image.len() != stride * usize::from(cursor.height) {
@@ -1411,7 +1440,15 @@ impl CaptureSource for X11CaptureSource {
                     }
                     let pts = monotonic_pts(elapsed_micros(self.origin), self.last_pts);
                     let seq = next_sequence(self.last_sequence);
-                    let frame = Frame::new(self.format, pts, seq, false, rgb)?;
+                    let mut frame = Frame::new(self.format, pts, seq, false, rgb)?;
+                    if let Some(history) = self
+                        .native
+                        .as_ref()
+                        .and_then(|d| d.damage.as_ref())
+                        .filter(|d| !d.base.is_empty())
+                    {
+                        frame = frame.with_damage(history.metadata.clone());
+                    }
                     self.last_sequence = Some(seq);
                     self.last_pts = Some(pts);
                     return Ok(frame);
@@ -1833,6 +1870,7 @@ mod tests {
             .check()
             .unwrap();
         let mut previous = None;
+        let mut prior: Option<ozma_media::FrameDamage> = None;
         for (seq, expected) in [
             (0, "full"),
             (1, "region"),
@@ -1871,6 +1909,20 @@ mod tests {
                 native_rgb(&config, previous, true, Some((seq, seq == 3))).unwrap();
             let (_, reference, _) = native_rgb(&config, None, true, None).unwrap();
             assert_eq!(display.transfer.unwrap().1, expected);
+            let metadata = &display.damage.as_ref().unwrap().metadata;
+            if let Some(old) = prior.as_ref() {
+                if matches!(expected, "region" | "unchanged") {
+                    assert_eq!(metadata.history, old.history);
+                    assert_eq!(metadata.regions[1], old.regions[2]);
+                } else {
+                    assert_ne!(metadata.history, old.history);
+                }
+                if seq == 2 {
+                    assert!(metadata.regions[0].is_none());
+                    assert_ne!(metadata.regions[1], metadata.regions[2]);
+                }
+            }
+            prior = Some(metadata.clone());
             assert!(image == reference, "mismatched picture {seq}");
             previous = Some(display);
         }

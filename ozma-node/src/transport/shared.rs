@@ -18,6 +18,10 @@ pub(crate) mod load;
 pub type ReadTrace = (u64, [Clock; 7], Option<[u64; 2]>);
 
 pub(crate) struct Registry {
+    pub(super) incremental: Option<(
+        u64,
+        tokio::sync::mpsc::Sender<ozma_encode::software::ConversionEvent>,
+    )>,
     damage: Option<tokio::sync::mpsc::Sender<(u64, u64, &'static str)>>,
     prefer_bgra: bool,
     bgra_sources: AtomicU64,
@@ -122,6 +126,26 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// One private I420 baseline per eligible encoder, in addition to the
+    /// capture history. Shared conversion cache users retain their old path.
+    pub fn with_incremental_i420(
+        mut self,
+        source: &str,
+        bytes_per_encoder: u64,
+        events: tokio::sync::mpsc::Sender<ozma_encode::software::ConversionEvent>,
+    ) -> Result<Self, ApiError> {
+        let pool = self
+            .shared_avc
+            .as_mut()
+            .filter(|p| p.source == source && p.damage.is_some() && bytes_per_encoder >= 3_110_400)
+            .ok_or_else(|| {
+                ApiError::invalid(
+                    "Incremental I420 requires damage capture and one full conversion allowance",
+                )
+            })?;
+        pool.incremental = Some((bytes_per_encoder, events));
+        Ok(self)
+    }
     /// Opt in for a trusted local XDamage source, with explicit retained
     /// history allowance for one 1080p BGRX reply per active source.
     pub fn with_x11_damage(
@@ -578,6 +602,7 @@ impl Registry {
             overlap_capture: false,
             prefer_bgra: false,
             damage: None,
+            incremental: None,
             bgra_sources: AtomicU64::new(0),
             extended_hold: false,
             isolate_cpu: false,

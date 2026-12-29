@@ -198,6 +198,7 @@ impl SharedI420 {
 /// [`ozma_media::Encoder`] trait. The type is `Send` and can be moved to a
 /// pipeline worker; encoding is synchronous CPU work with no internal delay.
 pub struct H264SoftwareEncoder {
+    incremental: Option<Incremental>,
     early: Option<Box<EarlyRgb>>,
     parallel_start: bool,
     conversions: Option<Arc<SharedI420>>,
@@ -382,6 +383,7 @@ impl H264SoftwareEncoder {
 
         Ok(Self {
             early: None,
+            incremental: None,
             parallel_start: false,
             conversions: None,
             id,
@@ -402,6 +404,27 @@ impl H264SoftwareEncoder {
     /// Allow one bounded RGB conversion worker during the first real encode.
     pub fn enable_parallel_start(&mut self) {
         self.parallel_start = true;
+    }
+
+    /// Enable one private I420 baseline. Must be used only for trusted BGRA
+    /// capture metadata. Shared conversion caching takes precedence.
+    pub fn enable_incremental(
+        &mut self,
+        bytes: u64,
+        events: tokio::sync::mpsc::Sender<ConversionEvent>,
+    ) -> bool {
+        if self.input != FrameFormat::new(PixelFormat::Bgra, 1920, 1080)
+            || self.conversions.is_some()
+            || bytes < 3_110_400
+            || self.encoded != 0
+        {
+            return false;
+        }
+        self.incremental = Some(Incremental {
+            events,
+            previous: None,
+        });
+        true
     }
 
     /// Overlap native dimension initialization with authorized acquisition.
@@ -427,6 +450,7 @@ impl H264SoftwareEncoder {
 
     /// Use only for encoders reading the same authorized acquisition.
     pub fn share_i420(&mut self, cache: Arc<SharedI420>) {
+        self.incremental = None;
         self.conversions = Some(cache);
     }
 
@@ -573,6 +597,7 @@ impl ozma_media::Encoder for H264SoftwareEncoder {
                     && frame.format() == self.input
                     && self.coded_width <= MAX_WIDTH as usize
                     && self.coded_height <= MAX_HEIGHT as usize;
+                let conversion_start = self.incremental.as_ref().map(|_| std::time::Instant::now());
                 let early = self
                     .early
                     .take()
@@ -585,8 +610,16 @@ impl ozma_media::Encoder for H264SoftwareEncoder {
                 } else {
                     None
                 };
+                let mut changed = self.coded_width * self.coded_height;
+                let patch = self
+                    .incremental
+                    .as_mut()
+                    .and_then(|state| state.patch(&frame));
                 let (i420, first) = if let Some((planes, output)) = prepared {
                     (Arc::new(planes), Some(output))
+                } else if let Some((planes, pixels)) = patch {
+                    changed = pixels;
+                    (planes, None)
                 } else {
                     let planes = match &self.conversions {
                         Some(cache) => cache.get(&frame),
@@ -616,6 +649,24 @@ impl ozma_media::Encoder for H264SoftwareEncoder {
                 let converted = timing
                     .filter(|_| first.is_none())
                     .map(|start| start.elapsed());
+                if let (Some(state), Some(start)) = (&mut self.incremental, conversion_start) {
+                    state.previous = frame
+                        .damage()
+                        .map(|d| (d.history.clone(), sequence, i420.clone()));
+                    let mode = if changed == 0 {
+                        "reuse"
+                    } else if changed == self.coded_width * self.coded_height {
+                        "full"
+                    } else {
+                        "patch"
+                    };
+                    let _ = state.events.try_send((
+                        sequence,
+                        mode,
+                        changed as u64,
+                        start.elapsed().as_micros() as u64,
+                    ));
+                }
                 let (w, h) = (i420.width, i420.height);
                 let (y, uv) = i420.data.split_at(w * h);
                 let (u, v) = uv.split_at(w * h / 4);
@@ -793,6 +844,100 @@ pub(crate) fn coded_dimensions(input: FrameFormat) -> Result<(usize, usize), Api
     }
 
     Ok((width, height))
+}
+
+/// Source sequence, conversion mode, number of luma pixels covered, microseconds.
+pub type ConversionEvent = (u64, &'static str, u64, u64);
+
+struct Incremental {
+    events: tokio::sync::mpsc::Sender<ConversionEvent>,
+    previous: Option<(ozma_media::CaptureHistory, u64, Arc<I420Frame>)>,
+}
+
+impl Incremental {
+    fn patch(&mut self, frame: &Frame) -> Option<(Arc<I420Frame>, usize)> {
+        let (history, seq, mut planes) = self.previous.take()?;
+        let damage = frame.damage()?;
+        let (w, h) = (planes.width, planes.height);
+        if history != damage.history
+            || seq.checked_add(1) != Some(frame.sequence())
+            || frame.format() != FrameFormat::new(PixelFormat::Bgra, w as u32, h as u32)
+            || frame.len() != w * h * 4
+        {
+            return None;
+        }
+        let output = Arc::get_mut(&mut planes)?;
+        let matrix = ColorMatrix::for_frame(w, h);
+        let data = frame.data();
+        let mut regions = Vec::with_capacity(3);
+        for &[x, y, r, b] in damage.regions.iter().flatten() {
+            if x >= r || y >= b || r as usize > w || b as usize > h {
+                return None;
+            }
+            let mut rect = [
+                x as usize & !1,
+                y as usize & !1,
+                (r as usize + 1) & !1,
+                (b as usize + 1) & !1,
+            ];
+            // Merge intersecting chroma cells, including old and new cursor
+            // bounds. A union may conservatively cover extra source pixels.
+            while let Some(i) = regions.iter().position(|p: &[usize; 4]| {
+                p[0] < rect[2] && rect[0] < p[2] && p[1] < rect[3] && rect[1] < p[3]
+            }) {
+                let p = regions.swap_remove(i);
+                rect = [
+                    rect[0].min(p[0]),
+                    rect[1].min(p[1]),
+                    rect[2].max(p[2]),
+                    rect[3].max(p[3]),
+                ];
+            }
+            regions.push(rect);
+        }
+        let mut changed = 0;
+        for [x, y, r, b] in regions {
+            changed += (r - x) * (b - y);
+            for top in (y..b).step_by(2) {
+                let start = (top * w + x) * 4;
+                let end = (top * w + r) * 4;
+                let repeats = top >= y + 2
+                    && (0..2).all(|dy| {
+                        let a = start + dy * w * 4;
+                        let z = end + dy * w * 4;
+                        data[a..z] == data[a - w * 8..z - w * 8]
+                    });
+                if repeats {
+                    for row in [top, top + 1] {
+                        let pos = row * w + x;
+                        output
+                            .data
+                            .copy_within(pos - 2 * w..pos - 2 * w + r - x, pos);
+                    }
+                    for pos in [output.u_index(x, top), output.v_index(x, top)] {
+                        output
+                            .data
+                            .copy_within(pos - w / 2..pos - w / 2 + (r - x) / 2, pos);
+                    }
+                    continue;
+                }
+                for left in (x..r).step_by(2) {
+                    let (mut u, mut v) = (0u32, 0u32);
+                    for row in [top, top + 1] {
+                        for col in [left, left + 1] {
+                            let p = (row * w + col) * 4;
+                            let (l, a, b) = yuv_from_rgb(data[p + 2], data[p + 1], data[p], matrix);
+                            output.set_luma(col, row, l);
+                            u += u32::from(a);
+                            v += u32::from(b);
+                        }
+                    }
+                    output.set_chroma(left, top, ((u + 2) / 4) as u8, ((v + 2) / 4) as u8);
+                }
+            }
+        }
+        Some((planes, changed))
+    }
 }
 
 /// I420 planes with tightly packed rows.
@@ -1323,6 +1468,114 @@ pub fn annex_b_is_keyframe(data: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incremental_matches_full_at_edges_cursor_moves_and_resets() {
+        use ozma_media::{CaptureHistory, FrameDamage};
+        let format = FrameFormat::new(PixelFormat::Bgra, 128, 64);
+        let mut rgb = vec![0u8; 128 * 64 * 4];
+        let mut history = CaptureHistory::default();
+        let (events, _) = tokio::sync::mpsc::channel(1);
+        let mut state = Incremental {
+            events,
+            previous: None,
+        };
+        let mut last_cursor = None;
+        for seq in (0..90u64).filter(|s| *s != 28) {
+            if seq == 47 {
+                history = CaptureHistory::default();
+                rgb.fill(37);
+            }
+            let x = (seq * 13 % 128) as u32;
+            let y = (seq * 17 % 64) as u32;
+            let region = [x, y, (x + 19).min(128), (y + 13).min(64)];
+            let cursor = [(127 - x), 63 - y, 128 - x, 64 - y];
+            let paint = |data: &mut [u8], rect: [u32; 4], color: u8| {
+                for row in rect[1]..rect[3] {
+                    for col in rect[0]..rect[2] {
+                        let pos = ((row * 128 + col) * 4) as usize;
+                        data[pos..pos + 4].copy_from_slice(&[col as u8, color, 255 - color, 255]);
+                    }
+                }
+            };
+            paint(&mut rgb, region, seq as u8);
+            let mut pixels = rgb.clone();
+            paint(&mut pixels, cursor, 244);
+            let expected = convert_to_i420(format, &pixels).unwrap();
+            let frame = Frame::with_data(format, seq, seq, false, pixels)
+                .unwrap()
+                .with_damage(FrameDamage {
+                    history: history.clone(),
+                    regions: [Some(region), last_cursor, Some(cursor)],
+                });
+            let actual = state.patch(&frame);
+            assert_eq!(actual.is_none(), matches!(seq, 0 | 29 | 47));
+            let planes = if let Some((p, _)) = actual {
+                assert_eq!(p.data, expected.data);
+                p
+            } else {
+                Arc::new(expected)
+            };
+            state.previous = Some((history.clone(), seq, planes));
+            last_cursor = Some(cursor);
+        }
+        let frame = Frame::with_data(format, 90, 90, false, rgb)
+            .unwrap()
+            .with_damage(FrameDamage {
+                history,
+                regions: [Some([2, 0, 129, 5]), None, None],
+            });
+        assert!(state.patch(&frame).is_none());
+    }
+
+    #[tokio::test]
+    async fn incremental_bitstream_matches_full_with_a_skipped_input() {
+        use ozma_media::{CaptureHistory, Encoder as _, FrameDamage};
+        let format = FrameFormat::new(PixelFormat::Bgra, 1920, 1080);
+        let make = || {
+            H264SoftwareEncoder::new(format, MediaFormat::new(Codec::H264, 1920, 1080, 60, 2000))
+                .unwrap()
+        };
+        let (mut reference, mut candidate) = (make(), make());
+        let (events, mut rx) = tokio::sync::mpsc::channel(8);
+        assert!(!candidate.enable_incremental(3_110_399, events.clone()));
+        assert!(candidate.enable_incremental(3_110_400, events));
+        let mut history = CaptureHistory::default();
+        let mut pixels = vec![0; 1920 * 1080 * 4];
+        for (seq, mode) in [
+            (0, "full"),
+            (1, "patch"),
+            (2, "reuse"),
+            (4, "full"),
+            (5, "full"),
+            (6, "patch"),
+        ] {
+            if seq == 5 {
+                history = CaptureHistory::default();
+                pixels.fill(45);
+            }
+            let rect = if seq == 2 {
+                None
+            } else {
+                Some([3, 1, 100, 1079])
+            };
+            if rect.is_some() {
+                for row in pixels.chunks_exact_mut(1920 * 4).skip(1).take(1078) {
+                    row[12..400].fill(seq as u8 * 35);
+                }
+            }
+            let input = Frame::with_data(format, seq * 16667, seq, false, pixels.clone())
+                .unwrap()
+                .with_damage(FrameDamage {
+                    history: history.clone(),
+                    regions: [rect, None, None],
+                });
+            let a = reference.encode(input.clone()).await.unwrap();
+            let b = candidate.encode(input).await.unwrap();
+            assert_eq!(a.data(), b.data());
+            assert_eq!(rx.try_recv().unwrap().1, mode);
+        }
+    }
 
     #[tokio::test]
     async fn overlap_preserves_real_first_idr_and_prediction() {

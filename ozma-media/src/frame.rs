@@ -201,9 +201,29 @@ impl From<FrameBuffer> for Bytes {
     }
 }
 
+/// Local identity for one uninterrupted acquisition history. A fresh full
+/// baseline starts a new identity. Never serialized or used for authority.
+#[derive(Clone, Debug, Default)]
+pub struct CaptureHistory(std::sync::Arc<()>);
+impl PartialEq for CaptureHistory {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for CaptureHistory {}
+
+/// Source-local BGRA changes since the immediately preceding sequence.
+/// Each optional rectangle is [left, top, right exclusive, bottom exclusive].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameDamage {
+    pub history: CaptureHistory,
+    pub regions: [Option<[u32; 4]>; 3],
+}
+
 /// A captured frame with the metadata the pipeline and packetiser need.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
+    damage: Option<FrameDamage>,
     format: FrameFormat,
     pts_micros: u64,
     sequence: u64,
@@ -212,6 +232,14 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// Attach trusted capture metadata. The payload remains a complete frame.
+    pub fn with_damage(mut self, damage: FrameDamage) -> Self {
+        self.damage = Some(damage);
+        self
+    }
+    pub fn damage(&self) -> Option<&FrameDamage> {
+        self.damage.as_ref()
+    }
     /// Build a frame from an already validated buffer.
     pub fn new(
         format: FrameFormat,
@@ -227,6 +255,7 @@ impl Frame {
             )));
         }
         Ok(Self {
+            damage: None,
             format,
             pts_micros,
             sequence,

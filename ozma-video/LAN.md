@@ -216,6 +216,27 @@ counts successful X11 image payloads only. Region requests, cursor traffic,
 local copies, I420 conversion and AVC transmission are separate costs. The
 encoder still receives a full picture, including for unchanged content.
 
+## Incremental software I420 conversion
+
+Add `--incremental-i420` to the `--damage --sparse-paint` trial. Compare
+against the same damage-enabled command without this option. Use a named
+1080p software BGRA source with trusted XDamage and an explicit 3,110,400-byte
+allowance per encoder via `with_incremental_i420`. The existing conversion
+cache takes precedence. This option is off by default.
+
+The encoder retains one private I420 picture. It updates chroma-aligned cells
+covering root damage plus previous and current cursor bounds, merging overlaps.
+Missing metadata, a different baseline, an invalid rectangle, or any skipped
+sequence forces full conversion. Every full acquisition (including viewer
+admission) creates a new baseline identity. A full I420 picture still goes to
+OpenH264. The identity is local metadata and conveys no access rights.
+
+`sender.i420_events` rows are `[sequence, mode, luma_pixels, elapsed_us]`.
+The modes are `full`, `patch`, and `reuse`. Counts describe areas covered,
+including repeated rows copied within a picture. First-picture timing can
+include concurrent initialization and encoding. An unchanged root can still
+require cursor conversion. One final conversion may complete during teardown.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

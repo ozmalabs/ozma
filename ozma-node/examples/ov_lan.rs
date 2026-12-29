@@ -259,6 +259,8 @@ async fn main() -> anyhow::Result<()> {
         };
         let provider = std::env::var("OV_AVC_PROVIDER").unwrap_or_else(|_| "cpu".into());
         let (damage_tx, mut damage_rx) = tokio::sync::mpsc::channel(18000);
+        let incremental = std::env::var_os("OV_INCREMENTAL_I420").is_some();
+        let (i420_tx, mut i420_rx) = tokio::sync::mpsc::channel(18000);
         let isolated = std::env::var_os("OV_ISOLATE_CPU").is_some();
         let extended = std::env::var_os("OV_EXTENDED_HOLD").is_some();
         let backend = if extended {
@@ -305,6 +307,11 @@ async fn main() -> anyhow::Result<()> {
         };
         let backend = if damage {
             backend.with_x11_damage("ov-lan", 1920 * 1080 * 4 + 32, damage_tx)?
+        } else {
+            backend
+        };
+        let backend = if incremental {
+            backend.with_incremental_i420("ov-lan", 3_110_400, i420_tx)?
         } else {
             backend
         };
@@ -579,6 +586,17 @@ async fn main() -> anyhow::Result<()> {
                     "missing damage trace"
                 );
                 report["damage_reads"] = json!(transfers);
+                if incremental {
+                    let mut operations = Vec::new();
+                    while let Ok(row) = i420_rx.try_recv() {
+                        operations.push(row);
+                    }
+                    ensure!(
+                        operations.len() >= w.encoder_outputs as usize && !operations.is_empty(),
+                        "incomplete I420 trace"
+                    );
+                    report["i420_events"] = json!(operations);
+                }
             }
             report["resume_on_dispatch"] = json!(resume);
             report["reuse_rgb_rows"] = json!(reuse_rows);

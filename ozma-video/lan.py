@@ -131,6 +131,8 @@ def trial(args, local, remote, fps, mode):
         }
         env["TMPDIR"] = tmp
         env["OV_AVC_PROVIDER"] = args.provider
+        if args.incremental_i420:
+            env["OV_INCREMENTAL_I420"] = "1"
         if args.damage:
             env["OV_DAMAGE"] = "1"
         if args.sparse_paint:
@@ -250,6 +252,7 @@ def main():
     parser.add_argument("--rgb-rows", action="store_true")
     parser.add_argument("--direct-bgra", action="store_true")
     parser.add_argument("--damage", action="store_true")
+    parser.add_argument("--incremental-i420", action="store_true")
     parser.add_argument("--sparse-paint", action="store_true")
     parser.add_argument(
         "--prepare-tls",
@@ -282,6 +285,8 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.incremental_i420 and not args.damage:
+        parser.error("--incremental-i420 requires --damage")
     if (args.damage or args.sparse_paint) and not args.direct_bgra:
         parser.error("damage comparison requires --direct-bgra")
     if args.direct_bgra and (
@@ -422,6 +427,8 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if args.incremental_i420 and not sender.get("i420_events"):
+                            raise ValueError("missing incremental conversion trace")
                         if (
                             args.damage
                             and len(sender.get("damage_reads", []))
