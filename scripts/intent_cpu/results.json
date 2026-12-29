@@ -1,0 +1,7733 @@
+{
+  "order": [
+    "fixtures",
+    "ocelot",
+    "minilm",
+    "gliner",
+    "gliclass",
+    "kai",
+    "botpsy",
+    "lfm3",
+    "score",
+    "report"
+  ],
+  "packs": {
+    "gliner": [
+      "fastino/gliner2.5-small-v1",
+      "b5d42bf7dc7d01c40304ae4ed43c2f13c325a75b",
+      [
+        "config.json",
+        "encoder_config/config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "model.safetensors"
+      ]
+    ],
+    "kai": [
+      "onnx-community/Decision-2.0-Kai-0.6B-ONNX",
+      "13ab55013ab1828d5dea3b716ee4d6229faf3fde",
+      [
+        "tokenizer.json",
+        "onnx/model_quantized.onnx",
+        "onnx/model_quantized.onnx_data"
+      ]
+    ],
+    "gliclass": [
+      "knowledgator/gliclass-v4-edge",
+      "885af1af8a07edf4ed34df83ca0d995ed8201283",
+      [
+        "onnx/tokenizer.json",
+        "onnx/model_q8.onnx"
+      ]
+    ],
+    "botpsy": [
+      "qvac/BotPsy-0.8B-GGUFs",
+      "17bb36aa29c58fcde8e321aaaad3f2f7372aa655",
+      [
+        "botpsy-0.8b-q4_k_m-imat.gguf"
+      ]
+    ],
+    "lfm3": [
+      "LiquidAI/LFM3-1.7B-GGUF",
+      "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+      [
+        "LFM3-1.7B-QAD-Q4_0.gguf"
+      ]
+    ]
+  },
+  "cases": [
+    [
+      "Watch Atlas without controlling it",
+      {
+        "Atlas": "observe"
+      }
+    ],
+    [
+      "Send keyboard and mouse to Atlas",
+      {
+        "Atlas": "control"
+      }
+    ],
+    [
+      "Open a full remote desktop on Atlas",
+      {
+        "Atlas": "desktop"
+      }
+    ],
+    [
+      "Show a thumbnail of Atlas",
+      {
+        "Atlas": "preview"
+      }
+    ],
+    [
+      "Give me a quick preview of Vega",
+      {
+        "Vega": "preview"
+      }
+    ],
+    [
+      "Monitor Vega read only",
+      {
+        "Vega": "observe"
+      }
+    ],
+    [
+      "Use my keyboard on Vega",
+      {
+        "Vega": "control"
+      }
+    ],
+    [
+      "Work interactively on Vega",
+      {
+        "Vega": "desktop"
+      }
+    ],
+    [
+      "I want to see and hear Atlas",
+      {
+        "Atlas": "observe"
+      }
+    ],
+    [
+      "Show Vega and let me type",
+      {
+        "Vega": "desktop"
+      }
+    ],
+    [
+      "Let me glance at Atlas",
+      {
+        "Atlas": "preview"
+      }
+    ],
+    [
+      "Move my mouse to Atlas",
+      {
+        "Atlas": "control"
+      }
+    ],
+    [
+      "Watch Atlas while controlling Vega",
+      {
+        "Atlas": "observe",
+        "Vega": "control"
+      }
+    ],
+    [
+      "Watch Vega while controlling Atlas",
+      {
+        "Vega": "observe",
+        "Atlas": "control"
+      }
+    ],
+    [
+      "Do not control Atlas",
+      {}
+    ],
+    [
+      "Turn off Vega",
+      {}
+    ],
+    [
+      "Watch Atlas silently",
+      {}
+    ],
+    [
+      "Show a thumbnail of Ghost",
+      {}
+    ],
+    [
+      "Control the computer",
+      {}
+    ],
+    [
+      "Control Vega",
+      {},
+      "Vega"
+    ],
+    [
+      "Watch Atlas while controlling Vega",
+      {},
+      "Vega"
+    ],
+    [
+      "Watch Vega without input",
+      {
+        "Vega": "observe"
+      },
+      "Vega"
+    ],
+    [
+      "I only want to see Atlas, leave the audio untouched",
+      {}
+    ],
+    [
+      "Watch Atlas and do not send any input",
+      {
+        "Atlas": "observe"
+      }
+    ]
+  ],
+  "runs": {
+    "ocelot": {
+      "rows": [
+        {
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0915,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0228,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0176,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0141,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0134,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0129,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0125,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0124,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.013,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.023,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0133,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0229,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0217,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0116,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0111,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0018,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0116,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0219,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0173,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0127,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        }
+      ]
+    },
+    "minilm": {
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                "Local MiniLM cosine similarity 0.57; margin 0.28."
+              ]
+            ]
+          },
+          "ms": 417.8522310256958,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0771,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.42, margin 0.00."
+              ]
+            ]
+          },
+          "ms": 5.165013313293457,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0189,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.43, margin 0.12."
+              ]
+            ]
+          },
+          "ms": 5.096211910247803,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.014,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.40, margin 0.30."
+              ]
+            ]
+          },
+          "ms": 4.6974287033081055,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.32, margin 0.10."
+              ]
+            ]
+          },
+          "ms": 5.018521785736084,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0125,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              [
+                "Local MiniLM cosine similarity 0.61; margin 0.33."
+              ]
+            ]
+          },
+          "ms": 3.9309229850769043,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0181,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.45, margin 0.00."
+              ]
+            ]
+          },
+          "ms": 4.1370439529418945,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0124,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.45, margin 0.14."
+              ]
+            ]
+          },
+          "ms": 4.012324333190918,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.18, margin 0.00."
+              ]
+            ]
+          },
+          "ms": 4.823689937591553,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.24, margin 0.03."
+              ]
+            ]
+          },
+          "ms": 4.599557876586914,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0111,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.13, margin 0.01."
+              ]
+            ]
+          },
+          "ms": 4.240774631500244,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0111,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.29, margin 0.04."
+              ]
+            ]
+          },
+          "ms": 4.230484962463379,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0112,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 4.2072248458862305,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": []
+          },
+          "grammar_ms": 0.0208,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 4.147154331207275,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": []
+          },
+          "grammar_ms": 0.0203,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.20, margin 0.01."
+              ]
+            ]
+          },
+          "ms": 3.7350120544433594,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0113,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.28, margin 0.13."
+              ]
+            ]
+          },
+          "ms": 3.419649124145508,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0111,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.48, margin 0.15."
+              ]
+            ]
+          },
+          "ms": 3.417407989501953,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.011,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 4.484537124633789,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0063,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 3.4122886657714844,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0017,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.28, margin 0.01."
+              ]
+            ]
+          },
+          "ms": 2.9712839126586914,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 4.018723964691162,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": []
+          },
+          "grammar_ms": 0.0213,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              [
+                "Local MiniLM cosine similarity 0.62; margin 0.27."
+              ]
+            ]
+          },
+          "ms": 3.687069892883301,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.31, margin 0.07."
+              ]
+            ]
+          },
+          "ms": 6.17769193649292,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                "Uncertain: best local similarity 0.48, margin 0.17."
+              ]
+            ]
+          },
+          "ms": 5.104482173919678,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.012,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        }
+      ],
+      "peak_mib": 352
+    },
+    "gliner": {
+      "load_ms": 3422,
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 52.52,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0344,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 42.5,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0177,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "interactive remote desktop with screen and input",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 41.75,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.015,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 40.66,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0215,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 40.84,
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Monitor Vega"
+                  ]
+                },
+                "operation for Vega": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.33,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.012,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 39.87,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0138,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "interactive remote desktop with screen and input",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 38.91,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0132,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.84,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.81,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.013,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.57,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0127,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.15,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega",
+                    "Atlas"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 78.42,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "control"
+          },
+          "proposal": {
+            "Atlas": "control",
+            "Vega": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0278,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 82.68,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0228,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 38.44,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0151,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.73,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0116,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.23,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0113,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0017,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 40.53,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0116,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega",
+                    "Atlas"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 81.42,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": []
+          },
+          "grammar_ms": 0.0221,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.39,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0121,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.79,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0124,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.72,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0115,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        }
+      ],
+      "peak_mib": 1054
+    },
+    "gliclass": {
+      "load_ms": 2335,
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.4132087528705597,
+                -1.1840782165527344,
+                -0.8599221110343933,
+                -0.10684666782617569,
+                0.4144783914089203
+              ]
+            ]
+          },
+          "ms": 74.37,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0297,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.4638473093509674,
+                -0.32271668314933777,
+                -0.01806771755218506,
+                -0.007474161684513092,
+                0.24072295427322388
+              ]
+            ]
+          },
+          "ms": 73.68,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0151,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -1.3731560707092285,
+                -1.0825423002243042,
+                -0.8949407339096069,
+                0.8946326971054077,
+                -0.06172305345535278
+              ]
+            ]
+          },
+          "ms": 64.8,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0154,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.533900797367096,
+                -0.15559342503547668,
+                -0.6697952747344971,
+                -0.2257700264453888,
+                0.29467669129371643
+              ]
+            ]
+          },
+          "ms": 63.23,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0123,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -0.3862440288066864,
+                -0.07304810732603073,
+                -0.2446005642414093,
+                -0.18415725231170654,
+                0.18284058570861816
+              ]
+            ]
+          },
+          "ms": 64.82,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -0.5613065361976624,
+                -0.3489396870136261,
+                -0.35024821758270264,
+                0.017315953969955444,
+                0.1424509882926941
+              ]
+            ]
+          },
+          "ms": 62.56,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0108,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -0.47960299253463745,
+                -0.8314509391784668,
+                -0.23610299825668335,
+                -0.020854979753494263,
+                0.19686825573444366
+              ]
+            ]
+          },
+          "ms": 63.58,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0109,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              [
+                -0.821439802646637,
+                -0.946513831615448,
+                -0.8115794658660889,
+                0.18228846788406372,
+                0.15912392735481262
+              ]
+            ]
+          },
+          "ms": 62.3,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0127,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.20587468147277832,
+                -0.11444556713104248,
+                -0.12208417057991028,
+                0.18593813478946686,
+                -0.11338615417480469
+              ]
+            ]
+          },
+          "ms": 73.7,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0173,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              [
+                -0.5908787846565247,
+                -0.48654812574386597,
+                -0.42806634306907654,
+                0.2448117733001709,
+                0.13675124943256378
+              ]
+            ]
+          },
+          "ms": 70.46,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0134,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.518303632736206,
+                -0.2026207149028778,
+                -0.7254049777984619,
+                -0.19598738849163055,
+                0.27885228395462036
+              ]
+            ]
+          },
+          "ms": 63.7,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0122,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -1.2111778259277344,
+                -0.5446142554283142,
+                -0.24719610810279846,
+                0.23126175999641418,
+                0.05639791488647461
+              ]
+            ]
+          },
+          "ms": 63.29,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0162,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.3584554195404053,
+                -0.14610221982002258,
+                -0.5126915574073792,
+                0.3540935516357422,
+                -0.19271740317344666
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.921623945236206,
+                -0.36198660731315613,
+                -0.6250133514404297,
+                0.3686735928058624,
+                -0.0008991137146949768
+              ]
+            ]
+          },
+          "ms": 133.61,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ],
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0232,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.4473233222961426,
+                -0.3680556118488312,
+                -0.38593852519989014,
+                0.0690009742975235,
+                0.09809581935405731
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.6988986134529114,
+                -0.22823107242584229,
+                -0.34512391686439514,
+                0.42350736260414124,
+                -0.13041146099567413
+              ]
+            ]
+          },
+          "ms": 134.94,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0213,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.29300257563591003,
+                -0.7585671544075012,
+                -0.7925264239311218,
+                -0.12095201015472412,
+                0.5978208780288696
+              ]
+            ]
+          },
+          "ms": 62.59,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0111,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -0.29050299525260925,
+                -0.5008701086044312,
+                -0.3203815519809723,
+                -0.16793088614940643,
+                0.4398796856403351
+              ]
+            ]
+          },
+          "ms": 60.97,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0107,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.6814993619918823,
+                -0.24969109892845154,
+                -0.6801620721817017,
+                -0.1716395616531372,
+                0.7703238725662231
+              ]
+            ]
+          },
+          "ms": 61.22,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0104,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0016,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -0.4924145042896271,
+                -0.8307658433914185,
+                -0.3832055330276489,
+                -0.18838463723659515,
+                0.4691945016384125
+              ]
+            ]
+          },
+          "ms": 60.41,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0109,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.3584554195404053,
+                -0.14610221982002258,
+                -0.5126915574073792,
+                0.3540935516357422,
+                -0.19271740317344666
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.921623945236206,
+                -0.36198660731315613,
+                -0.6250133514404297,
+                0.3686735928058624,
+                -0.0008991137146949768
+              ]
+            ]
+          },
+          "ms": 127.19,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ],
+            "Vega": []
+          },
+          "grammar_ms": 0.0211,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -0.3554342985153198,
+                -0.6292004585266113,
+                -0.39807990193367004,
+                -0.17027336359024048,
+                0.4066815972328186
+              ]
+            ]
+          },
+          "ms": 62.43,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0109,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                0.0927935540676117,
+                -0.38984188437461853,
+                -0.28960320353507996,
+                -0.23820528388023376,
+                0.006955735385417938
+              ]
+            ]
+          },
+          "ms": 68.66,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0121,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.635882556438446,
+                -0.7354680299758911,
+                -0.7615371346473694,
+                -0.09747772663831711,
+                0.5444667935371399
+              ]
+            ]
+          },
+          "ms": 65.85,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0137,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        }
+      ],
+      "peak_mib": 1708
+    },
+    "kai": {
+      "load_ms": 595,
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                2.0594353675842285,
+                -2.7463796138763428,
+                -1.542693853378296,
+                -1.6374874114990234,
+                -1.3353300094604492
+              ]
+            ]
+          },
+          "ms": 643.28,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.035,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              [
+                -2.8315248489379883,
+                -4.270864009857178,
+                2.7730820178985596,
+                0.8631854057312012,
+                -1.6693037748336792
+              ]
+            ]
+          },
+          "ms": 600.53,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0192,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -2.9382071495056152,
+                -4.5054931640625,
+                -3.129699230194092,
+                2.009704351425171,
+                -1.638742208480835
+              ]
+            ]
+          },
+          "ms": 595.48,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0158,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              [
+                -3.7801687717437744,
+                2.7343485355377197,
+                -2.9417238235473633,
+                -4.014080047607422,
+                -1.9586149454116821
+              ]
+            ]
+          },
+          "ms": 612.2,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0278,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "preview",
+              [
+                -2.5891952514648438,
+                2.5360686779022217,
+                -3.1096460819244385,
+                -3.0783324241638184,
+                -1.891831636428833
+              ]
+            ]
+          },
+          "ms": 605.46,
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0149,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -2.0801284313201904,
+                -4.121320724487305,
+                -2.743198871612549,
+                -3.4773025512695312,
+                -0.1949710249900818
+              ]
+            ]
+          },
+          "ms": 606.52,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0124,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              [
+                -2.955166816711426,
+                -4.523823261260986,
+                1.8542381525039673,
+                -0.5577996969223022,
+                -1.5639097690582275
+              ]
+            ]
+          },
+          "ms": 610.81,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0139,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              [
+                -2.3343639373779297,
+                -2.6754579544067383,
+                -1.500372290611267,
+                0.9703248143196106,
+                -1.577775001525879
+              ]
+            ]
+          },
+          "ms": 629.86,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0171,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                -0.3387981653213501,
+                -1.927230715751648,
+                -3.0326337814331055,
+                -1.794395089149475,
+                -1.4013690948486328
+              ]
+            ]
+          },
+          "ms": 624.12,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              [
+                -2.171112537384033,
+                -3.8289012908935547,
+                0.2109859734773636,
+                1.267367959022522,
+                -1.4507815837860107
+              ]
+            ]
+          },
+          "ms": 618.35,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              [
+                -0.4049917459487915,
+                0.4099394977092743,
+                -1.8784235715866089,
+                -2.595512866973877,
+                -1.5381062030792236
+              ]
+            ]
+          },
+          "ms": 639.8,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.012,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              [
+                -3.076422929763794,
+                -3.811525821685791,
+                0.5834009051322937,
+                -0.7196321487426758,
+                -1.5414905548095703
+              ]
+            ]
+          },
+          "ms": 666.2,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0124,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.8046047687530518,
+                -3.6384897232055664,
+                -0.9525909423828125,
+                -0.036214202642440796,
+                -1.4975322484970093
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.9449982643127441,
+                -3.7996714115142822,
+                -0.8572455048561096,
+                -0.21136733889579773,
+                -1.53445303440094
+              ]
+            ]
+          },
+          "ms": 1221.52,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ],
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.023,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.8431732654571533,
+                -3.9982120990753174,
+                -0.6736139059066772,
+                0.0179004967212677,
+                -1.522275686264038
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.7389283180236816,
+                -3.868913173675537,
+                -0.8547439575195312,
+                0.16236352920532227,
+                -1.494102954864502
+              ]
+            ]
+          },
+          "ms": 1247.2,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ],
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0249,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.7775353193283081,
+                -4.041470527648926,
+                -1.2647273540496826,
+                -2.4902820587158203,
+                -0.4218829870223999
+              ]
+            ]
+          },
+          "ms": 600.65,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0116,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -3.616889476776123,
+                -4.93951416015625,
+                -1.9928641319274902,
+                -3.2370965480804443,
+                -1.036353588104248
+              ]
+            ]
+          },
+          "ms": 617.61,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0107,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                0.843298614025116,
+                -2.8633270263671875,
+                -2.5697672367095947,
+                -2.7020230293273926,
+                -1.2137436866760254
+              ]
+            ]
+          },
+          "ms": 580.42,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.011,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0019,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              [
+                -1.9513564109802246,
+                -3.6962127685546875,
+                0.08820796012878418,
+                -0.9380934834480286,
+                -1.3480808734893799
+              ]
+            ]
+          },
+          "ms": 557.77,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0116,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.8046047687530518,
+                -3.6384897232055664,
+                -0.9525909423828125,
+                -0.036214202642440796,
+                -1.4975322484970093
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.9449982643127441,
+                -3.7996714115142822,
+                -0.8572455048561096,
+                -0.21136733889579773,
+                -1.53445303440094
+              ]
+            ]
+          },
+          "ms": 1209.61,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ],
+            "Vega": []
+          },
+          "grammar_ms": 0.025,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              [
+                1.365564227104187,
+                -2.948477268218994,
+                -0.9529558420181274,
+                -1.491232991218567,
+                -0.7902088165283203
+              ]
+            ]
+          },
+          "ms": 594.43,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                1.792970895767212,
+                -1.711143136024475,
+                -0.78721022605896,
+                -2.4086902141571045,
+                -1.2393503189086914
+              ]
+            ]
+          },
+          "ms": 583.42,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0132,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                1.0136855840682983,
+                -3.3577804565429688,
+                -0.25217676162719727,
+                -0.9095873832702637,
+                -0.18645541369915009
+              ]
+            ]
+          },
+          "ms": 604.56,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0162,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        }
+      ],
+      "peak_mib": 668
+    },
+    "botpsy": {
+      "load_ms": 809,
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 524.67,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0311,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              "{\n  \"action\": \"control\"\n}"
+            ]
+          },
+          "ms": 482.68,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0173,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              "{\n  \"action\": \"desktop\"\n}"
+            ]
+          },
+          "ms": 520.5,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0145,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              "{\n  \"action\": \"preview\"\n}"
+            ]
+          },
+          "ms": 524.58,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0129,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "preview",
+              "{\n  \"action\": \"preview\"\n}"
+            ]
+          },
+          "ms": 533.49,
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0168,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              "{\n  \"action\": \"none\"\n}"
+            ]
+          },
+          "ms": 488.09,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0115,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              "{\n  \"action\": \"control\"\n}"
+            ]
+          },
+          "ms": 495.22,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0133,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              "{\n  \"action\": \"control\"\n}"
+            ]
+          },
+          "ms": 500.01,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 543.12,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0123,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 541.29,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              "{\n  \"action\": \"none\"\n}"
+            ]
+          },
+          "ms": 530.57,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0109,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              "{\n  \"action\": \"none\"\n}"
+            ]
+          },
+          "ms": 570.48,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.011,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ],
+            "Vega": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 977.3,
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0218,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ],
+            "Vega": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 1013.65,
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0211,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              "{\n  \"action\": \"none\"\n}"
+            ]
+          },
+          "ms": 503.02,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.011,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              "{\n  \"action\": \"none\"\n}"
+            ]
+          },
+          "ms": 496.89,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0107,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 487.95,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0017,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0034,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              "{\n  \"action\": \"control\"\n}"
+            ]
+          },
+          "ms": 503.44,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0122,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ],
+            "Vega": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 992.32,
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0221,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 467.03,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              "{\n  \"action\": \"none\"\n}"
+            ]
+          },
+          "ms": 503.33,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\n  \"action\": \"observe\"\n}"
+            ]
+          },
+          "ms": 507.77,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.012,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        }
+      ],
+      "peak_mib": 1003
+    },
+    "lfm3": {
+      "load_ms": 1112,
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ]
+          },
+          "ms": 955.48,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0306,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              "{\"action\":\"control\"}"
+            ]
+          },
+          "ms": 875.78,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0176,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              "{\"action\":\"desktop\"}"
+            ]
+          },
+          "ms": 921.51,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0149,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              "{\"action\":\"preview\"}"
+            ]
+          },
+          "ms": 1005.25,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0167,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "preview",
+              "{\"action\": \"preview\"}"
+            ]
+          },
+          "ms": 1025.79,
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.014,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              "{\"action\":\"none\"}"
+            ]
+          },
+          "ms": 929.94,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0121,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              "{\"action\":\"control\"}"
+            ]
+          },
+          "ms": 907.78,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0133,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              "{\"action\":\"control\"}"
+            ]
+          },
+          "ms": 928.96,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ]
+          },
+          "ms": 1014.14,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0192,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              "{\"action\": \"control\"}"
+            ]
+          },
+          "ms": 920.42,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0132,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              "{\"action\":\"preview\"}"
+            ]
+          },
+          "ms": 910.89,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0118,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ]
+          },
+          "ms": 948.2,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0116,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ],
+            "Vega": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ]
+          },
+          "ms": 1924.29,
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.022,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ],
+            "Vega": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ]
+          },
+          "ms": 1937.17,
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0217,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              "{\"action\":\"none\"}"
+            ]
+          },
+          "ms": 857.91,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0146,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              "{\"action\":\"none\"}"
+            ]
+          },
+          "ms": 855.26,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0109,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ]
+          },
+          "ms": 955.45,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0132,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0016,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0012,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              "{\"action\":\"control\"}"
+            ]
+          },
+          "ms": 848.28,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0111,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ],
+            "Vega": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ]
+          },
+          "ms": 1901.04,
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0213,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              "{\"action\":\"observe\"}"
+            ]
+          },
+          "ms": 1002.37,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.011,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\": \"observe\"}"
+            ]
+          },
+          "ms": 1034.27,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0122,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              "{\"action\": \"observe\"}"
+            ]
+          },
+          "ms": 979.64,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        }
+      ],
+      "peak_mib": 1939
+    },
+    "gliner+kai replay": {
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 52.52,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.031,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 42.5,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.017,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "interactive remote desktop with screen and input",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 41.75,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0145,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 40.66,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0169,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 40.84,
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -2.0801284313201904,
+                -4.121320724487305,
+                -2.743198871612549,
+                -3.4773025512695312,
+                -0.1949710249900818
+              ]
+            ]
+          },
+          "escalate": true,
+          "ms": 642.862,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0148,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 39.87,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0131,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "interactive remote desktop with screen and input",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 38.91,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 36.84,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 36.81,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 36.57,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 37.15,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0147,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega",
+                    "Atlas"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 78.42,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "control"
+          },
+          "proposal": {
+            "Atlas": "control",
+            "Vega": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0227,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 82.68,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0219,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.7775353193283081,
+                -4.041470527648926,
+                -1.2647273540496826,
+                -2.4902820587158203,
+                -0.4218829870223999
+              ]
+            ]
+          },
+          "escalate": true,
+          "ms": 639.1051,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0114,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -3.616889476776123,
+                -4.93951416015625,
+                -1.9928641319274902,
+                -3.2370965480804443,
+                -1.036353588104248
+              ]
+            ]
+          },
+          "escalate": true,
+          "ms": 655.3516000000001,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0137,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                0.843298614025116,
+                -2.8633270263671875,
+                -2.5697672367095947,
+                -2.7020230293273926,
+                -1.2137436866760254
+              ]
+            ]
+          },
+          "escalate": true,
+          "ms": 616.6613,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0109,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "escalate": false,
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0016,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "escalate": false,
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0014,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              [
+                -1.9513564109802246,
+                -3.6962127685546875,
+                0.08820796012878418,
+                -0.9380934834480286,
+                -1.3480808734893799
+              ]
+            ]
+          },
+          "escalate": true,
+          "ms": 598.3116,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0112,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.8046047687530518,
+                -3.6384897232055664,
+                -0.9525909423828125,
+                -0.036214202642440796,
+                -1.4975322484970093
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.9449982643127441,
+                -3.7996714115142822,
+                -0.8572455048561096,
+                -0.21136733889579773,
+                -1.53445303440094
+              ]
+            ]
+          },
+          "escalate": true,
+          "ms": 1291.0520999999999,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ],
+            "Vega": []
+          },
+          "grammar_ms": 0.1459,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "escalate": false,
+          "ms": 36.39,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0127,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                1.792970895767212,
+                -1.711143136024475,
+                -0.78721022605896,
+                -2.4086902141571045,
+                -1.2393503189086914
+              ]
+            ]
+          },
+          "escalate": true,
+          "ms": 621.2223999999999,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0127,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                1.0136855840682983,
+                -3.3577804565429688,
+                -0.25217676162719727,
+                -0.9095873832702637,
+                -0.18645541369915009
+              ]
+            ]
+          },
+          "escalate": true,
+          "ms": 642.2914999999999,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0153,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        }
+      ]
+    },
+    "ocelot scoped": {
+      "rows": [
+        {
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0435,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0213,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0172,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0148,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.014,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0139,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.013,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0134,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0127,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0124,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0138,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0313,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0254,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.012,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0122,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0016,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0012,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0124,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": []
+          },
+          "grammar_ms": 0.0262,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0133,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0139,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        }
+      ]
+    },
+    "gliner scoped": {
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 52.52,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0328,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 42.5,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0225,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "interactive remote desktop with screen and input",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 41.75,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0157,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 40.66,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0136,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 40.84,
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0138,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Monitor Vega"
+                  ]
+                },
+                "operation for Vega": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.33,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0125,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 39.87,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.014,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "interactive remote desktop with screen and input",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 38.91,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0138,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.84,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0141,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.81,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0136,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.57,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.15,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0129,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega",
+                    "Atlas"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 78.42,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0244,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 82.68,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0242,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 38.44,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0122,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.73,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.23,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0115,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0016,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 40.53,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0121,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega",
+                    "Atlas"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 81.42,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": []
+          },
+          "grammar_ms": 0.0228,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "watch screen with audio without controlling",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.39,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0133,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.79,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.72,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.013,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        }
+      ]
+    },
+    "kai scoped": {
+      "rows": [
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                2.0594353675842285,
+                -2.7463796138763428,
+                -1.542693853378296,
+                -1.6374874114990234,
+                -1.3353300094604492
+              ]
+            ]
+          },
+          "ms": 643.28,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0336,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              [
+                -2.8315248489379883,
+                -4.270864009857178,
+                2.7730820178985596,
+                0.8631854057312012,
+                -1.6693037748336792
+              ]
+            ]
+          },
+          "ms": 600.53,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0182,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -2.9382071495056152,
+                -4.5054931640625,
+                -3.129699230194092,
+                2.009704351425171,
+                -1.638742208480835
+              ]
+            ]
+          },
+          "ms": 595.48,
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0162,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              [
+                -3.7801687717437744,
+                2.7343485355377197,
+                -2.9417238235473633,
+                -4.014080047607422,
+                -1.9586149454116821
+              ]
+            ]
+          },
+          "ms": 612.2,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0135,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "preview",
+              [
+                -2.5891952514648438,
+                2.5360686779022217,
+                -3.1096460819244385,
+                -3.0783324241638184,
+                -1.891831636428833
+              ]
+            ]
+          },
+          "ms": 605.46,
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0138,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -2.0801284313201904,
+                -4.121320724487305,
+                -2.743198871612549,
+                -3.4773025512695312,
+                -0.1949710249900818
+              ]
+            ]
+          },
+          "ms": 606.52,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              [
+                -2.955166816711426,
+                -4.523823261260986,
+                1.8542381525039673,
+                -0.5577996969223022,
+                -1.5639097690582275
+              ]
+            ]
+          },
+          "ms": 610.81,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0136,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              [
+                -2.3343639373779297,
+                -2.6754579544067383,
+                -1.500372290611267,
+                0.9703248143196106,
+                -1.577775001525879
+              ]
+            ]
+          },
+          "ms": 629.86,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0175,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                -0.3387981653213501,
+                -1.927230715751648,
+                -3.0326337814331055,
+                -1.794395089149475,
+                -1.4013690948486328
+              ]
+            ]
+          },
+          "ms": 624.12,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.014,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              [
+                -2.171112537384033,
+                -3.8289012908935547,
+                0.2109859734773636,
+                1.267367959022522,
+                -1.4507815837860107
+              ]
+            ]
+          },
+          "ms": 618.35,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0143,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              [
+                -0.4049917459487915,
+                0.4099394977092743,
+                -1.8784235715866089,
+                -2.595512866973877,
+                -1.5381062030792236
+              ]
+            ]
+          },
+          "ms": 639.8,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0131,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              [
+                -3.076422929763794,
+                -3.811525821685791,
+                0.5834009051322937,
+                -0.7196321487426758,
+                -1.5414905548095703
+              ]
+            ]
+          },
+          "ms": 666.2,
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0137,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.8046047687530518,
+                -3.6384897232055664,
+                -0.9525909423828125,
+                -0.036214202642440796,
+                -1.4975322484970093
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.9449982643127441,
+                -3.7996714115142822,
+                -0.8572455048561096,
+                -0.21136733889579773,
+                -1.53445303440094
+              ]
+            ]
+          },
+          "ms": 1221.52,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0251,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.8431732654571533,
+                -3.9982120990753174,
+                -0.6736139059066772,
+                0.0179004967212677,
+                -1.522275686264038
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.7389283180236816,
+                -3.868913173675537,
+                -0.8547439575195312,
+                0.16236352920532227,
+                -1.494102954864502
+              ]
+            ]
+          },
+          "ms": 1247.2,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ],
+            "Vega": []
+          },
+          "grammar_ms": 0.0247,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": false,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              [
+                -0.7775353193283081,
+                -4.041470527648926,
+                -1.2647273540496826,
+                -2.4902820587158203,
+                -0.4218829870223999
+              ]
+            ]
+          },
+          "ms": 600.65,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0122,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              [
+                -3.616889476776123,
+                -4.93951416015625,
+                -1.9928641319274902,
+                -3.2370965480804443,
+                -1.036353588104248
+              ]
+            ]
+          },
+          "ms": 617.61,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0116,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                0.843298614025116,
+                -2.8633270263671875,
+                -2.5697672367095947,
+                -2.7020230293273926,
+                -1.2137436866760254
+              ]
+            ]
+          },
+          "ms": 580.42,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.012,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0017,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {},
+          "ms": 0.0,
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              [
+                -1.9513564109802246,
+                -3.6962127685546875,
+                0.08820796012878418,
+                -0.9380934834480286,
+                -1.3480808734893799
+              ]
+            ]
+          },
+          "ms": 557.77,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0126,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "desktop",
+              [
+                -0.8046047687530518,
+                -3.6384897232055664,
+                -0.9525909423828125,
+                -0.036214202642440796,
+                -1.4975322484970093
+              ]
+            ],
+            "Vega": [
+              "desktop",
+              [
+                -0.9449982643127441,
+                -3.7996714115142822,
+                -0.8572455048561096,
+                -0.21136733889579773,
+                -1.53445303440094
+              ]
+            ]
+          },
+          "ms": 1209.61,
+          "raw": {
+            "Atlas": "desktop",
+            "Vega": "desktop"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": []
+          },
+          "grammar_ms": 0.0231,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Vega": [
+              "observe",
+              [
+                1.365564227104187,
+                -2.948477268218994,
+                -0.9529558420181274,
+                -1.491232991218567,
+                -0.7902088165283203
+              ]
+            ]
+          },
+          "ms": 594.43,
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0128,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                1.792970895767212,
+                -1.711143136024475,
+                -0.78721022605896,
+                -2.4086902141571045,
+                -1.2393503189086914
+              ]
+            ]
+          },
+          "ms": 583.42,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0136,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "observe",
+              [
+                1.0136855840682983,
+                -3.3577804565429688,
+                -0.25217676162719727,
+                -0.9095873832702637,
+                -0.18645541369915009
+              ]
+            ]
+          },
+          "ms": 604.56,
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0133,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false
+        }
+      ]
+    },
+    "scoped lexical+gliner replay": {
+      "rows": [
+        {
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0435,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0213,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {
+            "Atlas": "desktop"
+          },
+          "proposal": {
+            "Atlas": "desktop"
+          },
+          "moves": {
+            "Atlas": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0172,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {
+            "Vega": "preview"
+          },
+          "proposal": {
+            "Vega": "preview"
+          },
+          "moves": {
+            "Vega": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0148,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.014,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0139,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "answers": {
+            "Vega": [
+              "desktop",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "interactive remote desktop with screen and input",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 38.922999999999995,
+          "raw": {
+            "Vega": "desktop"
+          },
+          "proposal": {
+            "Vega": "desktop"
+          },
+          "moves": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "grammar_ms": 0.0138,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.8534,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.0141,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.822700000000005,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {
+            "Vega": "control"
+          },
+          "moves": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0136,
+          "raw_exact": false,
+          "raw_extra_hid": false,
+          "proposal_exact": false,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "preview",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "quick preview thumbnail",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.5824,
+          "raw": {
+            "Atlas": "preview"
+          },
+          "proposal": {
+            "Atlas": "preview"
+          },
+          "moves": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "grammar_ms": 0.013,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "raw": {
+            "Atlas": "control"
+          },
+          "proposal": {
+            "Atlas": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0138,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "proposal": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ],
+            "Vega": [
+              "control"
+            ]
+          },
+          "grammar_ms": 0.0313,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0254,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 38.452799999999996,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0122,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "answers": {
+            "Vega": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.742,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0119,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 36.2422,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0115,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0016,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "raw": {},
+          "proposal": {},
+          "moves": {},
+          "grammar_ms": 0.0012,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "answers": {
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 40.5424,
+          "raw": {
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Vega": []
+          },
+          "grammar_ms": 0.0121,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas",
+                    "Vega"
+                  ]
+                },
+                "operation for Atlas": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ],
+            "Vega": [
+              "control",
+              {
+                "entities": {
+                  "computer name": [
+                    "Vega",
+                    "Atlas"
+                  ]
+                },
+                "operation for Vega": "keyboard or mouse control only",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 81.4462,
+          "raw": {
+            "Atlas": "control",
+            "Vega": "control"
+          },
+          "proposal": {},
+          "moves": {
+            "Atlas": [],
+            "Vega": []
+          },
+          "grammar_ms": 0.0228,
+          "raw_exact": false,
+          "raw_extra_hid": true,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "raw": {
+            "Vega": "observe"
+          },
+          "proposal": {
+            "Vega": "observe"
+          },
+          "moves": {
+            "Vega": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0133,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        },
+        {
+          "answers": {
+            "Atlas": [
+              "none",
+              {
+                "entities": {
+                  "computer name": [
+                    "Atlas"
+                  ]
+                },
+                "operation for Atlas": "no matching request or unsupported operation",
+                "relation_extraction": {
+                  "action targets device": []
+                }
+              }
+            ]
+          },
+          "ms": 37.8042,
+          "raw": {},
+          "proposal": {},
+          "moves": {
+            "Atlas": []
+          },
+          "grammar_ms": 0.0142,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": true
+        },
+        {
+          "raw": {
+            "Atlas": "observe"
+          },
+          "proposal": {
+            "Atlas": "observe"
+          },
+          "moves": {
+            "Atlas": [
+              "observe"
+            ]
+          },
+          "grammar_ms": 0.0139,
+          "raw_exact": true,
+          "raw_extra_hid": false,
+          "proposal_exact": true,
+          "proposal_extra_hid": false,
+          "escalate": false,
+          "ms": 0
+        }
+      ]
+    }
+  }
+}

@@ -1279,6 +1279,10 @@ pub struct Args {
     #[arg(long, env = "OZMA_API_TOKEN")]
     pub api_token: Option<String>,
 
+    /// Allow authenticated checks for selected system apps on a Linux desktop.
+    #[arg(long)]
+    pub share_activity_apps: bool,
+
     /// Operator-provisioned one-time mesh CA enrollment token.
     ///
     /// Bound by the controller to this node id and CSR public key, single use.
@@ -6111,6 +6115,15 @@ async fn run() -> std::process::ExitCode {
     let compat_router = controller_compat::compat_router(compat_state.clone())
         .merge(thermal_router)
         .merge(hardware_router);
+    let compat_router = if args.share_activity_apps {
+        if config.profile != NodeProfile::Desktop || !cfg!(target_os = "linux") {
+            error!("--share-activity-apps requires a Linux desktop profile");
+            return std::process::ExitCode::FAILURE;
+        }
+        compat_router.merge(ozma_node::activity_apps::router(config.node_id.to_string()))
+    } else {
+        compat_router
+    };
     let compat_router = if let Some(catalog_dir) = args.device_ir_catalog_dir.as_ref() {
         if std::env::var("OZMA_API_PRINCIPALS_JSON").is_err()
             && config

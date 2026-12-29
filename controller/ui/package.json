@@ -10,12 +10,15 @@
     "build": "tsc -b && vite build",
     "fetch:intent-model": "node scripts/fetch-intent-model.mjs",
     "verify:intent-assets": "node scripts/verify-intent-assets.mjs",
+    "stage:compact": "node scripts/stage-compact-pack.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
+    "@huggingface/tokenizers": "0.3.0",
     "echarts": "^6.1.0",
+    "fflate": "0.8.2",
     "graphql": "^16.8.1",
     "graphql-request": "^6.1.0",
     "graphql-ws": "^5.14.3",

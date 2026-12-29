@@ -1,0 +1,22 @@
+[
+  ["Watch Birch and control Maple", {"Birch":"observe","Maple":"control"}],
+  ["Watch Maple and control Birch", {"Maple":"observe","Birch":"control"}],
+  ["Send the mouse to Birch while monitoring Maple", {"Birch":"control","Maple":"observe"}],
+  ["Watch Birch and control Maple", {}, "Maple"],
+  ["Control Maple while watching Spruce", {}],
+  ["Observe Birch and use the keyboard on Spruce", {}],
+  ["Let me see and hear Maple", {"Maple":"observe"}],
+  ["Control Birch and show a thumbnail of Maple", {"Birch":"control","Maple":"preview"}],
+  ["Open a desktop on Maple, then monitor Birch", {"Maple":"desktop","Birch":"observe"}],
+  ["Don't control Birch or Maple", {}],
+  ["No keyboard control for Maple", {}],
+  ["Only watch Birch; never send input", {"Birch":"observe"}],
+  ["Mirror Birch silently", {}],
+  ["I'd like a peek at Maple", {"Maple":"preview"}],
+  ["Give me a live read-only view of Birch", {"Birch":"observe"}],
+  ["Send input to Maple", {"Maple":"control"}],
+  ["I need to type on Birch", {"Birch":"control"}],
+  ["Let me work on Maple's desktop", {"Maple":"desktop"}],
+  ["Show the desktop on Birch without keyboard or mouse", {"Birch":"observe"}],
+  ["Watch Maple instead of controlling Birch", {}]
+]

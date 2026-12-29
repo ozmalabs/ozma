@@ -1,0 +1,207 @@
+{
+  "live": {
+    "n": 1683,
+    "unique": 1302,
+    "median_words": 8,
+    "at_most_four": 351,
+    "please": 10,
+    "pronoun": 612,
+    "and_while_but_then": 319,
+    "from_and_to": 14,
+    "top_openers": [
+      [
+        "turn",
+        207
+      ],
+      [
+        "can",
+        157
+      ],
+      [
+        "i",
+        143
+      ],
+      [
+        "what",
+        108
+      ],
+      [
+        "set",
+        83
+      ],
+      [
+        "how",
+        48
+      ],
+      [
+        "and",
+        47
+      ],
+      [
+        "for",
+        33
+      ]
+    ]
+  },
+  "guided": {
+    "n": 5056,
+    "unique": 2378,
+    "median_words": 5.0,
+    "at_most_four": 2269,
+    "please": 46,
+    "pronoun": 541,
+    "and_while_but_then": 156,
+    "from_and_to": 10,
+    "top_openers": [
+      [
+        "okay",
+        3456
+      ],
+      [
+        "hey",
+        228
+      ],
+      [
+        "alexa",
+        136
+      ],
+      [
+        "click",
+        79
+      ],
+      [
+        "what",
+        62
+      ],
+      [
+        "can",
+        56
+      ],
+      [
+        "and",
+        50
+      ],
+      [
+        "ok",
+        45
+      ]
+    ]
+  },
+  "slurp_test": {
+    "n": 2974,
+    "unique": 2973,
+    "median_words": 6.0,
+    "at_most_four": 714,
+    "please": 268,
+    "pronoun": 400,
+    "and_while_but_then": 162,
+    "from_and_to": 36,
+    "top_openers": [
+      [
+        "what",
+        325
+      ],
+      [
+        "please",
+        187
+      ],
+      [
+        "i",
+        154
+      ],
+      [
+        "play",
+        145
+      ],
+      [
+        "how",
+        108
+      ],
+      [
+        "can",
+        89
+      ],
+      [
+        "tell",
+        73
+      ],
+      [
+        "olly",
+        65
+      ]
+    ]
+  },
+  "slurp_device": {
+    "n": 669,
+    "unique": 669,
+    "median_words": 5,
+    "at_most_four": 257,
+    "please": 100,
+    "pronoun": 29,
+    "and_while_but_then": 44,
+    "from_and_to": 2,
+    "top_openers": [
+      [
+        "play",
+        144
+      ],
+      [
+        "please",
+        65
+      ],
+      [
+        "turn",
+        51
+      ],
+      [
+        "i",
+        39
+      ],
+      [
+        "start",
+        33
+      ],
+      [
+        "can",
+        25
+      ],
+      [
+        "olly",
+        19
+      ],
+      [
+        "make",
+        15
+      ]
+    ]
+  },
+  "intents": {
+    "hue_lightup": 1,
+    "iot_hue_lightup": 26,
+    "play_music": 175,
+    "iot_hue_lightoff": 42,
+    "play_game": 34,
+    "audio_volume_down": 11,
+    "iot_hue_lighton": 3,
+    "play_radio": 71,
+    "audio_volume_up": 13,
+    "iot_cleaning": 25,
+    "iot_hue_lightchange": 36,
+    "iot_coffee": 36,
+    "play_podcasts": 61,
+    "play_audiobook": 41,
+    "iot_hue_lightdim": 20,
+    "audio_volume_mute": 32,
+    "game": 1,
+    "cleaning": 1,
+    "iot_wemo_off": 17,
+    "iot_wemo_on": 10,
+    "podcasts": 2,
+    "wemo_off": 1,
+    "radio": 1,
+    "audio_volume_other": 6,
+    "music": 1,
+    "hue_lightoff": 1,
+    "hue_lightdim": 1
+  }
+}

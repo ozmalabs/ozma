@@ -4,6 +4,7 @@
 
 #![allow(clippy::result_large_err)]
 
+pub mod activity_apps;
 pub mod agent_metrics;
 pub mod aida64;
 // Portable protocol plus an optional Windows-only shared-memory/Registry

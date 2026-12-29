@@ -1,0 +1,267 @@
+[
+  {
+    "text": "Send video from Work PC to Living Room TV",
+    "expected": [
+      "video:work>tv"
+    ],
+    "actual": [
+      "video:work>tv"
+    ]
+  },
+  {
+    "text": "Route audio from Work PC to Headphones",
+    "expected": [
+      "audio:work>phones"
+    ],
+    "actual": [
+      "audio:work>phones"
+    ]
+  },
+  {
+    "text": "Put Work PC on the Living Room TV",
+    "expected": [
+      "video:work>tv"
+    ],
+    "actual": null
+  },
+  {
+    "text": "show me my Work PC on my Living Room TV please",
+    "expected": [
+      "video:work>tv"
+    ],
+    "actual": null
+  },
+  {
+    "text": "Can you show the Laptop on the Left Monitor?",
+    "expected": [
+      "video:laptop>left"
+    ],
+    "actual": null
+  },
+  {
+    "text": "Laptop on Left Monitor",
+    "expected": [
+      "video:laptop>left"
+    ],
+    "actual": null
+  },
+  {
+    "text": "Display Work PC on Living Room TV",
+    "expected": [
+      "video:work>tv"
+    ],
+    "actual": null
+  },
+  {
+    "text": "I'd like the picture from Laptop on Left Monitor",
+    "expected": [
+      "video:laptop>left"
+    ],
+    "actual": null
+  },
+  {
+    "text": "Play the sound from Work PC through Headphones",
+    "expected": [
+      "audio:work>phones"
+    ],
+    "actual": null
+  },
+  {
+    "text": "Laptop audio to Headphones",
+    "expected": [
+      "audio:laptop>phones"
+    ],
+    "actual": null
+  },
+  {
+    "text": "Work PC sound through Speakers",
+    "expected": [
+      "audio:work>speakers"
+    ],
+    "actual": null
+  },
+  {
+    "text": "Could you put the audio from Laptop on the Speakers?",
+    "expected": [
+      "audio:laptop>speakers"
+    ],
+    "actual": "clarify"
+  },
+  {
+    "text": "Send video from Laptop to Living Room TV and keep audio unchanged",
+    "expected": [
+      "video:laptop>tv",
+      "keep:audio"
+    ],
+    "actual": [
+      "video:laptop>tv",
+      "keep:audio"
+    ]
+  },
+  {
+    "text": "Show Laptop on Left Monitor but leave the sound alone",
+    "expected": [
+      "video:laptop>left",
+      "keep:audio"
+    ],
+    "actual": "clarify"
+  },
+  {
+    "text": "Put Work PC on Living Room TV and don't change the audio",
+    "expected": [
+      "video:work>tv",
+      "keep:audio"
+    ],
+    "actual": "clarify"
+  },
+  {
+    "text": "Put Laptop on Left Monitor and leave my keyboard and mouse alone",
+    "expected": [
+      "video:laptop>left",
+      "keep:hid"
+    ],
+    "actual": "clarify"
+  },
+  {
+    "text": "Show Work PC on Living Room TV with sound through Headphones",
+    "expected": [
+      "video:work>tv",
+      "audio:work>phones"
+    ],
+    "actual": null
+  },
+  {
+    "text": "Laptop on Left Monitor, audio to Speakers",
+    "expected": [
+      "video:laptop>left",
+      "audio:laptop>speakers"
+    ],
+    "actual": "clarify"
+  },
+  {
+    "text": "Send input from Desk Keyboard to Laptop",
+    "expected": [
+      "hid:keyboard>laptop"
+    ],
+    "actual": [
+      "hid:keyboard>laptop"
+    ]
+  },
+  {
+    "text": "Please send input from Desk Keyboard to Work PC",
+    "expected": [
+      "hid:keyboard>work"
+    ],
+    "actual": "clarify"
+  },
+  {
+    "text": "Put it on the TV",
+    "expected": "clarify",
+    "actual": null
+  },
+  {
+    "text": "Sound through Headphones",
+    "expected": "clarify",
+    "actual": null
+  },
+  {
+    "text": "Switch back",
+    "expected": "clarify",
+    "actual": null
+  },
+  {
+    "text": "Put Work PC on the monitor",
+    "expected": "clarify",
+    "actual": null
+  },
+  {
+    "text": "Same here",
+    "expected": "clarify",
+    "actual": null
+  },
+  {
+    "text": "Show Work PC on Living Room TV but keep audio on Headphones",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "Play Laptop audio through both Speakers and Headphones",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "Can I hear Work PC on both the host and the TV?",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "Switch the second monitor to Laptop, keep the first on Work PC",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "No, the other screen",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "Send input from Desk Keyboard to Work PC and show Ghost on Living Room TV",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "Don't put Laptop on Living Room TV",
+    "expected": "clarify",
+    "actual": null
+  },
+  {
+    "text": "Show Laptop on Living Room TV, not Work PC",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "Use Headphones instead",
+    "expected": "clarify",
+    "actual": null
+  },
+  {
+    "text": "Send input from Desk Keyboard to Living Room TV",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "Send audio from Laptop to Speakers and keep sound unchanged",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "How do I put Laptop on Left Monitor?",
+    "expected": "clarify",
+    "actual": null
+  },
+  {
+    "text": "Show Laptop on Left Monitor and send input to Ghost",
+    "expected": "clarify",
+    "actual": "clarify"
+  },
+  {
+    "text": "Turn up the TV",
+    "expected": null,
+    "actual": null
+  },
+  {
+    "text": "Play music",
+    "expected": null,
+    "actual": null
+  },
+  {
+    "text": "What time is it",
+    "expected": null,
+    "actual": null
+  },
+  {
+    "text": "Stop",
+    "expected": null,
+    "actual": null
+  }
+]

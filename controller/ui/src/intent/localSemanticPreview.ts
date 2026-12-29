@@ -163,6 +163,25 @@ function dot(left: Float32Array, right: Float32Array): number {
   return score
 }
 
+// Share the bundled session and queue with routing. Cache only fixed examples.
+const examples = new Map<string, Promise<Float32Array>>()
+export async function rankTasks(text: string, labels: Record<string, string[]>) {
+  const query = await embed(text)
+  const ranked = await Promise.all(Object.entries(labels).map(async ([label, phrases]) => {
+    const scores = await Promise.all(phrases.map(async phrase => {
+      let vector = examples.get(phrase)
+      if (!vector) {
+        vector = embed(phrase)
+        examples.set(phrase, vector)
+        vector.catch(() => examples.delete(phrase))
+      }
+      return dot(query, await vector)
+    }))
+    return { label, score: Math.max(...scores) }
+  }))
+  return ranked.sort((a, b) => b.score - a.score)
+}
+
 function exactDevice(text: string, devices: Device[]): { device: Device | null; ambiguous: boolean } {
   const normalized = text.normalize('NFKC').toLocaleLowerCase().trim()
   const matches = devices.filter(device => {

@@ -1,5 +1,10 @@
 # Plan execution status
 
+2026-12-29 · Added opt-in Linux desktop executable evidence for activity
+selection. The Rust node, controller and Setup use explicit application lists
+and keep unknown results distinct from personal declarations. Physical desktop
+validation remains open.
+
 2026-12-28 · [Continuous native X11](../ozma-video/README.md): opt-in persistent capture with XFixes cursor. 400/400 cold starts and changes verified across 640×480 and 1080p at 30 fps. Fast p95 decode 71.149 / 100.223 ms missed the 50 ms target. Keep off by default.
 
 2026-12-28 · [Native AVC startup](../ozma-video/README.md): 100 paired Xvfb starts, 640×480. Opt-in X11 first picture lowered cold decode p95 to 47.539 ms. Virtual readback p95 50.620 ms; next-change gap p95 regressed to 66.127 ms. Physical and distributed qualification pending.

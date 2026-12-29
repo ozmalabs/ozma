@@ -1,0 +1,28 @@
+<mxfile><diagram name="CPU intent benchmark"><mxGraphModel defaultFontFamily="Inter" page="0"><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" edge="1" parent="1" source="fixtures" target="ocelot" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="b" edge="1" parent="1" source="fixtures" target="minilm" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c" edge="1" parent="1" source="fixtures" target="gliner" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="d" edge="1" parent="1" source="fixtures" target="gliclass" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e" edge="1" parent="1" source="fixtures" target="kai" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="f" edge="1" parent="1" source="fixtures" target="botpsy" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="g" edge="1" parent="1" source="fixtures" target="lfm3" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="h" edge="1" parent="1" source="ocelot" target="score" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="i" edge="1" parent="1" source="minilm" target="score" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="j" edge="1" parent="1" source="gliner" target="score" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="k" edge="1" parent="1" source="gliclass" target="score" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="l" edge="1" parent="1" source="kai" target="score" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="m" edge="1" parent="1" source="botpsy" target="score" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="n" edge="1" parent="1" source="lfm3" target="score" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="o" edge="1" parent="1" source="score" target="report" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="fixtures" vertex="1" parent="1" value="Verify fixtures&#xa;and Ozma profiles" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontSize=16;fontFamily=Inter;"><mxGeometry x="20" y="215" width="170" height="66" as="geometry"/></mxCell>
+<mxCell id="ocelot" vertex="1" parent="1" value="Ocelot · lexical" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="300" y="15" width="200" height="46" as="geometry"/></mxCell>
+<mxCell id="minilm" vertex="1" parent="1" value="MiniLM · WASM" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="300" y="85" width="200" height="46" as="geometry"/></mxCell>
+<mxCell id="gliner" vertex="1" parent="1" value="GLiNER · PyTorch" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="300" y="155" width="200" height="46" as="geometry"/></mxCell>
+<mxCell id="gliclass" vertex="1" parent="1" value="GLiClass · ONNX" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="300" y="225" width="200" height="46" as="geometry"/></mxCell>
+<mxCell id="kai" vertex="1" parent="1" value="Kai · ONNX" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="300" y="295" width="200" height="46" as="geometry"/></mxCell>
+<mxCell id="botpsy" vertex="1" parent="1" value="BotPsy · llama.cpp" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="300" y="365" width="200" height="46" as="geometry"/></mxCell>
+<mxCell id="lfm3" vertex="1" parent="1" value="LFM3 · llama.cpp" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="300" y="435" width="200" height="46" as="geometry"/></mxCell>
+<mxCell id="score" vertex="1" parent="1" value="Ocelot grammar&#xa;Score proposals" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontSize=16;fontFamily=Inter;"><mxGeometry x="610" y="215" width="170" height="66" as="geometry"/></mxCell>
+<mxCell id="report" vertex="1" parent="1" value="Results&#xa;and traces" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontSize=16;fontFamily=Inter;"><mxGeometry x="840" y="215" width="130" height="66" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

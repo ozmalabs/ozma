@@ -1,0 +1,81 @@
+import { useEffect, useRef, useState } from 'react'
+import { apiFetch } from '../api/client'
+import { describeRoom, metricName, requestedApps, type Condition } from './conditionalVideo'
+import type { conditionalPreview } from './graphPreview'
+import StreamReview from './StreamReview'
+
+type Result = Awaited<ReturnType<typeof conditionalPreview>>
+export default function ConditionalCheck({ condition, catalog, devices }: {
+  condition: Condition | string; catalog: Parameters<typeof conditionalPreview>[1]; devices: Parameters<typeof conditionalPreview>[2]
+}) {
+  const [result, setResult] = useState<{ message: string; delta?: Result['delta']; details?: string[] }>()
+  const [busy, setBusy] = useState(false)
+  const [checkApps, setCheckApps] = useState(false)
+  const request = useRef<AbortController | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    function clear() {
+      window.clearTimeout(timer.current)
+      request.current?.abort()
+      request.current = null
+    }
+    function hide() {
+      if (document.hidden) { clear(); setResult(undefined); setBusy(false) }
+    }
+    document.addEventListener('visibilitychange', hide)
+    return () => { clear(); document.removeEventListener('visibilitychange', hide) }
+  }, [])
+  if (typeof condition === 'string') return <p>{condition}</p>
+  const { display } = condition
+  const apps = requestedApps(condition)
+  const nodes = 'nodes' in condition ? condition.nodes : condition.rule.kind === 'below' ? [condition.current] : [condition.current, condition.candidate]
+  async function check() {
+    if (typeof condition === 'string' || request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(true)
+    setResult(undefined)
+    window.clearTimeout(timer.current)
+    const started = performance.now()
+    const timeout = window.setTimeout(() => controller.abort(), 8000)
+    try {
+      const snapshots = await Promise.all(nodes.map(async node => {
+        const query = new URLSearchParams({ node_id: node.id.slice(5) })
+        if (checkApps && apps.length) query.set('apps', apps.join(','))
+        const response = await apiFetch(`/api/v1/intent/status?${query}`, { cache: 'no-store', signal: controller.signal })
+        if (!response.ok) throw Error('Unavailable')
+        return response.json()
+      }))
+      const { conditionalPreview } = await import('./graphPreview')
+      const next = await conditionalPreview(condition, catalog, devices, snapshots, started)
+      if (request.current !== controller || controller.signal.aborted) throw Error('Expired')
+      setResult(next)
+      timer.current = window.setTimeout(() => setResult({message: 'Evidence expired. Check again.'}), next.validMs || 20000)
+    } catch {
+      controller.abort()
+      if (request.current === controller) setResult({message: 'Could not verify every observation and condition. No recommendation.'})
+    } finally {
+      window.clearTimeout(timeout)
+      if (request.current === controller) { request.current = null; setBusy(false) }
+    }
+  }
+  return <div className="space-y-2 rounded-lg bg-oz-bg p-3">
+    {'nodes' in condition ? <>
+      <p>Compare {condition.room}: {nodes.map(n => `${n.name} (${n.id})`).join(', ')}.</p>
+      <p>{describeRoom(condition)}</p>
+      {describeRoom(condition).includes('(declared') && <p>Personal declarations may be outdated. Missing evidence stays unknown.</p>}
+      {apps.length > 0 && <label className="block"><input type="checkbox" checked={checkApps} disabled={busy} onChange={e => {
+        window.clearTimeout(timer.current); setResult(undefined); setCheckApps(e.target.checked)
+      }} /> Also ask opted-in Linux desktops to check system executables: {apps.join(', ')}. The controller receives these names. Personal declarations remain a fallback.</label>}
+      <p>Last-minute medians. Memory remaining is total minus used. TCP timing measures controller connections, not video delay or reliability.</p>
+    </> : condition.rule.kind === 'overload' ? <p>Check {condition.current.name} for elevated usage and {condition.candidate.name} for recent contact. Overloaded means a one-minute median of ≥85% CPU or ≥90% memory or GPU.</p>
+      : condition.rule.kind === 'lower' ? <p>Compare {condition.current.name} and {condition.candidate.name}. Preview the one with lower median {metricName(condition.rule.metric)} usage over the last minute.</p>
+      : <p>Preview {condition.current.name} only if its one-minute median {metricName(condition.rule.metric)} usage is below {condition.rule.limit}%.</p>}
+    <p>Each named node must have been seen within 60 seconds. The reporting node may differ from the attached computer.</p>
+    {display && <p>Preview video on {display.name} only. This cannot migrate applications, audio, input or a session. Contact does not establish stream availability.</p>}
+    <button type="button" disabled={busy} className="text-oz-primary" onClick={check}>{busy ? 'Checking…' : 'nodes' in condition ? 'Compare room computers' : nodes.length === 1 ? 'Check condition' : 'Check both nodes'}</button>
+    {result && <p>{result.message}</p>}
+    {result?.details?.map(line => <p key={line}>{line}</p>)}
+    {result?.delta && <StreamReview delta={result.delta} />}
+  </div>
+}

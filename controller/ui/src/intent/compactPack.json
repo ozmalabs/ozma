@@ -1,0 +1,8 @@
+{
+  "id": "gliner-compact-v1",
+  "name": "GLiNER compact",
+  "license": "Apache-2.0",
+  "bytes": 78320237,
+  "sha256": "fa4e36846cba990a9e4844322c2885630d75ea545b8061a27040b631e7c2edc3",
+  "path": "models/intent/ozma-gliner-compact.zip"
+}

@@ -1,0 +1,19 @@
+<mxfile><diagram name="Context integration"><mxGraphModel defaultFontFamily="Inter" page="0"><root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="a" edge="1" parent="1" source="contract" target="origin" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="b" edge="1" parent="1" source="contract" target="history" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="c" edge="1" parent="1" source="contract" target="routes" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="d" edge="1" parent="1" source="contract" target="ui" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e" edge="1" parent="1" source="origin" target="api" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="f" edge="1" parent="1" source="history" target="api" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="g" edge="1" parent="1" source="routes" target="api" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="h" edge="1" parent="1" source="api" target="verify" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="i" edge="1" parent="1" source="ui" target="verify" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="contract" vertex="1" parent="1" value="Context contract" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontSize=16;fontFamily=Inter;"><mxGeometry x="10" y="142" width="160" height="56" as="geometry"/></mxCell>
+<mxCell id="origin" vertex="1" parent="1" value="Identity and origin" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="250" y="20" width="210" height="60" as="geometry"/></mxCell>
+<mxCell id="history" vertex="1" parent="1" value="Focus transitions" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="250" y="100" width="210" height="60" as="geometry"/></mxCell>
+<mxCell id="routes" vertex="1" parent="1" value="Active route evidence" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="250" y="180" width="210" height="60" as="geometry"/></mxCell>
+<mxCell id="ui" vertex="1" parent="1" value="Setup preview" style="rounded=1;fillColor=#141414;strokeColor=#4ae0a4;fontColor=#f0fdf6;fontSize=16;fontFamily=Inter;"><mxGeometry x="250" y="260" width="210" height="60" as="geometry"/></mxCell>
+<mxCell id="api" vertex="1" parent="1" value="Read-only snapshot" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontSize=16;fontFamily=Inter;"><mxGeometry x="550" y="100" width="190" height="60" as="geometry"/></mxCell>
+<mxCell id="verify" vertex="1" parent="1" value="Integration checks" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontSize=16;fontFamily=Inter;"><mxGeometry x="820" y="178" width="180" height="60" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram></mxfile>

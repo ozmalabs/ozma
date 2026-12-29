@@ -1,0 +1,91 @@
+{
+  "dialogs": 1603,
+  "first": {
+    "n": 1603,
+    "unique": 1417,
+    "median_words": 10,
+    "at_most_four": 110,
+    "please": 208,
+    "pronoun": 94,
+    "and_while_but_then": 43,
+    "from_and_to": 52,
+    "top_openers": [
+      [
+        "hi",
+        680
+      ],
+      [
+        "hello",
+        297
+      ],
+      [
+        "i",
+        143
+      ],
+      [
+        "i'd",
+        132
+      ],
+      [
+        "can",
+        107
+      ],
+      [
+        "hey",
+        66
+      ],
+      [
+        "could",
+        39
+      ],
+      [
+        "i'm",
+        31
+      ]
+    ]
+  },
+  "later": {
+    "n": 11020,
+    "unique": 8052,
+    "median_words": 7.0,
+    "at_most_four": 3813,
+    "please": 404,
+    "pronoun": 4059,
+    "and_while_but_then": 1039,
+    "from_and_to": 116,
+    "top_openers": [
+      [
+        "okay",
+        1385
+      ],
+      [
+        "i",
+        1154
+      ],
+      [
+        "thank",
+        720
+      ],
+      [
+        "yeah",
+        664
+      ],
+      [
+        "no",
+        649
+      ],
+      [
+        "can",
+        643
+      ],
+      [
+        "this",
+        405
+      ],
+      [
+        "yes",
+        404
+      ]
+    ]
+  }
+}

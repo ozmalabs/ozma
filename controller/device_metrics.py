@@ -52,6 +52,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
 import urllib.request
 from collections import deque
@@ -65,6 +66,19 @@ log = logging.getLogger("ozma.metrics")
 DEFAULT_HISTORY_SIZE = 300    # 5 min at 1s
 LONG_HISTORY_SIZE = 3600      # 1 hour at 1s
 POLL_INTERVAL = 2.0
+
+
+def _usage_sample(data: dict) -> dict[str, float]:
+    """Percentages from one node response. Never combine RAM counters across polls."""
+    def valid(value, maximum):
+        return type(value) in (int, float) and 0 <= value <= maximum and math.isfinite(value)
+
+    sample = {k: float(data[k]) for k in ('cpu_usage', 'gpu_usage') if valid(data.get(k), 100)}
+    total, used = data.get('ram_total'), data.get('ram_used')
+    if valid(total, 2**64) and total and valid(used, total):
+        sample['ram_usage'] = used / total * 100
+        sample['ram_remaining_bytes'] = total - used
+    return sample
 
 
 @dataclass
@@ -183,6 +197,8 @@ class MetricsCollector:
     def __init__(self, state: Any) -> None:
         self._state = state
         self._sources: dict[str, MetricSource] = {}
+        # General metric sources can also be written by push or HTTP imports.
+        self._node_usage: dict[str, tuple[tuple, deque]] = {}
         self._http_pull_configs: list[dict] = []  # URL → source_id mapping
         self._task: asyncio.Task | None = None
 
@@ -243,6 +259,16 @@ class MetricsCollector:
 
     def list_sources(self) -> list[str]:
         return list(self._sources.keys())
+
+    @staticmethod
+    def _identity(node):
+        return (node.host, node.api_port, getattr(node, 'owner_id', None))
+
+    def node_usage(self, node):
+        entry = self._node_usage.get(node.id)
+        if not entry or entry[0] != self._identity(node):
+            return []
+        return list(entry[1])
 
     # ── Push API (anything can send metrics) ─────────────────────────────────
 
@@ -335,6 +361,8 @@ class MetricsCollector:
         while True:
             try:
                 # Collect from ozma nodes
+                for removed in self._node_usage.keys() - self._state.nodes.keys():
+                    del self._node_usage[removed]
                 for node in list(self._state.nodes.values()):
                     await self._collect_node(node)
 
@@ -366,7 +394,12 @@ class MetricsCollector:
         if not node.api_port:
             return False
         try:
+            identity = self._identity(node)
             data = await self._node_json(node, "/agent/metrics")
+            if self._state.nodes.get(node.id) is node and identity == self._identity(node):
+                if not self._node_usage.get(node.id) or self._node_usage[node.id][0] != identity:
+                    self._node_usage[node.id] = (identity, deque(maxlen=64))
+                self._node_usage[node.id][1].append((time.monotonic(), _usage_sample(data)))
             src.update_batch(data)
             # Apply default definitions
             for key in data:

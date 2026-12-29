@@ -67,6 +67,8 @@ from auth import (
     has_scope, is_wireguard_source, SCOPE_READ, SCOPE_WRITE, SCOPE_ADMIN, ALL_SCOPES,
     MEDIA_CONTENT_AUDIENCE, MediaTicketAuthority, IdentityKeyPair,
 )
+from intent_context import intent_context, verified_origin
+from intent_status import ACTIVITY_APPS, desktop_apps, node_status
 from turn_credentials import TurnCredentialError, TurnCredentialIssuer
 from mesh_ca import MeshCaError, MeshCaIssuer, inspect_csr, validate_node_id
 from mesh_enrollment import (
@@ -1177,7 +1179,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                 return await call_next(request)
 
         # WireGuard bypass: trusted mesh traffic
-        if not shared_proxy and is_wireguard_source(client_ip, _auth):
+        context_read = request.method == "GET" and path == "/api/v1/intent/context"
+        status_read = request.method == "GET" and path == "/api/v1/intent/status"
+        if (not shared_proxy and not ((context_read or status_read) and request.headers.get("authorization"))
+                and is_wireguard_source(client_ip, _auth)):
             ctx = AuthContext(
                 authenticated=True, scopes=ALL_SCOPES,
                 source_ip=client_ip, auth_method="wireguard",
@@ -1251,8 +1256,19 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     } | {"sub": subject}
                     return await call_next(request)
 
-        # Per-node bearer tokens are accepted only on the node-facing mesh and
-        # relay endpoints. They never expand into the dashboard API surface.
+        # A unique node credential can inspect its own origin only. Keep this
+        # separate from the mesh/relay allowlist and its controller-wide token.
+        if context_read and getattr(state, 'core_node_http', None) is None:
+            origin = verified_origin(state, auth_header, _node_api_token)
+            if origin:
+                request.state.auth = AuthContext(
+                    authenticated=True, scopes=[SCOPE_READ], source_ip=client_ip,
+                    auth_method="node",
+                )
+                request.state.mesh_node_id = origin
+                return await call_next(request)
+
+        # Node-facing mesh and relay endpoints.
         if path in _NODE_TOKEN_PATHS:
             node_identity = _node_bearer_identity(request)
             if node_identity:
@@ -1325,6 +1341,41 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             if node is not None:
                 _require_node_use(request, node)
         return ctx
+
+    @app.get("/api/v1/intent/context")
+    async def get_intent_context(request: Request) -> JSONResponse:
+        ctx = _require_scope(request, SCOPE_READ)
+        return JSONResponse(
+            intent_context(state, ctx, getattr(request.state, "mesh_node_id", None), stream_router),
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @app.get("/api/v1/intent/status")
+    async def get_intent_status(request: Request, node_id: str, apps: str = '') -> JSONResponse:
+        ctx = _require_scope(request, SCOPE_READ)
+        if ctx.auth_method != "jwt" or not isinstance(ctx.user_id, str) or not ctx.user_id.strip():
+            raise HTTPException(403, "A named user is required")
+        node = state.nodes.get(node_id)
+        if not node or not check_node_permission(node, ctx.user_id, "use", state, allow_unowned=False):
+            raise HTTPException(404, "Node unavailable")
+        evidence = None
+        if apps:
+            requested = set(apps.split(','))
+            if len(apps) > 64 or not requested <= ACTIVITY_APPS:
+                raise HTTPException(400, 'Unsupported application check')
+            token = state.node_tokens.get(node_id) if getattr(state, 'core_node_http', None) is None else None
+            if token and token != _node_api_token and node.api_port:
+                endpoint = (node.host, node.api_port)
+                url = _node_api_url(*endpoint, '/activity/apps')
+                evidence = await desktop_apps(url, node_id, token, requested)
+                if (state.nodes.get(node_id) is not node or endpoint != (node.host, node.api_port)
+                        or state.node_tokens.get(node_id) != token
+                        or not check_node_permission(node, ctx.user_id, 'use', state, allow_unowned=False)):
+                    raise HTTPException(404, 'Node unavailable')
+        result = node_status(node, net_health, metrics_collector)
+        if evidence is not None:
+            result['desktop_apps'] = evidence
+        return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
 
     def _media_owner(ctx: AuthContext) -> str:
         if ctx.auth_method != "jwt" or not ctx.user_id:
@@ -6176,9 +6227,12 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     @app.post("/api/v1/nodes/{node_id}/activate")
     async def activate_node(request: Request, node_id: str) -> dict[str, Any]:
-        _require_scope(request, SCOPE_WRITE)
+        ctx = _require_scope(request, SCOPE_WRITE)
         try:
-            await state.set_active_node(node_id)
+            if ctx.auth_method == 'jwt' and ctx.user_id and getattr(state, 'core_node_http', None) is None:
+                await state.set_active_node(node_id, user_id=ctx.user_id)
+            else:
+                await state.set_active_node(node_id)
         except KeyError:
             raise HTTPException(status_code=404, detail="Node not found")
         return {"ok": True, "active_node_id": node_id}

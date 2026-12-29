@@ -1,0 +1,20 @@
+{
+  "live": {
+    "n": 1683,
+    "clarify": 580,
+    "pass_through": 1103,
+    "proposals": 0
+  },
+  "guided": {
+    "n": 5056,
+    "clarify": 3328,
+    "pass_through": 1728,
+    "proposals": 0
+  },
+  "slurp_test": {
+    "n": 2974,
+    "clarify": 189,
+    "pass_through": 2785,
+    "proposals": 0
+  }
+}

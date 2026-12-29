@@ -1,6 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiFetch } from '../api/client'
 import { semanticIntentPreview } from '../intent/localSemanticPreview'
+import { classifyTask, type TaskClassification } from '../intent/taskClassifier'
+import { planTasks } from '../intent/taskPlan'
+import StatusCheck from '../intent/StatusCheck'
+import ConditionalCheck from '../intent/ConditionalCheck'
+import { videoCondition } from '../intent/conditionalVideo'
+import ActivitySettings, { readActivities } from '../intent/ActivitySettings'
+import { usePreviewModels } from '../intent/PreviewModels'
+import type { GraphPreview, RequestContext } from '../intent/graphPreview'
+import PreviewConversation from '../intent/PreviewConversation'
+import { ControllerContext } from '../intent/ControllerContext'
+import { EndpointSettings } from '../intent/EndpointSettings'
+import { readMemory, validMemory, type EndpointHint } from '../intent/endpointMemory'
+import { useAuth } from '../auth/AuthContext'
+import { emptyHistory, pictureEvent, viewingContext } from '../intent/viewHistory'
+declare const __OZMA_GRAPH_PREVIEW__: boolean
 import SetupViewer from './SetupViewer'
 import { readRecovery, recoveryKey, SetupRecovery } from './SetupRecovery'
 
@@ -23,6 +38,12 @@ type RoutingIntent = {
 }
 
 type IntentPreview = {
+  condition?: ReturnType<typeof videoCondition>
+  plan?: ReturnType<typeof planTasks>
+  task?: TaskClassification
+  question?: GraphPreview['question']
+  delta?: GraphPreview['delta']
+  proposals?: GraphPreview['proposals']
   source: 'local-rule-based' | 'local-model'
   intentName: string | null
   summary: string
@@ -358,11 +379,25 @@ function decodeSetupProfile(value: unknown): SetupProfile {
 }
 
 export default function SetupPage() {
+  const { user } = useAuth()
+  const userId = user?.auth_enabled === true && user.id ? user.id : ''
+  return <SetupWorkspace key={userId} userId={userId} />
+}
+
+function SetupWorkspace({ userId }: { userId: string }) {
+  const [activities, setActivities] = useState(() => __OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD ? readActivities(userId) : [])
+  const [hints, setHints] = useState<EndpointHint[]>([])
   const [devices, setDevices] = useState<GraphDevice[]>([])
   const [intents, setIntents] = useState<Record<string, RoutingIntent>>({})
   const [intentText, setIntentText] = useState('')
   const [intentPreview, setIntentPreview] = useState<IntentPreview | null>(null)
   const [intentPreviewPending, setIntentPreviewPending] = useState(false)
+  const { model: compact, controls: modelControls, fallback } = usePreviewModels()
+  useEffect(() => {
+    if (__OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD) {
+      void import('../intent/graphPreview').then(m => m.prepareGraphPreview()).catch(() => undefined)
+    }
+  }, [])
   const [selectedGoal, setSelectedGoal] = useState('control')
   const [showInboundInstructions, setShowInboundInstructions] = useState(false)
   const [source, setSource] = useState('controller')
@@ -383,9 +418,14 @@ export default function SetupPage() {
   const [session, setSession] = useState<SessionEnvelope | null>(null)
   const [sessionTarget, setSessionTarget] = useState('')
   const [sessionBrowser, setSessionBrowser] = useState(false)
+  const [originId, setOriginId] = useState('')
+  const [chosenVideoId, setChosenVideoId] = useState('')
+  const [prior, setPrior] = useState<RequestContext['prior']>()
+  const [history, setHistory] = useState(emptyHistory)
   const [reviewed, setReviewed] = useState<{ key: string; candidate: SetupPlan } | null>(null)
   const [viewer, setViewer] = useState<Viewer | null>(null)
   const [previous, setPrevious] = useState<{ session: SessionEnvelope; viewer: Viewer; id: string } | null>(null)
+  const { pictureId, previousId } = viewingContext(history, viewer && !['ended', 'rejected', 'timed_out', 'failed'].includes(session?.session?.state?.toLowerCase() ?? '') ? session?.session?.id : undefined, !!previous)
   const [replacementPicture, setReplacementPicture] = useState(false)
   const [refreshingSession, setRefreshingSession] = useState(false)
   const [startingSession, setStartingSession] = useState(false)
@@ -421,6 +461,13 @@ export default function SetupPage() {
         if (cancelled) return
         const loadedDevices: GraphDevice[] = Array.isArray(deviceData.devices) ? deviceData.devices : []
         setDevices(loadedDevices)
+        if (__OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD && userId) {
+          try {
+            const memory = validMemory(readMemory(userId, localStorage), loadedDevices)
+            setHints(memory.hints)
+            setOriginId(memory.originId)
+          } catch { /* Storage is optional. Never restore from a different account. */ }
+        }
         setIntents(intentData.intents && typeof intentData.intents === 'object' ? intentData.intents : {})
         const loadedSetups: SavedSetup[] = Array.isArray(scenarioData.scenarios) ? scenarioData.scenarios : []
         setSavedSetups(loadedSetups)
@@ -457,27 +504,44 @@ export default function SetupPage() {
       setIntentPreviewPending(true)
       return
     }
-    if (Object.keys(intents).length === 0) {
-      setIntentPreview({
-        source: 'local-rule-based',
-        intentName: null,
-        summary: 'The built-in routing intent catalog is unavailable, so I cannot make a supported preview right now.',
-        signals: [],
-        matchedTarget: null,
-      })
-      setIntentPreviewPending(false)
-      return
-    }
 
     let cancelled = false
     setIntentPreviewPending(true)
     const timer = window.setTimeout(() => {
-      void intentPreviewProvider.preview(text, intents, devices)
+      async function preview(): Promise<IntentPreview> {
+        // Avoid loading a second inference session alongside the optional pack.
+        const task = await classifyTask(text, !compact)
+        const plan = planTasks(task, devices)
+        if (__OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD) {
+          const condition = videoCondition(text, devices, { originId, pictureId, hints }, activities)
+          if (condition) return { condition, source: 'local-rule-based', signals: [], matchedTarget: null, intentName: null,
+            summary: 'One-time condition check. Nothing has been scheduled.' }
+        }
+        const classification: IntentPreview = {
+          task, plan, source: task.parts.some(p => p.method === 'MiniLM') ? 'local-model' : 'local-rule-based',
+          summary: plan.length && plan.every(s => s.result) ? 'Answered locally. No route is suggested.' : task.summary,
+          signals: [], intentName: null, matchedTarget: null,
+        }
+        if (cancelled || task.reviewOnly) return classification
+        if (!Object.keys(intents).length) return { ...classification, summary: 'The routing intent catalog is unavailable. No route is suggested.' }
+        if (__OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD) {
+          const { graphPreview } = await import('../intent/graphPreview')
+          const result = await graphPreview(text, intents, devices, compact, { originId, pictureId, previousId, prior, chosenVideoId, hints })
+          if (result) return { ...result, task }
+        }
+        if (task.structure !== 'Single task' || task.parts[0]?.kind !== 'routing') return classification
+        const result = await (compact ?? intentPreviewProvider).preview(text, intents, devices)
+        return { ...result, task }
+      }
+      void preview()
         .then(preview => {
           if (!cancelled) setIntentPreview(preview)
         })
         .catch(() => {
-          if (!cancelled) setIntentPreview(null)
+          if (!cancelled) {
+            setIntentPreview(null)
+            if (compact) fallback()
+          }
         })
         .finally(() => {
           if (!cancelled) setIntentPreviewPending(false)
@@ -487,7 +551,14 @@ export default function SetupPage() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [intentText, intents, devices, loading])
+  }, [intentText, intents, devices, loading, compact, originId, pictureId, previousId, prior, chosenVideoId, hints, activities])
+
+  function changeOrigin(id: string) {
+    setOriginId(id)
+    setChosenVideoId('')
+    setPrior(undefined)
+    setHistory(h => ({ ...h, recent: [] }))
+  }
 
   const goal = GOALS.find(item => item.id === selectedGoal) ?? GOALS[0]
   const routingIntent = goal.id === 'custom'
@@ -1067,8 +1138,32 @@ export default function SetupPage() {
       <section aria-labelledby="intent-entry-heading" className="rounded-2xl border border-oz-border bg-oz-surface p-5 sm:p-6">
         <h2 id="intent-entry-heading" className="text-lg font-medium text-oz-text">Describe what you want to do</h2>
         <p id="intent-entry-help" className="mt-1 text-sm text-oz-muted">
-          Write it in your own words. A small model checks it locally against built-in routing intents; simple rules are used if the model is unavailable.
+          Describe a task or ask a question. Ozma can preview routes, list loaded devices and calculate simple expressions locally. Other tasks are shown for review.
+          {__OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD && ' Try “Watch Atlas while controlling Vega” or “Send video from Atlas to Lounge TV and keep audio unchanged”.'}
         </p>
+        {modelControls}
+        {__OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-oz-muted">
+            <label>“Here” in this tab{' '}
+              <select className="bg-oz-bg p-1" value={originId} onChange={e => changeOrigin(e.target.value)}>
+                <option value="">Ask me</option>
+                {devices.filter(d => d.name && d.ports?.some(p => p.media_type === 'video' || p.media_type === 'audio')).map(d => (
+                  <option key={d.id} value={d.id}>{d.name} ({d.id})</option>
+                ))}
+              </select>
+            </label>
+            {pictureId && <span>Viewing: {devices.find(d => d.id === pictureId)?.name ?? 'unknown computer'}</span>}
+            {previousId && <span>Previously viewed: {devices.find(d => d.id === previousId)?.name ?? 'unavailable'}</span>}
+            {prior && <>
+              <span>Following up on a preview: {devices.find(d => d.id === prior.sourceId)?.name} → {devices.find(d => d.id === prior.displayId)?.name}</span>
+            </>}
+            {chosenVideoId && <span>Chosen video source: {devices.find(d => d.id === chosenVideoId)?.name ?? 'unavailable'}</span>}
+            {(prior || previousId || chosenVideoId) && <button type="button" className="text-oz-primary" onClick={() => changeOrigin(originId)}>Clear context</button>}
+            <ControllerContext devices={devices} useOrigin={changeOrigin} useFocus={id => { setPrior(undefined); setChosenVideoId(id) }} />
+            <EndpointSettings devices={devices} userId={userId} hints={hints} originId={originId} update={(next, id) => { setHints(next); if (id !== originId) changeOrigin(id) }} />
+            <ActivitySettings user={userId} activities={activities} update={setActivities} />
+          </div>
+        )}
         <label htmlFor="setup-intent-text" className="sr-only">Describe the outcome you want from Ozma</label>
         <textarea
           id="setup-intent-text"
@@ -1092,7 +1187,37 @@ export default function SetupPage() {
           ) : intentText.trim() && intentPreview ? (
             <div className="space-y-2">
               <p className="font-medium text-oz-text">What Ozma thinks you want</p>
-              <p className="text-oz-muted">{intentPreview.summary}</p>
+              {intentPreview.task && <div aria-label="Task classification" className="space-y-1 text-sm text-oz-muted">
+                {intentPreview.task.structure !== 'Single task' && <strong>{intentPreview.task.structure}</strong>}
+                {intentPreview.task.parts.map((part, index) => {
+                  const step = intentPreview.plan?.[index]
+                  const multi = intentPreview.task!.parts.length > 1
+                  return <div key={index} className="break-words">
+                    <p className="text-oz-text">{multi && `${index + 1}. `}{part.label}{part.method === 'MiniLM' && ' · MiniLM estimate'}{multi && ` — ${part.text}`}</p>
+                    {step && <p>{step.dependsOn.length > 0 && `Depends on ${step.dependsOn.join(', ')} · `}{step.detail}</p>}
+                  </div>
+                })}
+              </div>}
+              {intentPreview.condition && (userId ? <ConditionalCheck key={JSON.stringify([intentText, originId, pictureId, hints])} condition={intentPreview.condition} catalog={intents} devices={devices} /> : <p>Sign in to check node conditions.</p>)}
+              {userId && intentPreview.task && intentPreview.plan && !intentPreview.plan[0]?.result && <StatusCheck key={intentText} task={intentPreview.task} devices={devices} hints={hints} />}
+              {intentPreview.delta || intentPreview.question ? <PreviewConversation initial={intentPreview} devices={devices} catalog={intents}
+                context={{ originId, pictureId, previousId, prior, chosenVideoId, hints }} discard={() => setIntentText('')}
+                follow={(sourceId, displayId) => {
+                  setPrior({ sourceId, displayId })
+                  setChosenVideoId('')
+                  setIntentText('')
+                  document.getElementById('setup-intent-text')?.focus()
+                }} /> : <p className="text-oz-muted">{intentPreview.summary}</p>}
+              {intentPreview.proposals && (
+                <ul aria-label="Proposed graph operations" className="space-y-2">
+                  {intentPreview.proposals.map(({ device, intent }) => (
+                    <li key={device.id} className="rounded-lg bg-oz-bg p-3">
+                      <strong>{displayName(device)}</strong> · <code className="text-oz-primary">{intent}</code>
+                      <p className="text-oz-muted">{intents[intent] && streamPreview(intents[intent])}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {intentPreview.signals.length > 0 && (
                 <p className="text-xs text-oz-muted">{intentPreview.source === 'local-model' ? 'Model signal' : 'Rule signal'}: {intentPreview.signals.join(' ')}</p>
               )}
@@ -1107,9 +1232,9 @@ export default function SetupPage() {
               {intentPreview.matchedTarget && (
                 <p className="text-oz-muted">I noticed “{displayName(intentPreview.matchedTarget)}” in your wording. The selected computer is unchanged.</p>
               )}
-              <p className="text-xs text-oz-muted">
-                {intentPreview.source === 'local-model' ? 'Local model preview.' : 'Local rule-based fallback.'} It does not change your selected goal or computer, check a route, request access, or start a session.
-              </p>
+              {!intentPreview.delta && !intentPreview.question && <p className="text-xs text-oz-muted">
+                {intentPreview.proposals ? 'Local graph preview.' : intentPreview.source === 'local-model' ? 'Local model preview.' : 'Local rule-based fallback.'} It does not change your selected goal or computer, check a route, request access, or start a session.
+              </p>}
             </div>
           ) : intentText.trim() ? (
             <div>
@@ -1425,7 +1550,12 @@ export default function SetupPage() {
               <SetupViewer key={entry.id} {...entry.viewer}
                 control={entry.original ? session?.setup?.previous_owns_input === true : entry.viewer.control && sessionOwnsInput && (!previous || replacementPicture)}
                 label={previous ? entry.original ? 'Previous picture' : 'Replacement picture' : 'Remote picture'}
-                onPicture={previous && !entry.original ? setReplacementPicture : undefined}
+                onPicture={ready => {
+                  if (previous && !entry.original) setReplacementPicture(ready)
+                  if (__OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD) {
+                    setHistory(h => pictureEvent(h, { session: entry.id, sourceId: `node:${sessionTarget}` }, ready))
+                  }
+                }}
                 onFailure={reason => previous ? setError(reason) : void stopSession(reason)} />
             ))}
           </div>

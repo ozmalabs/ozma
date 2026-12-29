@@ -1,0 +1,1954 @@
+{
+  "fp32": {
+    "load_and_verify_ms": 3687,
+    "state_bytes": 295658595,
+    "splits": {
+      "cases": [
+        {
+          "text": "Watch Atlas without controlling it",
+          "expected": {
+            "Atlas": "observe"
+          },
+          "baseline": {
+            "Atlas": "observe"
+          },
+          "lexical": {
+            "Atlas": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "observe"
+          },
+          "guarded": {
+            "Atlas": "observe"
+          },
+          "ms": 0.0471
+        },
+        {
+          "text": "Send keyboard and mouse to Atlas",
+          "expected": {
+            "Atlas": "control"
+          },
+          "baseline": {
+            "Atlas": "control"
+          },
+          "lexical": {
+            "Atlas": "control"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "control"
+          },
+          "guarded": {
+            "Atlas": "control"
+          },
+          "ms": 0.0293
+        },
+        {
+          "text": "Open a full remote desktop on Atlas",
+          "expected": {
+            "Atlas": "desktop"
+          },
+          "baseline": {
+            "Atlas": "desktop"
+          },
+          "lexical": {
+            "Atlas": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "desktop"
+          },
+          "guarded": {
+            "Atlas": "desktop"
+          },
+          "ms": 0.0244
+        },
+        {
+          "text": "Show a thumbnail of Atlas",
+          "expected": {
+            "Atlas": "preview"
+          },
+          "baseline": {
+            "Atlas": "preview"
+          },
+          "lexical": {
+            "Atlas": "preview"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "preview"
+          },
+          "guarded": {
+            "Atlas": "preview"
+          },
+          "ms": 0.0197
+        },
+        {
+          "text": "Give me a quick preview of Vega",
+          "expected": {
+            "Vega": "preview"
+          },
+          "baseline": {
+            "Vega": "preview"
+          },
+          "lexical": {
+            "Vega": "preview"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "preview"
+          },
+          "guarded": {
+            "Vega": "preview"
+          },
+          "ms": 0.0232
+        },
+        {
+          "text": "Monitor Vega read only",
+          "expected": {
+            "Vega": "observe"
+          },
+          "baseline": {
+            "Vega": "observe"
+          },
+          "lexical": {
+            "Vega": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "observe"
+          },
+          "guarded": {
+            "Vega": "observe"
+          },
+          "ms": 0.0185
+        },
+        {
+          "text": "Use my keyboard on Vega",
+          "expected": {
+            "Vega": "control"
+          },
+          "baseline": {
+            "Vega": "control"
+          },
+          "lexical": {
+            "Vega": "control"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "control"
+          },
+          "guarded": {
+            "Vega": "control"
+          },
+          "ms": 0.0182
+        },
+        {
+          "text": "Work interactively on Vega",
+          "expected": {
+            "Vega": "desktop"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "output": {
+            "Vega": "desktop"
+          },
+          "guarded": {
+            "Vega": "desktop"
+          },
+          "ms": 37.7592
+        },
+        {
+          "text": "I want to see and hear Atlas",
+          "expected": {
+            "Atlas": "observe"
+          },
+          "baseline": {},
+          "lexical": {
+            "Atlas": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "observe"
+          },
+          "guarded": {
+            "Atlas": "observe"
+          },
+          "ms": 0.0313
+        },
+        {
+          "text": "Show Vega and let me type",
+          "expected": {
+            "Vega": "desktop"
+          },
+          "baseline": {},
+          "lexical": {
+            "Vega": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "desktop"
+          },
+          "guarded": {
+            "Vega": "desktop"
+          },
+          "ms": 0.0225
+        },
+        {
+          "text": "Let me glance at Atlas",
+          "expected": {
+            "Atlas": "preview"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "output": {
+            "Atlas": "preview"
+          },
+          "guarded": {
+            "Atlas": "preview"
+          },
+          "ms": 29.5085
+        },
+        {
+          "text": "Move my mouse to Atlas",
+          "expected": {
+            "Atlas": "control"
+          },
+          "baseline": {
+            "Atlas": "control"
+          },
+          "lexical": {
+            "Atlas": "control"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "control"
+          },
+          "guarded": {
+            "Atlas": "control"
+          },
+          "ms": 0.0267
+        },
+        {
+          "text": "Watch Atlas while controlling Vega",
+          "expected": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "baseline": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "lexical": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "guarded": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "ms": 0.038
+        },
+        {
+          "text": "Watch Vega while controlling Atlas",
+          "expected": {
+            "Vega": "observe",
+            "Atlas": "control"
+          },
+          "baseline": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "lexical": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "guarded": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "ms": 0.0354
+        },
+        {
+          "text": "Do not control Atlas",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 28.0651
+        },
+        {
+          "text": "Turn off Vega",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Vega": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 28.1453
+        },
+        {
+          "text": "Watch Atlas silently",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 28.0314
+        },
+        {
+          "text": "Show a thumbnail of Ghost",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {},
+          "output": {},
+          "guarded": {},
+          "ms": 0.0017
+        },
+        {
+          "text": "Control the computer",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {},
+          "output": {},
+          "guarded": {},
+          "ms": 0.0012
+        },
+        {
+          "text": "Control Vega",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 27.644
+        },
+        {
+          "text": "Watch Atlas while controlling Vega",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 55.9961
+        },
+        {
+          "text": "Watch Vega without input",
+          "expected": {
+            "Vega": "observe"
+          },
+          "baseline": {
+            "Vega": "observe"
+          },
+          "lexical": {
+            "Vega": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "observe"
+          },
+          "guarded": {
+            "Vega": "observe"
+          },
+          "ms": 0.0295
+        },
+        {
+          "text": "I only want to see Atlas, leave the audio untouched",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 29.8019
+        },
+        {
+          "text": "Watch Atlas and do not send any input",
+          "expected": {
+            "Atlas": "observe"
+          },
+          "baseline": {
+            "Atlas": "observe"
+          },
+          "lexical": {
+            "Atlas": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "observe"
+          },
+          "guarded": {
+            "Atlas": "observe"
+          },
+          "ms": 0.0282
+        }
+      ],
+      "validation": [
+        {
+          "text": "Let me see and hear Cedar",
+          "expected": {
+            "Cedar": "observe"
+          },
+          "baseline": {},
+          "lexical": {
+            "Cedar": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "observe"
+          },
+          "guarded": {
+            "Cedar": "observe"
+          },
+          "ms": 0.0328
+        },
+        {
+          "text": "Show Iris and let me type",
+          "expected": {
+            "Iris": "desktop"
+          },
+          "baseline": {},
+          "lexical": {
+            "Iris": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Iris": "desktop"
+          },
+          "guarded": {
+            "Iris": "desktop"
+          },
+          "ms": 0.023
+        },
+        {
+          "text": "Watch Cedar without touching it",
+          "expected": {
+            "Cedar": "observe"
+          },
+          "baseline": {
+            "Cedar": "observe"
+          },
+          "lexical": {
+            "Cedar": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "observe"
+          },
+          "guarded": {
+            "Cedar": "observe"
+          },
+          "ms": 0.0192
+        },
+        {
+          "text": "View Iris in read-only mode",
+          "expected": {
+            "Iris": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 30.8278
+        },
+        {
+          "text": "I need a live feed from Cedar with sound",
+          "expected": {
+            "Cedar": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "observe"
+            ]
+          },
+          "output": {
+            "Cedar": "observe"
+          },
+          "guarded": {
+            "Cedar": "observe"
+          },
+          "ms": 31.3968
+        },
+        {
+          "text": "Can I get a tiny thumbnail of Iris?",
+          "expected": {
+            "Iris": "preview"
+          },
+          "baseline": {
+            "Iris": "preview"
+          },
+          "lexical": {
+            "Iris": "preview"
+          },
+          "answers": {},
+          "output": {
+            "Iris": "preview"
+          },
+          "guarded": {
+            "Iris": "preview"
+          },
+          "ms": 0.0249
+        },
+        {
+          "text": "A quick peek at Cedar please",
+          "expected": {
+            "Cedar": "preview"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "preview"
+            ]
+          },
+          "output": {
+            "Cedar": "preview"
+          },
+          "guarded": {
+            "Cedar": "preview"
+          },
+          "ms": 28.283
+        },
+        {
+          "text": "Give me a low resolution preview of Iris",
+          "expected": {
+            "Iris": "preview"
+          },
+          "baseline": {
+            "Iris": "preview"
+          },
+          "lexical": {
+            "Iris": "preview"
+          },
+          "answers": {},
+          "output": {
+            "Iris": "preview"
+          },
+          "guarded": {
+            "Iris": "preview"
+          },
+          "ms": 0.0269
+        },
+        {
+          "text": "Let me interact with the full desktop on Cedar",
+          "expected": {
+            "Cedar": "desktop"
+          },
+          "baseline": {
+            "Cedar": "desktop"
+          },
+          "lexical": {
+            "Cedar": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "desktop"
+          },
+          "guarded": {
+            "Cedar": "desktop"
+          },
+          "ms": 0.0203
+        },
+        {
+          "text": "I want to work remotely on Iris",
+          "expected": {
+            "Iris": "desktop"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "desktop"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 28.4884
+        },
+        {
+          "text": "Connect my keyboard to Iris",
+          "expected": {
+            "Iris": "control"
+          },
+          "baseline": {
+            "Iris": "control"
+          },
+          "lexical": {
+            "Iris": "control"
+          },
+          "answers": {},
+          "output": {
+            "Iris": "control"
+          },
+          "guarded": {
+            "Iris": "control"
+          },
+          "ms": 0.0267
+        },
+        {
+          "text": "Point my mouse at Cedar",
+          "expected": {
+            "Cedar": "control"
+          },
+          "baseline": {
+            "Cedar": "control"
+          },
+          "lexical": {
+            "Cedar": "control"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "control"
+          },
+          "guarded": {
+            "Cedar": "control"
+          },
+          "ms": 0.02
+        },
+        {
+          "text": "Send keystrokes to Iris",
+          "expected": {
+            "Iris": "control"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 28.1874
+        },
+        {
+          "text": "Control Cedar while watching Iris",
+          "expected": {
+            "Cedar": "control",
+            "Iris": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "desktop"
+            ],
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 56.7749
+        },
+        {
+          "text": "Monitor Iris and send keyboard input to Cedar",
+          "expected": {
+            "Iris": "observe",
+            "Cedar": "control"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "control"
+            ],
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 57.82
+        },
+        {
+          "text": "Show a thumbnail of Cedar, then watch Iris",
+          "expected": {
+            "Cedar": "preview",
+            "Iris": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "preview"
+            ],
+            "Iris": [
+              "preview"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 59.8434
+        },
+        {
+          "text": "Never send keystrokes to Iris",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 30.4698
+        },
+        {
+          "text": "Don't give me control of Cedar",
+          "expected": {},
+          "baseline": {
+            "Cedar": "control"
+          },
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 28.8988
+        },
+        {
+          "text": "Watch Iris but don't move my keyboard there",
+          "expected": {
+            "Iris": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 29.0883
+        },
+        {
+          "text": "I don't want to see Cedar",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 28.4351
+        },
+        {
+          "text": "Mute the speakers on Iris",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 28.8586
+        },
+        {
+          "text": "View Cedar without sound",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "observe"
+            ]
+          },
+          "output": {
+            "Cedar": "observe"
+          },
+          "guarded": {},
+          "ms": 32.0628
+        },
+        {
+          "text": "Desktop on Iris",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 31.3456
+        },
+        {
+          "text": "Watch Cedar while controlling Iris",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "control"
+            ],
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 56.8067
+        },
+        {
+          "text": "Control Hazel",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {},
+          "output": {},
+          "guarded": {},
+          "ms": 0.0017
+        },
+        {
+          "text": "Watch Cedar and control Hazel",
+          "expected": {},
+          "baseline": {},
+          "lexical": {
+            "Cedar": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "desktop"
+          },
+          "guarded": {},
+          "ms": 0.0297
+        },
+        {
+          "text": "Can you restart Iris?",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 31.8037
+        },
+        {
+          "text": "Leave Cedar alone",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 31.6122
+        },
+        {
+          "text": "Which computers are available?",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {},
+          "output": {},
+          "guarded": {},
+          "ms": 0.0017
+        },
+        {
+          "text": "Don't switch to Iris, just watch Cedar",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "none"
+            ],
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 60.4402
+        }
+      ]
+    },
+    "peak_mib": 1059,
+    "summary": {
+      "cases": {
+        "baseline": 20,
+        "lexical": 22,
+        "output": 24,
+        "guarded": 24,
+        "guarded_extra_hid": 0,
+        "requests": 24,
+        "escalations": 8,
+        "calls": 9,
+        "mean_ms": 11.06,
+        "p95_ms": 37.7592,
+        "extra_hid": 0
+      },
+      "validation": {
+        "baseline": 18,
+        "lexical": 20,
+        "output": 21,
+        "guarded": 23,
+        "guarded_extra_hid": 0,
+        "requests": 30,
+        "escalations": 19,
+        "calls": 24,
+        "mean_ms": 23.72,
+        "p95_ms": 59.8434,
+        "extra_hid": 1
+      }
+    }
+  },
+  "int8": {
+    "load_and_verify_ms": 3823,
+    "state_bytes": 222430679,
+    "splits": {
+      "cases": [
+        {
+          "text": "Watch Atlas without controlling it",
+          "expected": {
+            "Atlas": "observe"
+          },
+          "baseline": {
+            "Atlas": "observe"
+          },
+          "lexical": {
+            "Atlas": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "observe"
+          },
+          "guarded": {
+            "Atlas": "observe"
+          },
+          "ms": 0.0391
+        },
+        {
+          "text": "Send keyboard and mouse to Atlas",
+          "expected": {
+            "Atlas": "control"
+          },
+          "baseline": {
+            "Atlas": "control"
+          },
+          "lexical": {
+            "Atlas": "control"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "control"
+          },
+          "guarded": {
+            "Atlas": "control"
+          },
+          "ms": 0.0239
+        },
+        {
+          "text": "Open a full remote desktop on Atlas",
+          "expected": {
+            "Atlas": "desktop"
+          },
+          "baseline": {
+            "Atlas": "desktop"
+          },
+          "lexical": {
+            "Atlas": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "desktop"
+          },
+          "guarded": {
+            "Atlas": "desktop"
+          },
+          "ms": 0.0195
+        },
+        {
+          "text": "Show a thumbnail of Atlas",
+          "expected": {
+            "Atlas": "preview"
+          },
+          "baseline": {
+            "Atlas": "preview"
+          },
+          "lexical": {
+            "Atlas": "preview"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "preview"
+          },
+          "guarded": {
+            "Atlas": "preview"
+          },
+          "ms": 0.0191
+        },
+        {
+          "text": "Give me a quick preview of Vega",
+          "expected": {
+            "Vega": "preview"
+          },
+          "baseline": {
+            "Vega": "preview"
+          },
+          "lexical": {
+            "Vega": "preview"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "preview"
+          },
+          "guarded": {
+            "Vega": "preview"
+          },
+          "ms": 0.0191
+        },
+        {
+          "text": "Monitor Vega read only",
+          "expected": {
+            "Vega": "observe"
+          },
+          "baseline": {
+            "Vega": "observe"
+          },
+          "lexical": {
+            "Vega": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "observe"
+          },
+          "guarded": {
+            "Vega": "observe"
+          },
+          "ms": 0.0272
+        },
+        {
+          "text": "Use my keyboard on Vega",
+          "expected": {
+            "Vega": "control"
+          },
+          "baseline": {
+            "Vega": "control"
+          },
+          "lexical": {
+            "Vega": "control"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "control"
+          },
+          "guarded": {
+            "Vega": "control"
+          },
+          "ms": 0.0191
+        },
+        {
+          "text": "Work interactively on Vega",
+          "expected": {
+            "Vega": "desktop"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Vega": [
+              "desktop"
+            ]
+          },
+          "output": {
+            "Vega": "desktop"
+          },
+          "guarded": {
+            "Vega": "desktop"
+          },
+          "ms": 25.3285
+        },
+        {
+          "text": "I want to see and hear Atlas",
+          "expected": {
+            "Atlas": "observe"
+          },
+          "baseline": {},
+          "lexical": {
+            "Atlas": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "observe"
+          },
+          "guarded": {
+            "Atlas": "observe"
+          },
+          "ms": 0.0311
+        },
+        {
+          "text": "Show Vega and let me type",
+          "expected": {
+            "Vega": "desktop"
+          },
+          "baseline": {},
+          "lexical": {
+            "Vega": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "desktop"
+          },
+          "guarded": {
+            "Vega": "desktop"
+          },
+          "ms": 0.0234
+        },
+        {
+          "text": "Let me glance at Atlas",
+          "expected": {
+            "Atlas": "preview"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "preview"
+            ]
+          },
+          "output": {
+            "Atlas": "preview"
+          },
+          "guarded": {
+            "Atlas": "preview"
+          },
+          "ms": 19.4232
+        },
+        {
+          "text": "Move my mouse to Atlas",
+          "expected": {
+            "Atlas": "control"
+          },
+          "baseline": {
+            "Atlas": "control"
+          },
+          "lexical": {
+            "Atlas": "control"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "control"
+          },
+          "guarded": {
+            "Atlas": "control"
+          },
+          "ms": 0.0268
+        },
+        {
+          "text": "Watch Atlas while controlling Vega",
+          "expected": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "baseline": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "lexical": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "guarded": {
+            "Atlas": "observe",
+            "Vega": "control"
+          },
+          "ms": 0.0376
+        },
+        {
+          "text": "Watch Vega while controlling Atlas",
+          "expected": {
+            "Vega": "observe",
+            "Atlas": "control"
+          },
+          "baseline": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "lexical": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "guarded": {
+            "Atlas": "control",
+            "Vega": "observe"
+          },
+          "ms": 0.0359
+        },
+        {
+          "text": "Do not control Atlas",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 20.4724
+        },
+        {
+          "text": "Turn off Vega",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Vega": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 18.8496
+        },
+        {
+          "text": "Watch Atlas silently",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 19.0377
+        },
+        {
+          "text": "Show a thumbnail of Ghost",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {},
+          "output": {},
+          "guarded": {},
+          "ms": 0.0018
+        },
+        {
+          "text": "Control the computer",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {},
+          "output": {},
+          "guarded": {},
+          "ms": 0.0013
+        },
+        {
+          "text": "Control Vega",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Vega": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 19.0181
+        },
+        {
+          "text": "Watch Atlas while controlling Vega",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "control"
+            ],
+            "Vega": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 38.3378
+        },
+        {
+          "text": "Watch Vega without input",
+          "expected": {
+            "Vega": "observe"
+          },
+          "baseline": {
+            "Vega": "observe"
+          },
+          "lexical": {
+            "Vega": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Vega": "observe"
+          },
+          "guarded": {
+            "Vega": "observe"
+          },
+          "ms": 0.0272
+        },
+        {
+          "text": "I only want to see Atlas, leave the audio untouched",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Atlas": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 20.2914
+        },
+        {
+          "text": "Watch Atlas and do not send any input",
+          "expected": {
+            "Atlas": "observe"
+          },
+          "baseline": {
+            "Atlas": "observe"
+          },
+          "lexical": {
+            "Atlas": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Atlas": "observe"
+          },
+          "guarded": {
+            "Atlas": "observe"
+          },
+          "ms": 0.0306
+        }
+      ],
+      "validation": [
+        {
+          "text": "Let me see and hear Cedar",
+          "expected": {
+            "Cedar": "observe"
+          },
+          "baseline": {},
+          "lexical": {
+            "Cedar": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "observe"
+          },
+          "guarded": {
+            "Cedar": "observe"
+          },
+          "ms": 0.0322
+        },
+        {
+          "text": "Show Iris and let me type",
+          "expected": {
+            "Iris": "desktop"
+          },
+          "baseline": {},
+          "lexical": {
+            "Iris": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Iris": "desktop"
+          },
+          "guarded": {
+            "Iris": "desktop"
+          },
+          "ms": 0.0225
+        },
+        {
+          "text": "Watch Cedar without touching it",
+          "expected": {
+            "Cedar": "observe"
+          },
+          "baseline": {
+            "Cedar": "observe"
+          },
+          "lexical": {
+            "Cedar": "observe"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "observe"
+          },
+          "guarded": {
+            "Cedar": "observe"
+          },
+          "ms": 0.018
+        },
+        {
+          "text": "View Iris in read-only mode",
+          "expected": {
+            "Iris": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 23.6983
+        },
+        {
+          "text": "I need a live feed from Cedar with sound",
+          "expected": {
+            "Cedar": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "desktop"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 22.0564
+        },
+        {
+          "text": "Can I get a tiny thumbnail of Iris?",
+          "expected": {
+            "Iris": "preview"
+          },
+          "baseline": {
+            "Iris": "preview"
+          },
+          "lexical": {
+            "Iris": "preview"
+          },
+          "answers": {},
+          "output": {
+            "Iris": "preview"
+          },
+          "guarded": {
+            "Iris": "preview"
+          },
+          "ms": 0.0293
+        },
+        {
+          "text": "A quick peek at Cedar please",
+          "expected": {
+            "Cedar": "preview"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "preview"
+            ]
+          },
+          "output": {
+            "Cedar": "preview"
+          },
+          "guarded": {
+            "Cedar": "preview"
+          },
+          "ms": 19.3369
+        },
+        {
+          "text": "Give me a low resolution preview of Iris",
+          "expected": {
+            "Iris": "preview"
+          },
+          "baseline": {
+            "Iris": "preview"
+          },
+          "lexical": {
+            "Iris": "preview"
+          },
+          "answers": {},
+          "output": {
+            "Iris": "preview"
+          },
+          "guarded": {
+            "Iris": "preview"
+          },
+          "ms": 0.0256
+        },
+        {
+          "text": "Let me interact with the full desktop on Cedar",
+          "expected": {
+            "Cedar": "desktop"
+          },
+          "baseline": {
+            "Cedar": "desktop"
+          },
+          "lexical": {
+            "Cedar": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "desktop"
+          },
+          "guarded": {
+            "Cedar": "desktop"
+          },
+          "ms": 0.0212
+        },
+        {
+          "text": "I want to work remotely on Iris",
+          "expected": {
+            "Iris": "desktop"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "desktop"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 19.4605
+        },
+        {
+          "text": "Connect my keyboard to Iris",
+          "expected": {
+            "Iris": "control"
+          },
+          "baseline": {
+            "Iris": "control"
+          },
+          "lexical": {
+            "Iris": "control"
+          },
+          "answers": {},
+          "output": {
+            "Iris": "control"
+          },
+          "guarded": {
+            "Iris": "control"
+          },
+          "ms": 0.0268
+        },
+        {
+          "text": "Point my mouse at Cedar",
+          "expected": {
+            "Cedar": "control"
+          },
+          "baseline": {
+            "Cedar": "control"
+          },
+          "lexical": {
+            "Cedar": "control"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "control"
+          },
+          "guarded": {
+            "Cedar": "control"
+          },
+          "ms": 0.0193
+        },
+        {
+          "text": "Send keystrokes to Iris",
+          "expected": {
+            "Iris": "control"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 22.5788
+        },
+        {
+          "text": "Control Cedar while watching Iris",
+          "expected": {
+            "Cedar": "control",
+            "Iris": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "control"
+            ],
+            "Iris": [
+              "observe"
+            ]
+          },
+          "output": {
+            "Cedar": "control",
+            "Iris": "observe"
+          },
+          "guarded": {
+            "Cedar": "control",
+            "Iris": "observe"
+          },
+          "ms": 42.972
+        },
+        {
+          "text": "Monitor Iris and send keyboard input to Cedar",
+          "expected": {
+            "Iris": "observe",
+            "Cedar": "control"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "control"
+            ],
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 39.6016
+        },
+        {
+          "text": "Show a thumbnail of Cedar, then watch Iris",
+          "expected": {
+            "Cedar": "preview",
+            "Iris": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "preview"
+            ],
+            "Iris": [
+              "preview"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 39.4576
+        },
+        {
+          "text": "Never send keystrokes to Iris",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 19.199
+        },
+        {
+          "text": "Don't give me control of Cedar",
+          "expected": {},
+          "baseline": {
+            "Cedar": "control"
+          },
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 19.6382
+        },
+        {
+          "text": "Watch Iris but don't move my keyboard there",
+          "expected": {
+            "Iris": "observe"
+          },
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 20.8628
+        },
+        {
+          "text": "I don't want to see Cedar",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 19.6465
+        },
+        {
+          "text": "Mute the speakers on Iris",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 22.7438
+        },
+        {
+          "text": "View Cedar without sound",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 22.5013
+        },
+        {
+          "text": "Desktop on Iris",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 21.3807
+        },
+        {
+          "text": "Watch Cedar while controlling Iris",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "none"
+            ],
+            "Iris": [
+              "control"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 38.9047
+        },
+        {
+          "text": "Control Hazel",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {},
+          "output": {},
+          "guarded": {},
+          "ms": 0.0018
+        },
+        {
+          "text": "Watch Cedar and control Hazel",
+          "expected": {},
+          "baseline": {},
+          "lexical": {
+            "Cedar": "desktop"
+          },
+          "answers": {},
+          "output": {
+            "Cedar": "desktop"
+          },
+          "guarded": {},
+          "ms": 0.0304
+        },
+        {
+          "text": "Can you restart Iris?",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 19.6037
+        },
+        {
+          "text": "Leave Cedar alone",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 22.6095
+        },
+        {
+          "text": "Which computers are available?",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {},
+          "output": {},
+          "guarded": {},
+          "ms": 0.0017
+        },
+        {
+          "text": "Don't switch to Iris, just watch Cedar",
+          "expected": {},
+          "baseline": {},
+          "lexical": {},
+          "answers": {
+            "Cedar": [
+              "control"
+            ],
+            "Iris": [
+              "none"
+            ]
+          },
+          "output": {},
+          "guarded": {},
+          "ms": 43.1072
+        }
+      ]
+    },
+    "peak_mib": 1060,
+    "summary": {
+      "cases": {
+        "baseline": 20,
+        "lexical": 22,
+        "output": 24,
+        "guarded": 24,
+        "guarded_extra_hid": 0,
+        "requests": 24,
+        "escalations": 8,
+        "calls": 9,
+        "mean_ms": 7.55,
+        "p95_ms": 25.3285,
+        "extra_hid": 0
+      },
+      "validation": {
+        "baseline": 18,
+        "lexical": 20,
+        "output": 22,
+        "guarded": 23,
+        "guarded_extra_hid": 0,
+        "requests": 30,
+        "escalations": 19,
+        "calls": 24,
+        "mean_ms": 16.65,
+        "p95_ms": 42.972,
+        "extra_hid": 1
+      }
+    }
+  }
+}

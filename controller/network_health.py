@@ -87,9 +87,8 @@ class NetworkHealthMonitor:
                 # Probe all known nodes in parallel
                 tasks = []
                 for node in list(self._state.nodes.values()):
-                    if node.id not in self._health:
+                    if node.id not in self._health or self._health[node.id].host != node.host:
                         self._health[node.id] = NodeHealth(node_id=node.id, host=node.host)
-                    self._health[node.id].host = node.host
                     tasks.append(self._probe_node(self._health[node.id]))
 
                 if tasks:

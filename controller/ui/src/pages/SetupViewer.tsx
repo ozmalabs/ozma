@@ -230,6 +230,7 @@ export default function SetupViewer({ offer, certificate, control, label = 'Remo
     }
     void connect()
     return () => {
+      picture.current?.(false)
       listeners.abort()
       releaseControl.current = null
       sendF8.current = null

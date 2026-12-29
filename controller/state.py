@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from focus_history import FocusHistory
 from node_auth import node_api_headers, node_api_token  # re-exported for callers
 from node_tokens import NodeTokenStore
 
@@ -210,6 +211,7 @@ class AppState:
         import time
         self.nodes: dict[str, NodeInfo] = {}
         self.active_node_id: str | None = None
+        self.focus_history = FocusHistory()
         # Controller-wide fallback bearer token for node HTTP APIs
         # (OZMA_NODE_API_TOKEN). Per-node tokens from the persistent store or
         # registration win; the store takes precedence over registration.
@@ -421,6 +423,7 @@ class AppState:
     async def remove_node(self, node_id: str, *, forget_token: bool = False) -> None:
         async with self._lock:
             removed = self.nodes.pop(node_id, None)
+            self.focus_history.forget_node(node_id)
             if self.active_node_id == node_id:
                 self.active_node_id = None
         if forget_token:
@@ -437,23 +440,29 @@ class AppState:
                 severity="warning",
             ))
 
-    async def set_active_node(self, node_id: str) -> None:
+    async def set_active_node(self, node_id: str, *, user_id: str | None = None) -> None:
         async with self._lock:
             if node_id not in self.nodes:
                 raise KeyError(f"Unknown node: {node_id}")
+            previous = self.active_node_id
             self.active_node_id = node_id
-        # Rebuild graph so link statuses reflect the new active node
-        self._graph_builder.rebuild(self)
-        self._graph_builder.seed_measurements(self.measurement_store)
-        self.pipeline_cache.invalidate()
-        await self.events.put({"type": "node.switched", "node_id": node_id})
-        self.monitoring_journal.append(self._journal_record(
-            type=self._journal_type.pipeline_activated,
-            device_id=f"node:{node_id}",
-            message=f"Active node switched to {node_id}",
-            source="state.set_active_node",
-            severity="info",
-        ))
+            try:
+                # Rebuild graph so link statuses reflect the new active node
+                self._graph_builder.rebuild(self)
+                self._graph_builder.seed_measurements(self.measurement_store)
+                self.pipeline_cache.invalidate()
+                await self.events.put({"type": "node.switched", "node_id": node_id})
+                self.monitoring_journal.append(self._journal_record(
+                    type=self._journal_type.pipeline_activated,
+                    device_id=f"node:{node_id}",
+                    message=f"Active node switched to {node_id}",
+                    source="state.set_active_node",
+                    severity="info",
+                ))
+            except (Exception, asyncio.CancelledError):
+                self.focus_history.clear()
+                raise
+            self.focus_history.record(previous, node_id, user_id=user_id)
 
     def get_active_node(self) -> NodeInfo | None:
         nid = self.active_node_id
