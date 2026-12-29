@@ -410,7 +410,11 @@ impl H264SoftwareEncoder {
         if self.encoded != 0
             || self.early.is_some()
             || self.conversions.is_some()
-            || self.input != FrameFormat::rgb24(1920, 1080)
+            || (self.input.width, self.input.height) != (1920, 1080)
+            || !matches!(
+                self.input.pixel_format,
+                PixelFormat::Rgb24 | PixelFormat::Bgra
+            )
             || self.output.fps != 60
             || self.output.bitrate_kbps != 2000
         {
@@ -562,7 +566,10 @@ impl ozma_media::Encoder for H264SoftwareEncoder {
                 let parallel = self.parallel_start
                     && self.encoded == 0
                     && self.conversions.is_none()
-                    && frame.format().pixel_format == PixelFormat::Rgb24
+                    && matches!(
+                        frame.format().pixel_format,
+                        PixelFormat::Rgb24 | PixelFormat::Bgra
+                    )
                     && frame.format() == self.input
                     && self.coded_width <= MAX_WIDTH as usize
                     && self.coded_height <= MAX_HEIGHT as usize;
@@ -1031,14 +1038,11 @@ fn first_rgb(
     let Ok(_permit) = SLOT.try_acquire() else {
         return Ok(None);
     };
-    let (w, h) = (
-        frame.format().width as usize,
-        frame.format().height as usize,
-    );
-    if frame.data().len() != w * h * 3 {
+    let format = frame.format();
+    if format.pixel_format.nominal_len(format.width, format.height) != Some(frame.data().len()) {
         return Ok(None);
     }
-    let size = even_crop(w, h);
+    let size = even_crop(format.width as usize, format.height as usize);
     let (tx, ready) = std::sync::mpsc::sync_channel(1);
     let pending = PendingRgb {
         bounded: false,
@@ -1050,15 +1054,7 @@ fn first_rgb(
     let started = std::time::Instant::now();
     let result = std::thread::scope(|scope| {
         let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, move || {
-            let planes = rgb24_to_i420(
-                frame.data(),
-                w,
-                h,
-                size.0,
-                size.1,
-                ColorMatrix::for_frame(w, h),
-            )
-            .expect("validated bounded RGB");
+            let planes = convert_to_i420(format, frame.data()).expect("validated bounded RGB");
             let elapsed = started.elapsed();
             let _ = tx.send(planes);
             elapsed
@@ -1087,10 +1083,10 @@ fn rgb24_to_i420(
     height: usize,
     matrix: ColorMatrix,
 ) -> Result<I420Frame, String> {
-    rgb24_to_i420_impl::<true>(data, stride, source_height, width, height, matrix)
+    packed_rgb_to_i420::<false, true>(data, stride, source_height, width, height, matrix)
 }
 
-fn rgb24_to_i420_impl<const REUSE: bool>(
+fn bgra_to_i420(
     data: &[u8],
     stride: usize,
     source_height: usize,
@@ -1098,13 +1094,33 @@ fn rgb24_to_i420_impl<const REUSE: bool>(
     height: usize,
     matrix: ColorMatrix,
 ) -> Result<I420Frame, String> {
-    let needed = checked_len(&[stride, source_height, 3])?;
-    require_len(data, needed, "RGB24")?;
+    packed_rgb_to_i420::<true, true>(data, stride, source_height, width, height, matrix)
+}
+
+fn packed_rgb_to_i420<const BGRA: bool, const REUSE: bool>(
+    data: &[u8],
+    stride: usize,
+    source_height: usize,
+    width: usize,
+    height: usize,
+    matrix: ColorMatrix,
+) -> Result<I420Frame, String> {
+    let (bytes, red, blue, layout) = if BGRA {
+        (4, 2, 0, "BGRA")
+    } else {
+        (3, 0, 2, "RGB24")
+    };
+    let needed = checked_len(&[stride, source_height, bytes])?;
+    require_len(data, needed, layout)?;
     let mut frame = I420Frame::new(width, height)?;
+    let pixel = |x: usize, y: usize| {
+        let i = (y * stride + x) * bytes;
+        yuv_from_rgb(data[i + red], data[i + 1], data[i + blue], matrix)
+    };
 
     // Desktop fills and window borders often repeat across adjacent rows.
     // Compare only within this picture, including both rows for 4:2:0.
-    let row_bytes = stride * 3;
+    let row_bytes = stride * bytes;
     let repeats = |y: usize, rows: usize| {
         let pos = y * row_bytes;
         let len = rows * row_bytes;
@@ -1118,8 +1134,7 @@ fn rgb24_to_i420_impl<const REUSE: bool>(
             continue;
         }
         for x in 0..width {
-            let index = (y * stride + x) * 3;
-            let (luma, _, _) = yuv_from_rgb(data[index], data[index + 1], data[index + 2], matrix);
+            let (luma, _, _) = pixel(x, y);
             frame.set_luma(x, y, luma);
         }
     }
@@ -1135,47 +1150,7 @@ fn rgb24_to_i420_impl<const REUSE: bool>(
             let mut v_sum = 0u32;
             for dy in 0..2 {
                 for dx in 0..2 {
-                    let index = ((y + dy) * stride + (x + dx)) * 3;
-                    let (_, u, v) =
-                        yuv_from_rgb(data[index], data[index + 1], data[index + 2], matrix);
-                    u_sum += u32::from(u);
-                    v_sum += u32::from(v);
-                }
-            }
-            frame.set_chroma(x, y, ((u_sum + 2) / 4) as u8, ((v_sum + 2) / 4) as u8);
-        }
-    }
-    Ok(frame)
-}
-
-fn bgra_to_i420(
-    data: &[u8],
-    stride: usize,
-    source_height: usize,
-    width: usize,
-    height: usize,
-    matrix: ColorMatrix,
-) -> Result<I420Frame, String> {
-    let needed = checked_len(&[stride, source_height, 4])?;
-    require_len(data, needed, "BGRA")?;
-    let mut frame = I420Frame::new(width, height)?;
-
-    for y in 0..height {
-        for x in 0..width {
-            let index = (y * stride + x) * 4;
-            let (luma, _, _) = yuv_from_rgb(data[index + 2], data[index + 1], data[index], matrix);
-            frame.set_luma(x, y, luma);
-        }
-    }
-    for y in (0..height).step_by(2) {
-        for x in (0..width).step_by(2) {
-            let mut u_sum = 0u32;
-            let mut v_sum = 0u32;
-            for dy in 0..2 {
-                for dx in 0..2 {
-                    let index = ((y + dy) * stride + (x + dx)) * 4;
-                    let (_, u, v) =
-                        yuv_from_rgb(data[index + 2], data[index + 1], data[index], matrix);
+                    let (_, u, v) = pixel(x + dx, y + dy);
                     u_sum += u32::from(u);
                     v_sum += u32::from(v);
                 }
@@ -1352,39 +1327,60 @@ mod tests {
     #[tokio::test]
     async fn overlap_preserves_real_first_idr_and_prediction() {
         use ozma_media::Encoder as _;
-        let input = FrameFormat::rgb24(1920, 1080);
-        let make = |fps| {
+        let rgb_format = FrameFormat::rgb24(1920, 1080);
+        let make = |input, fps| {
             H264SoftwareEncoder::new(input, MediaFormat::new(Codec::H264, 1920, 1080, fps, 2000))
                 .unwrap()
         };
-        let count = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let mut baseline = make(60);
-        let mut candidate = make(60);
-        assert!(!make(30).overlap_first_capture(count.clone()));
-        assert!(candidate.overlap_first_capture(count.clone()));
-        assert!(!make(60).overlap_first_capture(count.clone()));
-        for seq in 17..20 {
-            let mut rgb = vec![0; 1920 * 1080 * 3];
-            for row in rgb.chunks_exact_mut(1920 * 3) {
+        for input in [rgb_format, FrameFormat::new(PixelFormat::Bgra, 1920, 1080)] {
+            let count = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let mut baseline = make(rgb_format, 60);
+            let mut candidate = make(input, 60);
+            let mut parallel = make(input, 60);
+            parallel.enable_parallel_start();
+            assert!(!make(input, 30).overlap_first_capture(count.clone()));
+            for seq in 17..20 {
+                let mut row = vec![0; 1920 * 3];
                 let x = seq as usize * 30;
-                row[x..x + 384].fill(255);
+                for pixel in row[x..x + 384].chunks_exact_mut(3) {
+                    pixel.copy_from_slice(&[255, 91, 7]);
+                }
+                let reference =
+                    Frame::with_data(rgb_format, seq * 16667, seq, false, row.repeat(1080))
+                        .unwrap();
+                let frame = if input == rgb_format {
+                    reference.clone()
+                } else {
+                    let bgra: Vec<_> = row
+                        .chunks_exact(3)
+                        .enumerate()
+                        .flat_map(|(i, p)| [p[2], p[1], p[0], i as u8])
+                        .collect();
+                    Frame::with_data(input, seq * 16667, seq, false, bgra.repeat(1080)).unwrap()
+                };
+                if seq == 17 {
+                    assert!(candidate.overlap_first_capture(count.clone()));
+                    assert!(!make(input, 60).overlap_first_capture(count.clone()));
+                }
+                if seq == 19 {
+                    candidate.request_keyframe().await.unwrap();
+                    parallel.request_keyframe().await.unwrap();
+                    baseline.request_keyframe().await.unwrap();
+                }
+                let actual = candidate.encode(frame.clone()).await.unwrap();
+                let concurrent = parallel.encode(frame).await.unwrap();
+                let expected = baseline.encode(reference).await.unwrap();
+                assert_eq!(concurrent.data(), expected.data());
+                assert_eq!(actual.data(), expected.data());
+                assert_eq!(actual.sequence(), seq);
+                assert_eq!(actual.pts_micros(), seq * 16667);
+                if seq != 18 {
+                    assert!(actual.is_keyframe());
+                }
             }
-            let frame = Frame::with_data(input, seq * 16667, seq, false, rgb).unwrap();
-            if seq == 19 {
-                candidate.request_keyframe().await.unwrap();
-                baseline.request_keyframe().await.unwrap();
-            }
-            let actual = candidate.encode(frame.clone()).await.unwrap();
-            let expected = baseline.encode(frame).await.unwrap();
-            assert_eq!(actual.data(), expected.data());
-            assert_eq!(actual.sequence(), seq);
-            assert_eq!(actual.pts_micros(), seq * 16667);
-            if seq != 18 {
-                assert!(actual.is_keyframe());
-            }
+            assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 1);
+            assert_eq!(candidate.encoded_count(), 3);
         }
-        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 1);
-        assert_eq!(candidate.encoded_count(), 3);
     }
 
     #[test]
@@ -1417,12 +1413,23 @@ mod tests {
                 .as_chunks::<3>()
                 .0
                 .iter()
-                .flat_map(|p| [p[2], p[1], p[0], 255])
+                .enumerate()
+                .flat_map(|(i, p)| [p[2], p[1], p[0], (i % stride) as u8])
                 .collect();
-            let matrix = ColorMatrix::for_frame(stride, h);
-            let actual = rgb24_to_i420(&rgb, stride, h, w, h & !1, matrix).unwrap();
-            let expected = bgra_to_i420(&bgra, stride, h, w, h & !1, matrix).unwrap();
-            assert_eq!(actual.data, expected.data);
+            let mut changed_alpha = bgra.clone();
+            for (i, pixel) in changed_alpha.chunks_exact_mut(4).enumerate() {
+                pixel[3] ^= (i / stride) as u8;
+            }
+            for matrix in [ColorMatrix::Bt601, ColorMatrix::Bt709] {
+                let expected =
+                    packed_rgb_to_i420::<false, false>(&rgb, stride, h, w, h & !1, matrix).unwrap();
+                let actual = rgb24_to_i420(&rgb, stride, h, w, h & !1, matrix).unwrap();
+                assert_eq!(actual.data, expected.data);
+                for data in [&bgra, &changed_alpha] {
+                    let actual = bgra_to_i420(data, stride, h, w, h & !1, matrix).unwrap();
+                    assert_eq!(actual.data, expected.data);
+                }
+            }
         }
     }
 
@@ -1454,9 +1461,9 @@ mod tests {
                 for k in [i % 2, 1 - i % 2] {
                     let now = std::time::Instant::now();
                     let frame = if k == 0 {
-                        rgb24_to_i420_impl::<false>(&data, w, h, w, h, matrix)
+                        packed_rgb_to_i420::<false, false>(&data, w, h, w, h, matrix)
                     } else {
-                        rgb24_to_i420_impl::<true>(&data, w, h, w, h, matrix)
+                        rgb24_to_i420(&data, w, h, w, h, matrix)
                     }
                     .unwrap();
                     samples[k].push(now.elapsed().as_micros());

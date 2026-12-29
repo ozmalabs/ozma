@@ -283,6 +283,9 @@ async fn main() -> anyhow::Result<()> {
                     ),
                 )?
             }
+            "cpu" if std::env::var_os("OV_DIRECT_BGRA").is_some() => backend
+                .with_shared_avc_provider("ov-lan", ozma_encode::registry::AvcProvider::Software)?
+                .with_direct_x11_bgra("ov-lan")?,
             "cpu" => backend,
             "cuda:0" | "cuda:1" => backend.with_shared_avc_provider(
                 "ov-lan",
@@ -549,6 +552,7 @@ async fn main() -> anyhow::Result<()> {
                 report["driven"] = json!(driven);
             }
             report["provider"] = json!(provider);
+            report["bgra_sources"] = json!(backend.direct_bgra_sources());
             report["resume_on_dispatch"] = json!(resume);
             report["reuse_rgb_rows"] = json!(reuse_rows);
             report["stages"] = json!(backend.shared_avc_stages());

@@ -95,12 +95,17 @@ impl Lease {
         let Operation::Capture(f) = self.node().operation else {
             return None;
         };
-        if f.pixel_format != PixelFormat::Rgb24 || f.width < 2 || f.height < 2 {
+        let channels = match f.pixel_format {
+            PixelFormat::Rgb24 => 3,
+            PixelFormat::Bgra => 4,
+            _ => return None,
+        };
+        if f.width < 2 || f.height < 2 {
             return None;
         }
         let rgb = u64::from(f.width)
             .checked_mul(u64::from(f.height))?
-            .checked_mul(3)?;
+            .checked_mul(channels)?;
         let yuv = u64::from(f.width & !1)
             .checked_mul(u64::from(f.height & !1))?
             .checked_mul(3)?
@@ -135,6 +140,19 @@ impl Drop for Lease {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bgra_accounts_for_four_byte_input() {
+        let format = FrameFormat::new(PixelFormat::Bgra, 1920, 1080);
+        for budget in [22_809_599, 22_809_600] {
+            let graph = Graph::new(budget);
+            let source = graph.capture(format);
+            let yuv = source.i420().unwrap();
+            assert_eq!(
+                yuv.node().reserved_bytes,
+                if budget == 22_809_600 { budget } else { 0 }
+            );
+        }
+    }
     #[test]
     fn shared_cost_follows_last_consumer() {
         let graph = Graph::new(18_662_400);

@@ -52,6 +52,12 @@ pub trait CaptureSource: Send {
     /// Opt in to local worker scheduling observations where available.
     fn enable_read_scheduling(&mut self) {}
 
+    /// Request opaque BGRA before acquisition when all consumers support it.
+    /// Declining must leave the source format unchanged.
+    fn prefer_opaque_bgra(&mut self) -> bool {
+        false
+    }
+
     /// CPU execution and runnable wait in nanoseconds during the last read.
     fn last_read_scheduling(&self) -> Option<[u64; 2]> {
         None

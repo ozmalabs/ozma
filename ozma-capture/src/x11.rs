@@ -652,7 +652,8 @@ fn pack_rgb(pixels: &[u8], rgb: &mut [u8], width: usize, reuse: bool) {
 fn native_rgb(
     config: &X11CaptureConfig,
     existing: Option<NativeDisplay>,
-) -> Option<(NativeDisplay, Vec<u8>, [Instant; 4])> {
+    bgra: bool,
+) -> Option<(NativeDisplay, ozma_media::FrameBuffer, [Instant; 4])> {
     let worker = Instant::now();
     use x11rb::protocol::xfixes::ConnectionExt as _;
     use x11rb::{
@@ -713,7 +714,7 @@ fn native_rgb(
     if opening && config.shm_reads.is_some() {
         segment = create_segment(&conn, (len / 3).checked_mul(4)?);
     }
-    let reply;
+    let mut reply = Vec::new();
     let pointer;
     let cursor;
     let pixels = if let Some((id, file, buffer)) = &mut segment {
@@ -770,14 +771,27 @@ fn native_rgb(
         image_pixels(reply.as_ref(), len / 3)?
     };
     let image_ready = Instant::now();
-    let mut rgb = vec![0; len];
+    let mut rgb = if bgra { Vec::new() } else { vec![0; len] };
     let allocated = Instant::now();
-    pack_rgb(
-        pixels,
-        &mut rgb,
-        config.width as usize,
-        config.reuse_rgb_rows,
-    );
+    if !bgra {
+        pack_rgb(
+            pixels,
+            &mut rgb,
+            config.width as usize,
+            config.reuse_rgb_rows,
+        );
+    }
+    let target = if bgra {
+        // The X11 pad byte is unspecified. Make it opaque before exposing
+        // the owned reply to a BGRA consumer. Never expose the X11 header.
+        let body = reply.get_mut(32..)?;
+        for pixel in body.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        body
+    } else {
+        rgb.as_mut_slice()
+    };
     let packed = Instant::now();
     let pointer = pointer.reply().ok()?;
     let cursor = cursor.reply().ok()?;
@@ -794,9 +808,10 @@ fn native_rgb(
             if x < 0 || y < 0 || x >= config.width as i32 || y >= config.height as i32 {
                 continue;
             }
-            let offset = 3 * (y as usize * width + x as usize);
+            let offset = (if bgra { 4 } else { 3 }) * (y as usize * width + x as usize);
             let [alpha, r, g, b] = argb.to_be_bytes();
-            for (d, s) in rgb[offset..offset + 3].iter_mut().zip([r, g, b]) {
+            let channels = if bgra { [b, g, r] } else { [r, g, b] };
+            for (d, s) in target[offset..offset + 3].iter_mut().zip(channels) {
                 *d = s.saturating_add(((u16::from(*d) * u16::from(255 - alpha) + 127) / 255) as u8);
             }
         }
@@ -807,7 +822,12 @@ fn native_rgb(
             index,
             segment,
         },
-        rgb,
+        if bgra {
+            let bytes = ozma_media::FrameBuffer::new(reply).ok()?.into_bytes();
+            ozma_media::FrameBuffer::new(bytes.slice(32..)).ok()?
+        } else {
+            ozma_media::FrameBuffer::new(rgb).ok()?
+        },
         [worker, image_ready, allocated, packed],
     ))
 }
@@ -956,6 +976,21 @@ impl X11CaptureSource {
 
 #[async_trait]
 impl CaptureSource for X11CaptureSource {
+    #[cfg(target_os = "linux")]
+    fn prefer_opaque_bgra(&mut self) -> bool {
+        if !self.config.fast_start
+            || self.config.shm_reads.is_some()
+            || self.config.reuse_rgb_rows
+            || self.pace_injected_source
+            || self.last_sequence.is_some()
+            || self.child.is_some()
+            || self.stopped
+        {
+            return false;
+        }
+        self.format = FrameFormat::new(PixelFormat::Bgra, self.config.width, self.config.height);
+        true
+    }
     #[cfg(target_os = "linux")]
     fn set_update_hints(&mut self, updates: tokio::sync::watch::Receiver<Instant>) {
         self.updates = Some(updates);
@@ -1107,19 +1142,21 @@ impl CaptureSource for X11CaptureSource {
                     let seq = next_sequence(self.last_sequence);
                     tracing::debug!(target: "ozma_video::phase", read_seq = seq);
                     let measure = self.measure_scheduling;
+                    let bgra = self.format.pixel_format == PixelFormat::Bgra;
                     let task = tokio::task::spawn_blocking(move || {
                         let _permit = permit;
                         tracing::debug!(target:"ozma_video::phase", worker_seq=seq);
                         let entered = Instant::now();
                         let before = measure.then(scheduling).flatten();
-                        let result =
-                            native_rgb(&config, display).map(|(display, rgb, [_, b, c, d])| {
+                        let result = native_rgb(&config, display, bgra).map(
+                            |(display, rgb, [_, b, c, d])| {
                                 let times = before.and_then(|[cpu, wait]| {
                                     let [end_cpu, end_wait] = scheduling()?;
                                     Some([end_cpu.checked_sub(cpu)?, end_wait.checked_sub(wait)?])
                                 });
                                 (display, rgb, [entered, b, c, d, Instant::now()], times)
-                            });
+                            },
+                        );
                         tracing::debug!(target:"ozma_video::phase", packed_seq=seq);
                         result
                     });
@@ -1169,7 +1206,7 @@ impl CaptureSource for X11CaptureSource {
                     }
                     let pts = monotonic_pts(elapsed_micros(self.origin), self.last_pts);
                     let seq = next_sequence(self.last_sequence);
-                    let frame = Frame::with_data(self.format, pts, seq, false, rgb)?;
+                    let frame = Frame::new(self.format, pts, seq, false, rgb)?;
                     self.last_sequence = Some(seq);
                     self.last_pts = Some(pts);
                     return Ok(frame);
@@ -1270,7 +1307,17 @@ impl CaptureSource for X11CaptureSource {
 
         let pts = monotonic_pts(elapsed_micros(self.origin), self.last_pts);
         let sequence = next_sequence(self.last_sequence);
-        let format = FrameFormat::rgb24(self.config.width, self.config.height);
+        let format = self.format;
+        let payload = if format.pixel_format == PixelFormat::Bgra {
+            payload
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [p[2], p[1], p[0], 255])
+                .collect()
+        } else {
+            payload
+        };
         let frame = Frame::with_data(format, pts, sequence, false, payload)?;
 
         self.last_sequence = Some(sequence);
@@ -1490,6 +1537,29 @@ mod tests {
         assert!(config.validate().is_err());
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn bgra_selection_is_pre_capture_only_and_fallback_keeps_layout() {
+        let mut config = small_config();
+        let mut source = X11CaptureSource::new(config.clone()).unwrap();
+        assert!(!source.prefer_opaque_bgra());
+        config.fast_start = true;
+        config.shm_reads = Some(Default::default());
+        assert!(!X11CaptureSource::new(config.clone())
+            .unwrap()
+            .prefer_opaque_bgra());
+        config.shm_reads = None;
+        let mut eligible = X11CaptureSource::new(config.clone()).unwrap();
+        assert!(eligible.prefer_opaque_bgra());
+        let (mut fallback, _, _) = test_source(config, FakeMode::Data([7, 31, 152].repeat(4)));
+        assert!(!fallback.prefer_opaque_bgra());
+        fallback.format = eligible.format();
+        let frame = fallback.next_frame().await.unwrap();
+        assert_eq!(frame.format().pixel_format, PixelFormat::Bgra);
+        assert_eq!(frame.data(), [152, 31, 7, 255].repeat(4));
+        assert!(!fallback.prefer_opaque_bgra());
+    }
+
     #[test]
     fn fast_start_fallback_only_changes_input_analysis() {
         let mut config = small_config();
@@ -1575,11 +1645,20 @@ mod tests {
             .unwrap()
             .check()
             .unwrap();
-            let (display, actual, phases) = native_rgb(&shared, previous).unwrap();
-            let (_, expected, core) = native_rgb(&config, None).unwrap();
+            let (display, actual, phases) = native_rgb(&shared, previous, false).unwrap();
+            let (_, expected, core) = native_rgb(&config, None, false).unwrap();
+            let (_, direct, _) = native_rgb(&config, None, true).unwrap();
+            assert_eq!(direct.len(), 640 * 480 * 4);
+            for (p, q) in direct
+                .as_slice()
+                .chunks_exact(4)
+                .zip(expected.as_slice().chunks_exact(3))
+            {
+                assert_eq!(p, [q[2], q[1], q[0], 255]);
+            }
             assert!(phases.is_sorted() && core.is_sorted());
             assert_eq!(actual, expected);
-            assert_eq!(&actual[..3], &color.to_be_bytes()[1..]);
+            assert_eq!(&actual.as_slice()[..3], &color.to_be_bytes()[1..]);
             previous = Some(display);
         }
         assert_eq!(shared.shm_reads.unwrap().count(), 3);

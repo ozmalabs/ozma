@@ -131,6 +131,8 @@ def trial(args, local, remote, fps, mode):
         }
         env["TMPDIR"] = tmp
         env["OV_AVC_PROVIDER"] = args.provider
+        if args.direct_bgra:
+            env["OV_DIRECT_BGRA"] = "1"
         if args.rgb_rows:
             env["OV_RGB_ROWS"] = "1"
         if args.read_phases:
@@ -242,6 +244,7 @@ def main():
     parser.add_argument("--resume-dispatch", action="store_true")
     parser.add_argument("--read-phases", action="store_true")
     parser.add_argument("--rgb-rows", action="store_true")
+    parser.add_argument("--direct-bgra", action="store_true")
     parser.add_argument(
         "--prepare-tls",
         choices=["none", "sender", "viewer", "both", "background"],
@@ -273,6 +276,12 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.direct_bgra and (
+        not args.read_phases or args.provider != "cpu" or args.shm or args.rgb_rows
+    ):
+        parser.error(
+            "--direct-bgra requires --read-phases and core CPU capture without RGB packing"
+        )
     if args.rgb_rows and not args.read_phases:
         parser.error("--rgb-rows requires --read-phases")
     if args.read_phases and (args.updates != "driven" or args.fps != [60]):
@@ -405,6 +414,8 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if args.direct_bgra and sender.get("bgra_sources") != 1:
+                            raise ValueError("BGRA source was not selected")
                         if args.rgb_rows and sender.get("reuse_rgb_rows") is not True:
                             raise ValueError("RGB row reuse unavailable")
                         if (

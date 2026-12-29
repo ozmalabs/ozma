@@ -172,6 +172,26 @@ Only adjacent, byte-identical BGRX rows within this acquisition reuse packed
 RGB. The cursor is applied afterward. Compare with the same traced workload
 without the flag. The moving stripe is particularly favorable for this test.
 
+## Direct native X11 to software AVC
+
+Compare `--fps 60 --rotate --grants 5 --seconds 25 --updates driven
+--read-phases --overlap-capture --extended-hold --resume-dispatch --isolate-cpu`
+with and without `--direct-bgra`. This selects a named software-only pool via
+`with_shared_avc_provider` followed by `with_direct_x11_bgra`. It requires
+core X11 capture without `--rgb-rows` or `--shm`. The default remains RGB24.
+
+The direct path validates the owned GetImage reply, makes each unused byte
+opaque, composites the cursor in BGR order and slices off the reply header.
+OpenH264 conversion reads BGRA directly into I420. The packing phase now
+measures alpha normalization. No full RGB24 intermediate is created on native
+reads. Raw storage at 1080p rises from 6,220,800 to 8,294,400 payload bytes
+per in-flight picture. The optional two-entry input and I420 conversion cache
+requires 22,809,600 payload bytes. Consumers requiring RGB24 should retain the
+default pool. A declined format request leaves the original format intact.
+If initial native capture falls back to FFmpeg after selecting BGRA, the
+adapter expands RGB24 into opaque BGRA to preserve the declared format. Such
+fallbacks cannot produce the native read trace required by this trial.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

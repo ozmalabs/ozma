@@ -18,6 +18,8 @@ pub(crate) mod load;
 pub type ReadTrace = (u64, [Clock; 7], Option<[u64; 2]>);
 
 pub(crate) struct Registry {
+    prefer_bgra: bool,
+    bgra_sources: AtomicU64,
     pub(super) extended_hold: bool,
     pub(super) stages: Arc<Stages>,
     pub(super) isolate_cpu: bool,
@@ -119,6 +121,33 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// Opt in for a named software-only shared pool. Other provider layouts
+    /// and sources declining the request keep their original format.
+    pub fn with_direct_x11_bgra(mut self, source: &str) -> Result<Self, ApiError> {
+        let pool = self
+            .shared_avc
+            .as_mut()
+            .filter(|p| {
+                p.source == source
+                    && matches!(
+                        p.provider,
+                        Some(ozma_encode::registry::AvcProvider::Software)
+                    )
+            })
+            .ok_or_else(|| ApiError::invalid("Direct BGRA requires a named software AVC pool"))?;
+        #[cfg(feature = "resident-nvenc")]
+        if pool.auto.is_some() {
+            return Err(ApiError::invalid("Adaptive AVC requires RGB24"));
+        }
+        pool.prefer_bgra = true;
+        Ok(self)
+    }
+    /// Number of capture sources that accepted the opaque BGRA layout.
+    pub fn direct_bgra_sources(&self) -> u64 {
+        self.shared_avc
+            .as_ref()
+            .map_or(0, |p| p.bgra_sources.load(Ordering::Relaxed))
+    }
     /// Allow the initial nine-millisecond hold throughout a shared 60 Hz stream.
     pub fn with_extended_avc_hold(mut self) -> Self {
         if let Some(pool) = &mut self.shared_avc {
@@ -512,6 +541,8 @@ impl Registry {
             reuse_conversion: true,
             parallel_start: false,
             overlap_capture: false,
+            prefer_bgra: false,
+            bgra_sources: AtomicU64::new(0),
             extended_hold: false,
             isolate_cpu: false,
             cpu_live: Arc::default(),
@@ -530,6 +561,15 @@ impl Registry {
     }
     fn acquire(&self, backend: &SessionBackend) -> Result<(RawFeed, RawReader), ApiError> {
         let mut source = backend.open_capture(Some(&self.source))?;
+        if self.prefer_bgra
+            && matches!(
+                self.provider,
+                Some(ozma_encode::registry::AvcProvider::Software)
+            )
+            && source.prefer_opaque_bgra()
+        {
+            self.bgra_sources.fetch_add(1, Ordering::Relaxed);
+        }
         let format = source.format();
         let acquisition = Arc::new(AtomicU64::new(u64::MAX));
         source.set_capture_fence(acquisition.clone());
