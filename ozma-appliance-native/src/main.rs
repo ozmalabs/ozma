@@ -198,11 +198,17 @@ fn main() -> Result<(), String> {
     let mut window = Window::open()?;
     #[cfg(feature = "network")]
     let track = args[0] == "--display";
+    #[cfg(feature = "network")]
+    let previews = (args[0] == "--connect")
+        .then(|| transport::Previews::new(events.clone()))
+        .transpose()?;
+    #[cfg(feature = "network")]
+    let paired = previews.clone();
     std::thread::spawn(move || {
         let result: Result<(), String> = match args.as_slice() {
             #[cfg(feature = "network")]
             [flag, url] if flag == "--connect" => {
-                transport::run(url.clone(), actions, events.clone())
+                transport::run(url.clone(), actions, events.clone(), paired.unwrap())
             }
             #[cfg(feature = "network")]
             [flag, url, device] if flag == "--display" => {
@@ -328,6 +334,10 @@ fn main() -> Result<(), String> {
             dirty = true;
         }
         dirty |= model.expire_peaks(input);
+        #[cfg(feature = "network")]
+        if let Some(loader) = &previews {
+            dirty |= loader.update(&mut model);
+        }
         dirty |= canvas.poll_artwork();
         dirty |= feedback.deadline().is_some_and(|next| next <= input);
         if dirty {

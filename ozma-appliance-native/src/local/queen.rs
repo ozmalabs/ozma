@@ -26,10 +26,12 @@ pub(super) fn screen(
     let (send, actions) = wake::channel(4)?;
     canvas.enable_async_artwork();
     let (events, receive) = wake::channel(2)?;
+    let previews = crate::transport::Previews::new(events.clone())?;
+    let paired = previews.clone();
     std::thread::Builder::new()
         .name("paired-display".into())
         .spawn(move || {
-            let _ = crate::transport::run(ORIGIN.into(), actions, events);
+            let _ = crate::transport::run(ORIGIN.into(), actions, events, paired);
         })
         .map_err(|e| e.to_string())?;
     let mut model = Model::default();
@@ -57,6 +59,7 @@ pub(super) fn screen(
         let now = Instant::now();
         dirty |= interaction.advance(&mut model, now);
         dirty |= canvas.poll_artwork();
+        dirty |= previews.update(&mut model);
         if dirty {
             interaction.draw(canvas, &model, now);
             if let Some(damage) = canvas.damage() {

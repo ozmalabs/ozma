@@ -319,6 +319,22 @@ ffprobe and FFmpeg processes. Unsupported formats, HDR, missing permission,
 timeouts and stale revisions yield no still. The review uses silent synthetic
 clips; no library scan or full-length movie decoding is required.
 
+### Native paired preview delivery
+
+The Rust receiver's `--connect` path and Home's paired display use the same
+`/display/preview` POST as the browser. The HTTPS origin and session cookie
+come from pairing, and the fingerprint comes from the applied `DisplaySession`.
+The generic `--display` transport and offline layouts do not start this worker.
+
+One background worker fetches and decodes PNGs. It keeps the latest focused
+feature and draft thumbnail requests, preferring the draft when both are
+pending. A newer selection supersedes a queued request. An in-flight request
+can finish within the existing HTTP timeout; results from an obsolete focus,
+generation or pairing are discarded. A failed lookup leaves the ordinary
+text/illustration fallback until selection or publication changes. Asset
+completion wakes the renderer without occupying an input or Display event slot.
+The native TLS test uses a temporary OpenSSL certificate and a loopback peer.
+
 The [executable review DAG](tv-home-review.drawio) runs extraction, provider
 execution and loopback transport before the dependent asset, choice and
 continuity checks. `--rust` also sends a temporary catalogue projection to

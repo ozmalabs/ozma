@@ -288,13 +288,17 @@ impl Model {
     /// Trusted host supplies the bytes for its own asset key, never definition data.
     #[allow(dead_code)]
     pub fn set_seek_preview_png(&mut self, asset: &str, bytes: &[u8]) -> bool {
+        self.install_seek_preview(asset, decode_png(bytes))
+    }
+
+    pub(crate) fn install_seek_preview(&mut self, asset: &str, image: Option<Image>) -> bool {
         let matches = self.seek_preview_asset() == Some(asset);
         let Some(edit) = self.edit.as_mut() else {
             return false;
         };
         edit.image = None;
         if matches {
-            edit.image = decode_png(bytes).map(|im| Thumbnail(Arc::new(im)));
+            edit.image = image.map(|im| Thumbnail(Arc::new(im)));
         }
         edit.image.is_some()
     }

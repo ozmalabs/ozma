@@ -28,6 +28,15 @@ impl<T> Clone for Sender<T> {
     }
 }
 impl<T> Sender<T> {
+    #[cfg(feature = "network")]
+    pub(crate) fn notifier(&self) -> impl Fn() + Send + 'static {
+        let writer = Arc::downgrade(&self.1);
+        move || {
+            if let Some(writer) = writer.upgrade() {
+                let _ = (&*writer).write(&[1]);
+            }
+        }
+    }
     fn wake(&self) {
         // A full buffer already signals readiness. A disconnected peer has exited.
         while matches!((&*self.1).write(&[1]),Err(e) if e.kind()==ErrorKind::Interrupted) {}
