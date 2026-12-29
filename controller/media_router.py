@@ -40,7 +40,8 @@ UNSUPPORTED_ROOM_WORDS = (
 )
 TV_WORDS = ("tv", "television", "telly", "lounge", "living room", "living", "kodi", "here")
 MUSIC_WORDS = ("spotify", "music", "song", "album", "playlist", "radio", "podcast")
-KODI_EFFECTFUL_METHODS = {"Player.Open", "Player.PlayPause", "Player.Seek", "Player.Stop"}
+KODI_EFFECTFUL_METHODS = {"Player.Open", "Player.PlayPause", "Player.Seek", "Player.Stop",
+                          "Player.SetAudioStream", "Player.SetSubtitle"}
 
 
 def _norm(text: str) -> str:
@@ -402,6 +403,7 @@ class MediaRouter:
     async def play_granted_content(
         self, content_url: str, ticket: str, offer_id: str,
         target: str | None = None,
+        *, before_open=None,
     ) -> dict[str, Any]:
         """Open one controller content URL using its short-lived viewer cookie."""
         if not self.config.kodi_enabled:
@@ -429,9 +431,14 @@ class MediaRouter:
 
         cookie = quote(f"ozma_media_content={ticket}", safe=".-_")
         file_url = f"{content_url}|Cookie={cookie}"
-        await self._ensure_tv_on()
-        await self._ensure_kodi_ready()
-        await self.close_picture()
+        # A session-bound edition change must never wake a display, start an
+        # application or tear down the picture before checking its binding.
+        if before_open is None:
+            await self._ensure_tv_on()
+            await self._ensure_kodi_ready()
+            await self.close_picture()
+        elif await before_open() is not True:
+            raise MediaRouterError("Playback binding changed")
         try:
             await self._kodi("Player.Open", {"item": {"file": file_url}})
         except KodiRpcError as exc:
@@ -997,6 +1004,19 @@ class MediaRouter:
             return None
         return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2]) + float(milliseconds) / 1000
 
+    async def set_audio_stream(self, player: int, stream: int) -> None:
+        """Send once. The caller must independently observe the selected track."""
+        if any(type(n) is not int or n < 0 for n in (player, stream)):
+            raise MediaRouterError("Invalid audio binding")
+        await self._kodi('Player.SetAudioStream', {'playerid': player, 'stream': stream})
+
+    async def set_subtitle(self, player: int, stream: int | None) -> None:
+        """None disables subtitles. Acknowledgement alone cannot confirm state."""
+        if type(player) is not int or player < 0 or (stream is not None and (type(stream) is not int or stream < 0)):
+            raise MediaRouterError("Invalid subtitle binding")
+        await self._kodi('Player.SetSubtitle', {'playerid': player, 'subtitle': 'off' if stream is None else stream,
+                                               'enable': stream is not None})
+
     async def control(
         self,
         action: str,
@@ -1005,6 +1025,7 @@ class MediaRouter:
         position_seconds: int | None = None,
         offer_id: str | None = None,
         expected_content_url: str | None = None,
+        before_seek=None,
     ) -> dict[str, Any]:
         """Control one active Kodi video player and confirm the resulting state."""
         if not self.config.kodi_enabled:
@@ -1068,6 +1089,8 @@ class MediaRouter:
             if total is not None and position_seconds is not None and position_seconds > total:
                 raise MediaRouterError("Seek position exceeds the active item's duration")
             assert position_seconds is not None
+            if before_seek is not None and await before_seek(player_id) is not True:
+                raise MediaRouterError("Seek binding changed")
             try:
                 await self._kodi(
                     "Player.Seek", {

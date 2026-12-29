@@ -17,6 +17,8 @@ class Artwork:
     role: str
     content: bytes
 
+FEATURE_ROLES = ('backdrop', 'cover', 'poster', 'thumbnail')
+
 
 def _preview(data, role):
     # Hosts supply a local SDR rendition. Never interpret a URL or locator.
@@ -48,12 +50,20 @@ def _preview(data, role):
                 count, rgb = sample
                 return count**0.5 * (max(rgb)-min(rgb)+12) * (1-abs(sum(rgb)/765-.5))
             rgb = max(swatches, key=score)[1]
-            return 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode('ascii'), '#%02x%02x%02x' % rgb
+            return out.getvalue(), '#%02x%02x%02x' % rgb
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return None
 
 
-def feature_media(view, resolve, *, roles=('backdrop','cover','poster','thumbnail')):
+def _caption(view):
+    parts = []
+    for kind in ('year', 'genre'):
+        value = next((m['value'] for m in view['metadata'] if m['kind'] == kind), None)
+        if value:
+            parts.append(' '.join(str(value).split())[:28])
+    return ' · '.join(parts)
+
+def feature_media(view, resolve, *, roles=FEATURE_ROLES):
     """Select from a viewer-filtered OzmaMedia view. Resolve only admitted targets.
 
     resolve(subject, target) must independently check current asset access and
@@ -62,8 +72,7 @@ def feature_media(view, resolve, *, roles=('backdrop','cover','poster','thumbnai
     if not view:
         return None
     subject = MediaId(**view['identity'])
-    allowed = {'backdrop','cover','poster','thumbnail'}
-    preference = [r for r in roles if r in allowed]
+    preference = [r for r in roles if r in FEATURE_ROLES]
     if not preference:
         return None
     candidates = {}
@@ -90,35 +99,51 @@ def feature_media(view, resolve, *, roles=('backdrop','cover','poster','thumbnai
                 break
     for role in preference:
         if role in candidates:
-            image, accent = candidates[role]
-            parts = []
-            for kind in ('year','genre'):
-                value = next((m['value'] for m in view['metadata'] if m['kind']==kind), None)
-                if value:
-                    parts.append(' '.join(str(value).split())[:28])
-            return dict(artwork=image, accent=accent, role=role, caption=' · '.join(parts))
+            png, accent = candidates[role]
+            image = 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
+            return dict(artwork=image, accent=accent, role=role, caption=_caption(view))
     return None
 
 
-def catalogue_features(index, repository, scope, subjects, read_asset, *,
-                       roles=('backdrop','cover','poster','thumbnail')):
+def _feature_candidates(index, repository, scope, subject, roles):
+    links = repository.links(scope, subject)
+    by_target = {}
+    for role in roles:
+        if role in FEATURE_ROLES:
+            for link in links:
+                if link.role == role and link.association.target.kind == 'image':
+                    by_target.setdefault(link.association.target, link)
+    if not by_target:
+        return None, ()
+    candidates = list(by_target.values())[:12]
+    view = OzmaMedia.from_index(index, scope, subject,
+                                associations=[link.association for link in candidates])
+    if not view:
+        return None, ()
+    visible = {MediaId(**a['target']) for a in view['associations'] if a['kind'] == 'artwork'}
+    return view, [link for link in candidates if link.association.target in visible]
+
+def catalogue_features(index, repository, scope, subjects, read_asset=None, *,
+                       roles=FEATURE_ROLES, assets=None):
     """Build a per-viewer resolver. The host owns both the scope and byte grant.
 
     read_asset(scope, subject, image) may return approved SDR bytes or None.
-    Check link revisions again after loading to catch concurrent revocations.
+    With assets=MediaPreviewAssets, use its own scoped grants and return handles
+    only. No inline fallback is attempted, even if read_asset is supplied.
     """
+    if assets is None and read_asset is None:
+        raise TypeError('Provide read_asset or assets')
+    roles = tuple(roles)
     def resolve(key):
         subject = subjects.get(key)
         if subject is None:
             return None
-        links = repository.links(scope,subject)
-        links = [link for role in roles for link in links if link.role == role]
+        if assets is not None:
+            return assets.prepare_feature(scope, subject, roles=roles)
+        view, links = _feature_candidates(index, repository, scope, subject, roles)
         if not links:
             return None
-        view = OzmaMedia.from_index(index,scope,subject,associations=[link.association for link in links])
-        by_target = {}
-        for link in links:
-            by_target.setdefault(link.association.target,link)
+        by_target = {link.association.target: link for link in links}
 
         def load(source,target):
             link = by_target[target]

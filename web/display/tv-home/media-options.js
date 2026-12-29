@@ -1,6 +1,6 @@
 // Receives only a scoped projection. Submission passes opaque choices to the
 // host; the host decides whether they remain eligible. No player operations.
-export function mountMediaOptions(root, tile, {project, submit}) {
+export function mountMediaOptions(root, tile, {project, submit, standalone=false}) {
   const dialog=document.createElement('dialog');
   dialog.id='media-options';
   dialog.setAttribute('aria-labelledby','options-title');
@@ -14,7 +14,7 @@ export function mountMediaOptions(root, tile, {project, submit}) {
   trigger.className='media-options-trigger';
   trigger.textContent='Playback options · C';
   trigger.setAttribute('aria-haspopup','dialog');
-  root.querySelector('footer').append(trigger);
+  if (!standalone) root.querySelector('footer').append(trigger);
   document.body.append(dialog);
   let generation=0, committed, pending=false;
   const names=['edition_id','representation_id','audio_id','subtitle_id'];
@@ -44,7 +44,7 @@ export function mountMediaOptions(root, tile, {project, submit}) {
   async function open() {
     if (root.inert || root.dataset.manipulation || dialog.open || pending || !tile.isConnected) return;
     const ticket=++generation;
-    dialog.querySelector('h2').textContent=tile.querySelector('strong').textContent;
+    dialog.querySelector('h2').textContent=tile.querySelector('strong,.widget-label')?.textContent || 'Playback options';
     dialog.showModal(); list.hidden=true; apply.disabled=true;
     status.textContent='Checking availability…';
     let view;
@@ -60,7 +60,8 @@ export function mountMediaOptions(root, tile, {project, submit}) {
     function versions() { fill(version,cut().representations); tracks(); }
     fill(edition,view.editions); versions();
     edition.onchange=versions;version.onchange=tracks;
-    status.textContent='Choose a version and tracks. This preview leaves playback unchanged.';
+    status.textContent=standalone?'Choose a version and tracks. Apply sends a request to the player.':
+      'Choose a version and tracks. This preview leaves playback unchanged.';
     list.hidden=false;apply.disabled=false;
     (fields.find(f=>!f.disabled) || apply).focus();
   }
@@ -72,15 +73,16 @@ export function mountMediaOptions(root, tile, {project, submit}) {
     pending=true;apply.disabled=cancel.disabled=true;list.inert=true;
     status.textContent='Checking selection…';
     let accepted=false;
-    try { accepted=await submit(choice)===true; } catch {}
+    try { accepted=await submit(choice); } catch {accepted='unknown';}
     pending=false;cancel.disabled=false;list.inert=false;
     if (!dialog.open || ticket!==generation) return;
-    if (accepted) {
+    if (accepted===true) {
       committed=choice;
       dialog.close();
-      root.querySelector('output').textContent='Choices accepted · Playback unchanged';
+      if (!standalone) root.querySelector('output').textContent='Choices accepted · Playback unchanged';
     } else {
-      status.textContent='Selection unavailable. Close and reopen to refresh.';
+      status.textContent=accepted==='unknown'?'Player confirmation unavailable. Check playback before retrying.':
+        'Selection unavailable. Close and reopen to refresh.';
       cancel.focus();
     }
   };
@@ -105,9 +107,29 @@ export function mountMediaOptions(root, tile, {project, submit}) {
       e.preventDefault();open();
     }
   }
-  tile.addEventListener('keydown',shortcut);
-  return ()=>{
+  if (!standalone) tile.addEventListener('keydown',shortcut);
+  const dispose=()=>{
     generation++;tile.removeEventListener('keydown',shortcut);
     dialog.onclose=null;dialog.close();dialog.remove();trigger.remove();committed=null;
   };
+  if (standalone) return {open,dispose,update(){}};
+  return dispose;
+}
+
+export function displayOptions(tile,action,view,dispatch) {
+  const schema={edition_id:'string',representation_id:'string',audio_id:'string?',subtitle_id:'string?'};
+  if (!action || action.requires_confirmation || !action.params_schema || Object.keys(action.params_schema).length!==4 ||
+      !Object.entries(schema).every(([k,v])=>action.params_schema[k]===v)) return;
+  function valid(items,check=()=>true) {
+    return Array.isArray(items) && items.length<=128 && new Set(items.map(i=>i?.id)).size===items.length &&
+      items.every(i=>typeof i?.id==='string' && /^[0-9a-f]{64}$/.test(i.id) && typeof i.label==='string' &&
+        i.label.length<=160 && check(i));
+  }
+  if (!valid(view?.editions,e=>valid(e.representations,r=>valid(r.audio)&&valid(r.subtitles)) && e.representations.length)) return;
+  if (!document.querySelector('link[data-media-options]')) {
+    const sheet=document.createElement('link');
+    sheet.dataset.mediaOptions='';sheet.rel='stylesheet';sheet.href=new URL('media-options.css',import.meta.url).href;
+    document.head.append(sheet);
+  }
+  return mountMediaOptions(tile,tile,{standalone:true,project:()=>view,submit:choice=>dispatch(choice)?'unknown':false});
 }

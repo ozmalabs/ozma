@@ -19,6 +19,9 @@ pub(super) const ART: Area = Area {
 impl Canvas {
     // Fit short lines at display size, then elide at a legible minimum scale.
     fn feature_line(&mut self, text: &str, y: f32, size: f32, min: f32, color: u32) {
+        self.fitted_line(text, point(70., y), size, min, color);
+    }
+    fn fitted_line(&mut self, text: &str, at: ab_glyph::Point, size: f32, min: f32, color: u32) {
         let font = self.font.as_scaled(size);
         let advance = |ch| font.h_advance(font.glyph_id(ch));
         let width = text.chars().map(advance).sum::<f32>();
@@ -35,7 +38,67 @@ impl Canvas {
                 .collect();
             line.push('…');
         }
-        self.glyph_line(&line, point(70., y), (size * scale).into(), 0., color);
+        self.glyph_line(&line, at, (size * scale).into(), 0., color);
+    }
+
+    pub(super) fn paint_picker(&mut self, m: &Model, row: usize, rows: [(&str, usize, usize); 4]) {
+        let t = m.theme;
+        if m.feature {
+            self.feature(m);
+        } else {
+            self.feature_line(&m.title, 74., 30., 24., t.accent);
+            self.feature_line("Playback options", 152., 66., 40., t.foreground);
+        }
+        let names = ["Edition", "Version", "Audio", "Subtitles"];
+        for (i, (label, n, total)) in rows.into_iter().enumerate() {
+            let y = 216 + i * 84;
+            let active = i == row;
+            let fill = mix(t.background, t.accent, if active { 39 } else { 10 });
+            self.rect(62, y, 1156, 74, 16, if active { t.accent } else { fill });
+            self.rect(65, y + 3, 1150, 68, 13, fill);
+            let baseline = y as f32 + 47.;
+            self.glyph_line(
+                names[i],
+                point(98., baseline),
+                29.0.into(),
+                0.,
+                if active { t.accent } else { t.muted },
+            );
+            self.fitted_line(label, point(342., baseline), 33., 23., t.foreground);
+            if total > 1 {
+                let ink = if active { t.accent } else { t.muted };
+                self.text("‹", 302., baseline + 2., 42., ink);
+                self.text("›", 1180., baseline + 2., 42., ink);
+                self.text(&format!("{n} / {total}"), 1090., baseline - 1., 23., ink);
+            }
+        }
+        let apply = row == 4;
+        self.rect(
+            62,
+            572,
+            1156,
+            74,
+            16,
+            if apply {
+                t.accent
+            } else {
+                mix(t.background, t.accent, 26)
+            },
+        );
+        self.text(
+            "Apply",
+            640.,
+            619.,
+            34.,
+            if apply { t.background } else { t.foreground },
+        );
+        self.text(
+            "↑ ↓   Row          ‹ ›   Change          OK   Select          Back   Cancel",
+            640.,
+            694.,
+            24.,
+            t.muted,
+        );
     }
 
     pub(super) fn feature(&mut self, m: &Model) {

@@ -37,12 +37,19 @@ const layout=resolveLayout(spec,{...config,audience,look,activity:params.get('ac
   composition,artwork,
   visibility:params.get('visibility')||config.visibility,adaptation:params.get('adaptation')||config.adaptation});
 const mode=layout.mode;
+const fixtureAssets=new Map();
 // Opt-in public fixtures. Production hosts supply an already scoped projection.
 if (params.get('media')==='demo' && artwork && layout.visibility==='home' &&
     layout.meta?.ozma_ir?.composition?.mode==='feature') {
   const keys=layout.rows.flatMap(row=>row.items).filter(id=>['film','music'].includes(id));
   const samples=await Promise.allSettled(keys.map(async id=>[id,await (await fetch(`./media-${id}.json`)).json()]));
   layout.media=Object.fromEntries(samples.filter(s=>s.status==='fulfilled').map(s=>s.value));
+  for (const [key,item] of Object.entries(layout.media)) {
+    const asset=(key==='film'?'a':'b').repeat(64);
+    fixtureAssets.set(asset,Uint8Array.from(atob(item.artwork.split(',')[1]),c=>c.charCodeAt(0)));
+    delete item.artwork;
+    item.asset=asset;
+  }
 }
 let seconds = 252, duration = 300, percent = 68, brightness = 35;
 const scrub = params.get('media')==='demo' && params.get('seek')==='demo';
@@ -51,6 +58,7 @@ const chapters = ['First light','The crossing','Into the valley','The ascent','A
   .map((title,i)=>({title,start_ms:i*1_000_000,end_ms:(i+1)*1_000_000}));
 const previews=chapters.map(({start_ms,end_ms},i)=>({start_ms,end_ms,asset:(i+1).toString(16).padStart(64,'0')}));
 async function resolvePreview(asset) {
+  if (artwork && fixtureAssets.has(asset)) return fixtureAssets.get(asset);
   const i=previews.findIndex(p=>p.asset===asset);
   if (i<0 || !scrub || !artwork || audience!=='solo') return null;
   const response=await fetch(`./chapter-${i}.png`,{credentials:'omit',cache:'no-store'});
@@ -180,7 +188,7 @@ const motion = params.get('motion')!=='off' && !saved.still;
 const root=document.querySelector('main');
 root.dataset.profile=mode;
 root.dataset.artwork=artwork?'on':'off';
-const home = mountHome(root, {catalog,activities,layout,motion,design});
+const home = mountHome(root, {catalog,activities,layout,motion,design,resolvePreview});
 const filmTile=root.querySelector('[data-id="film"]');
 if (scrub && filmTile && audience==='solo') {
   const {mountMediaOptions}=await import('./media-options.js');

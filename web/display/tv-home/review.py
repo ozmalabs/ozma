@@ -19,8 +19,11 @@ args = parser.parse_args()
 OUT = args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 commands = {
+    'extraction': [sys.executable,'-B','-m','unittest','controller.tests.test_media_frame_extraction'],
+    'execution': [sys.executable,'-B','-m','unittest','controller.tests.test_media_execution'],
+    'transport': [sys.executable,'-B','-m','unittest','controller.tests.test_media_continuity'],
     'assets': [sys.executable,'-B','-m','unittest','controller.tests.test_media_preview_assets'],
-    'choices': [sys.executable,'-B','-m','unittest','controller.tests.test_media_choices','controller.tests.test_ozma_media_representations'],
+    'choices': [sys.executable,'-B','-m','unittest','controller.tests.test_media_choices','controller.tests.test_media_display','controller.tests.test_ozma_media_representations'],
     'continuity': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_manipulation'],
     'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs','interaction-composition.test.mjs','tv-home/manipulation.test.mjs'],
     'workbench': [sys.executable,'-B','interaction-workbench/check.py',str(OUT)],
@@ -59,6 +62,24 @@ def run(stage):
                     from PIL import Image
                     with tempfile.TemporaryDirectory(dir=OUT) as temp:
                         directory = Path(temp)
+                        sys.path.insert(0,str(ROOT))
+                        from controller.tests.test_media_choices import offline_fixture, WORK, NOW, REQUEST
+                        choices,_,_,_=offline_fixture(temp)
+                        view=choices.project('alice',WORK,REQUEST,at=NOW)
+                        (directory/'choices.json').write_text(json.dumps(view))
+                        (directory/'feature.png').write_bytes((DISPLAY/'tv-home/chapter-4.png').read_bytes())
+                        subprocess.run(['cargo','test','--offline','--locked','-j1','--bin','ozma-appliance-native',
+                                        'picker_screenshots','--','--ignored'],cwd=native,
+                            env={**os.environ,'OZMA_PICKER_DIR':temp},stdout=log,stderr=subprocess.STDOUT,check=True,timeout=180)
+                        submitted=json.loads((directory/'submitted.json').read_text())
+                        result=choices.submit('alice',WORK,REQUEST,submitted,at=NOW)
+                        if result is None or (result.audio_track_id,result.subtitle_track_id)!=('private-a','private-a'):
+                            return 'failed'
+                        print('Native picker submission matched the scoped catalogue',file=log)
+                        for name in ('feature','picker'):
+                            with Image.open(directory/f'{name}.ppm') as frame:
+                                if frame.size != (1280,720): return 'failed'
+                                frame.save(OUT/f'native-options-{name}.png')
                         for name,i in [('preview',3),('chapter',4)]:
                             (directory/f'{name}.png').write_bytes((DISPLAY/f'tv-home/chapter-{i}.png').read_bytes())
                         subprocess.run(['cargo','test','--offline','--locked','-j1','seek_preview_screenshots','--','--ignored'],
@@ -82,7 +103,7 @@ def run(stage):
                                cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
             # Intent includes durable SQLite catalogue and concurrent-writer
             # fixtures. Keep their disk budget separate from browser deadlines.
-            controller = stage in ('intent','choices','assets','continuity')
+            controller = stage in ('intent','choices','assets','continuity','extraction','execution','transport')
             subprocess.run(commands[stage],cwd=ROOT if controller else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
                            check=True,timeout=240 if controller else 90)
             return 'passed'
@@ -150,7 +171,8 @@ def report():
             if not (OUT/f'{name}.png').is_file(): return 'failed'
             contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
     contents.append('</main><h2>OzmaMedia · timeline and tracks</h2><main>')
-    for name in ['edition-tracks']+(['native-seek-'+k for k in ('live','fallback','preview','chapter','pending')] if args.rust else []):
+    native_options = ['native-options-feature','native-options-picker'] if args.rust else []
+    for name in ['edition-tracks']+native_options+(['native-seek-'+k for k in ('live','fallback','preview','chapter','pending')] if args.rust else []):
         if not (OUT/f'{name}.png').is_file(): return 'failed'
         contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
     contents.append('</main><h2>Direct adjustment</h2><main>')

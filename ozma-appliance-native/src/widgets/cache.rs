@@ -156,6 +156,7 @@ impl Widget {
 }
 
 pub(super) struct Frame {
+    picker: Option<(usize, [(String, usize, usize); 4])>,
     pub(super) feature: bool,
     pub(super) motif: Option<crate::layout::Motif>,
     pub(super) art: Option<super::media_art::Art>,
@@ -192,6 +193,7 @@ impl Frame {
         let art = super::media_art::Art::new(
             media.filter(|_| motif != Some(crate::layout::Motif::Hidden)),
             cache,
+            m.feature_image.as_ref().filter(|im| im.matches(m)),
         );
         let caption = media
             .filter(|_| art.as_ref().is_some_and(|image| image.decoded()))
@@ -202,6 +204,16 @@ impl Frame {
             .to_owned();
         Self {
             screen,
+            picker: m.picker.as_ref().and_then(|p| {
+                let Event::Display(s) = &m.event else {
+                    return None;
+                };
+                Some((
+                    p.row,
+                    p.rows(s)?
+                        .map(|(label, n, total)| (label.to_owned(), n, total)),
+                ))
+            }),
             feature: m.feature,
             motif,
             art,
@@ -220,7 +232,8 @@ impl Frame {
     }
 
     pub fn dirty(&self, old: &Self, m: &Model) -> Option<Dirty> {
-        if self.screen != old.screen
+        if self.picker != old.picker
+            || self.screen != old.screen
             || self.feature != old.feature
             || self.panels != old.panels
             || self.colors != old.colors

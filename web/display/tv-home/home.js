@@ -31,7 +31,7 @@ const symbols = {
 };
 
 // Views contain opaque IDs only. A trusted host binds those IDs to operations.
-export function mountHome(root, {catalog, activities, layout, motion = true, design = 'fluid'}) {
+export function mountHome(root, {catalog, activities, layout, motion = true, design = 'fluid', resolvePreview}) {
   const doc = root.ownerDocument;
   const baseline = design === 'baseline';
   const feedback = createDisplayMotion(layout, {reducedMotion:!motion || design !== 'fluid'});
@@ -67,7 +67,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     art.className = 'activity-art';
     root.append(art);
     illustrate = activityArt(root, art, layout.motifs);
-    preview = mediaArt(root, () => show(current));
+    preview = mediaArt(root, () => show(current), resolvePreview);
   }
   root.dataset.theme = layout.theme==='plain' ? 'plain' :
     ({warm:'dusk',cool:'cool'}[appearance.palette] ?? layout.theme);

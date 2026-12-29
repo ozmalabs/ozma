@@ -249,6 +249,8 @@ def create_app(
         "interaction-composition.js": "interaction-composition.js",
         "activity-art.js": "activity-art.js",
         "tv-home/manipulation.js": "tv-home/manipulation.js",
+        "tv-home/media-options.js": "tv-home/media-options.js",
+        "tv-home/media-options.css": "tv-home/media-options.css",
         "protocol.js": "protocol.js",
     }
 

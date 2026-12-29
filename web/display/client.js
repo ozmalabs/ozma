@@ -1391,7 +1391,7 @@ export function renderDefinition(definition, { reducedMotion = false, resolvePre
   const feature = composition?.mode === 'feature' && composition.anchor === 'focus';
   const search = new URLSearchParams(globalThis.location?.search);
   const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
-  if (appearance || fluid || feature || composition?.adjustments) {
+  if (appearance || fluid || feature || composition?.adjustments || composition?.choices) {
     state.scene = { motion: null, editors: [],
       resolvePreview: composition?.artwork === false || search.get('artwork') === 'off' ? undefined : resolvePreview };
   }
@@ -1451,6 +1451,7 @@ export function renderDefinition(definition, { reducedMotion = false, resolvePre
         if (!module || state.scene !== scene) return;
         scene.feature = module.mountFeature(root, {
           startActionId: layout.start_action_id,
+          resolvePreview: scene.resolvePreview,
           motifs: composition.artwork === false || search.get('artwork') === 'off' ? undefined : composition.motifs,
           media: composition.artwork === false || search.get('artwork') === 'off' ? undefined : composition.media,
           readings: composition.readings,
@@ -2518,8 +2519,19 @@ function attachAction(card, action, node) {
   if (scene) card.addEventListener('focus', () => scene.motion?.respond(card, 'focus'));
   const adjustments=state.document.meta?.ozma_ir?.composition?.adjustments;
   const adjustable=adjustments && Object.hasOwn(adjustments,action.id);
+  const choices=state.document.meta?.ozma_ir?.composition?.choices;
+  const declared=action.action?.params_schema;
+  const picker=(choices && Object.hasOwn(choices,action.id)) ||
+    (declared && ['edition_id','representation_id','audio_id','subtitle_id'].every(k=>Object.hasOwn(declared,k)));
   let editor;
-  if (adjustable && !Array.isArray(adjustments) && !Object.keys(actionParams(node)).length) {
+  if (picker && choices && !adjustable && !Array.isArray(choices) && !Object.keys(actionParams(node)).length) {
+    importOptional('./tv-home/media-options.js').then(module=>{
+      if (!module || scene!==state.scene) return;
+      editor=module.displayOptions(card,action.action,choices[action.id],
+        params=>scene===state.scene && sendAction(action.id,params));
+      if (editor) { scene.editors.push(editor); card.setAttribute('aria-haspopup','dialog'); }
+    });
+  } else if (!picker && adjustable && !Array.isArray(adjustments) && !Object.keys(actionParams(node)).length) {
     importOptional('./tv-home/manipulation.js').then(module=>{
       if (!module || scene!==state.scene) return;
       editor=module.displayAdjustment(card,action.action,adjustments[action.id],state.document,state.values,
@@ -2529,7 +2541,7 @@ function attachAction(card, action, node) {
   }
   const invoke = (event) => {
     event.preventDefault();
-    if (adjustable) { if (!event.repeat) editor?.open(); return; }
+    if (adjustable || picker) { if (!event.repeat) editor?.open(); return; }
     sendAction(action.id, actionParams(node));
     scene?.motion?.respond(card, 'press');
   };

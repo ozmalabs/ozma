@@ -106,6 +106,26 @@ function controlImages(doc) {
   return pending;
 }
 
+test('scoped featured assets reject mixed and stale sources before decoding',async()=>{
+  const cards=[card(1,'One',''),card(2,'Two','')];
+  const root=fixture(cards), pending=controlImages(root.ownerDocument);
+  const asset='a'.repeat(64), requests=[];
+  const media={1:{asset,role:'cover',caption:'Scoped'},2:{...entry,asset}};
+  const feature=mountFeature(root,{media,resolvePreview:id=>new Promise(resolve=>requests.push({id,resolve}))});
+  const focus=target=>root.listeners.get('focusin')({target});
+  const bytes=Uint8Array.from(atob(png.split(',')[1]),s=>s.charCodeAt(0));
+  focus(cards[1]);
+  requests[0].resolve(bytes);await Promise.resolve();
+  assert.equal(requests.length,1);
+  assert.equal(pending.length,0);
+  focus(cards[0]);
+  requests[1].resolve(bytes);await Promise.resolve();
+  pending[0].resolve();await Promise.resolve();
+  assert.equal(root.panel.dataset.mediaArt,'cover');
+  assert.equal(cards[0]['aria-description'],'Scoped');
+  feature.dispose();
+});
+
 test('media follows only the current action, including late completion, replacement and disposal', async () => {
   const cards = [card(1, 'One', 'Live'), card(2, 'Two', ''), card(3, 'Other', '')];
   const root = fixture(cards);

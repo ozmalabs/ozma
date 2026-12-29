@@ -73,7 +73,7 @@ function styles(scope) {
     }`;
 }
 
-export function mountFeature(root, { startActionId, appearance, reveal, motifs, media, readings, fieldByKey, values } = {}) {
+export function mountFeature(root, { startActionId, appearance, reveal, motifs, media, resolvePreview, readings, fieldByKey, values } = {}) {
   const selector = '.widget.has-action';
   const cards = root.matches(selector) ? [root] : Array.from(root.querySelectorAll(selector));
   if (!cards.length) return null;
@@ -103,7 +103,7 @@ export function mountFeature(root, { startActionId, appearance, reveal, motifs, 
   art.className = 'activity-art';
   panel.append(title, detail, art);
   const illustrate = activityArt(panel, art, motifs);
-  const preview = mediaArt(panel, refresh);
+  const preview = mediaArt(panel, refresh, resolvePreview);
   let described;
 
   function refresh() {

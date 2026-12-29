@@ -1,4 +1,4 @@
-use super::{composition::ART, highlight_color, Area, W};
+use super::{composition::ART, highlight_color, Area, Model, W};
 use serde_json::Value;
 use std::sync::{mpsc, Arc};
 
@@ -198,7 +198,7 @@ mod tests {
         cache.set_generation(None);
         assert!(cache.entries.is_empty());
         assert!(cache.get(RED).is_none());
-        assert!(Art::new(None, &mut cache).is_none());
+        assert!(Art::new(None, &mut cache, None).is_none());
         assert_eq!(drain(&mut cache), 0);
         assert!(cache.entries.is_empty());
     }
@@ -224,7 +224,62 @@ pub(crate) struct Image {
     rgb: Vec<u8>,
 }
 
+pub(crate) struct Feature {
+    index: usize,
+    source: Arc<Source>,
+}
+
+impl Feature {
+    pub(crate) fn matches(&self, m: &Model) -> bool {
+        m.focus == Some(self.index) && m.feature_asset() == Some(self.source.encoded.as_ref())
+    }
+}
+
+impl Model {
+    pub fn feature_asset(&self) -> Option<&str> {
+        if self.motif() == Some(crate::layout::Motif::Hidden) {
+            return None;
+        }
+        let media = self.focused_media()?;
+        if media.get("artwork").is_some()
+            || !matches!(
+                media["role"].as_str(),
+                Some("poster" | "cover" | "backdrop" | "thumbnail")
+            )
+        {
+            return None;
+        }
+        let asset = media["asset"].as_str()?;
+        (asset.len() == 64
+            && asset
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .then_some(asset)
+    }
+
+    /// Supply only bytes resolved by the trusted host for the current asset.
+    #[allow(dead_code)]
+    pub fn set_feature_png(&mut self, asset: &str, bytes: &[u8]) -> bool {
+        self.feature_image = None;
+        if self.feature_asset() != Some(asset) {
+            return false;
+        }
+        let Some(image) = decode_png(bytes) else {
+            return false;
+        };
+        self.feature_image = Some(Feature {
+            index: self.focus.unwrap(),
+            source: Arc::new(Source {
+                encoded: asset.into(),
+                image: Some(image),
+            }),
+        });
+        true
+    }
+}
+
 pub(super) struct Art {
+    hosted: bool,
     source: Arc<Source>,
     accent: Option<u32>,
     aspect: (usize, usize),
@@ -243,16 +298,18 @@ impl Art {
         self.source.image.is_some()
     }
 
-    pub(super) fn new(media: Option<&Value>, cache: &mut Cache) -> Option<Self> {
+    pub(super) fn new(
+        media: Option<&Value>,
+        cache: &mut Cache,
+        feature: Option<&Feature>,
+    ) -> Option<Self> {
         let request = cache.wanted.take();
         let v = media?;
-        let encoded = v["artwork"]
-            .as_str()?
-            .strip_prefix("data:image/png;base64,")?;
-        if encoded.is_empty() || encoded.len() > MAX_FILE.div_ceil(3) * 4 {
-            return None;
-        }
-        let aspect = match v["role"].as_str()? {
+        let hosted = v.get("asset").is_some();
+        let aspect = match v["role"]
+            .as_str()
+            .unwrap_or(if hosted { "backdrop" } else { "" })
+        {
             "backdrop" => (ART.w, ART.h),
             "cover" => (1, 1),
             "poster" => (2, 3),
@@ -264,9 +321,20 @@ impl Art {
             .and_then(|s| s.strip_prefix('#'))
             .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .and_then(|s| u32::from_str_radix(s, 16).ok());
-        cache.wanted = request;
-        let source = cache.get(encoded)?;
+        let source = if hosted {
+            feature?.source.clone()
+        } else {
+            let encoded = v["artwork"]
+                .as_str()?
+                .strip_prefix("data:image/png;base64,")?;
+            if encoded.is_empty() || encoded.len() > MAX_FILE.div_ceil(3) * 4 {
+                return None;
+            }
+            cache.wanted = request;
+            cache.get(encoded)?
+        };
         Some(Self {
+            hosted,
             source,
             accent,
             aspect,
@@ -288,7 +356,24 @@ impl Art {
             let edge = (x - ART.x).min(ART.x + ART.w - 1 - x);
             let tint = highlight_color(bg, accent, (edge * 40 / (ART.w / 2)) as u8);
             for y in ART.y.max(clip.y)..(ART.y + ART.h).min(clip.y + clip.h) {
-                let color = if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
+                let color = if self.hosted {
+                    // Feather the panorama into the page, keeping the centre at full contrast.
+                    let u = x - ART.x;
+                    let v = y - ART.y;
+                    let feather = |distance: usize, width: usize| {
+                        let t = (distance * 255 / width).min(255);
+                        t * t * (765 - 2 * t) / (255 * 255)
+                    };
+                    let fade = (feather(edge, 96) * feather(v.min(ART.h - 1 - v), 34) / 255) as u8;
+                    let panorama = im.sample(u, v, ART.w, ART.h);
+                    if self.aspect == (ART.w, ART.h) {
+                        highlight_color(bg, panorama, fade)
+                    } else if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
+                        im.sample(x - left, y - top, w, h)
+                    } else {
+                        highlight_color(bg, highlight_color(tint, panorama, 46), fade)
+                    }
+                } else if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
                     im.sample(x - left, y - top, w, h)
                 } else if (left - 3..left + w + 3).contains(&x) {
                     accent

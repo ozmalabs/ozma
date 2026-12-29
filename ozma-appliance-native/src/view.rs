@@ -318,6 +318,12 @@ impl Canvas {
             return;
         }
         self.rect(clip.x, clip.y, clip.w, clip.h, 0, t.background);
+        if let (Some(p), Event::Display(s)) = (&m.picker, &m.event) {
+            if let Some(rows) = p.rows(s) {
+                self.paint_picker(m, p.row, rows);
+                return;
+            }
+        }
         if m.feature {
             self.feature(m);
         } else {

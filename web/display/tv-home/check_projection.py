@@ -16,6 +16,8 @@ def check(browser):
     resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js','activity-art.js')}
     errors = []
     resources[origin+'tv-home/manipulation.js'] = DISPLAY/'tv-home/manipulation.js'
+    for name in ('media-options.css','media-options.js'):
+        resources[origin+'tv-home/'+name] = DISPLAY/'tv-home'/name
     page.on('pageerror',lambda error: errors.append(str(error)))
     page.on('websocket',lambda _: errors.append('Unexpected socket'))
 
@@ -179,6 +181,46 @@ def check(browser):
     assert not panel.locator('img').count() and 'Ambient' not in panel.inner_text()
     present(composition='grid')
     assert not page.locator('.ozma-media').count()
+    from controller.media_preview_assets import feature_review_fixture
+    from controller.media_presentation import catalogue_features
+    with feature_review_fixture() as (index,repo,assets,scope,subject):
+        media_for=catalogue_features(index,repo,scope,{'film':subject},assets=assets)
+        snapshot=build_tv_home('mixed',action_ids={'film':7,'stock':1},audience='solo',media_for=media_for,
+                               reduced_motion=True)
+        fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+        entry=snapshot['definition']['meta']['ozma_ir']['composition']['media']['7']
+        assert 'data:image' not in str(snapshot) and 'artwork' not in entry
+        page.expose_function('assetBytes',lambda handle:list(assets.resolve(scope,subject,handle) or b''))
+        page.evaluate('''definition=>render({definition,id:definition.id,version:definition.version},
+          {resolvePreview:async handle=>new Uint8Array(await assetBytes(handle))})''',snapshot['definition'])
+        update(snapshot['values'])
+        page.wait_for_selector(f'.ozma-feature[data-media-art="{entry["role"]}"]')
+        assert panel.locator('img').evaluate('el=>el.naturalWidth>0')
+        present(composition='grid')
+        assert not page.locator('.ozma-media').count()
+    from controller.media_display import bind_choices, CHOICE_SCHEMA
+    from controller.tests.test_media_choices import offline_fixture, WORK, REQUEST, NOW
+    from controller.appliance_publish import compile_example
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        choices,_,_,_ = offline_fixture(directory)
+        base = build_tv_home('mixed',audience='solo',action_ids={'film':7,'stock':1},reduced_motion=True)
+        action = next(a for a in base['definition']['actions'] if a['id']==7)
+        action.update(key='film:choices',label='Playback options',params_schema=CHOICE_SCHEMA)
+        snapshot = bind_choices(base,7,choices.project('alice',WORK,REQUEST,at=NOW))
+        compile_example(snapshot)
+        fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+        page.evaluate('definition=>render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+        update(snapshot['values'])
+        picker=page.locator('[data-action-id="7"][aria-haspopup="dialog"]')
+        picker.press('Enter')
+        page.wait_for_selector('#media-options[open]')
+        page.keyboard.press('ArrowRight')
+        assert page.locator('#media-options [name=representation_id] option').count()==1
+        page.locator('#media-options [type=submit]').click()
+        page.wait_for_function('document.querySelector("#media-options output").textContent.includes("unavailable")')
+        present(composition='grid')
+        assert not page.locator('#media-options').count()
     assert not errors, errors
     print('Controller → browser Display reveal, focus, press and replacement veto passed')
 

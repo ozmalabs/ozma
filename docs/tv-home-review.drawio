@@ -1,4 +1,11 @@
 <mxfile><diagram name="Mesh interaction review"><mxGraphModel defaultFontFamily="Inter" page="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="p" edge="1" parent="1" source="extraction" target="assets" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="q" edge="1" parent="1" source="transport" target="continuity" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="r" edge="1" parent="1" source="execution" target="choices" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="s" edge="1" parent="1" source="choices" target="motion" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="extraction" value="Frame extraction&#xa;Synthetic SDR and grants" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="860" y="-275" width="240" height="68" as="geometry"/></mxCell>
+<mxCell id="execution" value="Provider execution&#xa;Requests and observations" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="580" y="-275" width="240" height="68" as="geometry"/></mxCell>
+<mxCell id="transport" value="Loopback transport&#xa;Consent and partitions" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="300" y="-275" width="240" height="68" as="geometry"/></mxCell>
 <mxCell id="m" edge="1" parent="1" source="assets" target="motion" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
 <mxCell id="n" edge="1" parent="1" source="choices" target="intent" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
 <mxCell id="o" edge="1" parent="1" source="continuity" target="intent" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>

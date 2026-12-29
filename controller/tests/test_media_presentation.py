@@ -10,6 +10,7 @@ from PIL import Image, PngImagePlugin
 from controller.appliance_publish import compile_example
 from controller.media_presentation import Artwork, attach_media, catalogue_features, feature_media
 from controller.media_index import MediaIndex, ProviderMediaItem
+from controller.media_preview_assets import feature_review_fixture
 from controller.ozma_media_links import MediaLinkRepository
 from controller.ozma_media import MediaAssociation, AssociationKind, MediaId, OzmaMedia
 from controller.tv_home import build_tv_home
@@ -82,6 +83,27 @@ class MediaPresentation(unittest.TestCase):
         compile_example(snap)
         self.assertEqual(set(snap['definition']['meta']['ozma_ir']['composition']['media']),{'82'})
         self.assertNotIn('private-',str(snap))
+
+    def test_scoped_catalogue_features(self):
+        with feature_review_fixture() as (index, repo, assets, scope, subject):
+            subjects = {'film': subject}
+            resolve = catalogue_features(index, repo, scope, subjects, assets=assets)
+            self.assertIsNone(resolve('missing'))
+            entry = resolve('film')
+            self.assertEqual(set(entry), {'asset', 'role', 'accent', 'caption'})
+            self.assertRegex(entry['asset'], r'^[0-9a-f]{64}$')
+            self.assertEqual(entry['role'], 'backdrop')
+            self.assertEqual(entry['caption'], '2026 · Nature')
+            self.assertEqual(entry['accent'], '#008080')
+            with Image.open(BytesIO(assets.resolve(scope, subject, entry['asset']))) as image:
+                self.assertEqual(image.format, 'PNG')
+                self.assertEqual(image.info, {})
+                image.verify()
+            preferred = catalogue_features(index, repo, scope, subjects, assets=assets,
+                                           roles=('cover', 'backdrop'))
+            self.assertEqual(preferred('film')['role'], 'cover')
+            denied = catalogue_features(index, repo, 'other', subjects, self.fail, assets=assets)
+            self.assertIsNone(denied('film'))
 
     def test_durable_selection_and_mid_load_revocation(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -24,18 +24,26 @@ export function stillPng(src) {
   return false;
 }
 
+export function previewSource(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length > maxBytes) return null;
+  let binary = '';
+  for (let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  const src=prefix+btoa(binary);
+  return stillPng(src) ? src : null;
+}
+
 // Only the selected action gets an image. Never put the supplied string into
 // markup, a stylesheet, or a URL resolver. Publish caption and palette together
 // with the decoded pixels; stale completions cannot update a reused host.
-export function mediaArt(host, refresh) {
+export function mediaArt(host, refresh, resolvePreview) {
   let selected, image, caption = '';
   return (entries, key) => {
     const entry = key != null && entries && typeof entries === 'object' && !Array.isArray(entries)
       && Object.hasOwn(entries, key) ? entries[key] : null;
-    const {artwork, role, accent, caption: text} = entry ?? {};
-    if (selected && selected.key === key && selected.artwork === artwork && selected.role === role &&
+    const {artwork, asset, role, accent, caption: text} = entry ?? {};
+    if (selected && selected.key === key && selected.asset === asset && selected.artwork === artwork && selected.role === role &&
         selected.accent === accent && selected.text === text) return caption;
-    selected = {key, artwork, role, accent, text};
+    selected = {key, artwork, asset, role, accent, text};
     caption = '';
     if (image) {
       image.remove();
@@ -44,21 +52,29 @@ export function mediaArt(host, refresh) {
       delete host.dataset.mediaArt;
       host.style.removeProperty('--media-accent');
     }
-    if (!['backdrop','cover','poster','thumbnail'].includes(role) || !stillPng(artwork)) return '';
+    if (!['backdrop','cover','poster','thumbnail'].includes(role)) return '';
+    if (asset !== undefined) {
+      if (artwork !== undefined || typeof asset !== 'string' || !/^[a-f0-9]{64}$/.test(asset) ||
+          typeof resolvePreview !== 'function') return '';
+    } else if (!stillPng(artwork)) return '';
     const candidate = host.ownerDocument.createElement('img');
     if (!candidate.decode) return '';
     image = candidate;
     candidate.alt = '';
     candidate.className = 'ozma-media';
-    candidate.src = artwork;
-    candidate.decode().then(() => {
+    async function load() {
+      const src = asset === undefined ? artwork : previewSource(await resolvePreview(asset));
+      if (!src || image !== candidate) return;
+      candidate.src = src;
+      await candidate.decode();
       if (image !== candidate) return;
       if (typeof accent === 'string' && /^#[\da-f]{6}$/i.test(accent)) host.style.setProperty('--media-accent', accent);
       caption = typeof text === 'string' ? text.trim().slice(0, 120) : '';
       host.append(candidate);
       host.dataset.mediaArt = role;
       refresh();
-    }, () => {
+    }
+    load().catch(() => {
       if (image === candidate) candidate.removeAttribute('src');
     });
     return '';

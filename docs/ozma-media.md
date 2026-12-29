@@ -94,7 +94,8 @@ The host can precompute the projection away from the input loop; SQLite reads
 and image processing are synchronous. Do not share it across viewers.
 
 The optional `composition.media` map uses decimal action IDs. Each entry
-contains a re-encoded RGB8 PNG, palette accent, role and year/genre caption.
+contains either an opaque asset handle or a legacy inline RGB8 PNG, plus
+palette accent, role and year/genre caption.
 The preview strips source metadata and accepts no remote locator. The output
 is limited to 640 × 360, 256 KiB per PNG, eight entries and an estimated
 960 KiB definition budget, with starting focus first. The existing picture
@@ -187,8 +188,16 @@ revisions, cue and artwork links, even on cache hits. A handle grants no
 access. Wire returned PNG bytes to the generic browser's `resolvePreview`
 callback or the native model's `seek_preview_asset` / `set_seek_preview_png`
 pair. The host supplies the transport and must clear the view on access
-changes. The browser Home demo loads only fixed synthetic PNGs. Existing
-featured artwork still uses its original inline projection.
+changes. The browser Home demo loads only fixed synthetic PNGs.
+
+For shared delivery of featured artwork and chapter stills, use
+`catalogue_features(index, links, scope, {'film': movie}, assets=assets)`.
+The five-argument callbacks receive `chapter=None` for a direct feature.
+Authorise that use separately. Both browser renderers accept `resolvePreview`
+returning a promise for a `Uint8Array`; native uses `Model::feature_asset()`
+and `Model::set_feature_png(handle, bytes)`. The asset handle is scoped to
+the original subject and viewer. Do not use it as a URL or filesystem path.
+Inline `read_asset` remains available for hosts without a resolver.
 
 The in-memory cache holds at most 16 images per viewer for 16 viewers, each
 at most 256 KiB, with five-minute expiry by default. Preparation considers
@@ -229,7 +238,54 @@ accessibility labels come from trusted metadata. Unknown tracks are numbered.
 This picker validates a choice; it has no provider activation or track-switch
 side effects.
 
-The [executable review DAG](tv-home-review.drawio) runs asset, continuity
-and choice tests before dependent rendering tests. `--rust` adds native
-captures at rest, without artwork, with two previews and pending readback.
+## Provider execution, transport and native controls
+
+![Native feature and picker using an offline viewer projection](ozma-media-native-options.jpg)
+
+`media_display.bind_choices` attaches an existing scoped projection to a
+dedicated, admitted action with `CHOICE_SCHEMA`. The wire metadata is
+`composition.choices[decimal_action_id]`. Native arrows select a row and
+change its value. OK advances to Apply; only OK on Apply submits. Back
+discards the draft. Generic browser Display uses the same four fields and
+clears the editor when the scene changes. A socket write alone supplies no
+receiver confirmation.
+
+`MediaExecution` binds a single `ozma.media` operation to the trusted seat,
+declaration, receiver session and current selection. Use `decode_choices` on
+a version-bound stream, validate the host-selected operation, consume the
+input sequence, then construct the one-shot action. `dispatch_choices` checks
+the exact bound payload. The host supplies permission callbacks, fresh
+`Observation` samples with revision-matched stream indices and, for edition
+changes, a short-lived content ticket. Seek and track changes must match the
+current representation. The edition path skips display wake and launcher
+preparation. Independent readback is required; uncertain or partial changes
+must be reconciled before any new operation. Tests use the real router with
+a fake Kodi transport. No production stream handler is enabled by this code.
+
+`MediaContinuity.move` stages a viewer-scoped choice, position, duration and
+epoch on a second authenticated activity link. It requires an unoccupied,
+invoked home endpoint, source consent, destination consent and a fresh ready
+reply. Only an unchanged observation can commit a transfer. A changed
+observation requires restaging, even when the change is normal playback
+progress. The loopback test sends real TCP messages between synthetic peers
+and exercises a disconnect before commit. The host publishes activation
+after accepting the new term. This does not migrate decoder state or qualify
+post-commit partition recovery, LAN security, or physical playback.
+
+`MediaFrameExtraction` is a Linux software reader for approved short clips.
+Supply `authorize`, `current_revision` and `read_source` callbacks; the last
+returns host-verified bytes or an open local file and a millisecond sample
+time. The reviewed image revision must pin both source revision and sample
+time. Pass the reader's `authorize` and `read_asset` to `MediaPreviewAssets`.
+The initial format is single-track FFV1/Matroska with explicit 8-bit BT.709
+SDR, at most 16 MiB, 30 seconds, 900 frames and 1920 × 1080. It uses bounded
+ffprobe and FFmpeg processes. Unsupported formats, HDR, missing permission,
+timeouts and stale revisions yield no still. The review uses silent synthetic
+clips; no library scan or full-length movie decoding is required.
+
+The [executable review DAG](tv-home-review.drawio) runs extraction, provider
+execution and loopback transport before the dependent asset, choice and
+continuity checks. `--rust` also sends a temporary catalogue projection to
+the native picker and revalidates its submission in Python. It captures the
+feature, picker, live timeline, fallback, two previews and pending readback.
 The final household trial remains manual.

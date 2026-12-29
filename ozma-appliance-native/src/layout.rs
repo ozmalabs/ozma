@@ -9,7 +9,11 @@ mod appearance;
 pub(crate) use appearance::Panels;
 #[path = "adjustment.rs"]
 mod adjustment;
+#[path = "picker.rs"]
+mod picker;
+use crate::view::media_art::Feature;
 pub(crate) use adjustment::{timestamp, Scrubber};
+pub(crate) use picker::Picker;
 
 // Keep the wire definition authoritative for field/action IDs. The IR translator
 // assigns synthetic IDs when hints are missing, which may differ from the wire.
@@ -95,6 +99,7 @@ pub struct Card {
 }
 #[derive(Clone, PartialEq)]
 pub enum Target {
+    Choices(u32),
     Wire(Action),
     Adjust(adjustment::Control),
     Page(String),
@@ -103,6 +108,7 @@ pub enum Target {
 impl Target {
     fn wire_id(&self) -> Option<u32> {
         match self {
+            Self::Choices(id) => Some(*id),
             Self::Wire(Action::Invoke { id, .. }) => Some(*id),
             Self::Adjust(c) => Some(c.id),
             _ => None,
@@ -146,6 +152,8 @@ fn reading(s: &Snapshot, binding: &Value, kind: &str) -> Option<u8> {
 }
 
 pub struct Model {
+    pub(crate) picker: Option<Picker>,
+    pub(crate) feature_image: Option<Feature>,
     pub(crate) feature: bool,
     pub(crate) panels: Panels,
     pub theme: Theme,
@@ -160,6 +168,8 @@ pub struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            picker: None,
+            feature_image: None,
             feature: false,
             theme: Theme::default(),
             panels: Panels::default(),
@@ -243,6 +253,25 @@ fn bind(n: &Value, s: &Snapshot) -> Option<Target> {
         return None;
     }
     let id: u32 = a["id"].as_u64()?.try_into().ok()?;
+    let composition = &s.definition["meta"]["ozma_ir"]["composition"];
+    if let Some(map) = composition.get("choices") {
+        let entries = map.as_object()?;
+        if entries.keys().any(|k| {
+            k.parse::<u32>()
+                .map_or(true, |v| v == 0 || v.to_string() != *k)
+        }) {
+            return None;
+        }
+        if let Some(project) = entries.get(&id.to_string()) {
+            if composition["adjustments"].get(id.to_string()).is_some() {
+                return None;
+            }
+            return picker::bind(s, n, a, id, project);
+        }
+    }
+    if picker::declares_choices(&a["params_schema"]) {
+        return None;
+    }
     if let Some(map) = s.definition["meta"]["ozma_ir"]["composition"].get("adjustments") {
         let entries = map.as_object()?;
         if entries.keys().any(|k| {
@@ -665,6 +694,17 @@ impl Model {
                 hint["mode"] == "feature" && hint["anchor"] == "focus"
             });
         self.refresh_edit(same);
+        if !same || !self.picker_current() {
+            self.picker = None;
+        }
+        if !same
+            || self
+                .feature_image
+                .as_ref()
+                .is_some_and(|im| !im.matches(self))
+        {
+            self.feature_image = None;
+        }
         if self.feature {
             for c in &mut self.cards {
                 c.area.y += 54;
@@ -682,10 +722,20 @@ impl Model {
     }
 
     pub fn activate(&mut self, index: usize) -> Option<Action> {
+        if self.picker.is_some() {
+            return None;
+        }
         let target = self.cards.get(index)?.action.clone()?;
+        if self.focus != Some(index) {
+            self.feature_image = None;
+        }
         self.edit = None;
         self.focus = Some(index);
         match target {
+            Target::Choices(id) => {
+                self.picker = Some(Picker::new(index, id));
+                None
+            }
             Target::Adjust(c) => {
                 self.begin_edit(index, &c);
                 None
@@ -704,6 +754,9 @@ impl Model {
         }
     }
     pub fn key(&mut self, key: Key) -> Option<Action> {
+        if self.picker.is_some() {
+            return self.picker_key(key);
+        }
         if self.edit.is_some() && key != Key::Quit {
             return self.edit_key(key);
         }
@@ -739,6 +792,9 @@ impl Model {
                 })
                 .min();
             if let Some((_, _, index)) = next {
+                if i != index {
+                    self.feature_image = None;
+                }
                 self.focus = Some(index);
             }
             return None;
@@ -754,6 +810,9 @@ impl Model {
                 }
             })
             .find(|&j| self.cards[j].action.is_some());
+        if self.focus != Some(i) {
+            self.feature_image = None;
+        }
         None
     }
 }

@@ -1,4 +1,4 @@
-import {stillPng} from '../activity-art.js';
+import {previewSource} from '../activity-art.js';
 
 // The editor owns a draft. Only an observation from Home can move the live mark.
 export function adjustment(spec, render) {
@@ -89,11 +89,9 @@ function previewFrame(doc, {previews,max}, resolvePreview) {
     next.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
     try {
       const bytes = await resolvePreview(asset);
-      if (image !== next || !(bytes instanceof Uint8Array) || bytes.length > 256 * 1024) return;
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
-      const src = 'data:image/png;base64,' + btoa(binary);
-      if (!stillPng(src)) return;
+      if (image !== next) return;
+      const src = previewSource(bytes);
+      if (!src) return;
       next.src = src;
       await next.decode();
       if (image !== next) return;

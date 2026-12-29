@@ -28,6 +28,48 @@ class PreviewAssetsTest(unittest.TestCase):
     def resolve(self, token):
         return self.assets.resolve(self.viewer, self.subject, token)
 
+    def feature(self, **kwargs):
+        return self.assets.prepare_feature(self.viewer, self.subject, **kwargs)
+
+    def test_feature_scope_grant_and_shared_limits(self):
+        self.assets.PER_VIEWER = 1
+        chapter = self.prepare()[0]['asset']
+        token = self.feature()['asset']
+        self.assertIsNone(self.resolve(chapter))
+        self.assertIsNone(self.assets.resolve('other', self.subject, token))
+        self.assertIsNone(self.assets.resolve(self.viewer, self.cue.target, token))
+        self.assertTrue(self.resolve(token))
+        self.assertIsNone(self.authorize.call_args.args[2])
+        self.authorize.return_value = False
+        self.assertIsNone(self.resolve(token))
+        self.authorize.return_value = True
+        self.assertIsNone(self.resolve(token))
+        token = self.feature()['asset']
+        self.now = 10
+        self.assertIsNone(self.resolve(token))
+
+    def test_feature_rechecks_link_and_revision(self):
+        token = self.feature()['asset']
+        backdrop = next(link for link in self.repo.links(self.viewer, self.subject)
+                        if link.role == 'backdrop')
+        self.repo.revoke(self.viewer, self.subject, backdrop.link_id)
+        self.assertIsNone(self.resolve(token))
+        fallback = self.feature()
+        self.assertEqual(fallback['role'], 'cover')
+        image = self.art.association.target
+        item = ProviderMediaItem(image.source, image.id, self.viewer, 'New', 'image', 'r2', {})
+        self.index.sync(image.source, self.viewer, [item], cursor='d', completed=True, full_scan=False)
+        self.assertIsNone(self.resolve(fallback['asset']))
+        self.assertIsNone(self.feature())
+
+    def test_feature_fallback_and_revocation_during_load(self):
+        self.authorize.side_effect = [True, False, True, True]
+        self.assertEqual(self.feature()['role'], 'cover')
+        self.authorize.side_effect = None
+        self.read.side_effect = [b'bad', OSError()]
+        self.assertIsNone(self.feature())
+        self.assertIsNone(self.feature(roles=('poster', 'unknown')))
+
     def test_review_intervals_and_pixels(self):
         rows = self.prepare(60)
         self.assertEqual([(r['start_ms'], r['end_ms']) for r in rows],
