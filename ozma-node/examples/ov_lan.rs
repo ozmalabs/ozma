@@ -220,6 +220,15 @@ async fn main() -> anyhow::Result<()> {
             .with_parallel_avc_start();
         let provider = std::env::var("OV_AVC_PROVIDER").unwrap_or_else(|_| "cpu".into());
         let backend = match provider.as_str() {
+            #[cfg(feature = "resident-nvenc")]
+            "resident:0" | "resident:1" => {
+                backend.with_shared_avc_provider(
+                    "ov-lan",
+                    ozma_encode::registry::AvcProvider::ResidentNvenc(
+                        if provider == "resident:0" { 0 } else { 1 },
+                    ),
+                )?
+            }
             "cpu" => backend,
             "cuda:0" | "cuda:1" => backend.with_shared_avc_provider(
                 "ov-lan",

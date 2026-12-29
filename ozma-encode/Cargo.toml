@@ -5,7 +5,11 @@ edition = "2021"
 description = "Encoder selection, probing, and real software and VAAPI H.264 backends for Ozma."
 license = "AGPL-3.0-only"
 
+[features]
+resident-nvenc = ["dep:ozma-avc-ffi"]
+
 [dependencies]
+ozma-avc-ffi = { path = "../ozma-avc-ffi", optional = true, features = ["native"] }
 ozma-display-ir = { path = "../ozma-display-ir" }
 ozma-protocol = { path = "../ozma-protocol" }
 ozma-media = { path = "../ozma-media" }

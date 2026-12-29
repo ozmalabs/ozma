@@ -173,6 +173,11 @@ def trial(args, local, remote, fps, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument(
+        "--viewer-binary",
+        type=Path,
+        help="compatible receiver build when sender links host-specific libraries",
+    )
     parser.add_argument("receiver", type=ipaddress.IPv4Address)
     parser.add_argument("output", type=Path)
     parser.add_argument("--seconds", type=int, default=12)
@@ -183,7 +188,9 @@ def main():
     parser.add_argument("--established", action="store_true")
     parser.add_argument("--rotate", action="store_true")
     parser.add_argument(
-        "--provider", choices=["cpu", "cuda:0", "cuda:1"], default="cpu"
+        "--provider",
+        choices=["cpu", "cuda:0", "cuda:1", "resident:0", "resident:1"],
+        default="cpu",
     )
     parser.add_argument("--updates", choices=["observe", "driven"])
     parser.add_argument("--grants", type=int, choices=range(3, 9), default=3)
@@ -229,11 +236,17 @@ def main():
     ]
     blob = args.binary.read_bytes()
     digest = hashlib.sha256(blob).hexdigest()
-    command = shlex.join(["python3", "-u", "-c", REMOTE, str(len(blob)), digest, local])
+    if args.viewer_binary:
+        blob = args.viewer_binary.read_bytes()
+    viewer_digest = hashlib.sha256(blob).hexdigest()
+    command = shlex.join(
+        ["python3", "-u", "-c", REMOTE, str(len(blob)), viewer_digest, local]
+    )
     report = {
         "source": socket.gethostname(),
         "receiver": subprocess.check_output(ssh + ["hostname"], text=True).strip(),
         "binary_sha256": digest,
+        "viewer_binary_sha256": viewer_digest,
         "paired_sender": args.both,
         "incumbent": args.incumbent,
         "established": args.established,

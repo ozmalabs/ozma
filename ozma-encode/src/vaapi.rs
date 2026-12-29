@@ -183,6 +183,8 @@ pub fn detect_vaapi_device() -> Option<PathBuf> {
 /// Construct with [`VaapiH264Encoder::new`] (auto-detected device) or
 /// [`VaapiH264Encoder::new_on`] (explicit device, used by probes).
 pub struct VaapiH264Encoder {
+    #[cfg(feature = "resident-nvenc")]
+    resident: Option<resident::Worker>,
     nvenc: Option<u8>,
     conversions: Option<Arc<SharedI420>>,
     id: String,
@@ -220,6 +222,17 @@ impl fmt::Debug for VaapiH264Encoder {
 }
 
 impl VaapiH264Encoder {
+    #[cfg(feature = "resident-nvenc")]
+    pub(crate) fn resident_on(
+        index: u8,
+        input: FrameFormat,
+        request: MediaFormat,
+    ) -> Result<Self, ApiError> {
+        let mut encoder = Self::nvenc_on(index, input, request)?;
+        encoder.id = "resident-nvenc-h264".into();
+        encoder.resident = Some(resident::Worker::start(index, &encoder.output)?);
+        Ok(encoder)
+    }
     /// Reuse the host I420 surface before the provider's FFmpeg upload.
     pub fn share_i420(&mut self, cache: Arc<SharedI420>) {
         self.conversions = Some(cache);
@@ -339,6 +352,8 @@ impl VaapiH264Encoder {
         output.color = ColorFormat::Sdr;
 
         let encoder = Self {
+            #[cfg(feature = "resident-nvenc")]
+            resident: None,
             id: if nvenc.is_some() {
                 "nvenc-h264"
             } else {
@@ -425,6 +440,10 @@ impl VaapiH264Encoder {
     /// seconds it is killed. The encoder is unusable afterwards.
     pub async fn stop(&mut self) -> Result<(), MediaError> {
         self.stopped = true;
+        #[cfg(feature = "resident-nvenc")]
+        if let Some(worker) = self.resident.take() {
+            return worker.stop().await;
+        }
         let Some(mut sidecar) = self.sidecar.take() else {
             return Ok(());
         };
@@ -818,6 +837,31 @@ impl ozma_media::Encoder for VaapiH264Encoder {
             return Err(MediaError::encode(self.id.as_str(), "encoder is closed"));
         }
 
+        #[cfg(feature = "resident-nvenc")]
+        if let Some(worker) = self.resident.as_ref() {
+            let force = self.force_keyframe
+                || self.encoded == 0
+                || (self.keyframe_interval != 0
+                    && self
+                        .encoded
+                        .is_multiple_of(u64::from(self.keyframe_interval)));
+            let data = self.encode_frame(&frame)?;
+            let bytes = worker.encode(data, force).await?;
+            let key = annex_b_is_keyframe(&bytes);
+            if force && !key {
+                return Err(MediaError::encode(
+                    &self.id,
+                    "resident NVENC failed refresh",
+                ));
+            }
+            let encoded =
+                EncodedFrame::new(self.output.clone(), pts, sequence, key, Bytes::from(bytes))?;
+            self.last_pts = Some(pts);
+            self.last_sequence = Some(sequence);
+            self.encoded = self.encoded.saturating_add(1);
+            self.force_keyframe = false;
+            return Ok(encoded);
+        }
         // A forced keyframe is implemented by starting a fresh FFmpeg process:
         // its first frame is always an IDR. The same restart applies a changed
         // keyframe interval. A missing sidecar (a previous I/O failure) is
@@ -863,6 +907,82 @@ impl ozma_media::Encoder for VaapiH264Encoder {
             return Err(MediaError::encode(self.id.as_str(), "encoder is closed"));
         }
         Ok(Vec::new())
+    }
+}
+
+#[cfg(feature = "resident-nvenc")]
+mod resident {
+    use super::*;
+    use tokio::sync::{mpsc, oneshot};
+    struct Job {
+        frame: Arc<I420Frame>,
+        force: bool,
+        reply: oneshot::Sender<Result<Vec<u8>, i32>>,
+    }
+    pub(super) struct Worker {
+        tx: mpsc::Sender<Job>,
+        done: oneshot::Receiver<()>,
+    }
+    impl Worker {
+        pub(super) fn start(index: u8, format: &MediaFormat) -> Result<Self, ApiError> {
+            let (tx, mut rx) = mpsc::channel::<Job>(1);
+            let (finish, done) = oneshot::channel();
+            let format = format.clone();
+            std::thread::Builder::new()
+                .name(format!("ozma-nvenc-{index}"))
+                .spawn(move || {
+                    // The GPU context is created, used and destroyed on this thread.
+                    let mut context = ozma_avc_ffi::Nvenc::open(
+                        index,
+                        format.width,
+                        format.height,
+                        format.fps,
+                        format.bitrate_kbps,
+                    );
+                    while let Some(job) = rx.blocking_recv() {
+                        let output = match &mut context {
+                            Ok(c) => c.encode(&job.frame.data, job.force),
+                            Err(code) => Err(*code),
+                        };
+                        let failed = output.is_err();
+                        if job.reply.send(output).is_err() || failed {
+                            break;
+                        }
+                    }
+                    drop(context);
+                    let _ = finish.send(());
+                })
+                .map_err(|e| ApiError::new(codes::ENCODER_UNAVAILABLE, e.to_string()))?;
+            Ok(Self { tx, done })
+        }
+        pub(super) async fn encode(
+            &self,
+            frame: Arc<I420Frame>,
+            force: bool,
+        ) -> Result<Vec<u8>, MediaError> {
+            let (reply, rx) = oneshot::channel();
+            self.tx
+                .try_send(Job {
+                    frame,
+                    force,
+                    reply,
+                })
+                .map_err(|_| MediaError::encode("resident-nvenc", "worker busy or closed"))?;
+            tokio::time::timeout(FRAME_TIMEOUT, rx)
+                .await
+                .map_err(|_| MediaError::encode("resident-nvenc", "deadline"))?
+                .map_err(|_| MediaError::encode("resident-nvenc", "worker closed"))?
+                .map_err(|code| {
+                    MediaError::encode("resident-nvenc", format!("libavcodec error {code}"))
+                })
+        }
+        pub(super) async fn stop(self) -> Result<(), MediaError> {
+            drop(self.tx);
+            tokio::time::timeout(STOP_TIMEOUT, self.done)
+                .await
+                .map_err(|_| MediaError::encode("resident-nvenc", "stop deadline"))?
+                .map_err(|_| MediaError::encode("resident-nvenc", "worker failed"))
+        }
     }
 }
 

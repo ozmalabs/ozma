@@ -570,6 +570,8 @@ fn vaapi_hevc_capability() -> EncodeCapability {
 /// does not opt the native session path into using this adapter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AvcProvider {
+    #[cfg(feature = "resident-nvenc")]
+    ResidentNvenc(u8),
     Software,
     Vaapi(PathBuf),
     Nvenc(u8),
@@ -601,6 +603,10 @@ impl AvcProvider {
             ));
         }
         match self {
+            #[cfg(feature = "resident-nvenc")]
+            Self::ResidentNvenc(index) => {
+                VaapiH264Encoder::resident_on(*index, input, request).map(SelectedEncoder::Nvenc)
+            }
             Self::Software => EncoderRegistry::with_software_h264()
                 .select_buildable(&request)?
                 .build_encoder(input),

@@ -10,6 +10,7 @@ name = "ozma-node"
 path = "src/main.rs"
 
 [features]
+resident-nvenc = ["ozma-encode/resident-nvenc"]
 ffmpeg-avc = ["ozma-decode/ffmpeg-avc"]
 default = ["webtransport"]
 # Enable to compile without a real ConfigFS/USB gadget subsystem (e.g. CI).

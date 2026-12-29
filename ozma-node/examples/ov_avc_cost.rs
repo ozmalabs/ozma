@@ -16,6 +16,10 @@ async fn main() -> anyhow::Result<()> {
             "cpu" => AvcProvider::Software,
             "cuda:0" => AvcProvider::Nvenc(0),
             "cuda:1" => AvcProvider::Nvenc(1),
+            #[cfg(feature = "resident-nvenc")]
+            "resident:0" => AvcProvider::ResidentNvenc(0),
+            #[cfg(feature = "resident-nvenc")]
+            "resident:1" => AvcProvider::ResidentNvenc(1),
             "/dev/dri/renderD128" | "/dev/dri/renderD129" => {
                 AvcProvider::Vaapi(name.clone().into())
             }

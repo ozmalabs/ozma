@@ -131,6 +131,35 @@ publisher; a generic desktop does not supply these notifications automatically.
 
 ## Local provider comparison
 
+### Persistent NVIDIA context (optional)
+
+Build the receiver first without extra dependencies, keeping a separate copy
+of `ov_lan` when hosts have different libavcodec ABIs. On the Linux sender,
+build `cargo build --release --locked -p ozma-node --features resident-nvenc
+--example ov_lan --example ov_avc_cost` with matching libavcodec and libavutil
+headers and libraries. `OZMA_AV_INCLUDE` can name a nonstandard include root.
+The encoder requires FFmpeg's `h264_nvenc` and a compatible driver. Run the
+offline test with `ov_avc_cost resident:0 resident:1 cpu`. For direct LAN use:
+
+```sh
+python3 -B ozma-video/lan.py SENDER_BINARY RECEIVER_IP NEW.json \
+  --viewer-binary VIEWER_BINARY --rotate --fps 60 --seconds 5 \
+  --grants 5 --updates driven --provider resident:0
+```
+
+Repeat for `resident:1` and `cpu`. The harness records both executable digests
+and checks the temporary viewer copy on the receiving machine. A worker thread
+owns one libavcodec context for the lifetime of an encoder. A forced IDR uses
+the next eligible frame and retains the context. The encoder uses CBR with a
+one-picture VBV, no B frames, no lookahead, and low-delay output. The worker
+rejects a packet with unexpected PTS or a forced IDR lacking in-band SPS/PPS.
+The channel holds one pending job. A deadline stops waiting for the driver;
+a blocked native call cannot be forcibly cancelled by dropping the worker.
+Cold initialization, quality and device capacity must be measured separately.
+The optional feature changes no default provider ranking.
+
+### FFmpeg process and software controls
+
 Build `--example ov_avc_cost` alongside `ov_lan` in `ozma-node` for the native
 adapter comparison. Run `ov_avc_cost cpu cuda:0 cuda:1` on a Linux NVIDIA host
 or `ov_avc_cost cpu /dev/dri/renderD128 /dev/dri/renderD129` on an approved
