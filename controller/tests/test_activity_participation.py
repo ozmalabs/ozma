@@ -2,6 +2,7 @@ import unittest
 from dataclasses import replace
 
 from controller.mesh_activity import Endpoint, MeshActivities
+from controller.activity_review import ParticipationReview
 from controller.mesh_activity_owner import ActivityLink, ParticipatingOwner, Seat
 from controller.tests.test_mesh_hci import SPEC
 
@@ -57,6 +58,37 @@ class ParticipationTest(unittest.TestCase):
         self.assertTrue(self.left.leave())
         self.assertNotIn('role', self.show(self.left)[1])
         self.assertFalse(self.left.leave())
+
+    def test_host_review_never_reuses_choices_or_follows_a_replacement(self):
+        def review():
+            return ParticipationReview(self.left, self.left.mesh.surface('desktop'), current=lambda: True)
+        initial = review()
+        token = initial.controls()[0]['choice']
+        fresh = review()
+        self.assertEqual(initial.submit(token), 'denied')
+        self.assertEqual(fresh.submit(token), 'denied')
+        choice = fresh.controls()[0]['choice']
+        self.assertEqual(fresh.submit(choice), 'confirmed')
+        self.assertEqual(fresh.submit(choice), 'denied')
+        self.assertIsNone(self.owner.current())
+        leaving = review()
+        token = leaving.controls()[0]['choice']
+        self.left.mesh.observe('worker','build',2,replaced=True)
+        self.assertEqual(leaving.submit(token),'denied')
+        self.assertFalse(self.moves)
+
+    def test_host_review_rechecks_lease_after_preparation(self):
+        self.start()
+        current = True
+        def prepare(label):
+            nonlocal current
+            current = False
+            return True
+        review = ParticipationReview(self.left,self.left.mesh.surface('desktop'),current=lambda:current,
+                                     destinations=['Other','Workshop','Studio'],ready=prepare)
+        self.assertEqual([row['label'] for row in review.controls()],['Leave activity','Move execution to Studio'])
+        self.assertEqual(review.submit(review.controls()[1]['choice']), 'denied')
+        self.assertFalse(self.moves)
 
     def test_transfer_then_separate_execution_move(self):
         first = self.start()
