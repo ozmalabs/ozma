@@ -131,6 +131,10 @@ def trial(args, local, remote, fps, mode):
         }
         env["TMPDIR"] = tmp
         env["OV_AVC_PROVIDER"] = args.provider
+        if args.damage:
+            env["OV_DAMAGE"] = "1"
+        if args.sparse_paint:
+            env["OV_SPARSE_PAINT"] = "1"
         if args.direct_bgra:
             env["OV_DIRECT_BGRA"] = "1"
         if args.rgb_rows:
@@ -245,6 +249,8 @@ def main():
     parser.add_argument("--read-phases", action="store_true")
     parser.add_argument("--rgb-rows", action="store_true")
     parser.add_argument("--direct-bgra", action="store_true")
+    parser.add_argument("--damage", action="store_true")
+    parser.add_argument("--sparse-paint", action="store_true")
     parser.add_argument(
         "--prepare-tls",
         choices=["none", "sender", "viewer", "both", "background"],
@@ -276,6 +282,8 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if (args.damage or args.sparse_paint) and not args.direct_bgra:
+        parser.error("damage comparison requires --direct-bgra")
     if args.direct_bgra and (
         not args.read_phases or args.provider != "cpu" or args.shm or args.rgb_rows
     ):
@@ -414,6 +422,12 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if (
+                            args.damage
+                            and len(sender.get("damage_reads", []))
+                            != sender["captures"]
+                        ):
+                            raise ValueError("missing damage transfer trace")
                         if args.direct_bgra and sender.get("bgra_sources") != 1:
                             raise ValueError("BGRA source was not selected")
                         if args.rgb_rows and sender.get("reuse_rgb_rows") is not True:

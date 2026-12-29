@@ -186,8 +186,17 @@ async fn main() -> anyhow::Result<()> {
         x.create_gc(gc, root, &CreateGCAux::new().foreground(c))?
             .check()?;
     }
-    let paint = |pos: i16| -> anyhow::Result<()> {
-        for (gc, left, width) in [(black, 0, 1920), (white, pos, 128)] {
+    let sparse = std::env::var_os("OV_SPARSE_PAINT").is_some();
+    let damage = std::env::var_os("OV_DAMAGE").is_some();
+    let mut previous = None;
+    let mut paint = |pos: i16| -> anyhow::Result<()> {
+        let (left, width) = if sparse {
+            previous.map_or((0, 1920), |p| (p, 128))
+        } else {
+            (0, 1920)
+        };
+        previous = Some(pos);
+        for (gc, left, width) in [(black, left, width), (white, pos, 128)] {
             x.poly_fill_rectangle(
                 root,
                 gc,
@@ -249,6 +258,7 @@ async fn main() -> anyhow::Result<()> {
             backend
         };
         let provider = std::env::var("OV_AVC_PROVIDER").unwrap_or_else(|_| "cpu".into());
+        let (damage_tx, mut damage_rx) = tokio::sync::mpsc::channel(18000);
         let isolated = std::env::var_os("OV_ISOLATE_CPU").is_some();
         let extended = std::env::var_os("OV_EXTENDED_HOLD").is_some();
         let backend = if extended {
@@ -292,6 +302,11 @@ async fn main() -> anyhow::Result<()> {
                 ozma_encode::registry::AvcProvider::Nvenc(if provider == "cuda:0" { 0 } else { 1 }),
             )?,
             _ => anyhow::bail!("unknown AVC provider"),
+        };
+        let backend = if damage {
+            backend.with_x11_damage("ov-lan", 1920 * 1080 * 4 + 32, damage_tx)?
+        } else {
+            backend
         };
         #[cfg(feature = "resident-nvenc")]
         let backend = if provider == "auto:fault" {
@@ -553,6 +568,18 @@ async fn main() -> anyhow::Result<()> {
             }
             report["provider"] = json!(provider);
             report["bgra_sources"] = json!(backend.direct_bgra_sources());
+            report["sparse_paint"] = json!(sparse);
+            if damage {
+                let mut transfers = Vec::new();
+                while let Ok(row) = damage_rx.try_recv() {
+                    transfers.push(row);
+                }
+                ensure!(
+                    transfers.len() == w.capture_frames as usize,
+                    "missing damage trace"
+                );
+                report["damage_reads"] = json!(transfers);
+            }
             report["resume_on_dispatch"] = json!(resume);
             report["reuse_rgb_rows"] = json!(reuse_rows);
             report["stages"] = json!(backend.shared_avc_stages());

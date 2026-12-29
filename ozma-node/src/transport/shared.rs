@@ -18,6 +18,7 @@ pub(crate) mod load;
 pub type ReadTrace = (u64, [Clock; 7], Option<[u64; 2]>);
 
 pub(crate) struct Registry {
+    damage: Option<tokio::sync::mpsc::Sender<(u64, u64, &'static str)>>,
     prefer_bgra: bool,
     bgra_sources: AtomicU64,
     pub(super) extended_hold: bool,
@@ -121,6 +122,26 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// Opt in for a trusted local XDamage source, with explicit retained
+    /// history allowance for one 1080p BGRX reply per active source.
+    pub fn with_x11_damage(
+        mut self,
+        source: &str,
+        bytes_per_source: u64,
+        trace: tokio::sync::mpsc::Sender<(u64, u64, &'static str)>,
+    ) -> Result<Self, ApiError> {
+        let pool = self
+            .shared_avc
+            .as_mut()
+            .filter(|p| {
+                p.source == source && p.prefer_bgra && bytes_per_source >= 1920 * 1080 * 4 + 32
+            })
+            .ok_or_else(|| {
+                ApiError::invalid("Damage reads require direct BGRA and a full history allowance")
+            })?;
+        pool.damage = Some(trace);
+        Ok(self)
+    }
     /// Opt in for a named software-only shared pool. Other provider layouts
     /// and sources declining the request keep their original format.
     pub fn with_direct_x11_bgra(mut self, source: &str) -> Result<Self, ApiError> {
@@ -378,6 +399,7 @@ struct HostConversion {
 
 #[derive(Clone)]
 struct RawFeed {
+    full_read: Option<Arc<SyncMutex<bool>>>,
     last_extra: Arc<AtomicU64>,
     reads: Option<Arc<SyncMutex<ReadTimes>>>,
     join: Option<(tokio::sync::mpsc::Sender<u64>, broadcast::WeakSender<Frame>)>,
@@ -486,6 +508,19 @@ impl AvcLimits {
 }
 
 impl RawFeed {
+    fn admission_fence(&self) -> u64 {
+        // Dispatch advances the sequence under this same lock. If a read
+        // already started, the request applies to the following acquisition.
+        let mut full = self
+            .full_read
+            .as_ref()
+            .map(|request| request.lock().unwrap());
+        let minimum = self.acquisition.load(Ordering::SeqCst);
+        if let Some(flag) = full.as_mut().filter(|_| minimum != u64::MAX) {
+            **flag = true;
+        }
+        minimum
+    }
     fn subscribe(&self, source: &str) -> Option<RawReader> {
         let tx = self.frames.upgrade()?;
         let frames = tx.subscribe();
@@ -494,7 +529,7 @@ impl RawFeed {
             .as_ref()
             .and_then(|(_, extra)| extra.upgrade())
             .map(|tx| tx.subscribe());
-        let minimum = self.acquisition.load(Ordering::SeqCst);
+        let minimum = self.admission_fence();
         if tx.receiver_count() == 1 || minimum == u64::MAX {
             return None;
         }
@@ -542,6 +577,7 @@ impl Registry {
             parallel_start: false,
             overlap_capture: false,
             prefer_bgra: false,
+            damage: None,
             bgra_sources: AtomicU64::new(0),
             extended_hold: false,
             isolate_cpu: false,
@@ -573,6 +609,13 @@ impl Registry {
         let format = source.format();
         let acquisition = Arc::new(AtomicU64::new(u64::MAX));
         source.set_capture_fence(acquisition.clone());
+        let damage = self.damage.clone();
+        let full_read = damage.as_ref().and_then(|_| {
+            let request = Arc::new(SyncMutex::new(false));
+            source
+                .enable_damage_reads(request.clone())
+                .then_some(request)
+        });
         if let Some(updates) = &self.updates {
             source.set_update_hints(updates.clone());
         }
@@ -592,6 +635,7 @@ impl Registry {
             self.admission.as_ref().map(|_| Arc::default());
         let last_extra = Arc::new(AtomicU64::new(u64::MAX));
         let raw = RawFeed {
+            full_read,
             last_extra: last_extra.clone(),
             reads: reads.clone(),
             join,
@@ -617,6 +661,9 @@ impl Registry {
                     result=source.next_frame()=>match result{
                         Ok(frame) if frame.format()==format=>{
                             work.captures.fetch_add(1, Ordering::Relaxed);
+                            if let (Some(sink),Some((count,reason)))=(&damage,source.last_damage_read()) {
+                                let _=sink.try_send((frame.sequence(),count,reason));
+                            }
                             if let Some(sink)=&phases {
                                 if let (Some(start),Some([a,b,c,d,e]))=(source.last_read_start(),source.last_read_phases()) {
                                     let _=sink.try_send((frame.sequence(),[start,a,b,c,d,e,Clock::now()],source.last_read_scheduling()));
@@ -821,7 +868,7 @@ pub(super) async fn open(
             continue;
         }
         let admitted = pool.timing.as_ref().map(|_| Clock::now());
-        let minimum = entry.raw.acquisition.load(Ordering::SeqCst);
+        let minimum = entry.raw.admission_fence();
         if minimum == u64::MAX {
             continue;
         }
@@ -1033,6 +1080,7 @@ mod tests {
 
     #[tokio::test]
     async fn raw_join_filters_in_flight_and_skips_backlog() {
+        let full = Arc::new(SyncMutex::new(false));
         let (tx, _original) = broadcast::channel(1);
         let format = FrameFormat::rgb24(2, 2);
         let raw = RawFeed {
@@ -1043,10 +1091,13 @@ mod tests {
             format,
             frames: tx.downgrade(),
             acquisition: Arc::new(AtomicU64::new(u64::MAX)),
+            full_read: Some(full.clone()),
         };
         assert!(raw.subscribe("x11").is_none());
+        assert!(!*full.lock().unwrap());
         raw.acquisition.store(5, Ordering::SeqCst);
         let mut reader = raw.subscribe("x11").unwrap();
+        assert!(*full.lock().unwrap());
         let send = |n| {
             tx.send(Frame::with_data(format, n, n, false, vec![0; 12]).unwrap())
                 .unwrap()
@@ -1094,6 +1145,7 @@ mod tests {
             format,
             frames: tx.downgrade(),
             acquisition: Arc::new(AtomicU64::new(5)),
+            full_read: None,
         };
         let picture = |n| Frame::with_data(format, n, n, false, vec![0; 12]).unwrap();
         let mut first = raw.subscribe("x11").unwrap();

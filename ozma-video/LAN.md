@@ -192,6 +192,30 @@ If initial native capture falls back to FFmpeg after selecting BGRA, the
 adapter expands RGB24 into opaque BGRA to preserve the declared format. Such
 fallbacks cannot produce the native read trace required by this trial.
 
+## Experimental XDamage capture
+
+Use the direct BGRA rotation above with `--sparse-paint` to erase only the
+previous stripe before drawing the next one. Compare that control with the
+same command plus `--damage`. Omit `--sparse-paint` for a dense repaint test.
+Use a disposable, trusted local X11 display. The experiment assumes accurate
+server damage reporting and stable root geometry. No damage optimization is
+enabled by default.
+
+`with_x11_damage` requires a matching software BGRA pool and an explicit
+history allowance of 8,294,432 bytes per source. The connection retains one
+cursor-free reply. It subtracts damage before requesting the bounding box,
+updates that history, and applies the current cursor to a separate output.
+Each new admission requests a full read under the capture fence lock. The
+first picture, every 120th sequence and boxes larger than half the screen
+also use full reads. Four consecutive large updates discard history and
+select ordinary reads for 60 acquisitions; resumption requires a new full
+baseline. Extension failure selects ordinary full reads for the connection.
+
+`damage_reads` rows are `[sequence, pixel_count, reason]`. The byte metric
+counts successful X11 image payloads only. Region requests, cursor traffic,
+local copies, I420 conversion and AVC transmission are separate costs. The
+encoder still receives a full picture, including for unchanged content.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

@@ -577,9 +577,149 @@ fn next_native_slot(
 /// pixel layout match the stream exactly. Other profiles stay on x11grab.
 #[cfg(target_os = "linux")]
 struct NativeDisplay {
+    damage: Option<DamageHistory>,
+    transfer: Option<(u64, &'static str)>,
     conn: x11rb::rust_connection::RustConnection,
     index: usize,
     segment: Option<(u32, std::fs::File, Vec<u8>)>,
+}
+
+#[cfg(target_os = "linux")]
+struct DamageHistory {
+    dense: u8,
+    bypass: u8,
+    damage: u32,
+    region: u32,
+    // Cursor-free, private to this live connection. Never shared with another display.
+    base: Vec<u8>,
+}
+
+#[cfg(target_os = "linux")]
+impl DamageHistory {
+    fn open(conn: &x11rb::rust_connection::RustConnection, root: u32) -> Option<Self> {
+        use x11rb::{
+            connection::Connection,
+            protocol::{
+                damage::{ConnectionExt as _, ReportLevel},
+                xfixes::ConnectionExt as _,
+            },
+        };
+        conn.damage_query_version(1, 1).ok()?.reply().ok()?;
+        let region = conn.generate_id().ok()?;
+        let damage = conn.generate_id().ok()?;
+        conn.xfixes_create_region(region, &[]).ok()?.check().ok()?;
+        conn.damage_create(damage, root, ReportLevel::NON_EMPTY)
+            .ok()?
+            .check()
+            .ok()?;
+        Some(Self {
+            dense: 0,
+            bypass: 0,
+            damage,
+            region,
+            base: Vec::new(),
+        })
+    }
+
+    fn read(
+        &mut self,
+        conn: &x11rb::rust_connection::RustConnection,
+        screen: &x11rb::protocol::xproto::Screen,
+        seq: u64,
+        force: bool,
+    ) -> Option<(Vec<u8>, u64, &'static str)> {
+        use x11rb::{
+            connection::Connection,
+            protocol::{
+                damage::ConnectionExt as _,
+                xfixes::ConnectionExt as _,
+                xproto::{ConnectionExt as _, ImageFormat, Rectangle},
+            },
+        };
+        // Clear before fetching pixels: concurrent drawing remains dirty for
+        // the next pass. Use a single bounding rectangle for a coherent read.
+        let clear = conn.damage_subtract(self.damage, 0u32, self.region).ok()?;
+        let bounds = conn
+            .xfixes_fetch_region(self.region)
+            .ok()?
+            .reply()
+            .ok()?
+            .extents;
+        clear.check().ok()?;
+        for _ in 0..8 {
+            if conn.poll_for_event().ok()?.is_none() {
+                break;
+            }
+        }
+        let full = Rectangle {
+            x: 0,
+            y: 0,
+            width: screen.width_in_pixels,
+            height: screen.height_in_pixels,
+        };
+        let width = usize::from(full.width);
+        let area = width * usize::from(full.height);
+        let dirty = usize::from(bounds.width) * usize::from(bounds.height);
+        let (rect, reason) = if force {
+            (full, "admission")
+        } else if self.base.is_empty() {
+            (full, "full")
+        } else if seq.is_multiple_of(120) {
+            (full, "periodic")
+        } else if dirty == 0 {
+            self.dense = 0;
+            return Some((self.base.clone(), 0, "unchanged"));
+        } else if dirty > area / 2
+            || bounds.x < 0
+            || bounds.y < 0
+            || bounds.x as usize + usize::from(bounds.width) > width
+            || bounds.y as usize + usize::from(bounds.height) > usize::from(full.height)
+        {
+            (full, "full")
+        } else {
+            (bounds, "region")
+        };
+        let count = usize::from(rect.width) * usize::from(rect.height);
+        self.dense = if dirty > area / 2 && !self.base.is_empty() {
+            self.dense + 1
+        } else {
+            0
+        };
+        let reply = conn
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                screen.root,
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                u32::MAX,
+            )
+            .ok()?
+            .raw_reply()
+            .ok()?;
+        let pixels = image_pixels(&reply, count)?;
+        if self.dense >= 4 {
+            // Drop the baseline while taking ordinary full pictures. The
+            // next probe clears accumulated damage and starts with a full read.
+            self.dense = 0;
+            self.bypass = 60;
+            self.base = Vec::new();
+            return Some((reply, count as u64, reason));
+        }
+        if count == area {
+            self.base = reply;
+        } else {
+            let stride = usize::from(rect.width) * 4;
+            for (row, src) in pixels.chunks_exact(stride).enumerate() {
+                let start = 32 + 4 * ((row + rect.y as usize) * width + rect.x as usize);
+                self.base
+                    .get_mut(start..start + stride)?
+                    .copy_from_slice(src);
+            }
+        }
+        Some((self.base.clone(), count as u64, reason))
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -653,6 +793,7 @@ fn native_rgb(
     config: &X11CaptureConfig,
     existing: Option<NativeDisplay>,
     bgra: bool,
+    damage_request: Option<(u64, bool)>,
 ) -> Option<(NativeDisplay, ozma_media::FrameBuffer, [Instant; 4])> {
     let worker = Instant::now();
     use x11rb::protocol::xfixes::ConnectionExt as _;
@@ -670,6 +811,8 @@ fn native_rgb(
     }
     let opening = existing.is_none();
     let NativeDisplay {
+        mut damage,
+        transfer: _,
         conn,
         index,
         mut segment,
@@ -679,6 +822,8 @@ fn native_rgb(
             let (conn, index) = x11rb::connect(Some(&config.display)).ok()?;
             conn.xfixes_query_version(2, 0).ok()?.reply().ok()?;
             NativeDisplay {
+                damage: None,
+                transfer: None,
                 conn,
                 index,
                 segment: None,
@@ -711,13 +856,41 @@ fn native_rgb(
         return None;
     }
     let len = config.frame_len()?;
+    let mut transfer = None;
+    if opening && damage_request.is_some() && bgra && len <= 1920 * 1080 * 3 {
+        damage = DamageHistory::open(&conn, screen.root);
+    }
+    let reconstructed = if let Some((seq, force)) = damage_request {
+        if let Some(history) = damage.as_mut().filter(|d| d.bypass > 0) {
+            history.bypass -= 1;
+            transfer = Some(((len / 3) as u64, if force { "admission" } else { "full" }));
+            None
+        } else {
+            let read = damage
+                .as_mut()
+                .and_then(|d| d.read(&conn, screen, seq, force));
+            if read.is_none() {
+                damage = None;
+                transfer = Some(((len / 3) as u64, "fallback"));
+            }
+            read
+        }
+    } else {
+        None
+    };
     if opening && config.shm_reads.is_some() {
         segment = create_segment(&conn, (len / 3).checked_mul(4)?);
     }
     let mut reply = Vec::new();
     let pointer;
     let cursor;
-    let pixels = if let Some((id, file, buffer)) = &mut segment {
+    let pixels = if let Some((base, count, reason)) = reconstructed {
+        reply = base;
+        transfer = Some((count, reason));
+        pointer = conn.query_pointer(screen.root).ok()?;
+        cursor = conn.xfixes_get_cursor_image().ok()?;
+        reply.get(32..)?
+    } else if let Some((id, file, buffer)) = &mut segment {
         use std::os::unix::fs::FileExt;
         use x11rb::protocol::shm::ConnectionExt as _;
         let image = conn
@@ -818,6 +991,8 @@ fn native_rgb(
     }
     Some((
         NativeDisplay {
+            damage,
+            transfer,
             conn,
             index,
             segment,
@@ -846,6 +1021,8 @@ pub struct X11CaptureSource {
     child: Option<Box<dyn X11Child>>,
     #[cfg(target_os = "linux")]
     native: Option<NativeDisplay>,
+    #[cfg(target_os = "linux")]
+    full_read: Option<Arc<std::sync::Mutex<bool>>>,
     #[cfg(target_os = "linux")]
     capture_fence: Option<Arc<std::sync::atomic::AtomicU64>>,
     #[cfg(target_os = "linux")]
@@ -908,6 +1085,8 @@ impl X11CaptureSource {
             child: None,
             #[cfg(target_os = "linux")]
             native: None,
+            #[cfg(target_os = "linux")]
+            full_read: None,
             #[cfg(target_os = "linux")]
             capture_fence: None,
             #[cfg(target_os = "linux")]
@@ -976,6 +1155,22 @@ impl X11CaptureSource {
 
 #[async_trait]
 impl CaptureSource for X11CaptureSource {
+    #[cfg(target_os = "linux")]
+    fn enable_damage_reads(&mut self, full: Arc<std::sync::Mutex<bool>>) -> bool {
+        if self.format.pixel_format != PixelFormat::Bgra
+            || self.last_sequence.is_some()
+            || self.config.width > 1920
+            || self.config.height > 1080
+        {
+            return false;
+        }
+        self.full_read = Some(full);
+        true
+    }
+    #[cfg(target_os = "linux")]
+    fn last_damage_read(&self) -> Option<(u64, &'static str)> {
+        self.native.as_ref()?.transfer
+    }
     #[cfg(target_os = "linux")]
     fn prefer_opaque_bgra(&mut self) -> bool {
         if !self.config.fast_start
@@ -1128,13 +1323,23 @@ impl CaptureSource for X11CaptureSource {
                     if let Some(updates) = self.updates.as_mut() {
                         updates.borrow_and_update();
                     }
-                    if let (Some(fence), Some(previous)) = (&self.capture_fence, self.last_sequence)
-                    {
-                        fence.store(
-                            previous.saturating_add(2),
-                            std::sync::atomic::Ordering::SeqCst,
-                        );
-                    }
+                    let damage_request = {
+                        let full = self.full_read.as_ref().map(|f| f.lock().unwrap());
+                        if let (Some(fence), Some(previous)) =
+                            (&self.capture_fence, self.last_sequence)
+                        {
+                            fence.store(
+                                previous.saturating_add(2),
+                                std::sync::atomic::Ordering::SeqCst,
+                            );
+                        }
+                        full.map(|mut flag| {
+                            (
+                                next_sequence(self.last_sequence),
+                                std::mem::take(&mut *flag),
+                            )
+                        })
+                    };
                     // Count the first read against its slot. Subsequent reads
                     // keep the original cadence until a whole slot is missed.
                     scheduled.get_or_insert_with(tokio::time::Instant::now);
@@ -1148,7 +1353,7 @@ impl CaptureSource for X11CaptureSource {
                         tracing::debug!(target:"ozma_video::phase", worker_seq=seq);
                         let entered = Instant::now();
                         let before = measure.then(scheduling).flatten();
-                        let result = native_rgb(&config, display, bgra).map(
+                        let result = native_rgb(&config, display, bgra, damage_request).map(
                             |(display, rgb, [_, b, c, d])| {
                                 let times = before.and_then(|[cpu, wait]| {
                                     let [end_cpu, end_wait] = scheduling()?;
@@ -1613,6 +1818,103 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "requires disposable 640x480 OV_TEST_XVFB"]
+    fn damage_reconstruction_tracks_regions_idle_cursor_and_admission() {
+        use x11rb::{
+            connection::Connection,
+            protocol::xproto::{ConnectionExt, CreateGCAux, Rectangle},
+        };
+        let config =
+            X11CaptureConfig::new(std::env::var("OV_TEST_XVFB").unwrap()).with_dimensions(640, 480);
+        let (conn, index) = x11rb::connect(Some(&config.display)).unwrap();
+        let root = conn.setup().roots[index].root;
+        let gc = conn.generate_id().unwrap();
+        conn.create_gc(gc, root, &CreateGCAux::new().foreground(0x34ab71))
+            .unwrap()
+            .check()
+            .unwrap();
+        let mut previous = None;
+        for (seq, expected) in [
+            (0, "full"),
+            (1, "region"),
+            (2, "unchanged"),
+            (3, "admission"),
+            (4, "full"),
+            (120, "periodic"),
+        ] {
+            if seq == 1 || seq == 4 {
+                let (x, y, width, height) = if seq == 1 {
+                    (603, 459, 37, 21)
+                } else {
+                    (0, 0, 640, 480)
+                };
+                conn.poly_fill_rectangle(
+                    root,
+                    gc,
+                    &[Rectangle {
+                        x,
+                        y,
+                        width,
+                        height,
+                    }],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            }
+            if seq == 2 {
+                conn.warp_pointer(0u32, root, 0, 0, 0, 0, 120, 75)
+                    .unwrap()
+                    .check()
+                    .unwrap();
+            }
+            let (display, image, _) =
+                native_rgb(&config, previous, true, Some((seq, seq == 3))).unwrap();
+            let (_, reference, _) = native_rgb(&config, None, true, None).unwrap();
+            assert_eq!(display.transfer.unwrap().1, expected);
+            assert!(image == reference, "mismatched picture {seq}");
+            previous = Some(display);
+        }
+        for seq in 121..=186 {
+            if seq <= 124 || seq == 186 {
+                let width = if seq == 186 { 10 } else { 640 };
+                conn.poly_fill_rectangle(
+                    root,
+                    gc,
+                    &[Rectangle {
+                        x: 0,
+                        y: 0,
+                        width,
+                        height: 480,
+                    }],
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+            }
+            let (display, image, _) =
+                native_rgb(&config, previous, true, Some((seq, seq == 125))).unwrap();
+            let reason = display.transfer.unwrap().1;
+            if seq == 124 {
+                assert_eq!(display.damage.as_ref().unwrap().bypass, 60);
+            }
+            if seq == 125 {
+                assert_eq!(reason, "admission");
+            }
+            if seq == 185 {
+                assert_eq!(reason, "full");
+            }
+            if seq == 186 {
+                assert_eq!(reason, "region");
+            }
+            let (_, reference, _) = native_rgb(&config, None, true, None).unwrap();
+            assert!(image == reference);
+            previous = Some(display);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires disposable 640x480 OV_TEST_XVFB"]
     fn shared_memory_matches_core_across_repaints() {
         use x11rb::{
             connection::Connection,
@@ -1645,9 +1947,9 @@ mod tests {
             .unwrap()
             .check()
             .unwrap();
-            let (display, actual, phases) = native_rgb(&shared, previous, false).unwrap();
-            let (_, expected, core) = native_rgb(&config, None, false).unwrap();
-            let (_, direct, _) = native_rgb(&config, None, true).unwrap();
+            let (display, actual, phases) = native_rgb(&shared, previous, false, None).unwrap();
+            let (_, expected, core) = native_rgb(&config, None, false, None).unwrap();
+            let (_, direct, _) = native_rgb(&config, None, true, None).unwrap();
             assert_eq!(direct.len(), 640 * 480 * 4);
             for (p, q) in direct
                 .as_slice()

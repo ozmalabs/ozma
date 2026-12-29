@@ -30,6 +30,17 @@ pub trait CaptureSource: Send {
     /// (e.g. an externally buffered stream), so new joins must stay private.
     fn set_capture_fence(&mut self, _next: std::sync::Arc<std::sync::atomic::AtomicU64>) {}
 
+    /// Optional scoped reconstruction. Admission and dispatch serialize the
+    /// full-read request with access to the sequence fence under this lock.
+    fn enable_damage_reads(&mut self, _full: std::sync::Arc<std::sync::Mutex<bool>>) -> bool {
+        false
+    }
+
+    /// Number of server image pixels and acquisition mode for the latest read.
+    fn last_damage_read(&self) -> Option<(u64, &'static str)> {
+        None
+    }
+
     /// Optional extra acquisition for a newly admitted representation. The
     /// sender supplies its freshness fence. Regular capture keeps its cadence.
     fn set_join_requests(&mut self, _requests: tokio::sync::mpsc::Receiver<u64>) {}
