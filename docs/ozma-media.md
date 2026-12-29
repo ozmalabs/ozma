@@ -265,9 +265,15 @@ a fake Kodi transport. No production stream handler is enabled by this code.
 `MediaContinuity.move` stages a viewer-scoped choice, position, duration and
 epoch on a second authenticated activity link. It requires an unoccupied,
 invoked home endpoint, source consent, destination consent and a fresh ready
-reply. Only an unchanged observation can commit a transfer. A changed
-observation requires restaging, even when the change is normal playback
-progress. The loopback test sends real TCP messages between synthetic peers
+reply. By default any new observation requires restaging. For seek-capable
+owners that change epoch on every discontinuity, `move(..., allow_progress=True)`
+requires the destination to acknowledge `follow_progress: true`. The initial
+revision must still match exactly. Only consecutive, nondecreasing progress
+within the same timeline can pass during staging. On success the host receives
+an `Activation` with the new binding. Publish `activation.message()` with the
+new surface generation to that destination only. Match the staged view ID and
+epoch, and use the committed position and revision instead of the staged ones.
+The loopback test sends real TCP messages between synthetic peers
 and exercises a disconnect before commit. The host publishes activation
 after accepting the new term. This does not migrate decoder state or qualify
 post-commit partition recovery, LAN security, or physical playback.

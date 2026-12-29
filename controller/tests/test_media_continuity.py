@@ -121,6 +121,50 @@ class ContinuityTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.effects, ['seek'])
             self.assertEqual(self.mesh.endpoints['b'].capabilities, self.endpoint.capabilities)
 
+    async def test_loopback_activation_uses_latest_observation(self):
+        (reader, writer), (host_reader, host_writer) = await self.connection()
+        async def stage(seat, view):
+            await send(host_writer, view)
+            return await receive(host_reader)
+        task = asyncio.create_task(self.move(self.a, self.b, self.payload, stage=stage,
+                                             allow_progress=True, **self.gesture))
+        view = await receive(reader)
+        self.assertIs(view['follow_progress'], True)
+        self.assertEqual(view['position'], 3720)
+        for revision in (2, 3):
+            self.mesh.observe('room', 'film', revision, media=replace(self.media, position=3719+revision))
+        await send(writer, dict(view_id=view['view_id'], ready=True, consent=True, follow_progress=True))
+        result = await task
+        self.assertEqual(result.binding, self.b.binding)
+        self.assertFalse(self.a.reconcile())
+        version = self.mesh.surface('b')['definition']['version']
+        await send(host_writer, dict(result.message(), generation=version))
+        self.assertEqual(await receive(reader), dict(activate=view['view_id'], generation=version,
+                                                     position=3722, revision=3, epoch=7))
+        self.assertFalse(self.effects)
+
+    async def test_progress_requires_opt_in_and_unbroken_observations(self):
+        async def stage(seat, view):
+            for revision, position in observations:
+                self.mesh.observe('room', 'film', revision, media=replace(self.media, position=position))
+            return dict(view_id=view['view_id'], ready=True, consent=True, **flags)
+        for observations, flags in [([], {}), ([], {'follow_progress': 1}),
+                                    ([(3, 3721)], {'follow_progress': True}),
+                                    ([(4, 3720), (5, 3722)], {'follow_progress': True})]:
+            gesture = self.gesture | dict(revision=self.mesh.activities['film'].revision)
+            self.assertIsNone(await self.move(self.a, self.b, self.payload, stage=stage,
+                                               allow_progress=True, **gesture))
+            self.intact()
+
+    async def test_epoch_change_cancels_progress_transfer(self):
+        async def stage(seat, view):
+            self.mesh.observe('room', 'film', 2, media=replace(self.media, position=4000, timeline_epoch=8))
+            return dict(view_id=view['view_id'], ready=True, consent=True, follow_progress=True)
+        self.assertIsNone(await self.move(self.a, self.b, self.payload, stage=stage,
+                                           allow_progress=True, **self.gesture))
+        self.assertIsNone(self.b.binding)
+        self.assertIsNone(self.owner.pending)
+
     async def test_rejections_and_stale_ack(self):
         previous = None
         for changes in (dict(ready=False), dict(consent=False), dict(ready=1), dict(consent=1),

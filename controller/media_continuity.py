@@ -5,11 +5,25 @@ the target connection; a staged view is inert until the host publishes the new
 surface. Discard staged views on disconnect/timeout. No provider activation.
 """
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from secrets import token_hex
 
 from .media_choices import MediaChoices, MediaChoiceSelection
-from .mesh_activity_owner import ActivityLink
+from .mesh_activity_owner import ActivityLink, Binding
+
+
+@dataclass(frozen=True)
+class Activation:
+    binding: Binding
+    view_id: str
+    revision: int
+    position: int
+    epoch: int
+
+    def message(self):
+        return dict(activate=self.view_id, revision=self.revision,
+                    position=self.position, epoch=self.epoch)
 
 
 class MediaContinuity:
@@ -44,13 +58,17 @@ class MediaContinuity:
                                         payload, at=self.now()) == selection)
 
     async def move(self, source: ActivityLink, target: ActivityLink, payload, *,
-                   generation, revision, action_id, modality, consent, stage, timeout=5):
-        """Return the committed binding or None. stage(target seat, view) awaits
+                   generation, revision, action_id, modality, consent, stage, timeout=5,
+                   allow_progress=False):
+        """Return the committed binding or None. With allow_progress=True return
+        an Activation instead; publish its message with the new surface generation.
+        stage(target seat, view) awaits
         explicit receiver consent and readiness for this one-use view ID.
         The source gesture and payload must come from the current presentation.
         """
         owner, mesh = source.authority, source.mesh
-        if consent is not True or not isinstance(payload, dict):
+        if (consent is not True or not isinstance(payload, dict) or type(allow_progress) is not bool
+                or (allow_progress and owner.scope != 'seek')):
             return None
         payload = dict(payload)
         selection = self.playing()
@@ -70,14 +88,23 @@ class MediaContinuity:
             view = dict(view_id=view_id, revision=item.revision, choice=payload.copy(),
                         epoch=item.media.timeline_epoch, position=item.media.position,
                         duration=item.media.duration)
+            expected = dict(view_id=view_id, ready=True, consent=True)
+            if allow_progress:
+                view['follow_progress'] = expected['follow_progress'] = True
             try:
                 reply = await asyncio.wait_for(stage(target.seat, view), min(timeout, 10))
             except (OSError, EOFError, ValueError, asyncio.TimeoutError):
                 return None
-            if (not isinstance(reply, dict) or reply.keys() != {'view_id', 'ready', 'consent'}
-                    or reply['view_id'] != view_id or reply['ready'] is not True
-                    or reply['consent'] is not True or owner.pending != transfer
-                    or mesh.activities.get(owner.key) is not item
+            current = mesh.activities.get(owner.key)
+            # progress_since records every intervening break, including a rewind
+            # followed by a return to the original position before the reply.
+            if current is not item and not (allow_progress and current is not None
+                    and current.progress_since is not None
+                    and current.progress_since <= revision < current.revision):
+                return None
+            if (not isinstance(reply, dict) or reply.keys() != expected.keys()
+                    or reply['view_id'] != view_id or any(reply[k] is not True for k in expected if k != 'view_id')
+                    or owner.pending != transfer
                     or mesh.endpoints.get(target.seat.endpoint) is not endpoint
                     or not self._eligible(source, target, payload, selection)
                     or not source._resolved(generation, action_id, modality)):
@@ -89,6 +116,9 @@ class MediaContinuity:
             if not target.attach(binding, consent=True):
                 raise RuntimeError('Lost media claim during local commit')
             source.reconcile()
+            if allow_progress:
+                return Activation(binding, view_id, current.revision, current.media.position,
+                                  current.media.timeline_epoch)
             return binding
         finally:
             if owner.pending == transfer:
