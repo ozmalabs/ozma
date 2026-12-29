@@ -188,5 +188,26 @@ export async function durableRecording(options){
     } catch(e){if(!closed)await withdraw();throw e;}
     finally {player.withdraw();player=undefined;}
   }
-  return {record,stats,flush,close,replay,withdraw};
+  // Transfer an independently decodable span only under an additional local
+  // export grant. Never expose the mutable IndexedDB handle to the caller.
+  async function exportSpan({from,to,canExport,write}){
+    await flush();
+    const permit=()=>allowed()&&canExport(scope)===true&&allowed();
+    if(!reopen||!permit()||typeof write!=='function'||typeof to!=='bigint'||
+       !manifest.info.anchors.includes(from)||to<from||to>manifest.info.last)throw Error('archive export');
+    let count=0;
+    for(let n=from;n<=to;n++){
+      if(!permit())throw Error('archive export withdrawn');
+      const data=await transaction(db,'readonly',(headers,records,guard)=>{
+        headers.get(id).onsuccess=guard(current=>{
+          check(current);records.get(key(id,n)).onsuccess=guard(value=>value);
+        });
+      });
+      if(!permit()||!(data instanceof ArrayBuffer)||new DataView(data).getBigUint64(0)!==n)
+        throw Error('archive export refused');
+      await write(n,data);count++;
+    }
+    return count;
+  }
+  return {record,stats,flush,close,replay,withdraw,exportSpan};
 }

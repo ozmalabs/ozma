@@ -37,10 +37,15 @@ async def native(page, binary, revoke):
             }''',snapshot)
             if not admission:raise RuntimeError('no qualified capture profile')
             low=admission=='compact'
-        adapt = os.getenv('OV_ADAPT_CAMERA') == '1'
+        continuous=os.getenv('OV_CONTINUOUS')=='1'
+        if continuous and (low or profile_path or os.getenv('OV_LIVE_ADMISSION')=='1'):
+            raise ValueError('continuous test requires HD startup without restart')
+        await page.evaluate('v=>{window.continuous=v}',continuous)
+        adapt = os.getenv('OV_ADAPT_CAMERA') == '1' or continuous
         priority = os.getenv('OV_AUDIO_PRIORITY') == '1'
         direct = os.getenv('OV_DIRECT_MIC') == '1'
         worker_transport=os.getenv('OV_WORKER_TRANSPORT')=='1'
+        await page.evaluate('v=>{window.liveAdmission=v}',os.getenv('OV_LIVE_ADMISSION')=='1')
         await page.evaluate('v=>{globalThis.ozmaAudioIsolation=v}',os.getenv('OV_AUDIO_ISOLATION')=='1')
         await page.evaluate('v=>{globalThis.ozmaPredictPressure=v}',os.getenv('OV_PREDICT_PRESSURE')=='1')
         await page.evaluate('v=>{globalThis.ozmaAdaptiveCadence=v}',os.getenv('OV_ADAPTIVE_CADENCE')=='1')
@@ -52,7 +57,7 @@ async def native(page, binary, revoke):
         result = await asyncio.wait_for(page.evaluate('''async ([config,seconds,isolated,low,adapt,priority]) => {
             globalThis.ozmaIsolatedMic=isolated;
             globalThis.ozmaAudioPriority=priority;
-            const {connectOzmaSession,adaptCamera} = await import('/pkg/session.js');
+            const {connectOzmaSession,adaptCamera,captureLedger,continuousCapture} = await import('/pkg/session.js');
             const {initialize,Reconstruction,operationReceiver,observeResources}=await import('/pkg/index.js');
             await initialize();
             let pictures=0, refreshes=0;
@@ -103,7 +108,13 @@ async def native(page, binary, revoke):
               if(s.videoFrames>=3 && s.cameraEncoded>=3 && s.micPackets>=3 && alpha()===255) {
                 const ready=performance.now();
                 let adaptationError;
-                if(adapt) {
+                if(window.continuous){
+                  const scope={},workload={};window.currentCapture=scope;
+                  window.stopControl=continuousCapture(client,{scope,workload,currentScope:()=>ended?null:window.currentCapture,
+                    intervalMs:500,bytes:1280*720*16,canReduce:()=>true,
+                    resources:()=>({observedMs:Date.now(),linkBps:410000,audioBps:160000,freeBytes:32000000}),
+                    onError:e=>{adaptationError=String(e);}});
+                }else if(adapt) {
                   if(s.cameraWidth<=640)throw Error('expected initial HD camera');
                   adaptCamera(client,{canReduce:()=>true,intervalMs:250,bandwidthBps:()=>250000,
                     onError:e=>{adaptationError=String(e);}});
@@ -118,9 +129,25 @@ async def native(page, binary, revoke):
                 const report=await observeResources({codec:'avc1.42E01E',width:canvas.width,height:canvas.height,
                   samples:{processMs}});
                 client.report_video_resources(JSON.stringify(report));
+                let observation;
+                if(window.liveAdmission){
+                  const ledger=captureLedger(),scope={},workload={};
+                  const start=client.stats(),t=performance.now();
+                  await new Promise(r=>setTimeout(r,2500));
+                  const end=client.stats();
+                  const measurement=ledger.observe({scope,workload,start,end,elapsedMs:performance.now()-t,
+                    bytes:start.cameraWidth*start.cameraHeight*16});
+                  const resources={observedMs:Date.now(),linkBps:8000000,audioBps:160000,freeBytes:32000000};
+                  const choice=ledger.choose({scope,workload,resources,canReduce:()=>low});
+                  if(choice!==(low?'compact':'hd')||pictures!==12||ended)throw Error(`capture admission: ${JSON.stringify(measurement)}`);
+                  client.stop_capture();
+                  if(choice==='compact')await client.start_compact_capture(true);else await client.start_capture(true,true);
+                  observation={choice,measurement};
+                }
                 const begin=performance.now(), initial=client.stats();
                 await new Promise(r=>setTimeout(r,seconds*1000));
                 const last=client.stats();
+                window.currentCapture=null;window.stopControl?.();
                 const elapsed=performance.now()-begin;
                 if(adaptationError)throw Error(adaptationError);
                 if(pictures!==12 || refreshes)throw Error(`reconstruction: ${pictures} pictures, ${refreshes} refreshes ${JSON.stringify(last)}`);
@@ -131,7 +158,8 @@ async def native(page, binary, revoke):
                   microphone:last.micPackets-initial.micPackets};
                 if(ended || Math.min(...Object.values(counts))<=0 || last.micErrors || last.cameraErrors || last.videoErrors)
                   throw Error(`stream failed: ${JSON.stringify({...last,pressureCounts:window.pressureCounts,cadenceDeferrals:globalThis.ozmaCameraCadenceDeferrals})}`);
-                return {...counts,sha256,pictures,worker_packets:last.micWorkerPackets-initial.micWorkerPackets,
+                return {...counts,sha256,pictures,observation,continuous:window.continuous,initial_width:s.cameraWidth,
+                  worker_packets:last.micWorkerPackets-initial.micWorkerPackets,
                   worker_camera:globalThis.ozmaWorkerCameraActive===true,
                   worklet_pressure:last.micWorkletPressure,worker_pressure:last.micWorkerPressure,
                   pressure_peak_ms:last.micPressureMaxMs,
@@ -201,6 +229,7 @@ async def native(page, binary, revoke):
         if not page.is_closed():
             await page.evaluate('''()=>{
               clearInterval(window.studioPressureTimer);
+              window.currentCapture=null;window.stopControl?.();
               window.pressureChannel?.postMessage({level:0,at:Date.now()});
               globalThis.ozmaMediaPressure=0;
               if(window.sessionForTest&&!window.ended)window.sessionForTest.close();

@@ -80,6 +80,7 @@ export function regionalLink({link, width,height,tile,epoch,revision,Reconstruct
       const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',grouped?hashes:frame.pixels));
       if(!allowed())return close();
       if(!hash.every((v,i)=>v===view.getUint8(8+i)))throw Error('regional digest');
+      frame.digest=Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('');
       if(missing.length)stats.repairs++;
       frame.dirty=frame.updates.map(({x,y,width,height})=>({x,y,width,height}));
       if(!updatesOnly)delete frame.updates;

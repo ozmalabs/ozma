@@ -4,6 +4,9 @@ export { Reconstruction, TemporalReceiver, ProgressiveReceiver } from './core/oz
 export { decoderProfiles } from './profiles.js';
 export { motionLink } from './motion_link.js';
 export { regionalLink } from './regional.js';
+export { catchupReceiver } from './catchup.js';
+export { publicationCatalogue } from './publication.js';
+export { incrementalCatalogue } from './incremental.js';
 export { startPicture, deliverStartup } from './startup.js';
 export { createMotionProcessor } from './motion_gpu.js';
 export { motionWireReceiver } from './motion_wire.js';

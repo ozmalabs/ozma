@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Single-host synthetic recording and loopback playback fixture."""
 import hashlib
+import json
+import http.client
 import secrets
 import sqlite3
 import subprocess
@@ -28,6 +30,16 @@ def initialize(db):
         CREATE TABLE transforms(grant_id BLOB PRIMARY KEY REFERENCES grants ON DELETE CASCADE);
         CREATE TABLE compact(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE,
                              body BLOB NOT NULL, checksum BLOB NOT NULL);
+        CREATE TABLE variants(clip INTEGER REFERENCES clips ON DELETE CASCADE,
+            codec TEXT NOT NULL, body BLOB NOT NULL, checksum BLOB NOT NULL,
+            PRIMARY KEY(clip,codec));
+        CREATE TABLE variant_access(grant_id BLOB REFERENCES grants ON DELETE CASCADE,
+            codec TEXT NOT NULL, PRIMARY KEY(grant_id,codec));
+        CREATE TABLE source_hash(path TEXT PRIMARY KEY REFERENCES objects ON DELETE CASCADE,
+            checksum BLOB NOT NULL);
+        CREATE TABLE regional_access(grant_id BLOB PRIMARY KEY REFERENCES grants ON DELETE CASCADE);
+        CREATE TABLE manifests(clip INTEGER PRIMARY KEY REFERENCES clips ON DELETE CASCADE,
+                               publication TEXT NOT NULL, observations TEXT NOT NULL);
     ''')
 
 
@@ -35,13 +47,23 @@ def digest(token):
     return hashlib.sha256(token.encode()).digest()
 
 
-def issue(db, clip, seconds, *, allow_compact=False):
+CODECS = ('avc', 'hevc', 'av1')
+VARIANT_LIMIT = 256 * 1024
+
+
+def issue(db, clip, seconds, *, allow_compact=False, codecs=(), regional=False):
+    if any(codec not in CODECS for codec in codecs):
+        raise ValueError('unsupported profile')
     token = secrets.token_urlsafe(32)
     with db:
         db.execute('INSERT INTO grants VALUES(?,?,?)',
                    (digest(token), clip, time.time() + seconds))
         if allow_compact:
             db.execute('INSERT INTO transforms VALUES(?)', (digest(token),))
+        if regional:
+            db.execute('INSERT INTO regional_access VALUES(?)', (digest(token),))
+        db.executemany('INSERT INTO variant_access VALUES(?,?)',
+                       [(digest(token), c) for c in codecs])
     return token
 
 
@@ -58,6 +80,8 @@ def archive(db, files, count, budget):
         clip = db.execute('INSERT INTO clips(size) VALUES(?)', (size,)).lastrowid
         db.executemany('INSERT INTO objects VALUES(?,?,?)',
                        [(clip, f'/{clip}/{name}', body) for name, body in files.items()])
+        db.executemany('INSERT INTO source_hash VALUES(?,?)',
+                       [(f'/{clip}/{name}', hashlib.sha256(body).digest()) for name,body in files.items()])
         while True:
             n, used, oldest = db.execute('SELECT count(*),sum(size),min(id) FROM clips').fetchone()
             if n <= count and used <= budget:
@@ -129,6 +153,106 @@ def compact(db, path, grant):
 compact_slot=threading.BoundedSemaphore(1)
 
 
+def authorized_clip(db, path, grant, codec):
+    return db.execute('''SELECT clip FROM grants JOIN variant_access ON digest=grant_id
+        WHERE digest=? AND expires>? AND codec=? AND '/'||clip||'/'||codec||'.mp4'=?''',
+        (grant, time.time(), codec, path)).fetchone()
+
+
+def catalogue(db, path, grant):
+    # Retained profiles only. No compute or capability query on this path.
+    rows=db.execute('''SELECT publication, observations, v.codec, length(body), checksum
+        FROM grants g JOIN variant_access a ON g.digest=a.grant_id
+        JOIN manifests m ON g.clip=m.clip JOIN variants v ON v.clip=m.clip AND v.codec=a.codec
+        WHERE g.digest=? AND g.expires>? AND '/'||g.clip||'/catalogue.json'=? ORDER BY v.codec''',
+        (grant,time.time(),path)).fetchall()
+    if not rows:
+        return None
+    data={'publication':rows[0][0], 'observations':json.loads(rows[0][1]),
+          'variants':{codec:{'bytes':size,'sha256':digest_value.hex(),
+                             'psnrDb':json.loads(meta)['psnrDb'][codec]}
+                      for _,meta,codec,size,digest_value in rows}}
+    del data['observations']['psnrDb']
+    return (json.dumps(data).encode(),'retained')
+
+
+def encoded(db, path, grant, codec):
+    from derivatives import derive
+    clip = authorized_clip(db, path, grant, codec)
+    if not clip:
+        return None
+    key = (clip[0], codec)
+
+    def cached():
+        row = db.execute('SELECT body,checksum FROM variants WHERE clip=? AND codec=?', key).fetchone()
+        if row and hashlib.sha256(row[0]).digest() == row[1]:
+            return (row[0], 'retained') if authorized_clip(db, path, grant, codec) else None
+
+    ready = cached()
+    if ready:
+        return ready
+    if not compact_slot.acquire(blocking=False):
+        return False
+    try:
+        ready = cached()
+        if ready:
+            return ready
+        parts = []
+        for name in ('init.mp4','part1.m4s','part2.m4s'):
+            row = db.execute('''SELECT body,checksum FROM objects JOIN source_hash USING(path)
+                                WHERE clip=? AND path=?''', (clip[0], f'/{clip[0]}/{name}')).fetchone()
+            if not row or hashlib.sha256(row[0]).digest() != row[1]:
+                return False
+            parts.append(row[0])
+        if not authorized_clip(db, path, grant, codec):
+            return None
+        try:
+            body = derive(parts, codec)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            return False
+        if not 0 < len(body) <= VARIANT_LIMIT:
+            return False
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            if not authorized_clip(db, path, grant, codec):
+                return None
+            db.execute('INSERT OR REPLACE INTO variants VALUES(?,?,?,?)',
+                       (*key, body, hashlib.sha256(body).digest()))
+        return (body, 'computed') if authorized_clip(db, path, grant, codec) else None
+    finally:
+        compact_slot.release()
+
+
+class Relay(BaseHTTPRequestHandler):
+    """Independent loopback edge; no authority or stored objects of its own."""
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        values = self.headers.get_all('Authorization', [])
+        if len(values)!=1 or not values[0].startswith('Bearer ') or not self.path.startswith('/'):
+            self.send_error(401)
+            return
+        client = http.client.HTTPConnection('127.0.0.1', self.server.origin, timeout=20)
+        try:
+            client.request('GET', self.path, headers={'Authorization': values[0]})
+            response=client.getresponse()
+            limit=9*1024*1024 if self.path.endswith('.ovr') else VARIANT_LIMIT
+            body=response.read(limit+1)
+            if len(body)>limit:
+                self.send_error(502)
+                return
+            self.send_response(response.status)
+            for name in ('Content-Type','Cache-Control','X-Representation','WWW-Authenticate'):
+                if response.getheader(name):
+                    self.send_header(name,response.getheader(name))
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        finally:
+            client.close()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -139,8 +263,19 @@ class Handler(BaseHTTPRequestHandler):
         if len(values) == 1 and values[0].startswith('Bearer '):
             db = connect(self.server.file)
             try:
-                if self.path.endswith('/compact.yuv'):
+                if self.path.endswith('/catalogue.json'):
+                    row=catalogue(db,self.path,digest(values[0][7:]))
+                elif self.path.endswith('/compact.yuv'):
                     row=compact(db,self.path,digest(values[0][7:]))
+                elif self.path.endswith(tuple('/'+c+'.mp4' for c in CODECS)):
+                    row=encoded(db,self.path,digest(values[0][7:]),Path(self.path).stem)
+                elif self.path.endswith('.ovr'):
+                    found=db.execute('''SELECT body,checksum FROM objects JOIN source_hash USING(path)
+                            JOIN grants USING(clip) JOIN regional_access ON digest=grant_id
+                            WHERE path=? AND digest=? AND expires>?''',
+                            (self.path,digest(values[0][7:]),time.time())).fetchone()
+                    if found and hashlib.sha256(found[0]).digest()==found[1]:
+                        row=(found[0],'retained')
                 else:
                     row = db.execute('''SELECT body FROM objects JOIN grants USING(clip)
                                     WHERE path=? AND digest=? AND expires>?''',
@@ -150,7 +285,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200 if row else 503 if row is False else 401)
         self.send_header('Cache-Control', 'private, no-store')
         if row:
-            mime = {'.mpd': 'application/dash+xml', '.m3u8': 'application/vnd.apple.mpegurl',
+            mime = {'.json':'application/json','.ovr':'application/octet-stream','.mpd': 'application/dash+xml', '.m3u8': 'application/vnd.apple.mpegurl',
                     '.mp4': 'video/mp4', '.m4s': 'video/iso.segment','.yuv':'application/octet-stream'}
             self.send_header('Content-Type', mime[Path(self.path).suffix])
             if len(row)>1:
@@ -167,6 +302,11 @@ if __name__ == '__main__':
     action, path, *args = sys.argv[1:]
     if action == 'record':
         record(Path(path), *map(int, args))
+    elif action == 'relay':
+        with ThreadingHTTPServer(('127.0.0.1', 0), Relay) as server:
+            server.origin=int(path)
+            print(server.server_port, flush=True)
+            server.serve_forever()
     elif action == 'serve':
         with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
             server.file = path

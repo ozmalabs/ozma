@@ -7,6 +7,7 @@ use ozma_media::EncodedFrame;
 use ozma_protocol::{PermissionSet, Session, SessionSpec, TrackKind};
 use ozma_video::join::{Admission, Decision, Sample};
 use ozma_video::operations::{Graph, Lease};
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex as SyncMutex;
 use std::sync::Weak;
 use std::time::Instant as Clock;
@@ -14,6 +15,7 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    work: Arc<Work>,
     pub(crate) graph: Arc<Graph>,
     source: String,
     entries: Mutex<Vec<Entry>>,
@@ -27,6 +29,98 @@ pub(crate) struct Registry {
     pub(crate) immediate_join: bool,
     pub(crate) admission: Option<SyncMutex<Admission>>,
     pub(crate) monitor: Option<load::Monitor>,
+}
+
+// Count actual stage boundaries, independently of the number of graph snapshots
+// or receivers present at the time. No per-picture history or retained payloads.
+#[derive(Default)]
+struct Work {
+    captures: AtomicU64,
+    outputs: AtomicU64,
+    output_bytes: AtomicU64,
+    keys: AtomicU64,
+    dequeues: AtomicU64,
+    dequeue_bytes: AtomicU64,
+    requests: AtomicU64,
+    lagged: AtomicU64,
+}
+
+/// Cumulative shared X11 work since pool creation. Fields are sampled independently.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SharedVideoWork {
+    pub capture_frames: u64,
+    pub encoder_outputs: u64,
+    pub encoder_bytes: u64,
+    pub keyframes: u64,
+    /// Accepted by a delivery feed, before packetization and per-fragment grants.
+    pub viewer_frames: u64,
+    pub viewer_bytes: u64,
+    /// Explicit viewer requests, before encoder-side coalescing.
+    pub refresh_requests: u64,
+    pub lag_events: u64,
+}
+
+impl SessionBackend {
+    pub fn shared_video_work(&self) -> SharedVideoWork {
+        self.shared_avc
+            .as_ref()
+            .map_or_else(Default::default, |p| p.work.snapshot())
+    }
+}
+
+impl Work {
+    fn snapshot(&self) -> SharedVideoWork {
+        SharedVideoWork {
+            capture_frames: self.captures.load(Ordering::Relaxed),
+            encoder_outputs: self.outputs.load(Ordering::Relaxed),
+            encoder_bytes: self.output_bytes.load(Ordering::Relaxed),
+            keyframes: self.keys.load(Ordering::Relaxed),
+            viewer_frames: self.dequeues.load(Ordering::Relaxed),
+            viewer_bytes: self.dequeue_bytes.load(Ordering::Relaxed),
+            refresh_requests: self.requests.load(Ordering::Relaxed),
+            lag_events: self.lagged.load(Ordering::Relaxed),
+        }
+    }
+
+    fn output(&self, frame: &EncodedFrame) {
+        self.outputs.fetch_add(1, Ordering::Relaxed);
+        self.output_bytes
+            .fetch_add(frame.data().len() as u64, Ordering::Relaxed);
+        if frame.is_keyframe() {
+            self.keys.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+pub(super) struct Delivery {
+    lease: Arc<Lease>,
+    work: Arc<Work>,
+    backend: Weak<SessionBackend>,
+    session: SessionId,
+    client: ClientId,
+}
+
+impl Delivery {
+    fn new(
+        backend: &Arc<SessionBackend>,
+        session: &Session,
+        lease: Arc<Lease>,
+        work: Arc<Work>,
+    ) -> Self {
+        Self {
+            lease,
+            work,
+            backend: Arc::downgrade(backend),
+            session: session.id.clone(),
+            client: session.spec.client_id.clone(),
+        }
+    }
+
+    fn allowed(&self) -> bool {
+        self.backend
+            .upgrade()
+            .is_some_and(|b| b.manager().allows_video(&self.session, &self.client))
+    }
 }
 
 struct Entry {
@@ -156,6 +250,7 @@ impl Registry {
         Self {
             // No measured CPU win yet. Retention requires an explicit budget.
             graph: Graph::new(0),
+            work: Arc::default(),
             source: source.to_owned(),
             entries: Mutex::default(),
             starts: AtomicU64::new(0),
@@ -206,6 +301,7 @@ impl Registry {
             acquisition,
         };
         let live = self.live_captures.clone();
+        let work = self.work.clone();
         self.captures.fetch_add(1, Ordering::Release);
         live.fetch_add(1, Ordering::Release);
         tokio::spawn(async move {
@@ -215,6 +311,7 @@ impl Registry {
                     _=tx.closed()=>break,
                     result=source.next_frame()=>match result{
                         Ok(frame) if frame.format()==format=>{
+                            work.captures.fetch_add(1, Ordering::Relaxed);
                             if let Some(times)=&reads {times.lock().unwrap().record(frame.sequence(),source.last_read_start());}
                             tracing::debug!(target: "ozma_video::phase", raw_seq = frame.sequence());
                             if source.is_join_picture(){
@@ -282,11 +379,11 @@ impl Registry {
 pub(super) enum VideoFeed {
     Private(RunningPipeline),
     Shared {
-        _delivery: Arc<Lease>,
+        delivery: Delivery,
         frames: broadcast::Receiver<EncodedFrame>,
         refresh: Refresh,
         minimum: u64,
-        needs_key: bool,
+        needs_key: AtomicBool,
     },
 }
 
@@ -295,6 +392,7 @@ impl VideoFeed {
         match self {
             Self::Private(p) => p.recv().await,
             Self::Shared {
+                delivery,
                 frames,
                 refresh,
                 minimum,
@@ -302,20 +400,31 @@ impl VideoFeed {
                 ..
             } => loop {
                 match frames.recv().await {
+                    Ok(_) if !delivery.allowed() => return None,
                     Ok(frame) if frame.sequence() < *minimum => {
                         if frame.is_keyframe() {
                             refresh.request(*minimum);
                         }
                     }
-                    Ok(frame) if *needs_key && !frame.is_keyframe() => {}
+                    Ok(frame) if needs_key.load(Ordering::Relaxed) && !frame.is_keyframe() => {}
                     Ok(frame) => {
-                        *needs_key = false;
+                        needs_key.store(false, Ordering::Relaxed);
+                        delivery.work.dequeues.fetch_add(1, Ordering::Relaxed);
+                        delivery
+                            .work
+                            .dequeue_bytes
+                            .fetch_add(frame.data().len() as u64, Ordering::Relaxed);
+                        tracing::trace!(target: "ozma_video::phase", delivery = delivery.lease.node().id, viewer_seq = frame.sequence());
                         return Some(frame);
                     }
                     Err(broadcast::error::RecvError::Closed) => return None,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
+                        if !delivery.allowed() {
+                            return None;
+                        }
+                        delivery.work.lagged.fetch_add(1, Ordering::Relaxed);
                         *frames = frames.resubscribe();
-                        *needs_key = true;
+                        needs_key.store(true, Ordering::Relaxed);
                         refresh.request(*minimum);
                     }
                 }
@@ -326,8 +435,19 @@ impl VideoFeed {
         match self {
             Self::Private(p) => p.request_keyframe(),
             Self::Shared {
-                refresh, minimum, ..
+                delivery,
+                refresh,
+                minimum,
+                needs_key,
+                ..
             } => {
+                if !delivery.allowed() {
+                    return;
+                }
+                delivery.work.requests.fetch_add(1, Ordering::Relaxed);
+                // Only this receiver lost its reference chain. Other viewers
+                // can keep consuming deltas until the shared encoder emits IDR.
+                needs_key.store(true, Ordering::Relaxed);
                 refresh.request(*minimum);
             }
         }
@@ -387,10 +507,10 @@ pub(super) async fn open(
         tracing::debug!(target: "ozma_video::phase", join_min = minimum, join_encoder = delivery.node().input.unwrap());
         return Ok((
             VideoFeed::Shared {
-                _delivery: delivery,
+                delivery: Delivery::new(backend, session, delivery, pool.work.clone()),
                 frames,
                 minimum,
-                needs_key: true,
+                needs_key: AtomicBool::new(true),
                 refresh: entry.refresh.clone(),
             },
             true,
@@ -505,6 +625,7 @@ pub(super) async fn open(
     });
     pool.starts.fetch_add(1, Ordering::Relaxed);
     let live = pool.live.clone();
+    let work = pool.work.clone();
     live.fetch_add(1, Ordering::Release);
     tokio::spawn(async move {
         loop {
@@ -512,6 +633,7 @@ pub(super) async fn open(
                 _=tx.closed()=>break,
                 next=pipeline.recv()=>{
                     let Some(frame)=next else{break};
+                    work.output(&frame);
                     if let Some(times)=&reads {
                         let observed=times.lock().unwrap().sample(frame.sequence(),Clock::now());
                         *sample.lock().unwrap()=observed;
@@ -532,11 +654,11 @@ pub(super) async fn open(
     });
     Ok((
         VideoFeed::Shared {
-            _delivery: delivery,
+            delivery: Delivery::new(backend, session, delivery, pool.work.clone()),
             frames,
             refresh,
             minimum: 0,
-            needs_key: true,
+            needs_key: AtomicBool::new(true),
         },
         ready,
     ))
@@ -635,27 +757,117 @@ mod tests {
         assert_eq!(extra.receiver_count(), 0);
     }
 
-    fn delivery() -> Arc<Lease> {
-        Graph::new(0)
+    fn encoder(graph: &Arc<Graph>) -> Arc<Lease> {
+        graph
             .capture(FrameFormat::rgb24(64, 48))
             .i420()
             .unwrap()
             .avc(30, 1000)
             .unwrap()
-            .delivery()
-            .unwrap()
+    }
+
+    fn backend() -> Arc<SessionBackend> {
+        use ozma_auth::{ConsentPolicy, MachineClass};
+        Arc::new(SessionBackend::new(
+            ozma_protocol::NodeCapabilities::fake("shared-test"),
+            ConsentPolicy::for_machine(MachineClass::Server),
+        ))
+    }
+
+    fn delivery(
+        b: &Arc<SessionBackend>,
+        encoder: &Arc<Lease>,
+        client: &str,
+        work: Arc<Work>,
+    ) -> Delivery {
+        Delivery::new(b, &authorize(b, client), encoder.delivery().unwrap(), work)
+    }
+
+    fn authorize(b: &SessionBackend, client: &str) -> Session {
+        let mut spec = spec();
+        spec.client_id = ClientId::new(client);
+        let manager = b.manager();
+        let s = manager
+            .create(
+                spec,
+                PermissionSet::from_iter([Permission::View]),
+                now_micros() / 1_000_000,
+            )
+            .unwrap();
+        manager.start(&s.id).unwrap();
+        manager.mark_streaming(&s.id).unwrap();
+        manager.join(&s.id, &s.spec.client_id).unwrap();
+        s
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires disposable 640x480 OV_TEST_XVFB"]
+    async fn authorized_native_fanout_accounts_once_and_drains() {
+        use ozma_auth::{ConsentPolicy, MachineClass};
+        use ozma_capture::{x11::X11CaptureConfig, CaptureRegistry};
+        use ozma_protocol::{EncoderBackend, NodeCapabilities};
+        let mut caps = NodeCapabilities::fake("shared-test");
+        caps.encode[0].backend = EncoderBackend::Software;
+        let mut capture = X11CaptureConfig::new(std::env::var("OV_TEST_XVFB").unwrap())
+            .with_identity("x11", "fixture")
+            .with_dimensions(640, 480)
+            .with_fps(30);
+        capture.fast_start = true;
+        let b = Arc::new(
+            SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
+                .with_capture_registry(CaptureRegistry::new().with_x11_display(capture))
+                .with_shared_x11("x11")
+                .unwrap(),
+        );
+        timeout(Duration::from_secs(8), async {
+            let first = authorize(&b, "one");
+            let (mut a, _) = open(&b, &first, true).await.unwrap();
+            assert!(a.recv().await.unwrap().is_keyframe());
+            let second = authorize(&b, "two");
+            let third = authorize(&b, "three");
+            let (p, q) = tokio::join!(open(&b, &second, true), open(&b, &third, true));
+            let (mut p, _) = p.unwrap();
+            let (mut q, _) = q.unwrap();
+            assert_eq!(b.shared_video_counts().await, (1, 3));
+            assert_eq!(b.shared_capture_counts(), (1, 1));
+            assert_eq!(b.shared_video_operations().len(), 6);
+            let (left, right) = tokio::join!(p.recv(), q.recv());
+            assert!(left.unwrap().is_keyframe() && right.unwrap().is_keyframe());
+            p.request_keyframe();
+            assert!(p.recv().await.unwrap().is_keyframe());
+            let measured = b.shared_video_work();
+            assert_eq!(measured.viewer_frames, 4);
+            assert_eq!(measured.refresh_requests, 1);
+            assert!(measured.capture_frames >= measured.encoder_outputs && measured.keyframes >= 2);
+            assert!(measured.viewer_bytes > 0 && measured.encoder_bytes > 0);
+            b.manager().stop(&second.id, EndReason::Failed).unwrap();
+            assert!(p.recv().await.is_none());
+            p.stop().await;
+            a.stop().await;
+            assert!(q.recv().await.is_some());
+            q.stop().await;
+            while b.shared_capture_counts().1 != 0 || b.active_shared_video_pipelines() != 0 {
+                tokio::task::yield_now().await;
+            }
+            assert!(b.shared_video_operations().is_empty());
+            assert_eq!(b.shared_video_work().viewer_frames, 5);
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn join_excludes_old_key_and_dependent_frames() {
+        let b = backend();
         let (tx, frames) = broadcast::channel(4);
         let requests = Refresh::default();
         let mut sub = VideoFeed::Shared {
-            _delivery: delivery(),
+            delivery: delivery(&b, &encoder(&Graph::new(0)), "one", Arc::default()),
             frames,
             refresh: requests.clone(),
             minimum: 4,
-            needs_key: true,
+            needs_key: AtomicBool::new(true),
         };
         for (seq, key) in [(3, true), (4, false), (5, true), (6, false)] {
             tx.send(frame(seq, key)).unwrap();
@@ -668,15 +880,17 @@ mod tests {
 
     #[tokio::test]
     async fn lagging_subscriber_skips_to_refresh_without_stalling_peer() {
+        let b = backend();
+        let work = Arc::<Work>::default();
         let (tx, frames) = broadcast::channel(2);
         let mut healthy = tx.subscribe();
         let requests = Refresh::default();
         let mut sub = VideoFeed::Shared {
-            _delivery: delivery(),
+            delivery: delivery(&b, &encoder(&Graph::new(0)), "one", work.clone()),
             frames,
             refresh: requests.clone(),
             minimum: 0,
-            needs_key: false,
+            needs_key: AtomicBool::new(false),
         };
         for i in 0..4 {
             tx.send(frame(i, false)).unwrap();
@@ -693,11 +907,73 @@ mod tests {
         assert_eq!(got.unwrap().sequence(), 5);
         sub.stop().await;
         assert_eq!(tx.receiver_count(), 1);
+        assert_eq!(work.snapshot().lag_events, 1);
     }
 
-    #[test]
-    fn separate_principals_policies_and_sources() {
-        let mut spec = SessionSpec {
+    #[tokio::test]
+    async fn refresh_is_local_and_shared_work_follows_delivery_leases() {
+        let b = backend();
+        let graph = Graph::new(0);
+        let avc = encoder(&graph);
+        let work = Arc::<Work>::default();
+        let (tx, _) = broadcast::channel(4);
+        let requests = Refresh::default();
+        let subscribe = |name| VideoFeed::Shared {
+            delivery: delivery(&b, &avc, name, work.clone()),
+            frames: tx.subscribe(),
+            refresh: requests.clone(),
+            minimum: 0,
+            needs_key: AtomicBool::new(false),
+        };
+        let mut a = subscribe("one");
+        let mut peer = subscribe("two");
+        assert_eq!(graph.snapshot().len(), 5);
+        a.request_keyframe();
+        a.request_keyframe();
+        assert!(requests.take_if_due(1));
+        assert!(!requests.take_if_due(1));
+        let publish = |f: EncodedFrame| {
+            work.output(&f);
+            tx.send(f).unwrap();
+        };
+        publish(frame(1, false));
+        publish(frame(2, true));
+        let (first, other) = tokio::join!(a.recv(), peer.recv());
+        assert_eq!(first.unwrap().sequence(), 2);
+        assert_eq!(other.unwrap().sequence(), 1);
+        assert_eq!(peer.recv().await.unwrap().sequence(), 2);
+        let VideoFeed::Shared { delivery, .. } = &a else {
+            unreachable!()
+        };
+        b.manager()
+            .stop(&delivery.session, EndReason::Failed)
+            .unwrap();
+        a.request_keyframe();
+        assert!(!requests.take_if_due(3));
+        publish(frame(3, false));
+        assert!(a.recv().await.is_none());
+        a.stop().await;
+        assert_eq!(graph.snapshot().len(), 4);
+        assert_eq!(peer.recv().await.unwrap().sequence(), 3);
+        peer.stop().await;
+        drop(avc);
+        assert!(graph.snapshot().is_empty());
+        assert_eq!(
+            work.snapshot(),
+            SharedVideoWork {
+                encoder_outputs: 3,
+                encoder_bytes: 3,
+                keyframes: 1,
+                viewer_frames: 4,
+                viewer_bytes: 4,
+                refresh_requests: 2,
+                ..Default::default()
+            }
+        );
+    }
+
+    fn spec() -> SessionSpec {
+        SessionSpec {
             client_id: ClientId::new("one"),
             principal: "alice".into(),
             tracks: vec![ozma_protocol::TrackSpec {
@@ -715,7 +991,12 @@ mod tests {
             transport: Default::default(),
             quality: None,
             ttl_seconds: 60,
-        };
+        }
+    }
+
+    #[test]
+    fn separate_principals_policies_and_sources() {
+        let mut spec = spec();
         let base = spec.clone();
         spec.client_id = ClientId::new("two");
         assert!(compatible(&base, &spec));

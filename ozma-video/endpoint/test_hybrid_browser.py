@@ -125,6 +125,24 @@ async def main(folder):
                           const choice=await graph.submit([job]);
                           if(!delivered||choice?.[0]!==(accepted&&sample.length<target.length?codec:'raw'))throw Error('graph delivery');
                           results[codec+'_graph']=choice[0];
+                          const {incrementalCatalogue}=await import('/pkg/index.js');
+                          const commits=[],limits={...capacity,latencyMs:1000,maxError:0,exact:true};
+                          const cat=incrementalCatalogue({dispatcher:graph,profiles,epoch:1n,width:128,height:128,
+                            canView:()=>true,present:f=>!!commits.push(f.kind)});
+                          const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',target)),v=>v.toString(16).padStart(2,'0')).join('');
+                          const common={...route,networkMs:0,operations:['decode']};
+                          const a={...common,id:'codec',kind:codec,profile:query,reference:{}},b={...common,id:'tiles',kind:'regional',reference:{},networkMs:100};
+                          if(!cat.apply({revision:1,upsert:[a,b]}))throw Error('initial routes');
+                          const offer=(r,sequence)=>({id:r.id,reference:r.reference,base:null,async prepare(){
+                            let frame;
+                            const d=hybridReceiver({Reconstruction,width:128,height:128,canView:()=>true,onRefresh:()=>{},onFrame:f=>frame=f});
+                            try{await d.receive(r===a?sample:encodeOperation({kind:'seed',width:128,height:128,epoch:1n,next:sequence,data:target}));return frame;}
+                            finally{d.close();}
+                          }});
+                          const next=sequence=>cat.deliver({sequence,limits,digest,frames:[offer(a,sequence),offer(b,sequence)]});
+                          if(await next(1n)!==(accepted?codec:'regional')||!cat.apply({revision:2,withdraw:['codec']})||
+                             await next(2n)!=='regional'||commits.length!==2)throw Error('incremental transition '+codec+' '+commits);
+                          results[codec+'_transition']=commits;cat.close();
                         }
                         profiles.invalidate(query);
                         if(profiles.lookup(query))throw Error('stale evidence');

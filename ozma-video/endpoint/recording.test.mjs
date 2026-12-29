@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash,webcrypto} from 'node:crypto';
 import {encodeOperation} from './operations.js';
 import {regionalRecording} from './recording.js';
+import {catchupReceiver} from './catchup.js';
 
 globalThis.crypto??=webcrypto;
 const hash=data=>createHash('sha256').update(data).digest();
@@ -23,6 +24,26 @@ function event(n,seed=n===1){
   v.setBigUint64(48,next*3n);v.setUint32(60,operation.length);bytes.set(hash(operation),64);bytes.set(operation,96);
   return {data:bytes.buffer};
 }
+
+test('catchup preserves decoder history, fences stale grants and rejects gaps',async()=>{
+  let replay=true,live=true;
+  const seen=[];
+  const options={Reconstruction,width:1,height:1,tile:1,epoch:1n,revision:1n,
+    canReplay:()=>replay,canView:()=>live,onFrame:(f,mode)=>seen.push([f.pixels[0],mode])};
+  const r=catchupReceiver(options);
+  assert.ok(r.append(event(1).data));assert.ok(r.append(event(2).data));
+  assert.ok(await r.drain());replay=false;
+  assert.ok(r.append(event(3).data));assert.ok(await r.drain());
+  assert.deepEqual(seen,[[1,false],[2,false],[3,true]]);
+  assert.ok(r.append(event(4).data));live=false;
+  assert.equal(await r.drain(),false);assert.equal(r.stats().bytes,0);assert.equal(seen.length,3);
+  live=true;replay=true;
+  for(const o of [{maxFrames:1},{maxBytes:event(1).data.byteLength},{}]){
+    const c=catchupReceiver({...options,...o});assert.ok(c.append(event(1).data));
+    assert.equal(c.append(event(Object.keys(o).length?2:3).data),false);
+    assert.equal(c.stats().closed,true);
+  }
+});
 
 test('private capture, skipped ticks, seek preroll, original positions and repeat playback',async()=>{
   const r=make();

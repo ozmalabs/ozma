@@ -2,6 +2,8 @@ import init, { OzmaClient, jsCodeToHid } from './session/ozma_web.js';
 
 export { OzmaClient, jsCodeToHid };
 export { adaptCamera, captureAdmission } from './adaptation.js';
+export { captureLedger } from './ledger.js';
+export { continuousCapture } from './continuous.js';
 
 let loading;
 

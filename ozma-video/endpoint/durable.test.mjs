@@ -47,6 +47,14 @@ async function exercise(reload){
   const info=reader.stats();
   assert(info.first===3n&&info.last===7n&&info.bytes===5*size&&String(info.anchors)==='3,6');
   assert(!reader.record(events[7]));
+  let exportAllowed=true;
+  const exported=[];
+  const span={from:3n,to:5n,canExport:s=>s==='mirror'&&exportAllowed,
+    write(n,bytes){assert(new DataView(bytes).getBigUint64(0)===n);exported.push(n);exportAllowed=false;}};
+  await rejects(()=>reader.exportSpan({...span,from:4n}),/export/);
+  await rejects(()=>reader.exportSpan(span),/withdrawn/);
+  await rejects(()=>reader.exportSpan(span),/export/);
+  assert(String(exported)==='3');
   await rejects(()=>reader.replay({from:2n,onFrame(){}}),/range/);
   await rejects(()=>reader.replay({from:4n,updatesOnly:true,onFrame(){}}),/anchor/);
   const seen=[];
