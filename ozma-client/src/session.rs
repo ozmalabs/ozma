@@ -217,6 +217,7 @@ impl ClientEvent {
 
 /// A connected native session.
 pub struct NativeSessionClient {
+    pub(crate) publisher_pin: [u8; 32],
     transport: QuicTransport,
     channels: ChannelMap,
     display_channel: Option<ChannelId>,
@@ -341,6 +342,7 @@ impl NativeSessionClient {
 
         let display_channel = channels.channel_for_kind(ChannelKind::Display);
         let mut client = Self {
+            publisher_pin: <sha2::Sha256 as sha2::Digest>::digest(certificate_der).into(),
             transport,
             channels,
             display_channel,

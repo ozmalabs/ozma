@@ -27,10 +27,13 @@ with tempfile.TemporaryDirectory(prefix='ov-lan-') as tmp:
     import selectors
     for line in sys.stdin.buffer:
         fps, seconds, mode, offer = line.split(b' ', 3)
-        if mode == b'rotate':
+        if mode.startswith(b'rotate-'):
+            grants=int(mode.split(b'-')[1])
+            if not 3<=grants<=8:
+                raise ValueError('grant count')
             with subprocess.Popen([path,'receive',sys.argv[3],fps,seconds,mode],stdin=subprocess.PIPE,stdout=subprocess.PIPE) as viewer:
                 try:
-                    for i in range(3):
+                    for i in range(grants):
                         if i:
                             offer=sys.stdin.buffer.readline()
                             if not offer:
@@ -140,8 +143,8 @@ def trial(args, local, remote, fps, mode):
                     offer = read_line(proc.stdout, 10)
                     remote.stdin.write(f"{fps} {args.seconds} {mode} ".encode() + offer)
                     remote.stdin.flush()
-                    if mode == "rotate":
-                        for _ in range(2):
+                    if args.rotate:
+                        for _ in range(args.grants - 1):
                             remote.stdin.write(read_line(proc.stdout, args.seconds + 8))
                             remote.stdin.flush()
                     answer = read_line(remote.stdout, args.seconds + 20)
@@ -178,10 +181,13 @@ def main():
     parser.add_argument("--incumbent", action="store_true")
     parser.add_argument("--established", action="store_true")
     parser.add_argument("--rotate", action="store_true")
+    parser.add_argument("--grants", type=int, choices=range(3, 9), default=3)
     parser.add_argument(
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.grants != 3 and not args.rotate:
+        parser.error("--grants requires --rotate")
     if args.rotate and (args.seconds > 35 or args.pairs or args.aligned):
         parser.error(
             "rotation needs 4–35 seconds per grant, without pairs or alignment"
@@ -240,7 +246,7 @@ def main():
                     ["startup"] * (2 * args.pairs) if args.pairs else ["clean", "loss"]
                 )
                 if args.rotate:
-                    modes = ["rotate"]
+                    modes = [f"rotate-{args.grants}"]
                 for attempt, mode in enumerate(modes):
                     if args.aligned and not args.pairs:
                         mode = "aligned-" + mode
@@ -253,7 +259,9 @@ def main():
                     report["runs"].append(run)
                     if args.rotate:
                         run.update(
-                            rotation_seconds=args.seconds, seconds=3 * args.seconds
+                            rotation_seconds=args.seconds,
+                            seconds=args.grants * args.seconds,
+                            grants=args.grants,
                         )
                     if args.pairs:
                         run.update(
@@ -271,6 +279,14 @@ def main():
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
                         if args.rotate:
+                            if (
+                                sender["terminal_grants"] != args.grants
+                                or sender["resident_joins"] != args.grants - 1
+                                or sender["encoders"] != 1
+                                or len(sender["handoffs"]) != args.grants - 1
+                                or viewer["elapsed_us"] < run["seconds"] * 1_000_000
+                            ):
+                                raise ValueError("incomplete grant rotation")
                             for (minimum, _), (seq, *_) in zip(
                                 sender["handoffs"], viewer["switches"], strict=True
                             ):
@@ -286,6 +302,7 @@ def main():
                             if (
                                 viewer["index"] != attempt % 2
                                 or len(viewer["frames"]) != 1
+                                or not 0 <= viewer["frames"][0][2] < 1920
                                 or not viewer["frames"][0][4]
                             ):
                                 raise ValueError("invalid first frame")

@@ -38,7 +38,9 @@ async fn main() -> anyhow::Result<()> {
     let aligned = args[5].starts_with("aligned-");
     ensure!(ip.is_private() && matches!(fps, 30 | 60) && (4..=45).contains(&seconds));
     let startup = args[5] == "startup";
-    let rotate = args[5] == "rotate";
+    let count: usize = args[5].strip_prefix("rotate-").unwrap_or("3").parse()?;
+    ensure!((3..=8).contains(&count));
+    let rotate = args[5] == "rotate" || args[5].starts_with("rotate-");
     ensure!(!rotate || seconds <= 35);
     let established = args[5] == "established";
     let incumbent = args[5] == "incumbent" || established;
@@ -64,7 +66,7 @@ async fn main() -> anyhow::Result<()> {
             .await??;
             let connected = start.elapsed().as_micros();
             if rotate {
-                return handoff(client, offer, cert, start, connected, seconds).await;
+                return handoff(client, offer, cert, start, connected, seconds, count).await;
             }
             let mut assembly = VideoAssembler::new(8 * 1024 * 1024, 4);
             let mut decoder = H264Decoder::new()?;
@@ -201,7 +203,7 @@ async fn main() -> anyhow::Result<()> {
         caps.encode = vec![ozma_encode::H264SoftwareEncoder::capability()];
         let origin = Instant::now();
         let (sink, mut samples) = tokio::sync::mpsc::channel(64);
-        let (events, mut timings) = tokio::sync::mpsc::channel(128);
+        let (events, mut timings) = tokio::sync::mpsc::channel(if rotate { 640 } else { 128 });
         let backend = Arc::new(
             SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
                 .with_capture_registry(registry)
@@ -314,7 +316,8 @@ async fn main() -> anyhow::Result<()> {
         let mut timer = tokio::time::interval(period);
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let issued = Instant::now();
-        let stop = issued + Duration::from_secs(seconds * if rotate { 3 } else { 1 } + 10);
+        let stop =
+            issued + Duration::from_secs(seconds * if rotate { count as u64 } else { 1 } + 10);
         let mut painted = Vec::new();
         let mut reads = Vec::new();
         let mut phase_set = false;
@@ -338,7 +341,7 @@ async fn main() -> anyhow::Result<()> {
             }
             let (starts, viewers) = backend.shared_video_counts().await;
             if rotate
-                && grants.len() < 3
+                && grants.len() < count
                 && issued.elapsed().as_secs() >= seconds * grants.len() as u64
             {
                 ensure!(starts == 1 && viewers == 1);
@@ -372,8 +375,8 @@ async fn main() -> anyhow::Result<()> {
             n += 1;
         }
         if rotate {
-            ensure!(grants.len() == 3 && backend.shared_video_counts().await == (1, 0));
-            ensure!(backend.shared_video_work().resident_joins == 2);
+            ensure!(grants.len() == count && backend.shared_video_counts().await == (1, 0));
+            ensure!(backend.shared_video_work().resident_joins == (count - 1) as u64);
             for id in &grants {
                 ensure!(
                     backend
@@ -421,7 +424,7 @@ async fn main() -> anyhow::Result<()> {
         ensure!(join.is_some() == released);
         ensure!(released == (incumbent && round == 1));
         if rotate {
-            ensure!(handoffs.len() == 2);
+            ensure!(handoffs.len() == count - 1);
             println!(
                 "{}",
                 json!({"handoffs":handoffs,"terminal_grants":grants.len(),"encoders":1,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"drained":true})
@@ -440,34 +443,32 @@ async fn main() -> anyhow::Result<()> {
 // Keep the old receiver active through the successor's first independent decode.
 #[cfg(target_os = "linux")]
 async fn handoff(
-    mut active: ozma_client::NativeSessionClient,
+    active: ozma_client::NativeSessionClient,
     initial: ozma_protocol::SessionOffer,
     cert: Vec<u8>,
     start: std::time::Instant,
     connected: u128,
     seconds: u64,
+    count: usize,
 ) -> anyhow::Result<()> {
-    use anyhow::{ensure, Context};
-    use ozma_client::{ClientEvent, NativeClientConfig, NativeSessionClient, VideoAssembler};
-    use ozma_decode::{DecodeMeta, H264Decoder, VideoDecoder};
-    use ozma_protocol::{ChannelKind, SessionOffer};
+    use anyhow::ensure;
+    use ozma_client::{handoff::AvcHandoff, NativeClientConfig, NativeSessionClient};
+    use ozma_protocol::SessionOffer;
     use std::time::{Duration, Instant};
     let mut ids = vec![initial.session_id];
     let mut frames = Vec::new();
     let mut switches = Vec::new();
-    let mut retiring = tokio::task::JoinSet::new();
-    let mut bytes = 0;
-    let mut assembly = VideoAssembler::new(8 * 1024 * 1024, 4);
-    let mut decoder = H264Decoder::new()?;
+    let mut receiver = AvcHandoff::new(active)?;
     let mut last = None;
-    let mut first_key = true;
     let mut last_at = start;
-    for index in 0..3 {
+    for index in 0..count {
         // Abort a late handoff well before the outgoing 60-second grant expires.
-        let deadline =
-            start + Duration::from_secs(seconds * (index + 1) + if index < 2 { 8 } else { 0 });
+        let deadline = start
+            + Duration::from_secs(
+                seconds * (index + 1) as u64 + if index < count - 1 { 8 } else { 0 },
+            );
         let replacement = async {
-            if index == 2 {
+            if index == count - 1 {
                 std::future::pending::<()>().await;
             }
             let next = tokio::task::spawn_blocking(|| -> anyhow::Result<SessionOffer> {
@@ -487,57 +488,31 @@ async fn handoff(
             let client =
                 NativeSessionClient::connect_with_config(&next, &cert, NativeClientConfig::new())
                     .await?;
-            Ok::<_, anyhow::Error>((
-                client,
-                VideoAssembler::new(8 * 1024 * 1024, 4),
-                H264Decoder::new()?,
-                requested,
-            ))
+            Ok::<_, anyhow::Error>((client, requested))
         };
         tokio::pin!(replacement);
-        let mut incoming: Option<(NativeSessionClient, VideoAssembler, H264Decoder, Instant)> =
-            None;
+        let mut incoming = None;
         loop {
-            let (new, event) = tokio::select! {
-                _=tokio::time::sleep_until(deadline.into())=>{ensure!(index==2);break;},
-                result=&mut replacement,if incoming.is_none()=>{incoming=Some(result?);continue;},
-                e=active.recv_event()=>(false,e?),
-                e=async {incoming.as_mut().unwrap().0.recv_event().await},if incoming.is_some()=>(true,e?),
+            let frame = tokio::select! {
+                _=tokio::time::sleep_until(deadline.into())=>{ensure!(index==count-1);break;},
+                result=&mut replacement,if incoming.is_none()=>{
+                    let (client,requested)=result?;
+                    receiver.stage(client)?;
+                    incoming=Some(requested);
+                    continue;
+                },
+                e=receiver.recv()=>e?,
             };
-            let p = match event {
-                ClientEvent::Media(p) if p.kind == ChannelKind::Video => p,
-                ClientEvent::Error { .. }
-                | ClientEvent::Bye { .. }
-                | ClientEvent::Closed { .. } => anyhow::bail!("handoff connection ended"),
-                _ => continue,
-            };
-            bytes += p.payload.len();
-            let (a, d) = if new {
-                let (_, a, d, _) = incoming.as_mut().unwrap();
-                (a, d)
-            } else {
-                (&mut assembly, &mut decoder)
-            };
-            let Some(frame) = a.push(&p.payload)? else {
-                continue;
-            };
-            ensure!(!(new || first_key) || frame.keyframe);
-            let before = Instant::now();
-            let pic = d
-                .decode(
-                    &frame.data,
-                    DecodeMeta::new(0, frame.sequence, frame.keyframe),
-                )
-                .await?
-                .context("missing picture")?;
-            let now = Instant::now();
+            let new = frame.switched;
+            let pic = frame.picture;
+            let now = frame.decoded_at;
             ensure!((pic.width, pic.height) == (1920, 1080));
             let marker = pic.yuv.y[..1920]
                 .iter()
                 .position(|v| *v > 180)
                 .unwrap_or(1920);
             if new {
-                let (client, a, d, requested) = incoming.take().unwrap();
+                let requested = incoming.take().unwrap();
                 ensure!(last.is_some() && marker < 1920);
                 switches.push((
                     frame.sequence,
@@ -545,36 +520,27 @@ async fn handoff(
                     last.unwrap(),
                     now.duration_since(last_at).as_micros(),
                 ));
-                let mut old = std::mem::replace(&mut active, client);
-                assembly = a;
-                decoder = d;
-                // Graceful QUIC close waits for Bye delivery. Keep consuming
-                // successor pictures while that independent transport drains.
-                retiring.spawn(async move { old.close().await });
             }
-            if last.is_none_or(|s| frame.sequence > s) {
-                ensure!(frames.len() < 7000);
+            if frame.emit {
+                ensure!(frames.len() < 18000);
                 frames.push((
                     frame.sequence,
                     now.duration_since(start).as_micros(),
                     marker,
-                    now.duration_since(before).as_micros(),
+                    frame.decode_time.as_micros(),
                     frame.keyframe,
                 ));
                 last = Some(frame.sequence);
                 last_at = now;
-                first_key = false;
             }
             if new {
                 break;
             }
         }
     }
-    ensure!(switches.len() == 2 && last_at.elapsed() < Duration::from_secs(1));
-    active.close().await?;
-    while let Some(result) = retiring.join_next().await {
-        result??;
-    }
+    ensure!(switches.len() == count - 1 && last_at.elapsed() < Duration::from_secs(1));
+    let bytes = receiver.video_bytes();
+    receiver.close().await?;
     println!(
         "{}",
         serde_json::json!({"switches":switches,"frames":frames,"first_us":frames[0].1,"connected_us":connected,"elapsed_us":start.elapsed().as_micros(),"video_bytes":bytes,"pending":false,"recoveries_us":[]})

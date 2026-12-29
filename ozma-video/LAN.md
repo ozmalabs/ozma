@@ -67,15 +67,16 @@ The 30 fps default and the post-admission acquisition fence remain unchanged.
 
 ## Overlapping session handoff
 
-`--rotate --fps 60 --seconds 25` runs a single 75-second window. In this
+`--rotate --fps 60 --seconds 25` runs a single 75-second window. Add
+`--grants 5` for 125 seconds. The supported range is 3–8 grants. In this
 mode `--seconds` is the interval between grants (4–35 seconds). The synthetic
-publisher issues three distinct 60-second view-only grants at intervals on
+publisher issues distinct 60-second view-only grants at intervals on
 one pinned listener. Offers travel through the same trusted provisioning
 pipe; media stays on direct QUIC. Each new session establishes a separate
 connection and decoder. The receiver continues decoding the old stream until
 the successor produces a visible independent picture, suppresses sequences
 already emitted, and closes the old session. Both close tasks must finish.
-The sender requires two joins, one encoder, three terminal sessions and an
+The sender requires one join per replacement, one encoder, all sessions terminal and an
 empty media graph. Failure aborts the test; no expired grant is extended.
 
 `handoffs` records `[minimum_sequence, sender_admission_us]`. Each viewer
@@ -85,6 +86,25 @@ already emitted by the old decoder. Measure continuity between the surrounding
 unique output sequences using `frames`. This exercises explicit replacement
 grants in a controlled harness. It does not enable automatic renewal in the
 product or prove a physical display deadline.
+
+### Native client API
+
+The rotation receiver uses `ozma_client::handoff::AvcHandoff`. Construct it
+with the first connected `NativeSessionClient`. Drive `recv()` while obtaining
+a replacement through the authorised provisioning path. Once connected, pass
+the replacement to `stage()` and continue `recv()`. Present only pictures with
+`emit == true`. A successful switch is indicated by `switched`, including when
+the previous connection already emitted the same sequence. Call `close()` to
+finish transport teardown. Treat receive errors as terminal.
+
+This API accepts one named SDR capture, view-only access, matching publisher
+certificate and identical session specifications with distinct session IDs.
+The application must verify that both offers refer to the same continuous AVC
+publication, enforce its own admission and handoff deadlines and start a new
+receiver after a source sequence reset. The receiver converts each session's
+absolute expiry to a local monotonic deadline; keep host clocks synchronised.
+Stage only after first decode and completion of any prior graceful close.
+No additional negotiation messages or automatic grants are introduced.
 
 ## Local provider comparison
 

@@ -34,6 +34,7 @@ pub mod connect_tunnel;
 mod controller;
 pub mod error;
 pub mod frame_output;
+pub mod handoff;
 mod http;
 mod node_api;
 pub mod rdp;
