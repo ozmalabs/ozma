@@ -973,11 +973,36 @@ fn rgb24_to_i420(
     height: usize,
     matrix: ColorMatrix,
 ) -> Result<I420Frame, String> {
+    rgb24_to_i420_impl::<true>(data, stride, source_height, width, height, matrix)
+}
+
+fn rgb24_to_i420_impl<const REUSE: bool>(
+    data: &[u8],
+    stride: usize,
+    source_height: usize,
+    width: usize,
+    height: usize,
+    matrix: ColorMatrix,
+) -> Result<I420Frame, String> {
     let needed = checked_len(&[stride, source_height, 3])?;
     require_len(data, needed, "RGB24")?;
     let mut frame = I420Frame::new(width, height)?;
 
+    // Desktop fills and window borders often repeat across adjacent rows.
+    // Compare only within this picture, including both rows for 4:2:0.
+    let row_bytes = stride * 3;
+    let repeats = |y: usize, rows: usize| {
+        let pos = y * row_bytes;
+        let len = rows * row_bytes;
+        REUSE && width >= 128 && y >= rows && data[pos - len..pos] == data[pos..pos + len]
+    };
     for y in 0..height {
+        if repeats(y, 1) {
+            frame
+                .data
+                .copy_within((y - 1) * width..y * width, y * width);
+            continue;
+        }
         for x in 0..width {
             let index = (y * stride + x) * 3;
             let (luma, _, _) = yuv_from_rgb(data[index], data[index + 1], data[index + 2], matrix);
@@ -985,6 +1010,12 @@ fn rgb24_to_i420(
         }
     }
     for y in (0..height).step_by(2) {
+        if repeats(y, 2) {
+            for pos in [frame.u_index(0, y), frame.v_index(0, y)] {
+                frame.data.copy_within(pos - width / 2..pos, pos);
+            }
+            continue;
+        }
         for x in (0..width).step_by(2) {
             let mut u_sum = 0u32;
             let mut v_sum = 0u32;
@@ -1203,6 +1234,72 @@ pub fn annex_b_is_keyframe(data: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_rgb_rows_preserve_independent_chroma_pairs() {
+        for (stride, h) in [(128, 12), (129, 13), (1920, 12)] {
+            let w = stride & !1;
+            let rows = [1, 2, 1, 2, 2, 2, 2, 3, 2, 3, 4, 4, 4];
+            let rgb: Vec<u8> = rows[..h]
+                .iter()
+                .flat_map(|&n| {
+                    (0..stride).flat_map(move |x| [x as u8, (n * 51) as u8, (x * n) as u8])
+                })
+                .collect();
+            let bgra: Vec<u8> = rgb
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [p[2], p[1], p[0], 255])
+                .collect();
+            let matrix = ColorMatrix::for_frame(stride, h);
+            let actual = rgb24_to_i420(&rgb, stride, h, w, h & !1, matrix).unwrap();
+            let expected = bgra_to_i420(&bgra, stride, h, w, h & !1, matrix).unwrap();
+            assert_eq!(actual.data, expected.data);
+        }
+    }
+
+    #[test]
+    #[ignore = "release-mode synthetic 1080p conversion comparison"]
+    fn desktop_row_cost() {
+        let (w, h) = (1920, 1080);
+        let mut data = vec![0u8; w * h * 3];
+        let mut seed = 17u32;
+        for v in &mut data {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *v = (seed >> 24) as u8;
+        }
+        let matrix = ColorMatrix::for_frame(w, h);
+        for pattern in ["noise", "bands", "solid"] {
+            if pattern == "bands" {
+                for y in 0..h {
+                    let start = y * w * 3;
+                    if y % 16 != 0 {
+                        data.copy_within(start - w * 3..start, start);
+                    }
+                }
+            } else if pattern == "solid" {
+                data.fill(233);
+            }
+            let mut samples = [Vec::new(), Vec::new()];
+            for i in 0..100 {
+                let mut results = Vec::new();
+                for k in [i % 2, 1 - i % 2] {
+                    let now = std::time::Instant::now();
+                    let frame = if k == 0 {
+                        rgb24_to_i420_impl::<false>(&data, w, h, w, h, matrix)
+                    } else {
+                        rgb24_to_i420_impl::<true>(&data, w, h, w, h, matrix)
+                    }
+                    .unwrap();
+                    samples[k].push(now.elapsed().as_micros());
+                    results.push(frame.data);
+                }
+                assert_eq!(results[0], results[1]);
+            }
+            println!("{pattern} {}", serde_json::to_string(&samples).unwrap());
+        }
+    }
 
     #[test]
     fn i420_frame_rejects_size_overflow() {

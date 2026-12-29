@@ -123,6 +123,7 @@ def main():
         for i in range(int(sys.argv[2]) if len(sys.argv)>2 else 100):
             for mode in list(results)[::(-1 if i%2 else 1)]:
                 env = os.environ.copy()
+                env.pop('OV_PROCESS_SESSIONS', None)
                 env.pop('OV_FAST', None)
                 env.pop('OV_SHARED', None)
                 env.pop('OV_PRIVATE_JOIN', None)

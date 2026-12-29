@@ -55,6 +55,19 @@ async fn native_first_picture() {
             "ozma_video::startup=debug"
         })
         .init();
+    let sessions = std::env::var("OV_PROCESS_SESSIONS")
+        .map(|n| n.parse::<usize>().unwrap())
+        .unwrap_or(1);
+    assert!((1..=10).contains(&sessions));
+    for index in 0..sessions {
+        println!("process_session={index}");
+        // Only the process and runtime survive; never carry offers, grants,
+        // decoder references, or a previous capture into the next session.
+        run_session(origin, offset).await;
+    }
+}
+
+async fn run_session(origin: Instant, offset: Option<u64>) {
     let display = std::env::var("OV_TEST_XVFB").expect("use dedicated Xvfb");
     let (x, _) = x11rb::connect(Some(&display)).unwrap();
     let screens = &x.setup().roots;
