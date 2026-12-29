@@ -59,8 +59,8 @@ class FakeRouter(MediaRouter):
         return 'OK'
 
 
-class ExecutionTest(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
+class ExecutionFixture:
+    def setup_execution(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.choices, self.index, _, _ = offline_fixture(directory.name)
@@ -95,6 +95,10 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
                       observe=self.router.observe, clock=lambda: NOW, ticket=self.ticket,
                       position_seconds=23 if op == SEEK else None, payload=self.payload(int(op == EDITION)))
         return MediaExecution(ref, {'change': intent}, declaration, **(kwargs | changes))
+
+class ExecutionTest(ExecutionFixture, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.setup_execution()
 
     async def invoke(self, action):
         return (await action.invoke('desk', lambda: True)).status

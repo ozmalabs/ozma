@@ -290,7 +290,37 @@ changes, a short-lived content ticket. Seek and track changes must match the
 current representation. The edition path skips display wake and launcher
 preparation. Independent readback is required; uncertain or partial changes
 must be reconciled before any new operation. Tests use the real router with
-a fake Kodi transport. No production stream handler is enabled by this code.
+a fake Kodi transport.
+
+### Opt-in paired native dispatch
+
+The paired appliance host accepts a `media_for(digest, generation)` lookup.
+Omitting it leaves publications read-only. A trusted application owner can
+create a `MediaPublication` with a dedicated action from `MediaExecution.definition()`,
+an exact projected choice group or seek adjustment, a fixed operation, an
+authenticated seat and a synchronous `build(payload)` factory. Pin the factory
+to the observation used for the display and recheck seat, timeline epoch,
+receiver and operation authority through the execution permission callbacks.
+For seek, bind the current choice on the host and pass only `payload['seek']`
+as the proposed position. For tracks or edition, validate the four projected
+handles through `MediaExecution`. A track binding cannot open a different offer.
+
+Publish `binding.snapshot()` **once** via `Publications.change('publish', ...)`.
+Register the same binding instance under the actual pairing digest and resulting
+generation for every socket. Remove the registration on revocation. Do not
+reconstruct it on reconnect. The snapshot has a unique target ID because native
+`InteractionEvent` echoes an ID without a definition version. Paired browser
+preview sessions remain view-only. A native method advertisement is only a
+format check; the host registration and permission checks supply authority.
+
+The first valid submission consumes the registration before dispatch. The host
+rechecks the publication, data, lease and registration during execution. A
+`confirmed` receipt requires independent readback; `binding.readback` remains
+host-only. An `unknown` outcome requires a fresh owner observation before
+reconciliation. Never replay the command. Publish a new snapshot with observed
+state and a fresh registration for the next interaction. The native renderer
+still depends on these owner updates for visible confirmation. The default
+timer CLI installs no media bindings or live player callbacks.
 
 `MediaContinuity.move` stages a viewer-scoped choice, position, duration and
 epoch on a second authenticated activity link. It requires an unoccupied,

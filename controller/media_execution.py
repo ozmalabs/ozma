@@ -132,7 +132,13 @@ class MediaExecution(IntentAction):
         action = super().definition()
         if self._declaration.operation in (TRACKS, EDITION):
             action['params_schema'] = CHOICE_SCHEMA.copy()
+        elif self._declaration.operation == SEEK:
+            action['params_schema'] = {'seek': 'uint'}
         return action
+
+    def matches_request(self, operation, payload):
+        expected = {'seek': self._position} if operation == SEEK else self._payload
+        return self._declaration.operation == operation and payload == expected
 
     async def dispatch_choices(self, invoke, *, seat, current):
         """Consume only the exact choice the trusted host bound for this request.

@@ -233,14 +233,20 @@ def create_app(
     origin=None,
     lease_seconds=300,
     preview_for=None,
+    media_for=None,
     allow_input=lambda source: source in ("remote", "touch"),
 ):
     """Optional preview_for(pairing_digest, generation, handle) returns a trusted
     (MediaPreviewAssets, viewer_scope, subject) binding or None. Register only
     handles published for this pairing. No viewer identity comes from the body.
+    media_for(pairing_digest, generation) must return the same host-authorised
+    MediaPublication for all connections or None. Neither the remote role nor
+    an advertised renderer capability grants permission to control playback.
     """
     if preview_for is not None and (access is None or not callable(preview_for)):
         raise ValueError('Preview delivery requires paired HTTPS access and a host binding')
+    if media_for is not None and (access is None or not callable(media_for)):
+        raise ValueError('Media controls require paired HTTPS access and a host binding')
     app = web.Application(middlewares=[guard(access, origin)])
     sockets = set()
     publications = Publications(access) if access is not None else None
@@ -461,6 +467,17 @@ def create_app(
                         result = owner.invoke(
                             source, msg.data, admitted(), generation=generation
                         )
+                    elif (media_for is not None and native and native_offer(hello)
+                          and hello.get('paired_previews') is not True
+                          and data is not None and current == generation and active == frame and admitted()):
+                        from .media_publication import MediaPublication
+                        binding = media_for(digest, generation)
+                        if isinstance(binding, MediaPublication):
+                            def valid():
+                                return (not ws.closed and authorized() and admitted()
+                                        and media_for(digest, generation) is binding
+                                        and publications.current(digest) == (generation, frame, data))
+                            result = await binding.dispatch(frame, msg.data, valid)
                     await ws.send_json({"type": "receipt", "result": result})
                 else:
                     break
