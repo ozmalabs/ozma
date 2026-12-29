@@ -164,11 +164,25 @@ fn projection_with_bindings(
     if let Some(interaction) = compile_interaction(widgets) {
         projection.insert("interaction".to_owned(), interaction);
     }
-    if let Some(appearance) = compile_appearance(widgets) {
-        projection.insert("appearance".to_owned(), appearance);
-    }
+    let mut appearance = compile_appearance(widgets);
     if let Some(composition) = compile_composition(widgets, actions, fields) {
+        // Hierarchy styles the feature's validated readings only. Keep the
+        // reading descriptors unchanged for consumers with a strict schema.
+        if composition.get("readings").is_some() {
+            let keywords = widgets
+                .iter()
+                .filter_map(|widget| widget.vibe.as_ref())
+                .flat_map(|vibe| &vibe.keywords);
+            if choose(keywords, ["hierarchy:label", "hierarchy:instrument"])
+                == Some("hierarchy:instrument")
+            {
+                appearance.insert("hierarchy".to_owned(), Value::from("instrument"));
+            }
+        }
         projection.insert("composition".to_owned(), composition);
+    }
+    if !appearance.is_empty() {
+        projection.insert("appearance".to_owned(), Value::Object(appearance));
     }
     Value::Object(projection)
 }
@@ -290,7 +304,7 @@ fn compile_motifs(
     (motifs, readings)
 }
 
-fn compile_appearance(widgets: &[WidgetIR]) -> Option<Value> {
+fn compile_appearance(widgets: &[WidgetIR]) -> Map<String, Value> {
     let vibes = || widgets.iter().filter_map(|widget| widget.vibe.as_ref());
     let mut appearance = Map::new();
     for (key, preset) in [
@@ -322,7 +336,7 @@ fn compile_appearance(widgets: &[WidgetIR]) -> Option<Value> {
             appearance.insert(key.to_owned(), Value::from(value));
         }
     }
-    (!appearance.is_empty()).then_some(Value::Object(appearance))
+    appearance
 }
 
 fn compile_interaction(widgets: &[WidgetIR]) -> Option<Value> {

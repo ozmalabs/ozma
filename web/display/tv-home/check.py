@@ -13,6 +13,7 @@ FILES['/interaction-motion.js'] = HERE.parent/'interaction-motion.js'
 FILES['/interaction-appearance.js'] = HERE.parent/'interaction-appearance.js'
 FILES['/activity-art.js'] = HERE.parent/'activity-art.js'
 FILES['/tv-home/manipulation.js'] = HERE/'manipulation.js'
+FILES['/tv-home/feedback.js'] = HERE/'feedback.js'
 FILES['/tv-home/media-options.js'] = HERE/'media-options.js'
 FILES['/tv-home/media-options.css'] = HERE/'media-options.css'
 for i in range(6):
@@ -91,13 +92,20 @@ with sync_playwright() as pw:
           const r = b.getBoundingClientRect(); return r.left>0 && r.right<innerWidth && r.bottom<innerHeight;
         })''')
     page.locator('[data-id="custom"]').focus()
-    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*8,'Enter']:
+    for key in ['Enter','ArrowRight','ArrowDown','ArrowRight','ArrowRight',*['ArrowDown']*10,'Enter']:
         page.keyboard.press(key)
     expect(page.locator('main button')).to_have_count(6)
     focused('app:youtube')
     page.reload()
     focused('app:youtube')
     snap('favourites')
+    page.goto(url+'?profile=mixed')
+    page.locator('[data-id=custom]').click()
+    expect(page.locator('[name=tactile]')).not_to_be_checked()
+    expect(page.locator('[name=sound]')).not_to_be_checked()
+    page.check('[name=remember]')
+    page.click('[value=save]')
+    expect(page.locator('dialog[open]')).to_have_count(0)
     for variant, first in [('stable','The tide line'),('adaptive','Night sky')]:
         page.goto(url+'?profile=lounge&variant='+variant)
         page.locator('[data-id="discover"]').focus()
@@ -239,6 +247,20 @@ with sync_playwright() as pw:
     expect(page.locator('img[data-preview-asset]')).to_have_attribute('data-preview-asset','5'.zfill(64))
     expect(page.locator('.hero')).to_contain_text('38:00 left')
     snap('seek-preview')
+    strip = page.locator('.scrub-strip')
+    expect(strip.locator('img').first).to_be_visible()
+    assert 1 <= strip.locator('img').count() <= 3
+    strip.locator('.scrub-thumbnail').first.click()
+    expect(page.locator('.hero')).to_contain_text('38:00 left')
+    page.locator('.scrub-original').click()
+    expect(film).to_have_attribute('aria-valuenow','3720')
+    film.focus()
+    page.keyboard.press('PageDown')
+    page.keyboard.press('ArrowUp')
+    expect(film).to_have_attribute('aria-valuenow','4001')
+    page.keyboard.press('r')
+    expect(film).to_have_attribute('aria-valuenow','3720')
+    expect(page.locator('.hero')).to_contain_text('38:00 left')
     rail=film.locator('.adjust-track').bounding_box()
     x,y=rail['x']+rail['width']/2,rail['y']+rail['height']/2
     page.mouse.move(x,y)
@@ -429,6 +451,24 @@ with sync_playwright() as pw:
     page.keyboard.press('ArrowLeft')
     focused('film')
     assert page.evaluate('document.getAnimations().length') == 0
+    page.goto(url+'?profile=mixed')
+    page.locator('[data-id=custom]').click()
+    page.locator('[name=profile]').select_option('favourites')
+    page.locator('[name=persist]').click()
+    expect(page.locator('main')).to_have_attribute('data-profile','favourites')
+    for audience in ('guest','shared'):
+        page.goto(url+'?audience='+audience)
+        expect(page.locator('main')).not_to_have_attribute('data-profile','favourites')
+        page.locator('[data-id=custom]').click()
+        expect(page.locator('[name=persist]')).to_be_hidden()
+        expect(page.locator('[name=forget]')).to_be_hidden()
+        expect(page.locator('[name=tactile]')).to_be_hidden()
+        expect(page.locator('[name=sound]')).to_be_hidden()
+    page.goto(url)
+    expect(page.locator('main')).to_have_attribute('data-profile','favourites')
+    page.locator('[data-id=custom]').click()
+    page.locator('[name=forget]').click()
+    expect(page.locator('main')).not_to_have_attribute('data-profile','favourites')
     if len(sys.argv)>1:
         (Path(sys.argv[1])/'interaction.json').write_text(json.dumps(samples,indent=2)+'\n')
     assert not errors, errors

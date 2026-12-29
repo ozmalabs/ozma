@@ -1,0 +1,38 @@
+* { box-sizing:border-box }
+body { margin:0; background:#122526; color:#f0f4ea; font:1rem/1.45 system-ui,sans-serif }
+main { max-width:100rem; margin:auto; padding:clamp(.75rem,3vw,3rem) }
+header,.bar,.moves,#layouts:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem }
+header { gap:1rem }
+h1,h2,h3,p,figure { margin:0 }
+h1 { font:2rem Georgia,serif; margin-right:auto }
+h2,h3 { font-size:1.12rem }
+button,select { padding:.5rem .75rem; min-height:2.75rem; font:inherit; border:1px solid #78918c; border-radius:.55rem; background:#244042; color:inherit; cursor:pointer; max-width:100% }
+button:hover:not(:disabled),select:hover { background:#38595b }
+button:disabled { opacity:.55; cursor:default }
+button[data-layout=save],button[data-command] { background:#f5c17d; color:#182628; border-color:transparent }
+button[data-layout=save]:hover,button[data-command]:hover:not(:disabled) { background:#ffdbac }
+:focus-visible { outline:3px solid #fbc98c; outline-offset:3px }
+[role=status],footer,details { color:#bdcec5; margin:1.2rem 0 }
+.grid { display:flex; flex-wrap:wrap; gap:1rem }
+.grid>section { flex:1 1 21rem; min-width:0; display:flex; flex-direction:column }
+.grid>section[hidden] { display:none }
+section { padding:1.15rem; border:1px solid #3c5554; background:#193133; border-radius:1rem }
+.bar { justify-content:space-between; margin-bottom:1.2rem }
+[for=text],aside h2 { font: .85rem monospace; text-transform:uppercase; letter-spacing:.12em; color:#f5c17d; margin-bottom:.65rem }
+textarea { flex:1; min-height:19rem; width:100%; resize:vertical; color:inherit; border:none; background:transparent; font:1.12rem/1.55 Georgia,serif }
+[data-view=proof] textarea { font:1rem/1.6 monospace; background:#102526; padding:.8rem }
+figure { flex:1; display:grid; align-items:center; background:#b7d3bc; color:#173230; border-radius:.6rem; overflow:hidden }
+[data-view=ink] figure { filter:grayscale(1); background:#faf4e5 }
+svg { width:100%; max-height:27rem; color:#294d42; font-weight:bold; paint-order:stroke; stroke-width:4; stroke-linejoin:round }
+svg text { stroke:#cfe5cd; fill:#12312a }
+figcaption { padding:.7rem; font-weight:600 }
+aside { flex:1 1 18rem; min-width:0 }
+main>aside { margin-top:1rem }
+#dock,#bench { display:grid; gap:1rem }
+#bench { grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)) }
+[data-tool] { display:flex; flex-direction:column; align-items:start; gap:.65rem; padding:1rem }
+[data-tool][hidden] { display:none }
+[data-tool] select { width:100% }
+.moves { font-size:.92rem; margin-top:auto }
+summary { cursor:pointer }
+@media (forced-colors:active) { svg { forced-color-adjust:none } :focus-visible { outline-color:Highlight } }

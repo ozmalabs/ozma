@@ -1,5 +1,18 @@
 # OzmaMedia
 
+## Exploring connections without playback
+
+`MediaExploration(repository, scope, subject, current=...)` is a per-publication
+host reader. The host binds an authenticated viewer, subject and current lease.
+Pass `read()` or `read(choice)` results to the optional browser exploration
+adapter. Only display facts and opaque navigation choices cross the boundary.
+The reader checks the starting revision and each reviewed edge along the path,
+including provenance and target revisions. It skips timed cues, cycles, artwork
+and delivery representations, limits traversal to six edges and inspects eight
+rows per page plus one for continuation. A page of withdrawn links can be empty.
+Back and First page produce fresh choices. Revocation requires the host to close
+the reader and withdraw the visible scene. Exploration never dispatches media.
+
 `OzmaMedia` is the catalogue object shared by the controller and Rust media
 crate. It groups **identity**, **metadata** and **associations**. A movie,
 episode, audio recording, image or subtitle can each have their own identity.
@@ -510,33 +523,73 @@ the native picker and revalidates its submission in Python. It captures the
 feature, picker, live timeline, fallback, two previews and pending readback.
 The final household trial remains manual.
 
-### Reviewing two owner adjustments together
+### Reviewing ordered owner adjustments together
 
 `ComposedAdjustment` in `controller/media_publication.py` lets a trusted host
-offer a named activity such as **Reading**. The first supported combination
-is brightness and timer duration, in host-specified order. The host supplies
-two `(ActivityLink, integer target, async reader)` tuples and the input modality.
-Both links need independent consent for the same solo seat on an unoccupied
+offer a named activity such as **Reading**. Supported adjustments are brightness
+and timer duration, in host-specified order. The host supplies two to four
+`AdjustmentStep(link, target, read_owner, required=True, grant_revision=None)`
+objects for distinct activities
+with distinct labels and the input modality. Each link needs independent
+consent for the same solo seat on an unoccupied
 home surface. Setting duration does not start a timer.
 
 The ordinary Display layout shows both current and requested readings. A
-paired native receiver also gets a review page with Cancel focused first.
-Cancel navigates locally; the user can return to review until expiry. It
+paired native receiver also gets a review page with Dismiss focused first.
+Dismiss navigates locally; the user can return to review until expiry. It
 doesn't revoke the publication. Paired browsers remain view-only. Missing
-authority prevents construction. With valid links but no eligible provider,
-publish the read-only snapshot without registering an input binding.
+authority prevents construction even for optional steps. A missing provider
+for a required step, or no available steps, produces a read-only snapshot;
+publish it without registering an input binding. Legacy `(link, integer target,
+async reader)` triples are required steps with no restoration authority.
 
 Register actionable previews with `IntentRegistrations` as for a single
 adjustment. Apply takes no parameters. The host consumes the request once,
-checks both revisions and permissions, then checks each step again before
+checks all revisions and permissions, then checks each step again before
 dispatch. Each application supplies an independent observation through
-`MeshActivities.observe`. Only a fulfilled request with a newer matching
-reading allows the next step. The overall deadline is five seconds. An
-unconfirmed change stops the sequence without retry or rollback. A partial
+`MeshActivities.observe`. Confirmation requires fulfilment and a newer matching
+reading. A required preflight failure prevents all dispatch. A required failure
+during execution stops subsequent steps. An unavailable optional step is skipped;
+an optional refusal or conflicting reading is reported and the next independent
+step may proceed while the review is current. The overall deadline is five
+seconds. There is no retry or rollback. A partial
 result has an `unknown` receipt; the read-only report distinguishes confirmed,
 conflicting, unavailable and skipped steps while the links remain valid.
 The report preserves the publication expiry. A fresh attempt requires a new
 preview and explicit Apply.
+
+### Ending an activity and reviewing restoration
+
+Keep the original binding in the trusted host for the activity lifetime.
+`state` starts at `review` or `blocked`, passes through `applying`, and becomes
+`active` when at least one step and all required steps confirmed, otherwise
+`stopped`. This describes the Apply result; it does not renew leases. A stopped
+activity may have confirmed effects. Inspect `report()` before ending while
+the original surface is valid. `IntentRegistrations.refresh` only publishes
+that read-only report and revokes the input registration.
+
+`binding.end()` retires the activity without sending anything. On an explicit
+request to review restoration, call `binding.end(propose_restoration=True)`
+**instead**. Ending during Apply is ignored. Ending is final; at most one new
+`ComposedAdjustment` is returned, or `None` if nothing qualifies. Creating a
+proposal projects a fresh mesh surface and supersedes the old input generation.
+Publish its snapshot and register it against the authorised pairing and new
+generation as for Apply. Only a separate Restore action can send the displayed
+original values. All proposed steps are required, even for a single eligible
+effect. A refusal stops the sequence and the restoration ends permanently.
+
+For each restorable step supply a trusted, synchronous `grant_revision()`
+returning a nonnegative integer that advances on **every** relevant owner,
+seat or provider grant change, including revocation followed by regrant.
+The reader must observe the current application state after either request.
+An unversioned step can apply but cannot be restored. Only confirmed changes
+with the same owner, live lease, sequence, presentation identity, operation,
+eligible providers, grants and exact observed revision and value qualify.
+An intervening observation of the same value also disqualifies the effect.
+The proposal repeats preflight and checks each step before sending. These
+checks depend on timely owner observations and grant revisions; the application
+remains responsible for final acceptance. There is no durable history, automatic
+cleanup on disconnect, or transfer of restoration authority to another seat.
 
 The offline review's continuity stage exercises stale inputs, revoked provider
 permission, missing readback and replay. With `--rust`, `native-reading.png`

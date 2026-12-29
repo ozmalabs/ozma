@@ -63,6 +63,34 @@ notification sets. Feed `observe` from an authenticated owner adapter with a
 strictly increasing revision and a bounded lifetime. Expiry drops the view
 and keeps the revision watermark. Only owner evidence can end an activity.
 
+### Recognising a live activity
+
+On home and explicitly invoked surfaces, `definition.meta.ozma_ir.composition.activities`
+optionally maps each visible label field to a presentation hint. Plain profiles
+without a composition carry the same map at `definition.meta.ozma_ir.activities`
+so their layout remains unchanged (`ir.composition?.activities ?? ir.activities`):
+
+```json
+{"build.label": {"id": "ae591598beae466396c47008b1c32ff1", "mode": "view"}}
+```
+
+Look up `{build.label}` by its field name on the base card and any scoped
+controls. Use the same visual cue for the same opaque ID (32 lowercase hex
+digits). `control` means the snapshot includes at least one action for this
+activity; `view` means it includes none. Keep disabled cards disabled and
+resolve only existing actions through the authenticated host. Ignore missing
+or malformed hints. Ambient pages omit these hints, and the normal audience,
+read, role and attention checks still apply.
+
+The ID survives progress, dismissal, handoff and authorised rebind. Rebinding
+withdraws the old endpoint's controls and requires a fresh projection. Expiry,
+end, replacement, privacy changes and host restart retire the ID. Owners must
+signal `replaced=True` when reusing a live key for a different activity.
+Discard stale hints with their snapshot; never use them for input, routing,
+automatic focus, notifications or recovery.
+
+### Control and attention
+
 `claim` requires explicit consent. During `prepare` the source retains input.
 Pass the returned local offer object to `accept` within ten seconds with both
 destination readiness and consent. A declined, revoked or expired offer cannot
@@ -117,6 +145,57 @@ an assumption; this exercise provides no election or split-brain recovery.
 Run `python -m unittest controller.tests.test_mesh_owner` for simulated links,
 clock expiry, delayed input, grant loss, restart and late disconnect. These
 checks use no sockets and carry no application data between machines.
+
+### Join, leave and execution destination
+
+For an application with one whole-activity controller, instantiate
+`ParticipatingOwner` instead of `ActivityOwner`. Register `participate(seat, key)`
+for membership and destination visibility, `admitted(seat, key)` for control,
+`can_move(seat, key, destination)` for execution moves and a trusted synchronous
+`move(destination)` callback. Supply the initial `destination` as an application
+display label (1–64 printable characters, nonblank). Use unique, audience-safe
+labels for approved destinations. Resolve them inside the application; never
+use browser text as a network address or a command.
+
+1. Offer **Join** on an eligible view. After an explicit choice, call
+   `link.join(consent=True)` on the authenticated link. This checks live read
+   access and application membership policy. A participant can follow the
+   activity without taking control. **Leave** calls `link.leave()` and releases
+   that seat's control and outstanding offers without stopping execution.
+   Dismissal, rebind, replacement, expiry and disconnect also clear membership.
+2. Acquire and attach separately as above. Both seats must join before a
+   transfer. `prepare` and `accept` change only the controller. A move needs
+   a separate explicit confirmation and destination readiness. Call
+   `link.move_execution(version, sequence, destination, ready=True, consent=True)`
+   from a current interactive control view. Use the same increasing sequence
+   as `dispatch`. A successful move preserves the controller and changes the
+   execution label. Reproject after membership, control or destination changes.
+3. Return `True` only for confirmed execution at the requested destination,
+   `False` for definite refusal with no change. An exception or ambiguous
+   result consumes the sequence and leaves the destination unknown. Further
+   effects are blocked until the application reads back settled state and calls
+   `owner.observe_destination(label)`. Never resubmit an interrupted request.
+   On disconnect the old term remains reserved until expiry but cannot issue
+   effects or renew. Reconnect requires fresh join, control consent, binding
+   and projection. The host must discard old transport messages.
+
+For joined seats the existing `meta.ozma_ir.composition.activities` table
+(or `meta.ozma_ir.activities` on plain profiles) adds two fields:
+
+```json
+{"build.label":{"id":"ae591598beae466396c47008b1c32ff1","mode":"view","role":"participant","destination":"Workshop"}}
+```
+
+Show `role: "participant"` for a joined observer and `role: "controller"`
+for a joined seat with a projected action. `destination: null` means location
+unconfirmed. Unjoined views omit both fields. These are presentation hints;
+join, leave and move are authenticated host operations outside Display actions.
+
+`python -m unittest controller.tests.test_activity_participation` exercises
+these transitions with simulated applications and links on one event loop.
+It models lost acknowledgements and partitions during commit. Transport,
+application migration, crash recovery and browser event wiring remain host
+responsibilities. Keep this whole-activity owner separate from scoped leases.
 
 ### Composing interaction across endpoints
 

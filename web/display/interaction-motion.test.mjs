@@ -104,6 +104,71 @@ function target() {
   };
 }
 
+function stage(t) {
+  const {page, listeners, preference} = browser(t);
+  let time=0, tick;
+  Object.assign(page.defaultView, {
+    performance:{now:()=>time}, requestAnimationFrame:fn=>{tick=fn;return 1;},
+    cancelAnimationFrame:()=>{tick=undefined;},
+  });
+  const shells=[];
+  page.createElement=()=>({...target(),style:{},setAttribute(){},remove(){this.removed=true;}});
+  const dialog=page.body={...target(),ownerDocument:page,prepend:s=>shells.push(s),
+    setAttribute(){},removeAttribute(){}};
+  const motion=createMotion();
+  t.after(()=>motion.dispose());
+  const card={left:10,top:15,width:100,height:60};
+  const panel={left:310,top:120,width:500,height:400};
+  return {motion,shells,dialog,card,panel,listeners,preference,advance(ms){time+=ms;tick?.();}};
+}
+
+test('surface reverses after caller cancellation, carries velocity and retargets in viewport space', t=>{
+  const {motion,shells,dialog,card,panel,listeners}=stage(t);
+  const interrupt=motion.surface(dialog,card,panel);
+  const first=shells[0].animations[0];
+  first.currentTime=100;
+  listeners.get('keydown')({type:'keydown',key:'Escape'});
+  interrupt();
+  motion.surface(dialog,card,panel,true);
+  const reverse=shells[1].animations[0];
+  assert.deepEqual(reverse.frames[0],first.frames[16]);
+  const x=f=>parseFloat(f.transform.slice(10));
+  const speed=a=>i=>(x(a.frames[i+1])-x(a.frames[i]))*32/a.timing.duration;
+  assert.ok(Math.abs(speed(first)(16)-speed(reverse)(0))<1e-6);
+  assert.ok(speed(reverse)(0)>0 && speed(reverse)(16)<0);
+  first.oncancel();
+  assert.ok(!shells[1].removed);
+  reverse.currentTime=110;
+  motion.surface(dialog,card,{...panel,left:410});
+  const next=shells[2].animations[0];
+  assert.ok(Math.abs(x(next.frames[0])+100-x(reverse.frames[16]))<1e-6);
+  assert.equal(next.frames[0].boxShadow,reverse.frames[16].boxShadow);
+  assert.equal(x(next.frames.at(-1)),0);
+  next.onfinish();
+  assert.ok(shells.every(s=>s.removed));
+});
+
+test('frame stall settles all effects, recovers and honours live reduced motion',t=>{
+  const {motion,shells,dialog,card,panel,listeners,preference,advance}=stage(t);
+  const tile=target();
+  motion.surface(dialog,card,panel);
+  motion.respond(tile,'press');
+  advance(100);
+  assert.ok(shells[0].removed);
+  assert.equal(tile.animations[0].cancels,1);
+  motion.surface(dialog,card,panel);
+  motion.respond(tile,'press');
+  assert.equal(shells.length,1);
+  assert.equal(tile.animations.length,1);
+  advance(501);
+  motion.surface(dialog,card,panel);
+  preference.matches=true;
+  listeners.get('change')();
+  assert.ok(shells[1].removed);
+  motion.surface(dialog,card,panel);
+  assert.equal(shells.length,2);
+});
+
 test('fluid responds synchronously with bounded local effects and returns to CSS', t => {
   browser(t);
   const motion = createMotion();

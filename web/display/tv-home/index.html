@@ -41,9 +41,13 @@
   <label>Composition <select name="composition"><option value="">Match layout</option><option value="feature">Feature selection</option><option value="grid">Grid only</option></select></label>
   <label><input type="checkbox" name="still"> Reduce motion</label>
   <label><input type="checkbox" name="artwork"> Show artwork</label>
-  <label><input type="checkbox" name="remember"> Remember discovery choices locally</label>
-  <small>↑ ↓ Move · ← → Change · Saved only on this device</small>
-  <div class="row"><button value="save">Save</button><button value="cancel">Cancel</button></div><output></output>
+  <label hidden><input type="checkbox" name="remember"> Remember discovery choices by time limit locally</label>
+  <label hidden><input type="checkbox" name="tactile"> Vibrate on Home moves locally</label>
+  <label hidden><input type="checkbox" name="sound"> Play a click on Home moves locally</label>
+  <small>↑ ↓ Move · ← → Change · Apply previews Home in this URL</small>
+  <div class="row"><button value="save">Apply</button><button name="persist" value="persist" hidden>Save Home locally</button>
+    <button name="forget" value="forget" hidden>Forget Home</button><button value="cancel">Cancel</button></div>
+  <output role="status"></output>
 </form></dialog>
 <dialog id="discover" aria-labelledby="discovery-title">
   <h2 id="discovery-title">How much time do you have?</h2>

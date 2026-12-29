@@ -22,6 +22,11 @@ impl Canvas {
         self.fitted_line(text, point(70., y), size, min, color);
     }
     fn fitted_line(&mut self, text: &str, at: ab_glyph::Point, size: f32, min: f32, color: u32) {
+        let size = if self.large {
+            (size * 1.25).min(44.).max(size)
+        } else {
+            size
+        };
         let font = self.font.as_scaled(size);
         let advance = |ch| font.h_advance(font.glyph_id(ch));
         let width = text.chars().map(advance).sum::<f32>();

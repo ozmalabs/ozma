@@ -1,37 +1,121 @@
-<mxfile><diagram name="Mesh interaction review"><mxGraphModel defaultFontFamily="Inter" page="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>
-<mxCell id="p" edge="1" parent="1" source="extraction" target="assets" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="q" edge="1" parent="1" source="transport" target="continuity" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="r" edge="1" parent="1" source="execution" target="choices" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="s" edge="1" parent="1" source="choices" target="motion" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="extraction" value="Frame extraction&#xa;Synthetic SDR and grants" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="860" y="-275" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="execution" value="Provider execution&#xa;Requests and observations" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="580" y="-275" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="transport" value="Loopback transport&#xa;Consent and partitions" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="300" y="-275" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="m" edge="1" parent="1" source="assets" target="motion" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="n" edge="1" parent="1" source="choices" target="intent" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="o" edge="1" parent="1" source="continuity" target="intent" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="assets" value="Preview assets&#xa;Scope, cache and expiry" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="860" y="-130" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="choices" value="OzmaMedia choices&#xa;Editions, tracks and offers" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="580" y="-130" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="continuity" value="Playback continuity&#xa;Progress and control transfer" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="300" y="-130" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="a" edge="1" parent="1" source="discovery" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="b" edge="1" parent="1" source="catalog" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="c" edge="1" parent="1" source="catalog" target="handoff" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="d" edge="1" parent="1" source="home" target="report" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e" edge="1" parent="1" source="handoff" target="report" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="f" edge="1" parent="1" source="outcomes" target="report" style="strokeColor=#4ae0a4;strokeWidth=2;" ><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="g" edge="1" parent="1" source="report" target="trial" style="strokeColor=#f5a623;strokeWidth=2;dashed=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="h" edge="1" parent="1" source="intent" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="i" edge="1" parent="1" source="motion" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="j" edge="1" parent="1" source="motion" target="workbench" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="k" edge="1" parent="1" source="workbench" target="report" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="l" edge="1" parent="1" source="intent" target="workbench" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="intent" value="Intent UI&#xa;Grants and fulfilment" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="580" y="20" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="motion" value="Motion&#xa;Interruption and stillness" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="860" y="20" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="workbench" value="Workbench&#xa;Input, privacy and results" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="860" y="180" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="catalog" value="App catalogue&#xa;Access and availability" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="discovery" value="Discovery&#xa;Stable vs adaptive" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="300" y="20" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="outcomes" value="Task outcomes&#xa;Consent and uncertainty" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="1140" y="180" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="handoff" value="Simulated handoff&#xa;Launch and return" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="20" y="180" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="home" value="Browser Home&#xa;Focus, motion and choice" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="430" y="180" width="240" height="68" as="geometry"/></mxCell>
-<mxCell id="report" value="Offline review&#xa;Test evidence and screens" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="560" y="340" width="280" height="68" as="geometry"/></mxCell>
-<mxCell id="trial" value="Manual decision only&#xa;Consented household trial" style="rounded=1;fillColor=#141414;strokeColor=#f5a623;fontColor=#f5a623;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="560" y="465" width="280" height="68" as="geometry"/></mxCell>
+<mxfile><diagram name="Mesh interaction review"><mxGraphModel defaultFontFamily="Inter" page="0"><root><mxCell id="0"/><mxCell id="1" parent="0" />
+<mxCell id="identity-continuity" edge="1" parent="1" source="identity" target="continuity" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="transport-continuity" edge="1" parent="1" source="transport" target="continuity" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="execution-choices" edge="1" parent="1" source="execution" target="choices" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="extraction-assets" edge="1" parent="1" source="extraction" target="assets" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="continuity-intent" edge="1" parent="1" source="continuity" target="intent" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="choices-intent" edge="1" parent="1" source="choices" target="intent" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="choices-motion" edge="1" parent="1" source="choices" target="motion" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="assets-motion" edge="1" parent="1" source="assets" target="motion" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="materials-motion" edge="1" parent="1" source="materials" target="motion" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="workbench-home" edge="1" parent="1" source="workbench" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="discovery-home" edge="1" parent="1" source="discovery" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="accessibility-home" edge="1" parent="1" source="accessibility" target="home" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="intent-workbench" edge="1" parent="1" source="intent" target="workbench" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="motion-workbench" edge="1" parent="1" source="motion" target="workbench" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="catalog-handoff" edge="1" parent="1" source="catalog" target="handoff" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="intent-handoff" edge="1" parent="1" source="intent" target="handoff" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="outcomes-workspace" edge="1" parent="1" source="outcomes" target="workspace" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="lifetime-experiences" edge="1" parent="1" source="lifetime" target="experiences" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="home-experiences" edge="1" parent="1" source="home" target="experiences" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="professional-experiences" edge="1" parent="1" source="professional" target="experiences" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="feedback-experiences" edge="1" parent="1" source="feedback" target="experiences" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="experiences-report" edge="1" parent="1" source="experiences" target="report" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="report-trial" edge="1" parent="1" source="report" target="trial" style="strokeColor=#f5a623;strokeWidth=2;dashed=1;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="identity-participation" edge="1" parent="1" source="identity" target="participation" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="transport-participation" edge="1" parent="1" source="transport" target="participation" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="hierarchy-materials" edge="1" parent="1" source="hierarchy" target="materials" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="assets-exploration" edge="1" parent="1" source="assets" target="exploration" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="choices-exploration" edge="1" parent="1" source="choices" target="exploration" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="motion-accessibility" edge="1" parent="1" source="motion" target="accessibility" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="handoff-lifetime" edge="1" parent="1" source="handoff" target="lifetime" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="accessibility-lifetime" edge="1" parent="1" source="accessibility" target="lifetime" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="workspace-professional" edge="1" parent="1" source="workspace" target="professional" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="handoff-professional" edge="1" parent="1" source="handoff" target="professional" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="accessibility-professional" edge="1" parent="1" source="accessibility" target="professional" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="workspace-feedback" edge="1" parent="1" source="workspace" target="feedback" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="accessibility-feedback" edge="1" parent="1" source="accessibility" target="feedback" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="participation-catalog" edge="1" parent="1" source="participation" target="catalog" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="exploration-discovery" edge="1" parent="1" source="exploration" target="discovery" style="strokeColor=#4ae0a4;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="identity" value="Activity identity&#xa;Audience and lifetime" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="20" y="20" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="transport" value="Loopback transport&#xa;Consent and partitions" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="320" y="20" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="execution" value="Provider execution&#xa;Requests and observations" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="620" y="20" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="extraction" value="Frame extraction&#xa;Synthetic SDR and grants" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="920" y="20" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="hierarchy" value="Instrument hierarchy&#xa;Focus and precision" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="1220" y="20" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="participation" value="2A · Participation&#xa;Roles and destination" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="20" y="165" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="continuity" value="Owner observations&#xa;Composition and continuity" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="320" y="165" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="choices" value="OzmaMedia choices&#xa;Editions, tracks and offers" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="620" y="165" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="assets" value="Preview assets&#xa;Scope, cache and expiry" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="920" y="165" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="materials" value="2B · Materials&#xa;Reversal and interruption" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="1220" y="165" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="catalog" value="App catalogue&#xa;Access and availability" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="20" y="310" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="intent" value="Intent UI&#xa;Grants and fulfilment" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="320" y="310" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="exploration" value="2D · OzmaMedia&#xa;Scoped connections" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="620" y="310" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="motion" value="Presentation&#xa;Motion and native controls" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="920" y="310" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="outcomes" value="Task outcomes&#xa;Consent and uncertainty" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="1220" y="310" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="handoff" value="Simulated handoff&#xa;Launch and return" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="20" y="455" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="workbench" value="Workbench&#xa;Input, privacy and results" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="320" y="455" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="discovery" value="Discovery&#xa;Stable vs adaptive" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="620" y="455" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="accessibility" value="2C · Accessibility&#xa;Switch, scale and contrast" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="920" y="455" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="workspace" value="Personal workspace&#xa;Palette and return focus" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="1220" y="455" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="lifetime" value="3A · Activity lifetime&#xa;Conditional restoration" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="230" y="600" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="home" value="Browser Home&#xa;Focus, motion and choice" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="620" y="600" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="professional" value="3B · Professional tools&#xa;Dock, detach and restore" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="920" y="600" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="feedback" value="3C · Attention&#xa;Consent and feedback" style="rounded=1;fillColor=#0d1a2e;strokeColor=#5b9aff;fontColor=#5b9aff;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="1220" y="600" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="experiences" value="Reference experiences&#xa;Review nine scenarios" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="620" y="745" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="report" value="Offline review&#xa;Test evidence and screens" style="rounded=1;fillColor=#0d2e1f;strokeColor=#4ae0a4;fontColor=#4ae0a4;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="620" y="890" width="270" height="68" as="geometry"/></mxCell>
+
+
+<mxCell id="trial" value="Manual decision only&#xa;Consented household trial" style="rounded=1;fillColor=#141414;strokeColor=#f5a623;fontColor=#f5a623;fontFamily=Inter;fontSize=16;" vertex="1" parent="1"><mxGeometry x="620" y="1035" width="270" height="68" as="geometry"/></mxCell>
+
+
 </root></mxGraphModel></diagram></mxfile>

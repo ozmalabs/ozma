@@ -7,6 +7,22 @@ parent checkout. Rust draws 1280×720 opaque ARGB pixels and handles D-pad focus
 actions. The X11 development window and VIDAA target use the same model and
 renderer. No browser, HTML or WebAssembly is involved in the native UI.
 
+### Accessible presentation
+
+`OZMA_HIGH_CONTRAST=1` requests black panels, white text and yellow focus.
+`OZMA_LARGE_TEXT=1` enlarges text within existing bounds. Long labels still
+fit to available width. `OZMA_REDUCED_MOTION=1` suppresses animated feedback.
+Tab advances through available controls, including explicit Apply and Cancel
+in adjustments. Desktop Shift+Tab reverses direction; OK selects.
+
+Optionally set `OZMA_ACCESSIBILITY_SOCKET` to the canonical absolute path of an
+existing same-user Unix datagram listener in a private directory. The trusted
+launcher provides this listener. The receiver emits best-effort, deduplicated
+version-1 JSON snapshots with focus, roles, static labels, numeric readings,
+scan commands and outcomes. Treat those readings as private. Pairing codes,
+bound text, action payloads and media artwork are excluded. This is a one-way
+semantic feed; the operating system speech adapter is supplied by the host.
+
 This is a standalone Cargo workspace to keep the TV build independent of the
 desktop/controller dependency graph. The font is Lato Bold, distributed with
 its [OFL notice](assets/copyright). Build from this directory.

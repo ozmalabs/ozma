@@ -13,6 +13,7 @@ use desktop::Window;
 mod framebuffer;
 #[cfg(all(feature = "framebuffer", not(feature = "vidaa")))]
 use framebuffer::Window;
+mod accessibility;
 mod capabilities;
 #[cfg(feature = "vidaa")]
 mod vidaa;
@@ -47,6 +48,8 @@ pub enum Key {
     Down,
     PageUp,
     PageDown,
+    Next,
+    Previous,
     Ok,
     Back,
     Quit,
@@ -133,6 +136,7 @@ fn load(path: &str) -> Result<Snapshot, String> {
 fn main() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.is_empty() || args == ["--help"] {
+        println!("Display: OZMA_HIGH_CONTRAST=1, OZMA_LARGE_TEXT=1, OZMA_REDUCED_MOTION=1. Tab / Shift+Tab scan, OK selects. OZMA_ACCESSIBILITY_SOCKET=/absolute/path sends visible control semantics to a trusted Unix datagram listener in a private directory.");
         println!("Ozma Display\n  --display WSS_URL DEVICE_ID\n  --connect HTTPS_ORIGIN\n  --preview FILE.json\n  --bench-render FILE.json\n  --bench-ui FILE.json\n  --capabilities\n  --media LOCAL_FILE [--picture PLAN.json]\n  --kvma --offer FILE --cert FILE (requires a KVMA build)");
         println!("  --local (offline Ozma Home)\n  --bench-home (local focus/page and paced frame timing)\n  --check-local (scripted local navigation with disposable preferences)\n  --check-local-storage write|read (isolated restart check)");
         #[cfg(feature = "vidaa")]
@@ -198,6 +202,7 @@ fn main() -> Result<(), String> {
     }
     let (send, actions) = wake::channel(4)?;
     canvas.enable_async_artwork();
+    canvas.enable_accessibility()?;
     let (events, receive) = wake::channel(2)?;
     let mut window = Window::open()?;
     #[cfg(feature = "network")]
@@ -366,6 +371,7 @@ fn main() -> Result<(), String> {
             let shown = match &model.event {
                 #[cfg(feature = "network")]
                 Event::Scene(frame) => {
+                    canvas.announce(&model);
                     window.present(frame.pixels())?;
                     full = true;
                     true
@@ -421,6 +427,7 @@ fn main() -> Result<(), String> {
 
 fn interact(model: &mut Model, key: Key) -> Option<Action> {
     if let Key::Touch(x, y) = key {
+        model.scan = None;
         let i = model.cards.iter().rposition(|card| {
             let a = &card.area;
             (a.x..a.x + a.w).contains(&x) && (a.y..a.y + a.h).contains(&y)

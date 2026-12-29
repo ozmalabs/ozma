@@ -1,21 +1,25 @@
 """Pass an actual controller snapshot into the browser Display renderer, offline."""
 from pathlib import Path
 import sys
+import tempfile
 
 from playwright.sync_api import sync_playwright
 
 DISPLAY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DISPLAY.parents[1]))
 from controller.tv_home import build_tv_home
+from controller.mesh_hci import build_surface
+import json
 from media_fixture import fixture as media_sample
 
 
-def check(browser,touch=False):
+def check(browser,touch=False,reading=None):
     page = browser.new_page(service_workers='block',has_touch=touch)
     origin = 'https://projection.invalid/'
     resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js','activity-art.js')}
     errors = []
     resources[origin+'tv-home/manipulation.js'] = DISPLAY/'tv-home/manipulation.js'
+    resources[origin+'media-exploration.js'] = DISPLAY/'media-exploration.js'
     for name in ('media-options.css','media-options.js','dial.css'):
         resources[origin+'tv-home/'+name] = DISPLAY/'tv-home'/name
     page.on('pageerror',lambda error: errors.append(str(error)))
@@ -88,6 +92,29 @@ def check(browser,touch=False):
     present(composition='grid',reduced_motion=True)
     assert not page.locator('.ozma-feature').count()
     assert 'Studio PC' not in page.locator('#screen').inner_text()
+    # Recompose a live activity with a new wire action. Keep keyboard focus
+    # only across a matching incarnation and capability, never by card position.
+    spec = json.loads((DISPLAY/'tv-home/profiles.json').read_text())
+    def recompose(identity, number):
+        snap = build_surface(spec, 'mixed', action_ids={'stock':2, 'lights':number},
+            activity_ids={'lights':identity, 'timer':'b'*32}, audience='solo', reduced_motion=True,
+            live={'lights':{'level':35}, 'timer':{'level':60}}, version=number)
+        definition = snap['definition']
+        definition['meta']['ozma_ir']['appearance']['hierarchy'] = 'instrument'
+        page.evaluate('definition => render({definition,id:definition.id,version:definition.version})',definition)
+        nonlocal fields
+        fields = {field['key']:field['id'] for field in definition['fields']}
+        update(snap['values'])
+        page.wait_for_selector('.ozma-feature',state='attached')
+        assert set(page.locator('.activity-mode').all_text_contents()) == {'Viewing only','Controls available'}
+        assert identity not in page.locator('#screen').inner_html()
+    recompose('a'*32, 7)
+    page.locator('[data-action-id="7"]').focus()
+    assert '35%' in title.text_content(), title.text_content()
+    recompose('a'*32, 8)
+    assert page.locator('[data-action-id="8"]:focus').count()
+    recompose('c'*32, 9)
+    assert not page.locator('#screen :focus').count()
     page.add_style_tag(content='''body{margin:0;background:#10151f;--bg-panel:#141c2b;--border:#303947;
       --text:#fff;--text-muted:#c9cdda;--accent:#fdc48c;--radius:16px;font-family:system-ui}''')
     keys = {'timer':73,'lights':18,'job':91,'stock':2}
@@ -315,10 +342,6 @@ def check(browser,touch=False):
     assert shell.count()==1
     present(composition='grid',reduced_motion=True)
     assert not shell.count() and not dial.count()
-    if touch:
-        assert not errors,errors
-        page.close()
-        return
     fixture.setup_link('film','seek')
     chapters=[dict(start_ms=0,end_ms=4000000,title='The ascent'),
               dict(start_ms=4000000,end_ms=6000000,title='Above the clouds')]
@@ -339,6 +362,13 @@ def check(browser,touch=False):
     tile.press('Enter')
     assert slider.input_value()=='3720'
     page.wait_for_selector(f'img[data-preview-asset="{rows[1]["asset"]}"]')
+    strip = page.locator('.scrub-strip')
+    assert strip.locator('.scrub-thumbnail').count() == 3
+    if touch:
+        strip.locator('.scrub-thumbnail').first.tap()
+        assert slider.input_value() == '0'
+        page.locator('.scrub-original').tap()
+        assert slider.input_value() == '3720'
     slider.press('PageDown')
     assert slider.input_value()=='4000'
     page.wait_for_selector(f'img[data-preview-asset="{rows[2]["asset"]}"]')
@@ -349,6 +379,11 @@ def check(browser,touch=False):
     assert slider.input_value()=='3720'
     present()
     assert not slider.count()
+    assert not strip.count()
+    if touch:
+        assert not errors,errors
+        page.close()
+        return
     snapshot=build_tv_home('mixed',audience='solo',action_ids={'film':7,'music':9,'stock':1},
                            media_for=media_sample,reduced_motion=True)
     fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
@@ -414,13 +449,88 @@ def check(browser,touch=False):
         page.wait_for_function('document.querySelector("#media-options output").textContent.includes("unavailable")')
         present(composition='grid')
         assert not page.locator('#media-options').count()
+    if reading:
+        page.set_viewport_size({'width':1050,'height':650})
+        for snapshot, name in zip(reading, ('reading','reading-result')):
+            page.evaluate('definition=>render({definition,id:definition.id,version:1})',snapshot['definition'])
+            screen = page.locator('#screen')
+            assert 'Requested 10:00' in screen.inner_text()
+            assert not screen.locator('[data-action-id]').count()
+            if name == 'reading-result':
+                assert 'Observed 9:59' in screen.inner_text() and '1 of 2 confirmed' in screen.inner_text().lower()
+            if len(sys.argv)>1:
+                screen.screenshot(path=Path(sys.argv[1])/f'{name}.png')
+            page.set_viewport_size({'width':360,'height':720})
+            assert screen.evaluate('el=>el.scrollWidth<=el.clientWidth')
+            page.set_viewport_size({'width':1050,'height':650})
+        from controller.tests.test_media_exploration import fixture, WORK
+        from controller.tests.test_activity_participation import ParticipationTest
+        from controller.activity_review import ParticipationReview
+        station = ParticipationTest()
+        station.setUp()
+        link = station.left
+        def participate():
+            snap = link.mesh.surface(link.seat.endpoint)
+            review = ParticipationReview(link,snap,current=lambda:True,destinations=['Studio'],ready=lambda _:True)
+            page.evaluate('''([definition,controls])=>render({definition,id:definition.id,version:definition.version},
+                {participation:{controls,submit:window.submitParticipation}})''', [snap['definition'],review.controls()])
+            page.evaluate('values=>update({values})',[dict(fieldId=f['id'],value=snap['values'][f['key']])
+                          for f in snap['definition']['fields']])
+            return review
+        page.expose_function('submitParticipation',lambda token: review.submit(token))
+        review = participate()
+        page.get_by_role('button',name='Join as participant').click()
+        page.locator('.participation-controls output').get_by_text('Confirmed',exact=False).wait_for(timeout=3000)
+        assert link.joined() and not link.binding
+        assert link.attach(station.owner.acquire(link.seat,consent=True),consent=True)
+        review = participate()
+        assert 'Controller · Running in Workshop' in page.locator('#screen').inner_text()
+        if len(sys.argv)>1:
+            page.locator('#screen').screenshot(path=Path(sys.argv[1])/'participation.png')
+        page.get_by_role('button',name='Move execution to Studio').click()
+        page.wait_for_function("document.querySelector('.participation-controls output').textContent.startsWith('Confirmed')")
+        assert station.moves == ['Studio']
+        review = participate()
+        page.get_by_role('button',name='Leave activity').click()
+        page.wait_for_function("document.querySelector('.participation-controls output').textContent.startsWith('Confirmed')")
+        assert not link.joined() and station.owner.destination == 'Studio'
+        from controller.media_exploration import MediaExploration
+        with tempfile.TemporaryDirectory() as directory:
+            repo, links = fixture(directory)
+            browse = MediaExploration(repo,'alice',WORK,current=lambda:True)
+            page.expose_function('explore',browse.read)
+            page.evaluate('''definition=>render({definition,id:definition.id,version:1},
+                {exploreMedia: token => window.explore(token ?? null)})''',
+                build_tv_home('mixed',action_ids={'stock':1},audience='solo',reduced_motion=True)['definition'])
+            trigger = page.get_by_role('button',name='Explore connections')
+            trigger.click()
+            dialog = page.locator('dialog.media-exploration')
+            child = dialog.get_by_role('button',name='Related · Field recordings')
+            child.wait_for()
+            if len(sys.argv)>1:
+                dialog.screenshot(path=Path(sys.argv[1])/'connections.png')
+            child.click()
+            dialog.get_by_role('heading',name='Field recordings').wait_for()
+            dialog.get_by_role('button',name='Back',exact=True).click()
+            child.wait_for()
+            repo.revoke('alice',WORK,links[0].link_id)
+            child.click()
+            dialog.get_by_text('Connections unavailable').wait_for()
+            page.keyboard.press('Escape')
+            assert trigger.evaluate('el=>el===document.activeElement')
+            trigger.click()
+            present(composition='grid')
+            assert not dialog.count() and not trigger.count()
     assert not errors, errors
     print('Controller → browser Display reveal, focus, press and replacement veto passed')
 
 
 if __name__ == '__main__':
+    import asyncio
+    from check_native_appearance import reading_views
+    reading = asyncio.run(reading_views())
     with sync_playwright() as pw:
         browser = pw.firefox.launch()
-        check(browser)
+        check(browser,reading=reading)
         check(browser,touch=True)
         browser.close()

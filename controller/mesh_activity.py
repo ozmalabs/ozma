@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 from time import monotonic
 from math import isfinite
+from secrets import token_hex
 
 from .mesh_hci import build_surface, project
 from .ozma_media import MediaId
@@ -52,6 +53,7 @@ class Activity:
     detail: str
     expires: float
     private: bool
+    presentation_id: str  # Opaque for one live incarnation; never used to resolve input.
     holder: str | None = None
     claim_token: object | None = None
     level: int | None = None
@@ -94,6 +96,7 @@ class MeshActivities:
         self._pending_notices = set()
         self._versions = {}
         self._claims = {}
+        self._participants = {}
         self.generation = 1
 
     def _advance(self):
@@ -125,6 +128,7 @@ class MeshActivities:
         self._drop_claims(key=key)
         self._cancel_pending(key=key)
         self.activities.pop(key, None)
+        self._leave(key=key)
         self.offers.pop(key, None)
         self._advance()
 
@@ -133,6 +137,7 @@ class MeshActivities:
         if endpoint.role not in self.spec['profiles'] or not endpoint.control <= endpoint.read:
             raise ValueError('Invalid endpoint')
         project(self.spec, endpoint.role, audience=endpoint.audience, visibility=endpoint.visibility)
+        self._leave(name=name)
         self._cancel_pending(name=name)
         self._drop_claims(name=name)
         self.endpoints[name] = replace(endpoint, **{k:frozenset(getattr(endpoint,k))
@@ -175,7 +180,9 @@ class MeshActivities:
                 self._remove(key)
             return
         private = private or self.spec['activities'][key].get('private',False) is not False
-        holder = previous.holder if previous and private == previous.private and not replaced else None
+        continuing = previous is not None and private == previous.private and not replaced
+        presentation_id = previous.presentation_id if continuing else token_hex(16)
+        holder = previous.holder if continuing else None
         token = previous.claim_token if holder is not None else None
         # Record breaks on ingestion, even if no gesture reads the intervening revision.
         progress_since = None
@@ -184,9 +191,10 @@ class MeshActivities:
             if (prior and not replaced and previous.owner == owner and previous.private == private
                     and revision == previous.revision + 1 and media.position >= prior.position):
                 progress_since = previous.progress_since
-        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level,duration,
+        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,presentation_id,holder,token,level,duration,
                                         media,progress_since)
-        if replaced or not previous or private != previous.private:
+        if not continuing:
+            self._leave(key=key)
             self._drop_claims(key=key)
             self._cancel_pending(key=key)
             self.offers.pop(key,None)
@@ -204,6 +212,11 @@ class MeshActivities:
             return False
         return not control or (key not in self.read_only and key in endpoint.control and bool(endpoint.inputs))
 
+    def _leave(self, *, name=None, key=None):
+        for (endpoint, activity), link in list(self._participants.items()):
+            if endpoint == name or activity == key:
+                link.leave()
+
     def surface(self, name, *, invoked=False, activity=None, adaptation='fixed', start=None, media_for=None,
                 chapters_for=None, previews_for=None):
         self._expire()
@@ -211,6 +224,12 @@ class MeshActivities:
         live = {k:dict(detail=v.detail,private=v.private,level=v.level) for k,v in self.activities.items()
                 if self._can(name,k)}
         interactive = invoked is True or endpoint.visibility == 'home'
+        destinations = {}
+        for (endpoint_name, key), link in list(self._participants.items()):
+            if endpoint_name == name and key in live:
+                link.reconcile()
+                if link.joined():
+                    destinations[key] = link.authority.destination
         ids = {key:i for i,key in enumerate(self.owners,1) if interactive and self._can(name,key,True)
                and self.activities[key].holder == name}
         self.generation += 1
@@ -258,6 +277,8 @@ class MeshActivities:
                 if previews:
                     hint['previews'] = previews[:64]
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
+                             destinations=destinations,
+                             activity_ids={k:self.activities[k].presentation_id for k in live} if interactive else None,
                              reduced_motion=endpoint.reduced_motion,start=start,allow_feature=endpoint.allow_feature,
                              artwork=endpoint.artwork,media_for=media_for,
                              capability_ids=capabilities,capability_refs=refs,adjustments=adjustments,prepare_seek=prepare_seek,
@@ -273,6 +294,7 @@ class MeshActivities:
 
     def dismiss(self, name):
         """Stop accepting view input without terminating the activity."""
+        self._leave(name=name)
         self._cancel_pending(name=name)
         self._drop_claims(name=name)
         self._shown.pop(name,None)
@@ -295,6 +317,9 @@ class MeshActivities:
 
     def claim(self, name, key, *, consent, claim_token=None, scope=None):
         self._expire()
+        participant = self._participants.get((name, key))
+        if participant and claim_token is not participant._token:
+            return False
         if consent is not True or not self._can(name,key,True) or self.activities[key].holder is not None:
             return False
         if scope is not None:
@@ -343,7 +368,8 @@ class MeshActivities:
 
     def prepare(self, source, target, key):
         self._expire()
-        if (source == target or not self._can(source,key,True) or not self._can(target,key,True)
+        if ((target, key) in self._participants or source == target
+                or not self._can(source,key,True) or not self._can(target,key,True)
                 or self.activities[key].holder != source or self.activities[key].claim_token is not None
                 or key in self.offers):
             return None

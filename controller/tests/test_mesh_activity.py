@@ -1,6 +1,6 @@
 import unittest
 from dataclasses import replace
-from controller.mesh_activity import Endpoint, MeshActivities
+from controller.mesh_activity import CapabilityClaim, Endpoint, MeshActivities
 from controller.tests.test_mesh_hci import SPEC
 
 
@@ -15,6 +15,75 @@ class MeshActivityTests(unittest.TestCase):
         self.mesh.bind('desk',self.desk)
         self.mesh.observe('worker','build',1,detail='72%')
         self.mesh.observe('editor','review',1,detail='private file')
+
+    def hints(self, name='desk', **options):
+        definition = self.mesh.surface(name, **options)['definition']
+        ir = definition['meta']['ozma_ir']
+        return ir.get('composition', ir)['activities']
+
+    def test_identity_follows_activity_across_views_and_control_transfer(self):
+        m = self.mesh
+        first = self.hints()
+        identity = first['build.label']['id']
+        self.assertRegex(identity, r'^[0-9a-f]{32}$')
+        self.assertNotEqual(identity, first['review.label']['id'])
+        viewing = {'id':identity, 'mode':'view'}
+        controlling = {'id':identity, 'mode':'control'}
+        self.assertEqual(first['build.label'], viewing)
+        self.assertEqual(self.hints('panel', invoked=True), {'build.label':viewing})
+        self.assertTrue(m.claim('desk','build',consent=True))
+        m.observe('worker','build',2,detail='90%')
+        self.assertEqual(self.hints()['build.label'], controlling)
+        self.assertIsNone(m.resolve('desk',m.generation,identity,'keyboard'))
+        offer = m.prepare('desk','panel','build')
+        self.assertTrue(m.accept('panel',offer,ready=True,consent=True))
+        self.assertEqual(self.hints('panel', invoked=True)['build.label'], controlling)
+        self.assertEqual(self.hints()['build.label'], viewing)
+        m.dismiss('panel')
+        self.assertEqual(self.hints('panel', invoked=True)['build.label'], viewing)
+
+    def test_identity_rotates_on_lifetime_and_privacy_boundaries(self):
+        m = self.mesh
+        def identity():
+            return self.hints()['build.label']['id']
+        ids = [identity()]
+        self.assertTrue(m.claim('desk','build',consent=True))
+        old = m.surface('desk')['definition']['version']
+        m.observe('worker','build',2,replaced=True)
+        self.assertIsNone(m.resolve('desk',old,1,'keyboard'))
+        self.assertEqual(self.hints()['build.label']['mode'], 'view')
+        ids.append(identity())
+        m.observe('worker','build',3,private=True)
+        self.assertIsNone(m.surface('panel',invoked=True))
+        ids.append(identity())
+        m.observe('worker','build',4,ttl=1)
+        ids.append(identity())
+        self.now += 1
+        self.assertNotIn('build.label', self.hints())
+        m.observe('worker','build',5)
+        ids.append(identity())
+        m.observe('worker','build',6,ended=True)
+        m.observe('worker','build',7)
+        ids.append(identity())
+        self.assertEqual(len(set(ids)), len(ids))
+
+    def test_scoped_control_rebind_and_attention_filter_identity(self):
+        m = self.mesh
+        identity = self.hints()['build.label']['id']
+        self.assertNotIn(identity, str(m.surface('panel')))
+        m.bind('desk',replace(self.desk,capabilities={('build','cancel','keyboard')}))
+        self.assertTrue(m.claim('desk','build',consent=True,scope='cancel',
+                                claim_token=CapabilityClaim(object(),1)))
+        view = m.surface('desk')['definition']
+        hints = view['meta']['ozma_ir']['composition']['activities']
+        self.assertEqual(hints['build.label'], {'id':identity,'mode':'control'})
+        m.bind('desk',replace(self.desk,audience='guest',control=set(),visibility='quiet'))
+        self.assertIsNone(m.resolve('desk',view['version'],view['actions'][0]['id'],'keyboard',scope='cancel'))
+        self.assertIsNone(m.surface('desk'))
+        self.assertEqual(self.hints(invoked=True), {'build.label':{'id':identity,'mode':'view'}})
+        m.bind('desk',replace(self.desk,occupied=None,read={'review'},control=set()))
+        self.assertIsNone(m.surface('desk'))
+        self.assertNotIn(identity, str(m.surface('desk',invoked=True)))
 
     def test_move_control_keep_process(self):
         m=self.mesh

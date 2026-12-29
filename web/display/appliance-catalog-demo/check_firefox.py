@@ -1,5 +1,6 @@
 """Run with Playwright Firefox. All requests are fulfilled in memory."""
 from pathlib import Path
+import sys
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -12,7 +13,7 @@ FILES = {f'/{path.relative_to(DEMO.parent)}': path for path in [
 ]}
 
 
-def check():
+def check(out=None):
     errors = []
 
     def serve(route):
@@ -52,11 +53,15 @@ def check():
         for action in ['revoke', 'audience', 'network', 'expiry']:
             page.locator('#share').tap()
             expect(readings).to_have_text(['21 °C', '21 °C'])
+            if out and action == 'revoke':
+                page.screenshot(path=out/'sharing.png')
             if action == 'expiry':
                 page.clock.fast_forward(10001)
             else:
                 page.locator('#' + action).tap()
             expect(readings).to_have_text(blank)
+            if out and action == 'revoke':
+                page.screenshot(path=out/'withdrawn.png')
             if action in ('audience', 'network'):
                 expect(page.locator('#share')).to_be_disabled()
                 if action == 'network':
@@ -82,4 +87,4 @@ def check():
 
 
 if __name__ == '__main__':
-    check()
+    check(Path(sys.argv[1]) if len(sys.argv) > 1 else None)

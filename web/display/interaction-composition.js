@@ -129,8 +129,10 @@ export function mountFeature(root, { startActionId, appearance, reveal, motifs, 
     const value = current?.querySelector(
       '.widget-value, .gauge-host text:last-of-type, .ozma-sparkline-value, .ozma-chart-last-value, .ozma-vu-value',
     )?.textContent.trim() || '';
-    const heading = label || value;
-    const description = [reading, value === heading ? '' : value, caption].filter(Boolean).join(' · ');
+    const instrument = appearance?.hierarchy === 'instrument' && reading;
+    const heading = instrument || label || value;
+    const description = [instrument ? label : reading, value === heading || value === label ? '' : value, caption]
+      .filter(Boolean).join(' · ');
     if (title.textContent !== heading) title.textContent = heading;
     if (detail.textContent !== description) detail.textContent = description;
   }

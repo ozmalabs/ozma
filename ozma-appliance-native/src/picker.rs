@@ -238,6 +238,24 @@ mod tests {
     }
 
     #[test]
+    fn switch_picker_moves_rows_and_returns_to_opener() {
+        use Key::*;
+        let mut m = Model::default();
+        m.update(Event::Display(movie()));
+        let opening = m.focus;
+        for k in [Ok, Next, Ok, Next, Ok, Ok, Ok, Ok] {
+            assert_eq!(m.key(k), None);
+        }
+        assert_eq!(m.picker.as_ref().unwrap().row, 4);
+        assert_eq!(m.key(Next), None);
+        assert_eq!(m.scan_label(), Some("Cancel"));
+        assert_eq!(m.key(Ok), None);
+        assert!(m.picker.is_none());
+        assert_eq!(m.focus, opening);
+        assert_eq!(m.scan_label(), None);
+    }
+
+    #[test]
     fn only_apply_invokes_and_parent_changes_reset_descendants() {
         use Key::*;
         let mut m = Model::default();

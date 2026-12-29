@@ -297,6 +297,45 @@ test('action IDs select distinct static scenes; unknown or removed motifs clear 
   assert.equal(panel.dataset.motif, undefined);
 });
 
+test('instrument hierarchy promotes only a visible live reading, leaving supporting controls intact', () => {
+  const timer = card(42, 'Tea', '2 min');
+  const stop = card(7, 'Stop', 'Stop');
+  const root = fixture([timer, stop]);
+  const values = new Map([[9, 0]]);
+  const options = {
+    appearance: {hierarchy: 'instrument'}, motifs: {42: 'time'},
+    readings: {42: {field: 'timer.level', kind: 'remaining'}},
+    fieldByKey: new Map([['timer.level', {id: 9, type: 'uint'}]]), values,
+  };
+  const feature = mountFeature(root, options);
+  const [title, detail] = root.panel.children;
+  assert.equal(title.className, 'ozma-feature-title');
+  assert.equal(title.textContent, 'Remaining: 0%');
+  assert.equal(detail.textContent, 'Tea · 2 min');
+  assert.equal(timer['aria-description'], title.textContent);
+  values.clear();
+  feature.refresh();
+  assert.equal(title.textContent, 'Tea');
+  assert.equal(detail.textContent, '2 min');
+  values.set(9, 50);
+  feature.refresh();
+  assert.equal(title.textContent, 'Remaining: 50%');
+  root.listeners.get('focusin')({target: stop});
+  assert.equal(title.textContent, 'Stop');
+  assert.equal(detail.textContent, '');
+  assert.equal(timer['aria-description'], undefined);
+  assert.deepEqual(root.querySelectorAll().map(c => c.dataset.actionId), ['42', '7']);
+  feature.dispose();
+
+  for (const override of [{appearance: null}, {appearance: {hierarchy: ['instrument']}}, {motifs: undefined}]) {
+    const other = fixture([timer]);
+    const mounted = mountFeature(other, {...options, ...override});
+    assert.equal(other.panel.children[0].textContent, 'Tea');
+    assert.equal(other.panel.children[1].textContent, 'motifs' in override ? '2 min' : 'Remaining: 50% · 2 min');
+    mounted.dispose();
+  }
+});
+
 for (const [motif, kind] of [['time', 'remaining'], ['lighting', 'brightness'], ['workspace', 'progress']]) {
   test(`${motif} reads only the declared uint, reuses unchanged art and clears on focus`, () => {
     const first = card(7, 'Activity', '99%');

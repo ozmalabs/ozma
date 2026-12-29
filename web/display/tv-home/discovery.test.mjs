@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import {shortlist} from './discovery.js';
 
 const items=['art','art','science','music'].map((topic,i)=>({topic,id:String(i),minutes:10+i,available:true}));
+test('most recent matching choice wins within a budget, after explicit votes',()=>{
+  const opts={minutes:15,recent:['music','science','art']};
+  assert.deepEqual(shortlist(items,opts).map(i=>i.topic),['music','science','art']);
+  assert.equal(shortlist(items,{...opts,votes:{0:'like'}})[0].topic,'art');
+});
 test('stable comparison honours the same limits and hides without a topic boost',()=>{
   const opts={variant:'stable',minutes:13,recent:['music'],votes:{1:'hide'}};
   assert.deepEqual(shortlist(items,opts).map(i=>i.id),['0','2','3']);

@@ -191,6 +191,26 @@ class MediaLinkRepository:
         return tuple(link for row in rows
                      if (link := self._reviewed_link(scope, source, row, current)))
 
+    def browse_links(self, scope, source, *, after=0, exact=None):
+        """One bounded page of catalogue relationships, excluding timed assets.
+
+        Cursors and link IDs remain host-local. A page of stale evidence can be
+        empty even when later pages exist. Exact rechecks fence the current path.
+        """
+        params = [_scope(scope), _key(source)]
+        query = '''SELECT link_id, kind, provenance, target, role, revisions
+            FROM ozma_media_links AS l WHERE scope=? AND source=?
+            AND kind IN ('related','series','source','edition','audio')
+            AND NOT EXISTS (SELECT 1 FROM ozma_media_cues AS c WHERE c.link_id=l.link_id)'''
+        query += ' AND link_id=?' if exact is not None else ' AND link_id>?'
+        params.append(exact if exact is not None else after)
+        with closing(self._connect()) as db:
+            rows = db.execute(query + ' ORDER BY link_id LIMIT 9', params).fetchall()
+        current = {}
+        visible = tuple(link for row in rows[:8]
+                        if (link := self._reviewed_link(scope, source, row, current)))
+        return visible, rows[7][0] if len(rows) > 8 else None
+
     def add_cue(self, scope: str, source: MediaId, link_id: int, *,
                 start_ms: int, end_ms: int, kind: str) -> TimelineCue:
         """Attach a half-open interval to one reviewed link, idempotently."""

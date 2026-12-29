@@ -9,14 +9,20 @@ extern "C" {
     fn XPending(display: *mut c_void) -> i32;
 }
 
-struct Keys(mpsc::SyncSender<Key>);
+struct Keys(mpsc::SyncSender<Key>, [bool; 2]);
 impl minifb::InputCallback for Keys {
     fn add_char(&mut self, _: u32) {}
     fn set_key_state(&mut self, key: K, down: bool) {
+        if matches!(key, K::LeftShift | K::RightShift) {
+            self.1[usize::from(key == K::RightShift)] = down;
+            return;
+        }
         if !down {
             return;
         }
         let key = match key {
+            K::Tab if self.1.contains(&true) => Key::Previous,
+            K::Tab => Key::Next,
             K::Escape | K::Backspace => Key::Back,
             K::Enter | K::Space => Key::Ok,
             K::Left => Key::Left,
@@ -38,7 +44,7 @@ impl Window {
             .map_err(|e| e.to_string())?;
         window.set_target_fps(0);
         let (tx, rx) = mpsc::sync_channel(32);
-        window.set_input_callback(Box::new(Keys(tx)));
+        window.set_input_callback(Box::new(Keys(tx, [false; 2])));
         Ok(Self(window, false, rx))
     }
     pub fn present(&mut self, pixels: &[u32]) -> Result<(), String> {

@@ -22,20 +22,31 @@ SEEK_STATES = ('live','fallback','preview','chapter','pending','confirmed','deni
 CONTROL_STATES = ('light-live','light-start','light-moving','light-preview','light-pending','light-confirmed',
                   'timer-live','timer-preview','timer-preset','timer-pending')
 commands = {
+    'participation': [sys.executable,'-B','-m','unittest','controller.tests.test_activity_participation'],
+    'materials': ['node','--test','interaction-motion.test.mjs'],
+    'accessibility': [sys.executable,'-B','tv-home/check_accessibility.py',str(OUT)],
+    'exploration': [sys.executable,'-B','-m','unittest','controller.tests.test_media_exploration'],
+    'lifetime': [sys.executable,'-B','-m','unittest','controller.tests.test_activity_lifetime'],
+    'professional': [sys.executable,'-B','workspace/check.py',str(OUT)],
+    'feedback': ['node','--test','tv-home/feedback.test.mjs','tv-home/preferences.test.mjs','tv-home/discovery.test.mjs'],
+    'identity': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
+    'hierarchy': ['node','--test','interaction-composition.test.mjs','tv-home/manipulation.test.mjs'],
+    'workspace': [sys.executable,'-B','tv-home/check_workspace.py',str(OUT)],
+    'experiences': [sys.executable,'-B','tv-home/check_experiences.py',str(OUT), *(['--rust'] if args.rust else [])],
     'extraction': [sys.executable,'-B','-m','unittest','controller.tests.test_media_frame_extraction'],
     'execution': [sys.executable,'-B','-m','unittest','controller.tests.test_media_execution'],
     'transport': [sys.executable,'-B','-m','unittest','controller.tests.test_media_continuity'],
     'assets': [sys.executable,'-B','-m','unittest','controller.tests.test_media_preview_assets'],
     'choices': [sys.executable,'-B','-m','unittest','controller.tests.test_media_choices','controller.tests.test_media_display','controller.tests.test_ozma_media_representations'],
     'continuity': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_manipulation'],
-    'motion': ['node','--test','interaction-motion.test.mjs','interaction-appearance.test.mjs','interaction-composition.test.mjs','tv-home/manipulation.test.mjs'],
+    'motion': ['node','--test','interaction-appearance.test.mjs'],
     'workbench': [sys.executable,'-B','interaction-workbench/check.py',str(OUT)],
     'intent': [sys.executable,'-B','-m','unittest','controller.tests.test_mesh_intent','controller.tests.test_mesh_owner','controller.tests.test_ozma_media','controller.tests.test_ozma_media_links','controller.tests.test_media_presentation','controller.tests.test_ozma_media_timeline'],
     'discovery': ['node','--test','tv-home/discovery.test.mjs'],
     'catalog': ['node','--test', *sorted(p.name for p in DISPLAY.glob('appliance-*.test.mjs'))],
     'outcomes': ['node','--test','tv-home/outcomes.test.mjs','tv-home/preferences.test.mjs','interaction-review.test.mjs'],
     'home': [sys.executable,'-B','tv-home/check.py',str(OUT)],
-    'handoff': [sys.executable,'-B','appliance-catalog-demo/check_firefox.py'],
+    'handoff': [sys.executable,'-B','appliance-catalog-demo/check_firefox.py',str(OUT)],
 }
 cells = ET.parse(ROOT/'docs/tv-home-review.drawio').findall('.//mxCell')
 deps = {c.attrib['id']:set() for c in cells if c.get('vertex') == '1'}
@@ -46,10 +57,20 @@ for cell in cells:
         deps[cell.attrib['target']].add(cell.attrib['source'])
 if deps['trial'] != {'report'} or any('trial' in d for d in deps.values()):
     raise ValueError('Household trial must remain a manual terminal node')
+if deps['report'] != {'experiences'} or not {'home','professional','lifetime','feedback'} <= deps['experiences']:
+    raise ValueError('Reference experiences require all integrated surfaces before report generation')
+ancestors = {}
+for stage in TopologicalSorter(deps).static_order():
+    ancestors[stage] = deps[stage].union(*(ancestors[key] for key in deps[stage]))
+if ancestors['report'] != set(commands):
+    raise ValueError('Every automated check must feed the report')
 
 def run(stage):
     with (OUT/f'{stage}.log').open('w') as log:
         try:
+            if stage == 'materials':
+                subprocess.run([sys.executable,'-B','tv-home/check_materials.py',str(OUT)],cwd=DISPLAY,
+                               stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60)
             if stage == 'motion':
                 subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_mesh_presentation','controller.tests.test_activity_readings'],
                                cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
@@ -109,11 +130,11 @@ def run(stage):
                     subprocess.run([sys.executable,'-B','tv-home/check_native_appearance.py',binary,str(OUT)],
                                    cwd=DISPLAY,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=60)
             if stage == 'home':
-                subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci','controller.tests.test_mesh_activity','controller.tests.test_mesh_recovery'],
+                subprocess.run([sys.executable,'-B','-m','unittest','controller.tests.test_tv_home','controller.tests.test_mesh_hci'],
                                cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=30)
             # Intent includes durable SQLite catalogue and concurrent-writer
             # fixtures. Keep their disk budget separate from browser deadlines.
-            controller = stage in ('intent','choices','assets','continuity','extraction','execution','transport')
+            controller = stage in ('participation','exploration','lifetime','identity','intent','choices','assets','continuity','extraction','execution','transport')
             subprocess.run(commands[stage],cwd=ROOT if controller else DISPLAY,stdout=log,stderr=subprocess.STDOUT,
                            check=True,timeout=240 if controller else 90)
             return 'passed'
@@ -135,6 +156,13 @@ def report():
     Open an image for full resolution.</p>''']
     contents.append('<p>Motion, appearance and composition: controller and browser' +
                     (' plus Rust IR and native receiver tests.' if args.rust else ' only. Rust checks omitted.') + '</p>')
+    contents.append('<h2>Reference experiences</h2><main>')
+    for item in json.loads((OUT/'experiences.json').read_text()):
+        contents.append(f"<section><h3>{item['name']}</h3><p>{item['question']}</p>")
+        for image in item['frames']:
+            contents.append(f'<a href="{image}.png"><img src="{image}.png" alt="{image}"></a>')
+        contents.append('</section>')
+    contents.append('</main>')
     for surface in ('home','workbench'):
         contents.append(f'<h2>{surface.title()}</h2><main>')
         for design in ('baseline','still','fluid'):

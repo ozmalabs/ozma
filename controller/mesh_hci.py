@@ -1,4 +1,5 @@
 """Project a trusted activity catalogue onto one mesh Display. No I/O or grants."""
+from re import fullmatch
 from zlib import crc32
 
 
@@ -136,7 +137,7 @@ def project(spec, role, *, audience='shared', visibility=None, adaptation='adapt
 
 def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, reduced_motion=False,
                   prefix='mesh-home-', capability_ids=None, capability_refs=None, adjustments=None,
-                  media_for=None, prepare_seek=None, **options):
+                  media_for=None, prepare_seek=None, activity_ids=None, destinations=None, **options):
     """Compile only permitted fields. Display action numbers come from the host."""
     live = live or {}
     view = project(spec,role,live=live,reduced_motion=reduced_motion,**options)
@@ -241,6 +242,25 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
     if len({v['id'] for v in fields.values()}) != len(fields):
         raise ValueError('Duplicate Display field ID')
     definition = dict(id=prefix+role,version=version,layout=layout,fields=list(fields.values()),actions=actions)
+    if activity_ids and view['visibility'] == 'home':
+        # Label fields are shared by the passive card and its scoped controls.
+        # Describe only cards and actions actually emitted for this endpoint.
+        controlled = set(bound.values())
+        activities = {}
+        for row in view['rows']:
+            for key in row['items']:
+                identity = activity_ids.get(key)
+                if (key in live and live[key].get('available', True) is True
+                        and isinstance(identity, str) and fullmatch('[0-9a-f]{32}', identity)):
+                    activities[key+'.label'] = dict(id=identity, mode='control' if key in controlled else 'view')
+                    if destinations and key in destinations:
+                        activities[key+'.label'].update(
+                            role='controller' if key in controlled else 'participant',
+                            destination=destinations[key])
+        if activities:
+            ir = view.setdefault('meta',{}).setdefault('ozma_ir',{})
+            # Plain profiles must not opt into a composition just to show identity.
+            ir.get('composition', ir)['activities'] = activities
     if 'meta' in view:
         definition['meta'] = view['meta']
     if motifs:

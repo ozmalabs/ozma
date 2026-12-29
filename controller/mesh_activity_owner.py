@@ -128,6 +128,82 @@ class ActivityOwner:
         return 'confirmed' if ok is True else 'rejected' if ok is False else 'unknown'
 
 
+class ParticipatingOwner(ActivityOwner):
+    """Opt-in whole-activity authority. The application supplies all policies and effects."""
+
+    def __init__(self, owner, key, instance, admitted, *, participate, destination,
+                 can_move, move, clock=monotonic, ttl=15):
+        super().__init__(owner, key, instance, admitted, clock=clock, ttl=ttl)
+        self.participate, self.can_move, self._move = participate, can_move, move
+        self._members = {}
+        self._disconnected = None
+        self._moving = False
+        self.observe_destination(destination)
+
+    @staticmethod
+    def _label(value):
+        return isinstance(value, str) and value.isprintable() and bool(value.strip()) and len(value) <= 64
+
+    def observe_destination(self, destination):
+        """Trusted application readback, including settlement of an uncertain move."""
+        if self._moving or not self._label(destination):
+            raise ValueError('Expected a settled execution destination')
+        self.destination = destination
+        self._refresh()
+
+    def _refresh(self):
+        for link in self._members.values():
+            link.mesh._invalidate(link.seat.endpoint)
+
+    def _member(self, seat):
+        link = self._members.get(seat)
+        return link is not None and link.joined()
+
+    def acquire(self, seat, *, consent):
+        if self._member(seat):
+            return super().acquire(seat, consent=consent)
+
+    def _holds(self, seat, binding):
+        return binding != self._disconnected and self._member(seat) and super()._holds(seat, binding)
+
+    def prepare(self, seat, binding, target):
+        if self._member(target):
+            return super().prepare(seat, binding, target)
+
+    def accept(self, seat, offer, *, ready, consent):
+        if self.pending and self.pending.target == seat and self.pending == offer:
+            ready = ready is True and self._member(seat) and self._member(offer.source.seat)
+        return super().accept(seat, offer, ready=ready, consent=consent)
+
+    def _consume(self, seat, binding, sequence):
+        return (not self._moving and self.destination is not None
+                and super()._consume(seat, binding, sequence))
+
+    def move_execution(self, seat, binding, sequence, destination, *, ready, consent):
+        if (ready is not True or consent is not True or not self._label(destination)
+                or destination == self.destination or not self._holds(seat, binding)
+                or self.can_move(seat, self.key, destination) is not True
+                or not self._consume(seat, binding, sequence)):
+            return 'denied'
+        # Fence even cancellation or loss of the acknowledgement after the effect.
+        previous, self.destination = self.destination, None
+        self._moving = True
+        try:
+            result = self._move(destination)
+            if result is True:
+                self.destination = destination
+                return 'confirmed'
+            if result is False:
+                self.destination = previous
+                return 'rejected'
+        except Exception:
+            return 'unknown'
+        finally:
+            self._moving = False
+            self._refresh()
+        return 'unknown'
+
+
 class ComposedOwner:
     """One activity instance, independent leases for host-defined operations."""
     def __init__(self, owner, key, instance, admitted, operations, *, clock=monotonic, ttl=15):
@@ -163,7 +239,70 @@ class ActivityLink:
         self._retired_term = 0
         self.connected = True
 
+    def join(self, *, consent):
+        owner = self.authority
+        self.mesh._expire()
+        slot = self.seat.endpoint, owner.key
+        if (not isinstance(owner, ParticipatingOwner) or consent is not True or not self.connected
+                or not self.mesh._can(*slot) or owner.participate(self.seat, owner.key) is not True
+                or (self.mesh.activities[owner.key].holder == self.seat.endpoint
+                    and self.mesh.activities[owner.key].claim_token is not self._token)
+                or any(k == owner.key and name == self.seat.endpoint
+                       for (k, _), (name, _) in self.mesh._claims.items())
+                or owner._members.get(self.seat, self) is not self
+                or self.mesh._participants.get(slot, self) is not self):
+            return False
+        owner._members[self.seat] = self.mesh._participants[slot] = self
+        offer = self.mesh.offers.get(owner.key)
+        if offer and offer.target == self.seat.endpoint:
+            del self.mesh.offers[owner.key]
+        self.mesh._invalidate(self.seat.endpoint)
+        return True
+
+    def joined(self):
+        owner = self.authority
+        self.mesh._expire()
+        if not isinstance(owner, ParticipatingOwner) or owner._members.get(self.seat) is not self:
+            return False
+        if (not self.connected or owner.participate(self.seat, owner.key) is not True
+                or not self.mesh._can(self.seat.endpoint, owner.key)):
+            self.leave()
+            return False
+        return True
+
+    def leave(self):
+        owner = self.authority
+        if not isinstance(owner, ParticipatingOwner) or owner._members.get(self.seat) is not self:
+            return False
+        if owner.pending and self.seat in (owner.pending.source.seat, owner.pending.target):
+            owner.pending = None
+        binding = owner.current()
+        if binding and binding.seat == self.seat and binding != owner._disconnected:
+            self._retired_term = max(self._retired_term, binding.term)
+            if self.connected:
+                owner._set(None)
+            else:
+                owner._disconnected = binding
+        del owner._members[self.seat], self.mesh._participants[self.seat.endpoint, owner.key]
+        self.mesh._invalidate(self.seat.endpoint)
+        if self.binding:
+            binding, self.binding = self.binding, None
+            self._retired_term = max(self._retired_term, binding.term)
+            self.mesh.release(owner.key, self.seat.endpoint, claim_token=self._token)
+        return True
+
+    def move_execution(self, generation, sequence, destination, *, ready, consent):
+        if (not self.joined() or not self.reconcile() or type(generation) is not int
+                or self.mesh._versions.get(self.seat.endpoint) != generation
+                or (self.authority.key, None) not in self.mesh._shown.get(self.seat.endpoint, {}).values()):
+            return 'denied'
+        return self.authority.move_execution(self.seat, self.binding, sequence, destination,
+                                             ready=ready, consent=consent)
+
     def attach(self, binding, *, consent):
+        if isinstance(self.authority, ParticipatingOwner) and (
+                not self.joined() or not self.authority._holds(self.seat, binding)):
+            return False
         if (not self.connected or not binding or binding.seat != self.seat or binding.term <= self._retired_term
                 or self.authority.current() != binding or consent is not True):
             return False
@@ -192,14 +331,18 @@ class ActivityLink:
 
     def disconnect(self):
         self.connected = False
+        self.leave()
         self.reconcile()
 
     def reconcile(self):
         if not self.binding:
             return False
-        if (self.connected and self.authority.current() == self.binding
+        if (self.connected and (not isinstance(self.authority, ParticipatingOwner) or self.joined())
+                and self.authority.current() == self.binding
                 and self._held()):
             return True
+        if not self.binding:
+            return False
         self.mesh.release(self.authority.key, self.seat.endpoint, claim_token=self._token,scope=self.authority.scope)
         self._retired_term = self.binding.term
         self.binding = None

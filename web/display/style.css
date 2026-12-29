@@ -448,6 +448,60 @@ code {
   letter-spacing: -0.03em;
 }
 
+.activity-mode {
+  color: var(--text-muted);
+  font-size: .83rem;
+  margin-top: auto;
+}
+
+.media-exploration {
+  color: var(--text);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  width: min(36rem, 92vw);
+  max-height: 88dvh;
+  padding: clamp(1rem, 4vw, 2rem);
+  overflow-wrap: anywhere;
+}
+.media-exploration::backdrop { background: #050913bb; }
+.participation-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.participation-controls button { min-height: 44px; padding: .75rem 1rem; border-radius: .75rem; }
+.media-exploration section { display: grid; gap: .7rem; }
+.media-exploration h2 { margin: 1rem 0 0; color: var(--accent); }
+.media-exploration button { text-align: start; min-height: 44px; white-space: normal; }
+
+/* Each owner gets a paired row. Narrow windows stack both readings together. */
+.node-column[data-comparison] > .node-heading {
+  font-size: clamp(1.2rem, 3vw, 1.8rem);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+}
+.node-column[data-comparison] > .node-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 2px;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.node-column[data-comparison] .widget {
+  padding: clamp(1rem, 3vw, 2rem);
+  border-radius: 0;
+  justify-content: center;
+}
+.node-column[data-comparison] .widget-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+}
+.node-column[data-comparison] .label-value {
+  font-size: clamp(1.15rem, 2.6vw, 1.85rem);
+  font-variant-numeric: tabular-nums;
+}
+.node-column[data-comparison] .widget:last-child {
+  border-inline-start: 3px solid var(--accent);
+}
+
 .widget-value.meter-value {
   font-size: 22px;
 }

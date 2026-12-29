@@ -50,13 +50,26 @@ const messages = {
   rejected:'Declined', uncertain:'Result unknown', confirmed:'Confirmed', reconciled:'Updated by device',
 };
 
-// Reserve a slot independently of decode success. A new selection (including
-// returning to the same asset after a gap) owns a fresh image and request.
-function previewFrame(doc, {previews,max}, resolvePreview) {
-  if (typeof resolvePreview !== 'function' || !Array.isArray(previews)) return;
-  const ranges = previews.filter(p => Number.isSafeInteger(p?.start_ms) && Number.isSafeInteger(p.end_ms) &&
-    p.start_ms >= 0 && p.start_ms < p.end_ms && p.end_ms <= max * 1000 &&
-    typeof p.asset === 'string' && /^[0-9a-f]{64}$/.test(p.asset));
+// A thumbnail must have a reachable whole-second target inside its own cue.
+// Keep the controller's 64-handle budget even for locally supplied definitions.
+export function previewRanges({previews,max}) {
+  if (!Array.isArray(previews)) return [];
+  const ranges=[];
+  for (const p of previews.slice(0,64)) {
+    if (!Number.isSafeInteger(p?.start_ms) || !Number.isSafeInteger(p.end_ms) ||
+        p.start_ms<0 || p.end_ms>max*1000 || Object.keys(p).length!==3 ||
+        typeof p.asset!=='string' || !/^[0-9a-f]{64}$/.test(p.asset)) continue;
+    const seconds=Math.ceil(p.start_ms/1000);
+    if (seconds*1000>=p.end_ms) continue;
+    if (p.start_ms < (ranges.at(-1)?.end_ms ?? 0)) return [];
+    ranges.push({...p,seconds});
+  }
+  return ranges;
+}
+
+function previewFrame(doc,hint,resolvePreview,timeline,preview,allowed,root) {
+  if (typeof resolvePreview !== 'function' || !allowed()) return;
+  const ranges=previewRanges(hint);
   if (!ranges.length) return;
   const frame = doc.createElement('b');
   frame.className = 'scrub-frame';
@@ -69,39 +82,106 @@ function previewFrame(doc, {previews,max}, resolvePreview) {
     background:#090f19df;color:white;font:650 .65em/1.15 system-ui;letter-spacing:.09em;text-transform:uppercase`;
   badge.hidden = true;
   frame.append(badge);
-  let image;
+  const strip=doc.createElement('div');
+  strip.className='scrub-strip';
+  strip.setAttribute('role','group');
+  strip.setAttribute('aria-label','Preview scenes');
+  strip.style.cssText='grid-column:1/-1;flex:1 0 100%;min-width:0;gap:.35em;justify-content:center';
+  const slots=Array.from({length:Math.min(3,ranges.length)},()=>{
+    const b=doc.createElement('button'), time=doc.createElement('time');
+    b.type='button'; b.className='scrub-thumbnail';
+    b.style.cssText='position:relative;overflow:hidden;min-width:0;flex:1 1 0;max-width:10rem;min-height:44px;aspect-ratio:16/9;padding:0;background:#192636;color:white';
+    time.style.cssText='position:absolute;bottom:0;inset-inline:0;text-align:center;font:600 clamp(10px,1vw,14px)/1.5 system-ui;background:#090f19da;color:white';
+    b.append(time);
+    const slot={b,time};
+    b.onclick=()=>{
+      if (!slot.cue || !allowed()) return;
+      const target=slot.cue;
+      preview(target.seconds);
+      if (doc.activeElement===b) slots.find(s=>s.cue===target)?.b.focus();
+    };
+    return slot;
+  });
+  strip.append(...slots.map(s=>s.b));
+  // Only the visible window retains decoded images. Pending work outside it
+  // cannot publish, even if the same cue is later visited in a new session.
+  const visible=new Map();
+  let current,hero,active=0,observer;
+  function discard(img) { img?.remove(); img?.removeAttribute('src'); }
   function clear() {
-    image?.remove();
-    image?.removeAttribute('src');
-    image = undefined;
-    badge.hidden = true;
+    observer?.disconnect(); observer=undefined;
+    for (const entry of visible.values()) discard(entry.image);
+    visible.clear(); current=undefined;
+    discard(hero); hero=undefined; badge.hidden=true;
+    strip.style.display='none';
+    for (const slot of slots) slot.cue=undefined;
   }
-  async function show({phase,draft}) {
-    const ms = draft * 1000;
-    const asset = phase === 'preview' ? ranges.find(p => p.start_ms <= ms && ms < p.end_ms)?.asset : undefined;
-    if (image?.dataset.previewAsset === asset) return;
-    clear();
-    if (!asset) return;
-    const next = doc.createElement('img');
-    image = next;
-    next.dataset.previewAsset = asset;
-    next.alt = '';
-    next.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
-    try {
-      const bytes = await resolvePreview(asset);
-      if (image !== next) return;
-      const src = previewSource(bytes);
-      if (!src) return;
-      next.src = src;
-      await next.decode();
-      if (image !== next) return;
-      frame.prepend(next);
-      badge.hidden = false;
-    } catch {
-      if (image === next) next.removeAttribute('src');
+  function paint(entry) {
+    if (!entry.ready) return;
+    if (entry.image.parentNode!==entry.slot.b) entry.slot.b.prepend(entry.image);
+    if (current===entry.cue && !hero) {
+      hero=entry.image.cloneNode(false);
+      hero.dataset.previewAsset=current.asset;
+      frame.prepend(hero); badge.hidden=false;
     }
   }
-  return {frame,show,clear};
+  async function load(entry) {
+    const {cue}=entry;
+    entry.started=true; active++;
+    try {
+      const bytes=await resolvePreview(cue.asset);
+      if (visible.get(cue)!==entry || !allowed()) return;
+      const src=previewSource(bytes);
+      if (!src) return;
+      const image=entry.image=doc.createElement('img');
+      image.alt=''; image.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+      image.src=src;
+      await image.decode();
+      if (visible.get(cue)!==entry || !allowed()) return;
+      entry.ready=true; paint(entry);
+    } catch { discard(entry.image); }
+    finally { active--; pump(); }
+  }
+  function pump() {
+    if (!allowed()) return clear();
+    const selected=visible.get(current);
+    if (selected && !selected.started && active<3) load(selected);
+    for (const entry of visible.values()) if (!entry.started && active<3) load(entry);
+  }
+  function show({phase,draft}) {
+    if (phase!=='preview' || !allowed()) return clear();
+    if (root && !observer && doc.defaultView?.MutationObserver) {
+      observer=new doc.defaultView.MutationObserver(()=>{ if (!allowed()) clear(); });
+      observer.observe(root,{attributes:true,attributeFilter:['data-artwork']});
+    }
+    const i=ranges.findIndex(p=>draft*1000<p.end_ms);
+    const selected=i>=0 && draft>=ranges[i].seconds ? ranges[i] : undefined;
+    if (selected!==current) {
+      discard(hero); hero=undefined; badge.hidden=true; current=selected;
+    }
+    const start=Math.max(0,Math.min((i<0?ranges.length:i)-1,ranges.length-slots.length));
+    const window=ranges.slice(start,start+slots.length);
+    for (const [cue,entry] of visible) if (!window.includes(cue)) {
+      discard(entry.image); visible.delete(cue);
+    }
+    strip.style.display='flex';
+    slots.forEach((slot,index)=>{
+      const cue=window[index], chosen=cue===current;
+      const {b,time}=slot;
+      if (slot.cue!==cue) {
+        slot.cue=cue; time.textContent=timeline.format(cue.seconds);
+        b.dataset.seconds=cue.seconds;
+        b.setAttribute('aria-label',`Preview ${time.textContent}, ${timeline.label(cue.seconds)}`);
+      }
+      b.setAttribute('aria-pressed',String(chosen));
+      b.style.border=chosen?'3px solid var(--accent,#90f4df)':'1px solid #ffffff75';
+      const entry=visible.get(cue) ?? {cue};
+      entry.slot=slot; visible.set(cue,entry); paint(entry);
+    });
+    pump();
+  }
+  clear();
+  return {frame,strip,show,clear};
 }
 
 // Generic Display uses the same draft lifecycle with a native range control.
@@ -121,7 +201,8 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
       !schema || Object.keys(schema).length!==1 || !Object.hasOwn(schema,param) || schema[param]!=='uint') return;
   const valid=n=>uint(n) && n>=min && n<=max;
   const timeline=chapterTimeline(hint);
-  const art=timeline && previewFrame(document,hint,resolvePreview);
+  const art=timeline && previewFrame(document,hint,resolvePreview,timeline,n=>editor.preview(n),
+    ()=>doc.meta?.ozma_ir?.composition?.artwork!==false);
   const input=document.createElement('input');
   input.type='range'; input.min=min; input.max=max; input.step=step;
   input.setAttribute('aria-label',action.label || action.key);
@@ -150,9 +231,14 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
     header.append(art.frame,output);
     box.append(header,input,apply,cancel);
   } else box.append(output,input,apply,cancel);
-  let editor,phase,cancelMotion;
+  const navigation=timeline && timelineControls(document,timeline,n=>editor.preview(n),true,art?.strip);
+  if (navigation) {
+    input.setAttribute('aria-description',navigation.help);
+    input.after(navigation.group);
+  }
+  let editor,phase,cancelMotion,opened=false;
   function interrupt() { cancelMotion?.(); cancelMotion=undefined; }
-  function dispose() { interrupt(); dial?.stop(); art?.clear(); editor?.close(); box.remove(); }
+  function dispose() { opened=false; interrupt(); dial?.stop(); art?.clear(); editor?.close(); box.remove(); }
   function close() {
     interrupt();
     const exiting=dial && box.isConnected && card.isConnected ?
@@ -161,10 +247,12 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
   }
   function open() {
     const value=values.get(source.id);
-    if (!valid(value) || box.isConnected) return;
+    if (!valid(value) || opened) return;
+    opened=true;
     interrupt();
     const origin=dial && card.getBoundingClientRect();
     editor ??= adjustment({...hint,value,request:n=>({status:dispatch({[param]:n})?'uncertain':'rejected'})},state=>{
+      if (!opened) return;
       phase=state.phase;
       art?.show(state);
       box.dataset.manipulation=phase;
@@ -173,6 +261,7 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
       apply.disabled=phase!=='preview';
       if (dial) dial.render(state);
       else if (timeline) {
+        navigation.render(state);
         const {format,label}=timeline;
         const preview=`${format(state.draft)} / ${format(max)} · ${label(state.draft)}`;
         input.setAttribute('aria-valuetext',preview);
@@ -182,35 +271,34 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
     });
     if (dial) {document.body.append(box);box.showModal();}
     else card.after(box);
+    navigation?.start();
     editor.open(); (input.disabled?cancel:input).focus();
     if (dial && getComputedStyle(box).display==='grid') {
       cancelMotion=transition?.(box,origin,box.getBoundingClientRect(),false,dial.artwork());
     }
   }
-  input.oninput=()=>editor.preview(input.valueAsNumber);
-  apply.onclick=()=>editor.submit(); cancel.onclick=close;
+  input.oninput=()=>{ if (opened) editor.preview(input.valueAsNumber); };
+  apply.onclick=()=>opened && editor.submit(); cancel.onclick=close;
   box.onkeydown=e=>{
+    if (!opened) return;
     if (dial?.hasPresets && e.target===input && ['PageUp','PageDown'].includes(e.key)) {
       e.preventDefault();e.stopPropagation();dial.jump(e.key==='PageUp');return;
     }
     if (dial && param==='duration' && e.target===input && ['ArrowUp','ArrowDown','ArrowRight','ArrowLeft'].includes(e.key)) {
       e.preventDefault(); editor.preview(input.valueAsNumber+({ArrowUp:60,ArrowDown:-60,ArrowLeft:-1,ArrowRight:1})[e.key]); return;
     }
-    if (timeline && e.target===input && ['PageUp','PageDown'].includes(e.key)) {
-      e.preventDefault(); e.stopPropagation();
-      editor.preview(timeline.adjacent(input.valueAsNumber,e.key==='PageUp'?-1:1));
-      return;
-    }
+    if (navigation && (e.target===input || navigation.group.contains(e.target)) && navigation.key(e)) return;
     if(e.key==='Escape') { e.preventDefault(); close(); }
-    if(e.key==='Enter' && e.target===input) { e.preventDefault(); if(!e.repeat) editor.submit(); }
+    if(e.key==='Enter' && e.target===input) { e.preventDefault(); if(opened && !e.repeat) editor.submit(); }
   };
   return {open,dispose,update(items){
     if (!editor) return;
+    if (doc.meta?.ozma_ir?.composition?.artwork===false) art?.clear();
     if (dial && box.isConnected) dial.refreshArtwork();
     if (!items.some(i=>i.fieldId===source.id)) return;
     const actual=values.get(source.id);
     if (valid(actual)) editor.observe(actual);
-    else { if (box.isConnected) close(); editor=null; }
+    else { if (opened) close(); editor=null; }
   }};
 }
 
@@ -384,14 +472,23 @@ export function chapterTimeline({unit,min,max,step,chapters}) {
     const prefix = max >= 3600 ? `${Math.floor(minutes / 60)}:${pad(minutes % 60)}` : minutes;
     return `${prefix}:${pad(Math.floor(seconds % 60))}`;
   };
-  const entries = chapters.filter(c => Number.isSafeInteger(c?.start_ms) && Number.isSafeInteger(c.end_ms) &&
+  const entries = chapters.slice(0,64).filter(c => Number.isSafeInteger(c?.start_ms) && Number.isSafeInteger(c.end_ms) &&
     c.start_ms >= 0 && c.start_ms < max * 1000 && c.end_ms > c.start_ms)
     .sort((a,b) => a.start_ms - b.start_ms);
   const indexAt = seconds => entries.findIndex(c => c.start_ms <= seconds * 1000 && seconds * 1000 < c.end_ms);
   // The first whole second inside a chapter can be later than its tick.
   const start = c => Math.ceil(c.start_ms / 1000);
+  const stops = entries.map(start).filter((n,i)=>n<max && n*1000<entries[i].end_ms);
   return {
     entries, format,
+    // A coarse step lands on the first reachable chapter start it crosses.
+    // Fine steps always move by one second, including through gaps.
+    move(seconds, delta) {
+      const target = Math.max(0,Math.min(max,seconds+delta));
+      if (delta>1) return stops.find(n=>seconds<n && n<target) ?? target;
+      if (delta < -1) return stops.findLast(n=>target<n && n<seconds) ?? target;
+      return target;
+    },
     label(seconds) {
       const i = indexAt(seconds);
       if (i < 0) return seconds === max ? 'End' : 'No chapter';
@@ -403,9 +500,68 @@ export function chapterTimeline({unit,min,max,step,chapters}) {
       if (i < 0) i = direction > 0 ? -1 : entries.length;
       for (i += direction; entries[i]; i += direction) {
         const target = start(entries[i]);
-        if ((target - seconds) * direction > 0 && target * 1000 < entries[i].end_ms) return target;
+        if (target < max && (target - seconds) * direction > 0 && target * 1000 < entries[i].end_ms) return target;
       }
       return seconds;
+    },
+  };
+}
+
+// Both sliders explore a local draft. The opening position stays fixed even
+// when fresh observations advance the live marker during exploration.
+function timelineControls(doc,timeline,preview,native=false,strip) {
+  const group=doc.createElement('div');
+  group.className='scrub-tools';
+  group.setAttribute('role','group');
+  group.setAttribute('aria-label','Preview position');
+  if (native) group.style.cssText='display:flex;flex-wrap:wrap;gap:.4em;justify-content:center';
+  let original,draft,locked;
+  const buttons=[];
+  function add(text,label,position) {
+    const b=doc.createElement('button');
+    b.type='button'; b.textContent=text; b.setAttribute('aria-label',label);
+    if (native) b.style.minHeight='44px';
+    b.onclick=()=>{ if (!locked) preview(position()); };
+    buttons.push(b);
+    return b;
+  }
+  if (timeline.entries.length) add('Prev','Previous chapter',()=>timeline.adjacent(draft,-1));
+  const reset=add('Original','Return to original position',()=>original);
+  reset.className='scrub-original';
+  if (timeline.entries.length) add('Next','Next chapter',()=>timeline.adjacent(draft,1));
+  for (const n of [-5,-1,1,5]) {
+    add(`${n>0?'+':'−'}${Math.abs(n)}s`,`${n>0?'Forward':'Back'} ${Math.abs(n)} second${Math.abs(n)===1?'':'s'}`,()=>timeline.move(draft,n));
+  }
+  group.append(...buttons,...(strip?[strip]:[]));
+  const arrows=native?'Arrows: 1 second. Shift+Left/right: 5 seconds.':'Left/right: 5 seconds. Up/down: 1 second.';
+  return {
+    group,
+    help:`${arrows} Page Up/Down: chapters. R: original. Enter: apply. Escape: cancel.`,
+    start(){ original=undefined; },
+    render(state){
+      draft=state.draft;
+      if (original===undefined) {
+        original=state.live;
+        reset.textContent=`Original ${timeline.format(original)}`;
+        reset.setAttribute('aria-label',`Return to original position ${timeline.format(original)}, ${timeline.label(original)}`);
+      }
+      locked=['request','acknowledged','uncertain'].includes(state.phase);
+      for (const b of buttons) b.setAttribute('aria-disabled',String(locked));
+    },
+    key(e){
+      if (e.ctrlKey || e.metaKey || e.altKey) return false;
+      const delta={ArrowLeft:-1,ArrowRight:1,ArrowDown:-1,ArrowUp:1}[e.key];
+      let target;
+      if (delta) {
+        const horizontal=['ArrowLeft','ArrowRight'].includes(e.key);
+        const coarse=native ? (horizontal && e.shiftKey) : (horizontal && !e.shiftKey);
+        target=timeline.move(draft,delta*(coarse?5:1));
+      } else if (['PageUp','PageDown'].includes(e.key)) target=timeline.adjacent(draft,e.key==='PageUp'?-1:1);
+      else if (['r','R'].includes(e.key)) target=original;
+      else return false;
+      e.preventDefault(); e.stopPropagation();
+      if (!locked) preview(target);
+      return true;
     },
   };
 }
@@ -414,7 +570,8 @@ export function attachAdjustment(root, button, item, status) {
   const {min, max, step, unit = ''} = item.adjust;
   const timeline = chapterTimeline(item.adjust);
   const art = timeline && root.dataset.artwork !== 'off' ?
-    previewFrame(root.ownerDocument,item.adjust,item.adjust.resolvePreview) : undefined;
+    previewFrame(root.ownerDocument,item.adjust,item.adjust.resolvePreview,timeline,n=>editor.preview(n),
+      ()=>root.dataset.artwork!=='off',root) : undefined;
   const format = timeline?.format ?? (n => `${n}${unit === '%' ? '' : ' '}${unit}`.trim());
   const percent = n => `${100 * (n - min) / (max - min)}%`;
   const hint = root.querySelector('footer').firstChild;
@@ -426,7 +583,7 @@ export function attachAdjustment(root, button, item, status) {
   button.lastChild.before(panel);
   if (art) panel.before(art.frame);
   const [value, track, action, cancel] = panel.children;
-  let phase, draft, pointer, originY, fineX, fineDraft;
+  let phase, draft, pointer, originY, fineX, fineDraft, stale=false;
   if (timeline) {
     panel.classList.add('scrubber');
     value.innerHTML = `<b class="scrub-live">Live <b></b><b class="scrub-chapter"></b></b>
@@ -452,6 +609,7 @@ export function attachAdjustment(root, button, item, status) {
     art?.show(state);
     root.dataset.manipulation = phase;
     if (timeline) {
+      navigation.render(state);
       const live = reading(value.children[0],state.live);
       const preview = reading(value.children[1],draft);
       const prefix = phase === 'preview' ? '' : `${messages[phase]}, `;
@@ -464,11 +622,23 @@ export function attachAdjustment(root, button, item, status) {
     panel.style.setProperty('--live', percent(state.live));
     button.setAttribute('aria-valuenow', draft);
     action.textContent = phase === 'preview' ? 'Apply' : phase === 'request' ? '…' : 'Close';
-    const controls = timeline ? 'Arrows · 5s　 PgUp/PgDn · Chapter　 Drag vertically · Fine' : 'Arrows · Adjust';
+    const controls = timeline ? '← → 5s　 ↑ ↓ 1s　 PgUp/PgDn · Chapter　 R · Original' : 'Arrows · Adjust';
     hint.textContent = phase === 'preview' ? `${controls}　 OK · Apply　 Back · Cancel` : 'Back · Close';
     const message = phase === 'preview' && track.dataset.fine ? 'Fine scrub' : messages[phase];
     status.textContent = timeline ? message : `${message} · Live ${format(state.live)}`;
   });
+  const navigation=timeline && timelineControls(root.ownerDocument,timeline,n=>editor.preview(n),false,art?.strip);
+  const tools=navigation?.group;
+  if (tools) {
+    tools.onkeydown=event=>{
+      if (['Escape','Backspace','BrowserBack'].includes(event.key)) {
+        event.preventDefault(); event.stopPropagation(); button.focus(); close();
+      } else navigation.key(event);
+    };
+    tools.onfocusout=event=>{ if (event.relatedTarget!==button && !tools.contains(event.relatedTarget)) close(); };
+    // Keep the slider focused on pointer browsers that blur on button taps.
+    tools.onmousedown=event=>event.preventDefault();
+  }
   function stopDrag() {
     const id = pointer;
     pointer = undefined;
@@ -480,14 +650,16 @@ export function attachAdjustment(root, button, item, status) {
     if (panel.hidden) return;
     stopDrag();
     panel.hidden = true;
+    tools?.remove();
     art?.clear();
     editor.close();
-    for (const attr of ['role','aria-label','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext']) button.removeAttribute(attr);
+    for (const attr of ['role','aria-label','aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext','aria-description']) button.removeAttribute(attr);
     delete root.dataset.manipulation;
     hint.textContent = initialHint;
     status.textContent = '';
   }
   function activate() {
+    if (stale) return;
     if (panel.hidden) {
       button.focus();
       panel.hidden = false;
@@ -495,20 +667,25 @@ export function attachAdjustment(root, button, item, status) {
       button.setAttribute('aria-label',item.label);
       button.setAttribute('aria-valuemin',min);
       button.setAttribute('aria-valuemax',max);
+      if (navigation) {
+        navigation.start();
+        button.setAttribute('aria-description',navigation.help);
+        button.after(tools);
+      }
       editor.open();
     } else if (phase === 'preview') editor.submit();
     else if (phase !== 'request') close();
   }
-  button.onblur = close;
+  button.onblur = event => { if (!tools?.contains(event.relatedTarget)) close(); };
   cancel.onclick = event => { event.stopPropagation(); close(); };
   function key(event) {
+    if (!panel.hidden && navigation?.key(event)) return;
+    if (timeline && (event.ctrlKey || event.metaKey || event.altKey)) return;
     const delta = {ArrowLeft:-1, ArrowDown:-1, ArrowRight:1, ArrowUp:1}[event.key];
-    const chapter = timeline && {PageUp:-1,PageDown:1}[event.key];
-    if (panel.hidden || !(delta || chapter || ['Escape','Backspace','BrowserBack','Home','End','Enter',' '].includes(event.key))) return;
+    if (panel.hidden || !(delta || ['Escape','Backspace','BrowserBack','Home','End','Enter',' '].includes(event.key))) return;
     event.preventDefault();
     event.stopPropagation();
-    if (chapter) editor.preview(timeline.adjacent(draft, chapter));
-    else if (delta) editor.preview(draft + delta * (timeline ? 5 : step));
+    if (delta) editor.preview(draft + delta * step);
     else if (event.key === 'Home') editor.preview(min);
     else if (event.key === 'End') editor.preview(max);
     else if (['Enter',' '].includes(event.key)) { if (!event.repeat) activate(); }
@@ -554,5 +731,14 @@ export function attachAdjustment(root, button, item, status) {
     event.preventDefault();
     editor.preview(draft - Math.sign(event.deltaY) * step);
   }, {passive:false});
-  return {activate, key, close, observe:editor.observe};
+  function observe(value) {
+    // Home also sends status-only patches without a position. An explicit
+    // missing or invalid position retires the draft until a fresh reading.
+    if (timeline && value!==undefined) {
+      stale=!Number.isInteger(value) || value<min || value>max;
+      if (stale) return close();
+    }
+    editor.observe(value);
+  }
+  return {activate, key, close, observe};
 }

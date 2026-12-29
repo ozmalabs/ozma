@@ -8,7 +8,7 @@ export function shortlist(items, {minutes, votes = {}, recent = [], limit = 3, v
   const liked = new Set(items.filter(i => votes[i.id] === 'like').map(i => i.topic));
   const result = [];
   while (eligible.length && result.length < limit) {
-    const score = i => (liked.has(i.topic) ? 3 : 0) + (recent.includes(i.topic) ? 1 : 0)
+    const score = i => (liked.has(i.topic) ? 3 : 0) + (recent.includes(i.topic) ? 1/(1+recent.indexOf(i.topic)) : 0)
       - (votes[i.id] === 'like' ? 2 : 0) - (result.some(r => r.topic === i.topic) ? 4 : 0);
     eligible.sort((a,b) => score(b)-score(a));
     const item = eligible.shift();

@@ -35,10 +35,16 @@ class AdjustmentFixture:
 
         if number == 41:
             keys = {'lights', 'timer'} if combined else {key}
+            spec = json.loads(SPEC.read_text())
             caps = {(key, scope, 'touch')}
             if combined:
                 caps.add(('timer', 'duration', 'touch'))
-            self.mesh = MeshActivities(json.loads(SPEC.read_text()), dict.fromkeys(keys, 'room'), clock=clock)
+            if combined == 'three':
+                keys.add('lighting')
+                caps.add(('lighting', 'brightness', 'touch'))
+                spec['activities']['lighting'] = dict(spec['activities']['lights'], label='Desk lamp')
+                spec['profiles']['mixed']['rows'][-1]['items'].append('lighting')
+            self.mesh = MeshActivities(spec, dict.fromkeys(keys, 'room'), clock=clock)
             self.endpoint = Endpoint('mixed', audience, 'home', keys, keys, {'touch', 'keyboard'},
                                      occupied=False, capabilities=caps)
             self.mesh.bind('panel', self.endpoint)
@@ -48,7 +54,8 @@ class AdjustmentFixture:
         intent = Intent(scope='room', outcome='adjust', subject=key, evidence='accepted')
         declarations = [Declaration(**intent.model_dump(exclude_none=True), operation=op,
                                     provider=name, id=name, revision='1') for name in ('one', 'two')]
-        action = ManipulationAction(dict(key=scope, action_id=number, params={'intent': 'adjust'},
+        action = ManipulationAction(dict(key='desk_brightness' if key == 'lighting' else scope,
+                                         action_id=number, params={'intent': 'adjust'},
                                          permissions=['write']), {'adjust': intent}, declarations,
                                     {op: self.handle}, granted=lambda seat, p: self.granted,
                                     permitted=lambda seat, d: self.permitted, presets=presets)
@@ -90,6 +97,60 @@ class Manipulations(AdjustmentFixture, unittest.IsolatedAsyncioTestCase):
 
         return [(light, 80, read_light), (self.link, 600, read_timer)]
 
+    async def test_composed_activity_order_and_repeated_scope(self):
+        for targets in [('lighting', 'lights'), ('timer', 'lighting', 'lights')]:
+            steps = {}
+            for number, (key, value) in enumerate([('lights', 75), ('timer', 60), ('lighting', 10)], 41):
+                self.setup_link(key, 'duration' if key == 'timer' else 'brightness', combined='three', number=number)
+
+                async def read(key=key, value=value):
+                    self.mesh.observe('room', key, 2, **{'duration' if key == 'timer' else 'level': value})
+
+                steps[key] = (self.link, value, read)
+            binding = ComposedAdjustment('Study', [steps[key] for key in targets], modality='touch')
+            snapshot = binding.snapshot()
+            frame, _ = compile_example(snapshot)
+            review = snapshot['definition']['layout']['pages']['review']
+            self.assertEqual([row['children'][0]['label'] for row in review['children'][:-1]],
+                             [f"{i}. {self.mesh.spec['activities'][key]['label']}" for i, key in enumerate(targets, 1)])
+            event = action_pb2.InteractionEvent(node_id=1, target_id=snapshot['definition']['id'],
+                action=action_pb2.ActionInvoke(action_id=1, idempotency_key=99))
+            self.assertEqual(await binding.dispatch(frame, encode_frame('interaction_event', event), lambda: True),
+                             'confirmed')
+            self.assertEqual(self.calls, [('one', steps[key][1]) for key in targets])
+            self.calls.clear()
+            compile_example(binding.report())
+
+    def test_composed_rejects_unsafe_steps(self):
+        steps = self.reading_steps()
+        for invalid in (steps[:1], steps * 3, steps + steps[:1], [steps[0], (self.link, True, steps[1][2])]):
+            with self.assertRaises(ValueError):
+                ComposedAdjustment('Reading', invalid, modality='touch')
+        with self.assertRaises(PermissionError):
+            ComposedAdjustment('Reading', [steps[0], self.reading_steps()[1]], modality='touch')
+        self.setup_link('film', 'seek')
+        with self.assertRaises(ValueError):
+            ComposedAdjustment('Reading', [steps[0], (self.link, 10, steps[1][2])], modality='touch')
+        self.assertFalse(self.calls)
+
+    async def test_composed_audience_change_stops_and_withholds_report(self):
+        steps = self.reading_steps()
+
+        async def read():
+            self.mesh.observe('room', 'lights', 2, level=80)
+            self.mesh.endpoints['panel'] = replace(self.endpoint, audience='shared')
+
+        steps[0] = (steps[0][0], 80, read)
+        binding = ComposedAdjustment('Reading', steps, modality='touch')
+        snapshot = binding.snapshot()
+        frame, _ = compile_example(snapshot)
+        event = action_pb2.InteractionEvent(node_id=1, target_id=snapshot['definition']['id'],
+            action=action_pb2.ActionInvoke(action_id=1, idempotency_key=99))
+        self.assertEqual(await binding.dispatch(frame, encode_frame('interaction_event', event), lambda: True),
+                         'unknown')
+        self.assertEqual(self.calls, [('one', 80)])
+        self.assertIsNone(binding.report())
+
     async def test_composed_preflight_and_partial_outcomes(self):
         with self.assertRaises(PermissionError):
             ComposedAdjustment('Reading', self.reading_steps(audience='shared'), modality='touch')
@@ -113,7 +174,12 @@ class Manipulations(AdjustmentFixture, unittest.IsolatedAsyncioTestCase):
             binding = ComposedAdjustment('Reading', steps, modality='touch')
             snapshot = binding.snapshot()
             review = snapshot['definition']['layout']['pages']['review']
-            cancel = review['children'][1]['children'][0]
+            cancel, apply = review['children'][-1]['children']
+            self.assertEqual(cancel['text'], 'Dismiss')
+            self.assertEqual(apply['action_id'], 1)
+            self.assertIn('No request sent', str(snapshot['definition']['layout']['pages']['dismissed']))
+            self.assertIn('Current 35%', str(review))
+            self.assertIn('Requested 80%', str(review))
             self.assertEqual(cancel['navigate'], 'dismissed')
             self.assertNotIn('action_id', cancel)
             frame, _ = compile_example(snapshot)
@@ -127,7 +193,13 @@ class Manipulations(AdjustmentFixture, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result, 'denied' if case == 'stale' else 'unknown')
             self.assertEqual(self.calls, [] if case == 'stale' else [('one', 80)])
             self.calls.clear()
-            self.assertIn('Skipped' if case == 'unobserved' else 'Unavailable or changed', str(binding.report()))
+            report = str(binding.report())
+            self.assertIn('Skipped', report)
+            self.assertIn('Requested 10:00', report)
+            if case in ('changed', 'stale'):
+                self.assertIn('Observed 5:01', report)
+            self.assertIn(dict(unobserved='Earlier step stopped', changed='Observation changed',
+                               stale='Preflight failed', revoked='No eligible provider')[case], report)
 
     async def test_composed_reading(self):
         from controller.appliance_publish import Publications
@@ -157,7 +229,9 @@ class Manipulations(AdjustmentFixture, unittest.IsolatedAsyncioTestCase):
             report = binding.report()['definition']
             self.assertFalse(report['actions'])
             self.assertIn('Confirmed', str(report))
-            self.assertIn('10:00' if actual == 600 else 'Unconfirmed · 9:59', str(report))
+            self.assertIn('Requested 10:00', str(report))
+            self.assertIn('Observed 10:00' if actual == 600 else 'Observed 9:59', str(report))
+            self.assertIn('2 of 2 confirmed' if actual == 600 else '1 of 2 confirmed', report['layout']['name'])
             self.assertTrue(await registry.refresh(pubs, (digest, generation, frame, data), binding, result, current))
             self.assertFalse(current())
 
