@@ -1364,10 +1364,12 @@ async fn session_loop(
             event = events.recv() => {
                 match event {
                     Ok(event) => {
-                        if offline && event.session_id() != session_id {
+                        // The manager broadcasts across the node. Each media
+                        // connection observes only its own session lifecycle.
+                        if event.session_id() != session_id {
                             continue;
                         }
-                        let ended = matches!(&event, SessionEvent::Ended { session_id: ended, .. } if ended == session_id);
+                        let ended = matches!(&event, SessionEvent::Ended { .. });
                         let _ = send_control(transport, wire_format, &ControlMessage::Event { event }).await;
                         if ended {
                             break;

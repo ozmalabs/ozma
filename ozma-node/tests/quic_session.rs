@@ -158,6 +158,68 @@ async fn connect(
 
 struct TestSceneProducer;
 
+#[tokio::test]
+async fn lifecycle_events_follow_the_connected_session_only() {
+    let backend = backend();
+    let view = PermissionSet::from_iter([Permission::View]);
+    let (mut client, session, offer) = connect(&backend, view.clone(), session_spec(false)).await;
+    let hello = ControlMessage::Hello {
+        session_id: session.id.clone(),
+        token: offer.token,
+        wire_formats: vec![WireFormat::Json],
+        protocol: Some(CURRENT_PROTOCOL_VERSION),
+        display: None,
+    };
+    client
+        .send(
+            ChannelId::CONTROL,
+            Bytes::from(serde_json::to_vec(&hello).unwrap()),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        next_control(&mut client).await,
+        ControlMessage::HelloAck { .. }
+    ));
+    wait_for_payload(
+        &mut client,
+        ChannelMap::default_session()
+            .channel_for_kind(ChannelKind::Video)
+            .unwrap(),
+        false,
+    )
+    .await;
+    let other = backend
+        .manager()
+        .create(session_spec(false), view, session.created_at)
+        .unwrap();
+    backend.start_session(&other.id).unwrap();
+    backend.manager().degrade(&session.id).unwrap();
+    // The manager delivers these events in order. The local state change
+    // is a positive barrier, so no timeout is interpreted as a pass.
+    timeout(STEP_TIMEOUT, async {
+        loop {
+            let payload = wait_for_payload(&mut client, ChannelId::CONTROL, true).await;
+            if let ControlMessage::Event { event } =
+                ozma_protocol_convert::decode(WireFormat::Json, &payload).unwrap()
+            {
+                assert_eq!(event.session_id(), &session.id);
+                if matches!(
+                    event,
+                    SessionEvent::StateChanged {
+                        state: ozma_protocol::SessionState::Degraded,
+                        ..
+                    }
+                ) {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
 impl ozma_node::backend::SceneProducer for TestSceneProducer {
     fn updates(&self, _: &ozma_protocol::Session) -> Vec<ozma_node::backend::SceneUpdate> {
         use ozma_node::backend::SceneUpdate;
