@@ -27,6 +27,22 @@ with tempfile.TemporaryDirectory(prefix='ov-lan-') as tmp:
     import selectors
     for line in sys.stdin.buffer:
         fps, seconds, mode, offer = line.split(b' ', 3)
+        if mode == b'rotate':
+            with subprocess.Popen([path,'receive',sys.argv[3],fps,seconds,mode],stdin=subprocess.PIPE,stdout=subprocess.PIPE) as viewer:
+                try:
+                    for i in range(3):
+                        if i:
+                            offer=sys.stdin.buffer.readline()
+                            if not offer:
+                                raise RuntimeError('missing successor')
+                        viewer.stdin.write(offer)
+                        viewer.stdin.flush()
+                    output,_=viewer.communicate(timeout=int(seconds)+15)
+                    print(output.decode().strip() if viewer.returncode==0 else 'failed',flush=True)
+                finally:
+                    if viewer.poll() is None:
+                        viewer.kill()
+            continue
         if mode == b'startup':
             with subprocess.Popen([path,'receive',sys.argv[3],fps,seconds,mode],
                                   stdin=subprocess.PIPE,stdout=subprocess.PIPE) as viewer:
@@ -124,6 +140,10 @@ def trial(args, local, remote, fps, mode):
                     offer = read_line(proc.stdout, 10)
                     remote.stdin.write(f"{fps} {args.seconds} {mode} ".encode() + offer)
                     remote.stdin.flush()
+                    if mode == "rotate":
+                        for _ in range(2):
+                            remote.stdin.write(read_line(proc.stdout, args.seconds + 8))
+                            remote.stdin.flush()
                     answer = read_line(remote.stdout, args.seconds + 20)
                     if answer == b"failed\n":
                         raise RuntimeError("remote viewer failed")
@@ -157,10 +177,15 @@ def main():
     parser.add_argument("--both", action="store_true")
     parser.add_argument("--incumbent", action="store_true")
     parser.add_argument("--established", action="store_true")
+    parser.add_argument("--rotate", action="store_true")
     parser.add_argument(
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.rotate and (args.seconds > 35 or args.pairs or args.aligned):
+        parser.error(
+            "rotation needs 4–35 seconds per grant, without pairs or alignment"
+        )
     if args.established:
         args.incumbent = True
     if args.incumbent:
@@ -214,6 +239,8 @@ def main():
                 modes = (
                     ["startup"] * (2 * args.pairs) if args.pairs else ["clean", "loss"]
                 )
+                if args.rotate:
+                    modes = ["rotate"]
                 for attempt, mode in enumerate(modes):
                     if args.aligned and not args.pairs:
                         mode = "aligned-" + mode
@@ -224,6 +251,10 @@ def main():
                         "status": "failed",
                     }
                     report["runs"].append(run)
+                    if args.rotate:
+                        run.update(
+                            rotation_seconds=args.seconds, seconds=3 * args.seconds
+                        )
                     if args.pairs:
                         run.update(
                             pair=attempt // 2,
@@ -239,6 +270,12 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if args.rotate:
+                            for (minimum, _), (seq, *_) in zip(
+                                sender["handoffs"], viewer["switches"], strict=True
+                            ):
+                                if seq < minimum:
+                                    raise ValueError("picture before admission")
                         expected = args.seconds // 2 if run["loss"] else 0
                         if (
                             viewer["pending"]

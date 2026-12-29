@@ -65,6 +65,27 @@ thereafter. A new viewer joining an older source does not restart that window.
 This covers the transition from slower initial reads to faster repeated reads.
 The 30 fps default and the post-admission acquisition fence remain unchanged.
 
+## Overlapping session handoff
+
+`--rotate --fps 60 --seconds 25` runs a single 75-second window. In this
+mode `--seconds` is the interval between grants (4–35 seconds). The synthetic
+publisher issues three distinct 60-second view-only grants at intervals on
+one pinned listener. Offers travel through the same trusted provisioning
+pipe; media stays on direct QUIC. Each new session establishes a separate
+connection and decoder. The receiver continues decoding the old stream until
+the successor produces a visible independent picture, suppresses sequences
+already emitted, and closes the old session. Both close tasks must finish.
+The sender requires two joins, one encoder, three terminal sessions and an
+empty media graph. Failure aborts the test; no expired grant is extended.
+
+`handoffs` records `[minimum_sequence, sender_admission_us]`. Each viewer
+`switches` row is `[successor_key_sequence, request_to_decode_us,
+last_output_sequence, last_output_to_key_us]`. A key may duplicate a picture
+already emitted by the old decoder. Measure continuity between the surrounding
+unique output sequences using `frames`. This exercises explicit replacement
+grants in a controlled harness. It does not enable automatic renewal in the
+product or prove a physical display deadline.
+
 ## Local provider comparison
 
 Run `python3 -B ozma-video/interop/regional/lan_providers.py` on each approved

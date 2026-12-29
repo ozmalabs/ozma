@@ -38,6 +38,8 @@ async fn main() -> anyhow::Result<()> {
     let aligned = args[5].starts_with("aligned-");
     ensure!(ip.is_private() && matches!(fps, 30 | 60) && (4..=45).contains(&seconds));
     let startup = args[5] == "startup";
+    let rotate = args[5] == "rotate";
+    ensure!(!rotate || seconds <= 35);
     let established = args[5] == "established";
     let incumbent = args[5] == "incumbent" || established;
     let paired_sender = args[5] == "paired" || incumbent;
@@ -57,10 +59,13 @@ async fn main() -> anyhow::Result<()> {
             let start = Instant::now();
             let mut client = tokio::time::timeout(
                 Duration::from_secs(8),
-                NativeSessionClient::connect_with_config(&offer, cert, NativeClientConfig::new()),
+                NativeSessionClient::connect_with_config(&offer, &cert, NativeClientConfig::new()),
             )
             .await??;
             let connected = start.elapsed().as_micros();
+            if rotate {
+                return handoff(client, offer, cert, start, connected, seconds).await;
+            }
             let mut assembly = VideoAssembler::new(8 * 1024 * 1024, 4);
             let mut decoder = H264Decoder::new()?;
             let mut frames = Vec::new();
@@ -261,7 +266,7 @@ async fn main() -> anyhow::Result<()> {
         // Only the second request joins it. Never send the incumbent's offer.
         let mut owner = None;
         if incumbent && round == 1 {
-            let mut other = spec;
+            let mut other = spec.clone();
             other.client_id = ClientId::new("ov-incumbent");
             let live = backend.manager().create(
                 other,
@@ -302,12 +307,14 @@ async fn main() -> anyhow::Result<()> {
             .await??;
             owner = Some(client);
         }
-        println!("{}", serde_json::to_string(&(offer, cert))?);
+        let mut grants = vec![session.id.clone()];
+        println!("{}", serde_json::to_string(&(offer, &cert))?);
         std::io::stdout().flush()?;
         let period = Duration::from_secs_f64(1. / fps as f64);
         let mut timer = tokio::time::interval(period);
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let stop = Instant::now() + Duration::from_secs(seconds + 10);
+        let issued = Instant::now();
+        let stop = issued + Duration::from_secs(seconds * if rotate { 3 } else { 1 } + 10);
         let mut painted = Vec::new();
         let mut reads = Vec::new();
         let mut phase_set = false;
@@ -330,6 +337,27 @@ async fn main() -> anyhow::Result<()> {
                 _=timer.tick()=>{}
             }
             let (starts, viewers) = backend.shared_video_counts().await;
+            if rotate
+                && grants.len() < 3
+                && issued.elapsed().as_secs() >= seconds * grants.len() as u64
+            {
+                ensure!(starts == 1 && viewers == 1);
+                let fresh = backend.manager().create(
+                    spec.clone(),
+                    PermissionSet::from_iter([Permission::View]),
+                    SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+                )?;
+                ensure!(!grants.contains(&fresh.id));
+                let fresh = backend.start_session(&fresh.id)?;
+                let mut next = backend.session_offer(&fresh)?;
+                next.candidates
+                    .retain(|c| c.endpoint == endpoint && c.relay.is_none());
+                ensure!(next.candidates.len() == 1 && next.transports.len() == 1);
+                next.transports[0].candidates.clone_from(&next.candidates);
+                grants.push(fresh.id);
+                println!("{}", serde_json::to_string(&next)?);
+                std::io::stdout().flush()?;
+            }
             if owner.is_some() && viewers == 1 && backend.shared_video_work().resident_joins == 1 {
                 ensure!(starts == 1);
                 owner.take().unwrap().close().await?;
@@ -343,10 +371,23 @@ async fn main() -> anyhow::Result<()> {
             painted.push((pos, origin.elapsed().as_micros()));
             n += 1;
         }
+        if rotate {
+            ensure!(grants.len() == 3 && backend.shared_video_counts().await == (1, 0));
+            ensure!(backend.shared_video_work().resident_joins == 2);
+            for id in &grants {
+                ensure!(
+                    backend
+                        .get_session(id)
+                        .is_some_and(|s| s.state.is_terminal()),
+                    "grant still active"
+                );
+            }
+        }
         server.abort();
         let _ = server.await;
         let w = backend.shared_video_work();
         let mut join = None;
+        let mut handoffs = Vec::new();
         let mut keys = Vec::new();
         let mut encoder_id = None;
         while let Ok(event) = timings.try_recv() {
@@ -357,9 +398,13 @@ async fn main() -> anyhow::Result<()> {
                     minimum,
                     at,
                 } => {
-                    ensure!(join
-                        .replace((minimum, at.duration_since(origin).as_micros()))
-                        .is_none());
+                    if rotate {
+                        handoffs.push((minimum, at.duration_since(origin).as_micros()));
+                    } else {
+                        ensure!(join
+                            .replace((minimum, at.duration_since(origin).as_micros()))
+                            .is_none());
+                    }
                     encoder
                 }
                 AvcTiming::Key {
@@ -375,11 +420,164 @@ async fn main() -> anyhow::Result<()> {
         }
         ensure!(join.is_some() == released);
         ensure!(released == (incumbent && round == 1));
+        if rotate {
+            ensure!(handoffs.len() == 2);
+            println!(
+                "{}",
+                json!({"handoffs":handoffs,"terminal_grants":grants.len(),"encoders":1,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"drained":true})
+            );
+            return Ok(());
+        }
         println!(
             "{}",
             json!({"join":join,"keys":keys,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
         );
         std::io::stdout().flush()?;
     }
+    Ok(())
+}
+
+// Keep the old receiver active through the successor's first independent decode.
+#[cfg(target_os = "linux")]
+async fn handoff(
+    mut active: ozma_client::NativeSessionClient,
+    initial: ozma_protocol::SessionOffer,
+    cert: Vec<u8>,
+    start: std::time::Instant,
+    connected: u128,
+    seconds: u64,
+) -> anyhow::Result<()> {
+    use anyhow::{ensure, Context};
+    use ozma_client::{ClientEvent, NativeClientConfig, NativeSessionClient, VideoAssembler};
+    use ozma_decode::{DecodeMeta, H264Decoder, VideoDecoder};
+    use ozma_protocol::{ChannelKind, SessionOffer};
+    use std::time::{Duration, Instant};
+    let mut ids = vec![initial.session_id];
+    let mut frames = Vec::new();
+    let mut switches = Vec::new();
+    let mut retiring = tokio::task::JoinSet::new();
+    let mut bytes = 0;
+    let mut assembly = VideoAssembler::new(8 * 1024 * 1024, 4);
+    let mut decoder = H264Decoder::new()?;
+    let mut last = None;
+    let mut first_key = true;
+    let mut last_at = start;
+    for index in 0..3 {
+        // Abort a late handoff well before the outgoing 60-second grant expires.
+        let deadline =
+            start + Duration::from_secs(seconds * (index + 1) + if index < 2 { 8 } else { 0 });
+        let replacement = async {
+            if index == 2 {
+                std::future::pending::<()>().await;
+            }
+            let next = tokio::task::spawn_blocking(|| -> anyhow::Result<SessionOffer> {
+                let mut line = String::new();
+                std::io::stdin().read_line(&mut line)?;
+                Ok(serde_json::from_str(&line)?)
+            })
+            .await??;
+            ensure!(
+                !ids.contains(&next.session_id)
+                    && next.candidates.len() == 1
+                    && next.candidates[0].endpoint == initial.candidates[0].endpoint
+                    && next.candidates[0].relay.is_none()
+            );
+            ids.push(next.session_id.clone());
+            let requested = Instant::now();
+            let client =
+                NativeSessionClient::connect_with_config(&next, &cert, NativeClientConfig::new())
+                    .await?;
+            Ok::<_, anyhow::Error>((
+                client,
+                VideoAssembler::new(8 * 1024 * 1024, 4),
+                H264Decoder::new()?,
+                requested,
+            ))
+        };
+        tokio::pin!(replacement);
+        let mut incoming: Option<(NativeSessionClient, VideoAssembler, H264Decoder, Instant)> =
+            None;
+        loop {
+            let (new, event) = tokio::select! {
+                _=tokio::time::sleep_until(deadline.into())=>{ensure!(index==2);break;},
+                result=&mut replacement,if incoming.is_none()=>{incoming=Some(result?);continue;},
+                e=active.recv_event()=>(false,e?),
+                e=async {incoming.as_mut().unwrap().0.recv_event().await},if incoming.is_some()=>(true,e?),
+            };
+            let p = match event {
+                ClientEvent::Media(p) if p.kind == ChannelKind::Video => p,
+                ClientEvent::Error { .. }
+                | ClientEvent::Bye { .. }
+                | ClientEvent::Closed { .. } => anyhow::bail!("handoff connection ended"),
+                _ => continue,
+            };
+            bytes += p.payload.len();
+            let (a, d) = if new {
+                let (_, a, d, _) = incoming.as_mut().unwrap();
+                (a, d)
+            } else {
+                (&mut assembly, &mut decoder)
+            };
+            let Some(frame) = a.push(&p.payload)? else {
+                continue;
+            };
+            ensure!(!(new || first_key) || frame.keyframe);
+            let before = Instant::now();
+            let pic = d
+                .decode(
+                    &frame.data,
+                    DecodeMeta::new(0, frame.sequence, frame.keyframe),
+                )
+                .await?
+                .context("missing picture")?;
+            let now = Instant::now();
+            ensure!((pic.width, pic.height) == (1920, 1080));
+            let marker = pic.yuv.y[..1920]
+                .iter()
+                .position(|v| *v > 180)
+                .unwrap_or(1920);
+            if new {
+                let (client, a, d, requested) = incoming.take().unwrap();
+                ensure!(last.is_some() && marker < 1920);
+                switches.push((
+                    frame.sequence,
+                    now.duration_since(requested).as_micros(),
+                    last.unwrap(),
+                    now.duration_since(last_at).as_micros(),
+                ));
+                let mut old = std::mem::replace(&mut active, client);
+                assembly = a;
+                decoder = d;
+                // Graceful QUIC close waits for Bye delivery. Keep consuming
+                // successor pictures while that independent transport drains.
+                retiring.spawn(async move { old.close().await });
+            }
+            if last.is_none_or(|s| frame.sequence > s) {
+                ensure!(frames.len() < 7000);
+                frames.push((
+                    frame.sequence,
+                    now.duration_since(start).as_micros(),
+                    marker,
+                    now.duration_since(before).as_micros(),
+                    frame.keyframe,
+                ));
+                last = Some(frame.sequence);
+                last_at = now;
+                first_key = false;
+            }
+            if new {
+                break;
+            }
+        }
+    }
+    ensure!(switches.len() == 2 && last_at.elapsed() < Duration::from_secs(1));
+    active.close().await?;
+    while let Some(result) = retiring.join_next().await {
+        result??;
+    }
+    println!(
+        "{}",
+        serde_json::json!({"switches":switches,"frames":frames,"first_us":frames[0].1,"connected_us":connected,"elapsed_us":start.elapsed().as_micros(),"video_bytes":bytes,"pending":false,"recoveries_us":[]})
+    );
     Ok(())
 }
