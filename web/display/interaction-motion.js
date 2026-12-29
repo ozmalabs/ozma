@@ -62,6 +62,36 @@ export function createDisplayMotion(definition, { reducedMotion = false } = {}) 
   return createMotion({ durations: timings });
 }
 
+const validBox = box => box && [box.left, box.top, box.width, box.height].every(Number.isFinite)
+  && box.width > 0 && box.height > 0;
+const bounds = box => [box.left, box.top, box.width, box.height];
+const motif = box => [box.left + box.width/2, box.top + box.height/2, Math.min(box.width, box.height)];
+
+// Linear WAAPI segments let us sample the exact displayed pose and tangent at
+// interruption, even when the compositor skipped frames. Carry momentum briefly
+// through a reversal; limit excursions for very small or nearby destinations.
+function trajectory(start, end, previous, duration) {
+  const steps = 32;
+  const points = Array.from({length: steps + 1}, (_, i) => {
+    const t = i / steps;
+    return end.map((goal, k) => {
+      const initial = previous?.pose[k] ?? start[k];
+      const delta = goal - initial;
+      const limit = Math.min(3 * Math.abs(delta) + 48, k < 2 ? Infinity : initial * 4);
+      const tangent = Math.max(-limit, Math.min(limit, (previous?.velocity[k] ?? 0) * duration));
+      if (previous && i === 1) return initial + tangent * t;
+      return initial + delta * t*t*(3-2*t) + tangent * t*(1-t)**5;
+    });
+  });
+  return { points, sample(ms) {
+    const u = Math.max(0, Math.min(steps, ms * steps / duration));
+    const i = Math.min(steps-1, Math.floor(u));
+    const diff = points[i+1].map((v,k) => v - points[i][k]);
+    return { pose: points[i].map((v,k) => v + diff[k]*(u-i)),
+      velocity: diff.map(d => u === steps ? 0 : d * steps / duration) };
+  }};
+}
+
 export function createMotion({ mode = 'fluid', reducedMotion = false, durations } = {}) {
   if (mode !== 'fluid' || reducedMotion) return { respond() {}, dispose() {} };
 
@@ -69,17 +99,43 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
   const view = page?.defaultView ?? globalThis.window ?? globalThis;
   const preference = view.matchMedia?.('(prefers-reduced-motion: reduce)');
   const active = new Map();
-  const surfaces = new Set();
+  const illustrations = new WeakMap();
+  let flight, handoff, frame, lastFrame, busyUntil = 0;
+  const now = () => view.performance?.now() ?? Date.now();
   let disposed = false;
 
   function stop() {
-    for (const cancel of surfaces) cancel();
+    flight?.cancel();
+    handoff = undefined;
+    if (frame != null) view.cancelAnimationFrame(frame);
+    frame = undefined;
     for (const animation of active.values()) animation.cancel();
     active.clear();
   }
 
   function suspended() {
-    return disposed || preference?.matches || page?.hidden || page?.visibilityState === 'hidden';
+    return disposed || preference?.matches || page?.hidden || page?.visibilityState === 'hidden' || now() < busyUntil;
+  }
+
+  // Only monitor while animating. A missed run of frames yields to the still
+  // treatment, including subsequent feedback during the recovery interval.
+  function monitor() {
+    if (frame != null || !view.requestAnimationFrame) return;
+    lastFrame = now();
+    function tick() {
+      frame = undefined;
+      if (!flight && !active.size) return;
+      const time = now();
+      if (time - lastFrame > 80 && (flight?.running() ||
+          [...active.values()].some(a => a.playState !== 'paused'))) {
+        busyUntil = time + 500;
+        stop();
+        return;
+      }
+      lastFrame = time;
+      frame = view.requestAnimationFrame(tick);
+    }
+    frame = view.requestAnimationFrame(tick);
   }
 
   function onChange() {
@@ -111,6 +167,7 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
       easing: kind === 'settle' ? 'linear' : 'cubic-bezier(0.2, 0, 0.2, 1)',
     });
     active.set(element, animation);
+    monitor();
     const release = () => {
       if (active.get(element) === animation) active.delete(element);
     };
@@ -120,11 +177,16 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
   // Animate a presentation-only shell. The real controls retain their final
   // layout, focus and hit targets, including during rapid reopen and resize.
   function surface(dialog, from, to, closing = false, artwork) {
-    for (const cancel of surfaces) cancel();
-    const host = closing ? page.body : dialog;
+    flight?.interrupt();
+    // Both callers cancel synchronously before closing; media options may
+    // also await a short local lookup before reopening the same dialog.
+    const snapshot = handoff?.get(dialog);
+    const prior = snapshot && now() - snapshot.time < 120 ? snapshot : undefined;
+    handoff = undefined;
+    const host = closing ? page?.body : dialog;
     const kind = closing ? 'settle' : 'reveal';
     const duration = Math.min(300, durations?.[kind] ?? responses.get(kind).duration);
-    if (suspended() || !duration || !from?.width || !from.height || !to?.width || !to.height ||
+    if (suspended() || !(duration > 0) || !validBox(from) || !validBox(to) ||
         !host?.ownerDocument?.createElement) return;
     const shell = host.ownerDocument.createElement('div');
     if (!shell.animate) return;
@@ -137,53 +199,78 @@ export function createMotion({ mode = 'fluid', reducedMotion = false, durations 
       zIndex:closing?'2147483646':'-1',borderRadius:style.borderRadius,border:style.border,
       background:style.background,boxShadow:style.boxShadow,
       left:`${to.left}px`,top:`${to.top}px`,width:`${to.width}px`,height:`${to.height}px`});
-    const dx = from.left - to.left, dy = from.top - to.top;
-    const small = {transform:`translate(${dx}px,${dy}px) scale(${from.width/to.width},${from.height/to.height})`,opacity:.75};
-    const full = {transform:'none',opacity:closing ? .55 : 1};
+    const small = [...bounds(from), closing ? 0 : .75, 0];
+    const full = [...bounds(to), 1, 1];
+    const path = trajectory(closing ? full : small, closing ? small : full, prior?.shell, duration);
+    const shadow = style.boxShadow;
+    const timing = {duration, easing:'linear'};
     const scrollX=view.scrollX, scrollY=view.scrollY;
     const onScroll=()=>{if(view.scrollX!==scrollX || view.scrollY!==scrollY) cancel();};
-    let animation;
-    const content=[];
+    let animation, artPath, artAnimation;
+    const interrupt = () => {
+      if (flight?.cancel !== cancel) return;
+      handoff = new WeakMap([[dialog, {time:now(), shell:path.sample(animation.currentTime ?? 0),
+        art:artPath?.sample(artAnimation.currentTime ?? 0)}]]);
+      cancel();
+    };
+    const input = event => {
+      // Button activation follows pointerup; keep the flight live until the
+      // caller actually closes or reopens, even for a long press.
+      if (event.type === 'pointerdown' && event.target?.closest?.('button')) return;
+      if (event.type === 'pointerdown' || ['Escape','Enter',' '].includes(event.key)) interrupt();
+      else cancel();
+    };
     const cancel = () => {
-      if (!surfaces.delete(cancel)) return;
+      if (flight?.cancel !== cancel) return;
+      flight = undefined;
       view.removeEventListener?.('resize',cancel);
       view.removeEventListener?.('scroll',onScroll);
-      page.removeEventListener('pointerdown',cancel,true);
-      page.removeEventListener('keydown',cancel,true);
-      for (const effect of content) effect.cancel();
+      page.removeEventListener('pointerdown',input,true);
+      page.removeEventListener('keydown',input,true);
+      artAnimation?.cancel();
       animation?.cancel();
       shell.remove();
-      if (!closing) host.removeAttribute('data-expanding');
-    };
-    surfaces.add(cancel);
-    if (!closing) host.setAttribute('data-expanding','');
-    host.prepend(shell);
-    try {
-      animation = shell.animate(closing ? [full,{...small,opacity:0}] : [small,full],
-        {duration,easing:'cubic-bezier(.2,0,.2,1)'});
-      animation.onfinish = animation.oncancel = cancel;
       if (!closing) {
-        const target=artwork?.element.getBoundingClientRect();
-        if (target?.width && target.height) {
-          const {origin,element}=artwork;
-          const x=origin.left+origin.width/2-target.left-target.width/2;
-          const y=origin.top+origin.height/2-target.top-target.height/2;
-          const scale=Math.min(origin.width/target.width,origin.height/target.height);
-          content.push(element.animate([{transform:`translate(${x}px,${y}px) scale(${scale})`},
-            {transform:'none'}],{duration,easing:'cubic-bezier(.2,0,.2,1)'}));
-        }
-        for (const child of dialog.children) {
-          if (child===shell) continue;
-          const carriesArt=artwork && child.contains(artwork.element);
-          content.push(child.animate([{opacity:carriesArt ? .7 : 0},{opacity:1}],
-            {duration:duration*.8,easing:'ease-out'}));
-        }
+        host.removeAttribute('data-expanding');
+        backing?.cancel();
+      }
+    };
+    let backing;
+    flight = {cancel, interrupt, running:()=>animation?.playState !== 'paused'};
+    try {
+      if (!closing) {
+        // Retain the resting material behind fully opaque, live controls.
+        const base = {backgroundColor:style.backgroundColor, backgroundImage:style.backgroundImage};
+        host.setAttribute('data-expanding','');
+        backing = host.animate([base,base],timing);
+      }
+      host.prepend(shell);
+      animation = shell.animate(path.points.map(([x,y,w,h,alpha,lift]) => ({
+        transform:`translate(${x-to.left}px,${y-to.top}px) scale(${w/to.width},${h/to.height})`,
+        opacity:Math.max(0,Math.min(1,alpha)),
+        boxShadow:shadow === 'none' ? 'none' : `0 ${8+20*lift}px ${16+56*lift}px rgba(0,0,0,${.18+.32*lift})`,
+      })),timing);
+      animation.onfinish = animation.oncancel = cancel;
+      if (closing) artwork = illustrations.get(dialog);
+      else if (artwork) illustrations.set(dialog,artwork);
+      else illustrations.delete(dialog);
+      const origin = closing ? artwork?.source?.getBoundingClientRect() : artwork?.origin;
+      const target = artwork?.element?.getBoundingClientRect();
+      if (validBox(origin) && validBox(target)) {
+        const start = motif(closing ? target : origin);
+        const end = motif(closing ? origin : target);
+        artPath = trajectory(start,end,prior?.art,duration);
+        const element = closing ? artwork.source : artwork.element;
+        artAnimation = element.animate(artPath.points.map(([x,y,size]) => ({
+          transform:`translate(${x-end[0]}px,${y-end[1]}px) scale(${size/end[2]})`,
+        })),timing);
       }
       view.addEventListener?.('resize',cancel);
       view.addEventListener?.('scroll',onScroll);
-      page.addEventListener('pointerdown',cancel,true);
-      page.addEventListener('keydown',cancel,true);
-      return cancel;
+      page.addEventListener('pointerdown',input,true);
+      page.addEventListener('keydown',input,true);
+      monitor();
+      return interrupt;
     } catch { cancel(); }
   }
 

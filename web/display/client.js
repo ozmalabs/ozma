@@ -1354,6 +1354,7 @@ function normaliseActions(value) {
 }
 
 function disposeScene() {
+  state.scene?.exploration?.dispose();
   for (const editor of state.scene?.editors ?? []) editor.dispose();
   state.scene?.motion?.dispose();
   state.scene?.feature?.dispose();
@@ -1443,13 +1444,17 @@ function describeActivity(card, node, action) {
   const status = document.createElement('small');
   status.className = 'activity-mode';
   status.textContent = hint.mode === 'view' ? 'Viewing only' : 'Controls available';
+  if (['participant','controller'].includes(hint.role)) {
+    const destination = typeof hint.destination === 'string' ? `Running in ${hint.destination}` : 'Location unconfirmed';
+    status.textContent = `${hint.role === 'controller' ? 'Controller' : 'Participant'} · ${destination}`;
+  }
   card.append(status);
   if (hint.mode === 'control' && action?.action?.key) {
     activityFocus.set(card, JSON.stringify([hint.id, key, action.action.key]));
   }
 }
 
-export function renderDefinition(definition, { reducedMotion = false, resolvePreview } = {}) {
+export function renderDefinition(definition, { reducedMotion = false, resolvePreview, exploreMedia, participation } = {}) {
   const previous = activityFocus.get(document.activeElement);
   clearDisplay();
   const documentData = definition.definition || {};
@@ -1460,7 +1465,7 @@ export function renderDefinition(definition, { reducedMotion = false, resolvePre
   const feature = composition?.mode === 'feature' && composition.anchor === 'focus';
   const search = new URLSearchParams(globalThis.location?.search);
   const fluid = interaction?.mode === 'fluid' && !reducedMotion && search.get('motion') !== 'off';
-  if (appearance || fluid || feature || composition?.adjustments || composition?.choices) {
+  if (appearance || fluid || feature || composition?.adjustments || composition?.choices || typeof exploreMedia === 'function' || participation) {
     state.scene = { motion: null, editors: [],
       resolvePreview: composition?.artwork === false || search.get('artwork') === 'off' ? undefined : resolvePreview };
   }
@@ -1507,6 +1512,41 @@ export function renderDefinition(definition, { reducedMotion = false, resolvePre
       if (matches.length === 1) matches[0].focus({preventScroll:true});
     }
     const scene = state.scene;
+    if (Array.isArray(participation?.controls) && typeof participation.submit === 'function') {
+      const controls = document.createElement('section');
+      controls.className = 'participation-controls';
+      const status = document.createElement('output');
+      const hints = composition?.activities ?? documentData.meta?.ozma_ir?.activities;
+      let used = false;
+      for (const item of participation.controls.slice(0,7)) {
+        if (!item?.identity || hints?.[item.field]?.id !== item.identity || typeof item.label !== 'string') continue;
+        const button = document.createElement('button');
+        button.textContent = item.label;
+        button.type = 'button';
+        button.onclick = async () => {
+          if (used || state.scene !== scene) return;
+          used = true;
+          for (const control of controls.querySelectorAll('button')) control.disabled = true;
+          status.textContent = 'Waiting for the owner…';
+          let outcome;
+          try { outcome = await participation.submit(item.choice); } catch { /* no retry */ }
+          if (state.scene !== scene) return;
+          status.textContent = outcome === 'confirmed' ? 'Confirmed · refresh activity' :
+            ['denied','rejected'].includes(outcome) ? 'Request declined' : 'Change unconfirmed';
+        };
+        controls.append(button);
+      }
+      if (controls.childElementCount) {
+        controls.append(status);
+        root.append(controls);
+        scene.editors.push({dispose:()=>controls.remove(),update:()=>{}});
+      }
+    }
+    if (typeof exploreMedia === 'function') {
+      importOptional('./media-exploration.js').then(module => {
+        if (module && scene === state.scene) scene.exploration = module.mountExploration(root, exploreMedia);
+      });
+    }
     const explicitTheme = search.get('theme')?.trim() || document.documentElement?.dataset?.theme ||
       document.body?.dataset?.theme;
     if (feature) {

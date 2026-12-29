@@ -65,7 +65,7 @@ uncertainty with observed results. None requires a connected household device.
   the compact timeline. The authored hierarchy hint currently affects browser
   feature panels; native instrument layout uses the typed adjustment contract.
 
-## Next deliveries and dependencies
+## Deliveries 2 and 3: acceptance criteria
 
 | Delivery | Prerequisites | Acceptance before promotion |
 |---|---|---|
@@ -78,6 +78,54 @@ uncertainty with observed results. None requires a connected household device.
 | 3C · Attention and feedback | 2B, 2C and separate user opt-ins | Qualify tactile and sound feedback on capable endpoints. Test suggestions between visits, stable favourites, local forget, interruption vetoes and no learning in guest mode. |
 | Household qualification | Applicable deliveries, offline report and explicit user release | Compare baseline, art-directed still and fluid treatments in counterbalanced order. Record task success, wrong turns, comprehension, interruptions, subjective preference and first-visible-response timing. Repeat after novelty fades. |
 
-The later deliveries are planned work. Add their automated gates when the owner
-and renderer contracts exist. Keep actual physical effects, microphone access,
-deployment and household research outside the automated graph.
+## Integrated software and remaining qualification
+
+All seven delivery gates feed the report, for a total of 26 automated stages.
+The runner rejects disconnected stages. Use `--rust` for the native suite and
+CPU captures. The browser-only run still uses synthetic Python owners, temporary
+catalogues, loopback transport and Firefox with intercepted fixture resources.
+
+- **2A · `participation`** — [Owner participation](mesh-hci.md) and the
+  [host review](../controller/activity_review.py) separate joining, leaving,
+  taking control and moving execution. Bind `renderDefinition`'s optional
+  `participation` to `{controls: review.controls(), submit}` on a trusted
+  interactive host. Deliver the opaque choice to `review.submit` on the same
+  authenticated binding, then publish a fresh observation. The UI never
+  grants control on join. A host must fence stale connections and re-check
+  destination readiness. The tests move a synthetic build; no live migration
+  or network service is enabled. Paired view-only appliances remain read-only.
+- **2B · `materials`** — interactive browser instruments continue from their
+  current pose, brake on reversal and suppress secondary motion after a long
+  frame. `materials.json` compares still and fluid controls under synthetic
+  load. The native receiver preserves compatible scalar velocity. These
+  thresholds still need real display frame pacing and contrast review.
+- **2C · `accessibility`** — add `?access=switch` to the Home demo for visible
+  focus, high contrast, text reflow and Next/Select controls. The Firefox gate
+  exercises keyboard emulation, forced colours and 200% text at 320px. The
+  [native options](../ozma-appliance-native/README.md) require a trusted local
+  adapter for speech. Actual assistive devices remain a manual gate.
+- **2D · `exploration`** — seek previews show at most three scoped stills at
+  once. `renderDefinition` accepts `exploreMedia` from a trusted host bound to
+  a [MediaExploration](../controller/media_exploration.py) reader. Each choice
+  rechecks the path. On withdrawal close the reader and dispose or replace the
+  displayed scene. No playback action is available from connections.
+- **3A · `lifetime`** — [composed adjustments](ozma-media.md) accept optional
+  steps. Owners may end a composition and offer a new review of eligible
+  previous values. Restore requires fresh consent and a monotonic grant
+  revision; no effect is replayed automatically.
+- **3B · `professional`** — [Field studio](../web/display/workspace/README.md)
+  demonstrates two independent views, detachable in-page panels, scoped
+  save/restore and retained editor history. Real applications supply their
+  own panel and command bindings. Separate OS windows and document persistence
+  across restarts are outside the browser fixture.
+- **3C · `feedback`** — Home offers independent, default-off touch and click
+  cues on eligible completed navigation. Tests use fake outputs. The demo
+  suppresses them when hidden, interrupted or outside solo Home. The host
+  must provide current occupancy and interruption signals. Consented topic
+  suggestions are scoped to the chosen time budget between visits; guests
+  do not learn. Forget Home removes feedback settings; discovery consent
+  has independent reset and revocation.
+
+Keep physical effects, microphone access, live deployment and household
+research outside automated qualification. A software pass cannot establish
+device readiness, speech intelligibility or household preference.

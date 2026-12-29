@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createPreferences,createWorkspace} from './preferences.js';
+import {createPreferences,createWorkspace,createFeedbackPreferences} from './preferences.js';
+import {resolveLayout} from './layout.js';
 import {shortlist} from './discovery.js';
 
 function local() {
@@ -104,22 +105,68 @@ test('opt in per audience, reset while enabled, revoke across views and reloads'
   assert.equal(store.data.size, 0);
 });
 
-test('guest never accesses storage and snapshots cannot mutate preferences', () => {
+test('guest never accesses storage or learns even in memory', () => {
   let accesses = 0;
   const store = new Proxy({}, {get() { accesses++; }});
   const guest = createPreferences(store, 'guest');
-  guest.enable();
-  guest.choose('music');
-  guest.record(visit);
-  const snapshot = guest.read();
-  snapshot.recent.length = 0;
+  for (const attempt of [guest.enable(),guest.choose('music'),guest.choose('music',30),
+    guest.vote('1','like'),guest.record(visit),guest.reset()]) assert.equal(attempt,false);
   const items = ['art','music'].map((topic,i) => ({id:String(i), topic, minutes:1, available:true}));
-  assert.equal(shortlist(items, {minutes:2, ...guest.read()})[0].topic, 'music');
-  assert.equal(guest.summary().overall['explore/guest/adaptive'].visits, 1);
+  assert.equal(shortlist(items, {minutes:2, ...guest.read()})[0].topic, 'art');
+  assert.equal(guest.summary().count, 0);
   assert.equal(createPreferences(store,'guest').enabled(), false);
   guest.revoke();
   assert.deepEqual(guest.read(), blank);
   assert.equal(accesses, 0);
+});
+
+test('only consented choices influence the same time budget next visit; favourites stay fixed',()=>{
+  const store=local(), p=createPreferences(store,'solo'), home=createWorkspace(store,'solo',spec);
+  home.save({...settings,profile:'favourites',start:'app:kodi'});
+  const layout=()=>resolveLayout(spec,{...home.read(),audience:'solo'});
+  const before=layout();
+  const items=['art','music'].map(topic=>({topic,id:topic,minutes:10,available:true}));
+  assert.equal(p.choose('music',30),false);
+  p.enable();
+  assert.equal(p.choose('music',31),false);
+  const first=p.read(30);
+  assert.ok(p.choose('music',30));
+  assert.deepEqual(first,blank);
+  const next=createPreferences(store,'solo');
+  const top=minutes=>shortlist(items,{minutes,...next.read(minutes)})[0].topic;
+  assert.equal(top(30),'music');
+  assert.equal(top(15),'art');
+  assert.deepEqual(layout(),before);
+  next.reset();
+  assert.equal(top(30),'art');
+  p.choose('music',30);
+  next.revoke();
+  assert.equal(p.choose('music',30),false);
+  assert.equal(top(30),'art');
+  assert.deepEqual(layout(),before);
+});
+
+test('independent solo feedback settings fail closed and Forget Home removes both',()=>{
+  const store=local(), p=createFeedbackPreferences(store,'solo');
+  const off={tactile:false,sound:false};
+  assert.deepEqual(p.read(),off);
+  assert.ok(p.save(true,false));
+  assert.deepEqual(createFeedbackPreferences(store,'solo').read(),{tactile:true,sound:false});
+  assert.ok(p.save(false,true));
+  assert.equal(createPreferences(store,'solo').enabled(),false);
+  for (const audience of ['guest','shared','unknown']) {
+    const other=createFeedbackPreferences(store,audience);
+    assert.deepEqual(other.read(),off);
+    assert.equal(other.save(true,true),false);
+  }
+  assert.deepEqual(p.read(),{tactile:false,sound:true});
+  const [key]=store.data.keys();
+  store.setItem(key,'{"tactile":1,"sound":true}');
+  assert.deepEqual(p.read(),off);
+  p.save(true,true);
+  assert.ok(createWorkspace(store,'solo',spec).forget());
+  assert.deepEqual(p.read(),off);
+  assert.equal(store.data.size,0);
 });
 
 test('bounded votes and unique choices, explicit undo, no inferred observations', () => {

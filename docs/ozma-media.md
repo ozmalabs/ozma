@@ -1,5 +1,18 @@
 # OzmaMedia
 
+## Exploring connections without playback
+
+`MediaExploration(repository, scope, subject, current=...)` is a per-publication
+host reader. The host binds an authenticated viewer, subject and current lease.
+Pass `read()` or `read(choice)` results to the optional browser exploration
+adapter. Only display facts and opaque navigation choices cross the boundary.
+The reader checks the starting revision and each reviewed edge along the path,
+including provenance and target revisions. It skips timed cues, cycles, artwork
+and delivery representations, limits traversal to six edges and inspects eight
+rows per page plus one for continuation. A page of withdrawn links can be empty.
+Back and First page produce fresh choices. Revocation requires the host to close
+the reader and withdraw the visible scene. Exploration never dispatches media.
+
 `OzmaMedia` is the catalogue object shared by the controller and Rust media
 crate. It groups **identity**, **metadata** and **associations**. A movie,
 episode, audio recording, image or subtitle can each have their own identity.

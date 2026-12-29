@@ -1,6 +1,6 @@
 import {createDisplayMotion} from '../interaction-motion.js';
 import {activityArt, mediaArt} from '../activity-art.js';
-import {attachAdjustment} from './manipulation.js';
+import {adjustment, attachAdjustment, chapterTimeline} from './manipulation.js';
 
 function setText(node, text) {
   if (node.textContent !== text) node.textContent = text;
@@ -32,6 +32,17 @@ const symbols = {
 
 let paletteSerial = 0;
 
+// Keep next-only switches in the modal across the last tab stop, including
+// in browsers that otherwise move focus to browser chrome.
+function cycleModal(event) {
+  if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
+  const controls = event.currentTarget.querySelectorAll('input:enabled,button:enabled');
+  const first = controls[0], last = controls[controls.length-1];
+  if (event.target !== (event.shiftKey ? first : last)) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first).focus();
+}
+
 // The mounted view is already audience-filtered. Never search bindings, IDs,
 // live details, or the wider catalogue, even for an empty query.
 function activityPalette(root, tiles) {
@@ -59,11 +70,12 @@ function activityPalette(root, tiles) {
       max-height:94dvh;padding:clamp(.9rem,3vw,1.5rem);border:1px solid #546279;border-radius:1.25rem;
       background:#141e30;color:#f5f7ff;font:1rem/1.4 system-ui;box-shadow:0 1rem 5rem #0008}
     #${name}::backdrop {background:#050913b8}
-    #${name} label {font-size:1.2rem;font-weight:600}
+    #${name} label {font-size:1.2rem;font-weight:600;min-width:0}
     #${name} input {display:block;width:100%;margin-top:.7rem;padding:.7rem;border:0;border-radius:.55rem;
       background:#091120;color:inherit;font:1rem system-ui;outline:2px solid #90f4df;outline-offset:2px}
     #${name}-list {overflow:auto;max-height:45dvh;min-height:3rem;overscroll-behavior:contain}
     #${name} :empty:not(input) {display:none}
+    #${name} button {flex:none}
     #${name} [role=option] {padding:.7rem .85rem;overflow-wrap:anywhere;cursor:pointer;border-radius:.55rem}
     #${name} [aria-selected=true] {background:#90f4df;color:#092328;font-weight:600}
     #${name} [role=option]:hover {text-decoration:underline}
@@ -72,9 +84,10 @@ function activityPalette(root, tiles) {
     @media (min-width:960px) and (pointer:fine) {#${name}-hint {display:inline}}
   `;
   doc.head.append(style);
-  const hint = doc.createElement('span');
+  const switches = root.dataset.access === 'switch';
+  const hint = doc.createElement(switches ? 'button' : 'span');
   hint.id = `${name}-hint`;
-  hint.textContent = 'Ctrl/⌘ K · Find';
+  hint.textContent = switches ? 'Find activity' : 'Ctrl/⌘ K · Find';
   root.querySelector('footer output').before(hint);
   let matches = [], index = 0;
   const blocked = () => root.closest('[inert],[hidden],[aria-hidden=true],[data-rest],[data-manipulation]');
@@ -104,6 +117,7 @@ function activityPalette(root, tiles) {
     index = (next + matches.length) % matches.length;
     const option = list.children[index];
     option.setAttribute('aria-selected','true');
+    if (switches && doc.activeElement !== input) message.textContent = option.textContent;
     input.setAttribute('aria-activedescendant',option.id);
     option.scrollIntoView({block:'nearest',behavior:'instant'});
   }
@@ -139,7 +153,28 @@ function activityPalette(root, tiles) {
   }
   input.oninput = filter;
   dialog.oncancel = e => { e.preventDefault(); close(); };
+  function open() {
+    if (blocked() || doc.querySelector('dialog[open],[aria-modal=true]:not([hidden])') || !visible(root)) return false;
+    doc.body.append(dialog);
+    dialog.showModal();
+    observer.observe(root, {subtree:true, childList:true, attributes:true,
+      attributeFilter:['inert','hidden','aria-hidden','data-rest','data-manipulation']});
+    filter();
+    return true;
+  }
+  if (switches) {
+    hint.onclick = open;
+    hint.setAttribute('aria-haspopup','dialog');
+    for (const [label, action] of [['Next activity',()=>select(index+1)],['Focus activity',()=>choose(index)],['Cancel',close]]) {
+      const control = doc.createElement('button');
+      control.textContent = label;
+      control.onclick = action;
+      dialog.append(control);
+    }
+  }
   dialog.onkeydown = e => {
+    if (switches) cycleModal(e);
+    if (e.target !== input && e.key !== 'Escape') return;
     if (e.isComposing || !['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key)) return;
     e.preventDefault();
     if (e.key === 'Escape' || blocked()) close();
@@ -149,25 +184,107 @@ function activityPalette(root, tiles) {
   return {
     open(event) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey ||
-          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || blocked() ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' ||
           event.target.isContentEditable || event.target.closest('input,textarea,select,[role=textbox]') ||
-          doc.querySelector('dialog[open],[aria-modal=true]:not([hidden])') || !visible(root)) return false;
+          !open()) return false;
       event.preventDefault();
-      doc.body.append(dialog);
-      dialog.showModal();
-      observer.observe(root, {subtree:true, childList:true, attributes:true,
-        attributeFilter:['inert','hidden','aria-hidden','data-rest','data-manipulation']});
-      filter();
       return true;
     },
     dispose() { close(); style.remove(); hint.remove(); },
   };
 }
 
+// Native controls keep each draft operation reachable with Next (Tab) and
+// Select (Enter/Space). The same model owns pending requests across dismissals.
+function switchAdjustment(root, button, {label,adjust:spec}) {
+  const doc = root.ownerDocument;
+  const dialog = doc.createElement('dialog');
+  dialog.className = 'switch-editor';
+  dialog.setAttribute('aria-label',label);
+  dialog.innerHTML = `<h2></h2><output role="status" aria-atomic="true"></output>
+    <div role="group" aria-label="Change preview"></div>`;
+  dialog.firstChild.textContent = label;
+  button.setAttribute('aria-haspopup','dialog');
+  const output = dialog.querySelector('output');
+  const group = dialog.querySelector('div');
+  const timeline = chapterTimeline(spec);
+  const format = n => timeline ? `${timeline.format(n)} · ${timeline.label(n)}` : `${n} ${spec.unit ?? ''}`.trim();
+  const messages = {preview:'Preview',request:'Sending',acknowledged:'Accepted · Waiting for reading',
+    uncertain:'Result unknown',rejected:'Declined',confirmed:'Confirmed',reconciled:'Updated by device'};
+  let draft, original;
+  const editor = adjustment(spec, state => {
+    if (!dialog.open) return;
+    const {phase,live} = state;
+    draft = state.draft;
+    original ??= live;
+    output.textContent = `${messages[phase]}: ${format(draft)} · Live: ${format(live)}`;
+    const locked = ['request','acknowledged','uncertain'].includes(phase);
+    if (locked && (group.contains(doc.activeElement) || doc.activeElement === apply)) cancel.focus();
+    for (const control of group.children) control.disabled = locked;
+    apply.disabled = phase !== 'preview';
+    cancel.textContent = phase === 'preview' ? 'Cancel' : 'Close';
+  });
+  function add(parent, text, action) {
+    const control = doc.createElement('button');
+    control.type = 'button';
+    control.textContent = text;
+    control.onclick = action;
+    parent.append(control);
+    return control;
+  }
+  for (const step of timeline ? [1,5] : [spec.step]) {
+    for (const sign of [-1,1]) {
+      add(group,`${sign < 0 ? 'Decrease' : 'Increase'} ${step} ${spec.unit ?? ''}`,
+        () => editor.preview(timeline ? timeline.move(draft,sign*step) : draft+sign*step));
+    }
+  }
+  if (timeline?.entries.length) {
+    add(group,'Previous chapter',()=>editor.preview(timeline.adjacent(draft,-1)));
+    add(group,'Next chapter',()=>editor.preview(timeline.adjacent(draft,1)));
+  }
+  add(group,'Minimum',()=>editor.preview(spec.min));
+  add(group,'Maximum',()=>editor.preview(spec.max));
+  add(group,'Original',()=>editor.preview(original));
+  const cancel = add(dialog,'Cancel',close);
+  const apply = add(dialog,'Apply',()=>editor.submit());
+  const observer = new MutationObserver(()=>{
+    if (root.closest('[inert],[hidden],[aria-hidden=true],[data-rest]')) close();
+  });
+  function close() {
+    if (!dialog.open) return;
+    observer.disconnect();
+    editor.close();
+    delete root.dataset.manipulation;
+    dialog.close();
+    dialog.remove();
+  }
+  dialog.oncancel = e => {e.preventDefault();close();};
+  dialog.onkeydown = e => {
+    cycleModal(e);
+    if (e.repeat && ['Enter',' '].includes(e.key)) e.preventDefault();
+  };
+  return {close,observe:editor.observe,activate() {
+    if (dialog.open || root.dataset.manipulation || doc.querySelector('dialog[open]')) return;
+    original = undefined;
+    button.focus();
+    root.dataset.manipulation = 'switch';
+    doc.body.append(dialog);
+    dialog.showModal();
+    observer.observe(root,{attributes:true,attributeFilter:['hidden','aria-hidden','inert','data-rest']});
+    editor.open();
+    (group.firstChild.disabled ? cancel : group.firstChild).focus();
+  }};
+}
+
 // Views contain opaque IDs only. A trusted host binds those IDs to operations.
 export function mountHome(root, {catalog, activities, layout, motion = true, design = 'fluid', resolvePreview}) {
   const doc = root.ownerDocument;
   const baseline = design === 'baseline';
+  const access = new URLSearchParams(doc.defaultView?.location.search).getAll('access');
+  const switches = access.length === 1 && access[0] === 'switch' && !!doc.defaultView?.MutationObserver &&
+    typeof doc.createElement('dialog').showModal === 'function';
+  if (switches) root.dataset.access = 'switch';
+  else delete root.dataset.access;
   const feedback = createDisplayMotion(layout, {reducedMotion:!motion || design !== 'fluid'});
   const bindings = new Map(activities.map(item => [item.id, item]));
   let apps, foreground, current, busy = false, disposed = false, timer;
@@ -179,6 +296,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     <footer>Arrows · Move　 OK · Select<output role="status"></output></footer>`;
   const hero = root.querySelector('.hero');
   const status = root.querySelector('output');
+  if (switches) root.querySelector('footer').firstChild.textContent = 'Tab · Next　 Enter or Space · Select';
   root.querySelector('header span').textContent = layout.room;
   root.dataset.design = design;
   const gridOnly = layout.meta?.ozma_ir?.composition?.mode === 'grid';
@@ -238,7 +356,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     current = id;
     const {button, row} = tiles.get(id);
     memory.set(row, id);
-    for (const t of tiles.values()) t.button.tabIndex = t.button === button ? 0 : -1;
+    for (const t of tiles.values()) t.button.tabIndex = switches || t.button === button ? 0 : -1;
     clearTimeout(timer);
     if (moved && !root.inert) feedback.respond(button, 'focus');
     if (moved && (root.dataset.level !== undefined || showingMedia || hasMedia(id))) show(id, true);
@@ -273,17 +391,21 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     if (!item?.run) { status.textContent = 'Unavailable'; return; }
     feedback.respond(tiles.get(id).button, 'press');
     busy = true;
+    tiles.get(id).button.setAttribute('aria-busy','true');
     status.textContent = `Opening ${item.label}…`;
     let result;
     try { result = await item.run(); } catch { result = 'unknown'; }
     if (disposed) return;
     busy = false;
+    tiles.get(id).button.removeAttribute('aria-busy');
     refresh();
     status.textContent = `${item.label} · ${result === 'acknowledged' ? 'Request accepted' :
       result === 'rejected' || result === 'denied' ? 'Declined' : result === 'unavailable' ? 'Unavailable' : 'Result unknown'}`;
   }
   for (const {title, items} of layout.rows) {
     const group = doc.createElement('div');
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label',title);
     group.innerHTML = '<h2></h2><div class="row"></div>';
     group.firstChild.textContent = title;
     const row = rows.length;
@@ -299,7 +421,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
       button.style.setProperty('--tile', bindings.get(id)?.color || (id.startsWith('app:') ? '#403654' : '#284258'));
       button.onfocus = () => focus(id);
       const item = bindings.get(id);
-      const editor = item?.adjust && attachAdjustment(root, button, item, status);
+      const editor = item?.adjust && (switches ? switchAdjustment : attachAdjustment)(root, button, item, status);
       button.onclick = () => activate(id);
       group.lastChild.append(button);
       tiles.set(id, {button, title, row, editor});
@@ -311,7 +433,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     if (event.repeat && ['Enter',' '].includes(event.key)) { event.preventDefault(); return; }
     const id = event.target.dataset.id;
     if (disposed || root.inert) return;
-    if (root.dataset.manipulation) return tiles.get(id)?.editor?.key(event);
+    if (root.dataset.manipulation) return tiles.get(id)?.editor?.key?.(event);
     if (!busy && palette.open(event)) return;
     if (event.key === 'Enter' && tiles.get(id)?.editor) {
       event.preventDefault();
@@ -364,6 +486,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
       preview?.(null, null);
       tiles.get(current)?.editor?.close();
       feedback.dispose();
+      delete root.dataset.access;
       delete root.dataset.motif;
       delete root.dataset.level;
       clearInterval(interval); clearTimeout(timer);

@@ -1,6 +1,7 @@
 import {mountHome} from './home.js';
 import {resolveLayout} from './layout.js';
-import {createPreferences,createWorkspace} from './preferences.js';
+import {createPreferences,createWorkspace,createFeedbackPreferences} from './preferences.js';
+import {browserFeedback,navigationFeedback} from './feedback.js';
 import {shortlist} from './discovery.js';
 import {createVidaaCatalog} from '../appliance-catalog.js';
 
@@ -26,9 +27,8 @@ let storage;
 try { if (solo) storage=localStorage; } catch {}
 const workspace=createWorkspace(storage,audience,spec);
 const preferences=createPreferences(storage,audience);
-const temporary=createPreferences(null,'guest');
-temporary.enable();
-const choicesForPage=()=>preferences.enabled()?preferences:temporary;
+const cues=createFeedbackPreferences(storage,audience);
+const pageHides=new Set();
 const config=params.has('profile')?{profile:params.get('profile'),start:params.get('start'),
   sections:params.getAll('section')}:workspace.read()??{};
 const look=params.get('look')??config.look??'';
@@ -115,7 +115,7 @@ const dialog = document.querySelector('dialog');
 const form = dialog.querySelector('form');
 const preset = form.elements.profile;
 const start = form.elements.start;
-const {first,second,remember}=form.elements;
+const {first,second,remember,tactile,sound}=form.elements;
 const {visibility,adaptation}=form.elements;
 for (const [key,item] of Object.entries(spec.looks)) form.elements.look.add(new Option(item.label,key));
 for (const field of [visibility,adaptation]) {
@@ -126,10 +126,11 @@ for (const [key,p] of Object.entries(spec.profiles)) {
   if (key!=='quiet') for (const field of [first,second]) field.add(new Option(p.rows[0].title,key));
 }
 preset.add(new Option('My mix','combine'));
-remember.parentElement.hidden=!solo;
+for (const field of [remember,tactile,sound]) field.parentElement.hidden=!solo;
 form.elements.persist.hidden=form.elements.forget.hidden=!solo;
 const status=form.querySelector('output');
 let remembered=false;
+let previousCues;
 function choices() {
   first.parentElement.hidden=second.parentElement.hidden=preset.value!=='combine';
   const next=resolveLayout(spec,{profile:preset.value,audience,sections:[first.value,second.value]});
@@ -145,6 +146,8 @@ function edit() {
   form.elements.composition.value=['grid','feature'].includes(composition)?composition:'';
   form.elements.artwork.checked=artwork;
   remember.checked=remembered=preferences.enabled();
+  previousCues=cues.read();
+  tactile.checked=previousCues.tactile;sound.checked=previousCues.sound;
   status.textContent=solo && workspace.read()?'Saved Home restores on solo visits in this browser.':'';
   choices();
   form.elements.still.checked = !motion;
@@ -165,6 +168,12 @@ form.onsubmit = event => {
     const settings={profile:preset.value,start:start.value,still:form.elements.still.checked,sections:[first.value,second.value],
       visibility:visibility.value,adaptation:adaptation.value,look:form.elements.look.value,
       composition:form.elements.composition.value,artwork:form.elements.artwork.checked};
+    if (solo && (previousCues.tactile!==tactile.checked || previousCues.sound!==sound.checked)) {
+      const current=cues.read();
+      if (!cues.save(previousCues.tactile===tactile.checked?current.tactile:tactile.checked,
+          previousCues.sound===sound.checked?current.sound:sound.checked)) throw Error('Storage unavailable');
+      previousCues={tactile:tactile.checked,sound:sound.checked};
+    }
     if (solo && remember.checked!==remembered) {
       if (!(remember.checked?preferences.enable():preferences.revoke())) throw Error('Storage unavailable');
       remembered=remember.checked;
@@ -202,6 +211,21 @@ const root=document.querySelector('main');
 root.dataset.profile=mode;
 root.dataset.artwork=artwork?'on':'off';
 const home = mountHome(root, {catalog,activities,layout,motion,design,resolvePreview});
+const endpoint=browserFeedback(window);
+const interrupted=()=>!document.hasFocus() || root.inert || !!root.dataset.manipulation ||
+  active!==null || params.has('activity') || params.has('interrupted');
+// Registered after Home's synchronous keyboard handler: compare the original
+// key target with current focus, including at row edges where focus stays put.
+const respond=navigationFeedback({read:cues.read,endpoint,attention:event=>({
+  audience,visibility:layout.visibility,visible:document.visibilityState==='visible',
+  interrupted:interrupted() || !!document.querySelector('dialog[open]'),
+  from:event.target.dataset.id,to:root.contains(document.activeElement)?document.activeElement.dataset.id:null,
+})});
+root.addEventListener('keydown',respond);
+window.addEventListener('blur',endpoint.stop);
+window.addEventListener('pagehide',endpoint.stop);
+window.addEventListener('storage',endpoint.stop);
+document.addEventListener('visibilitychange',endpoint.stop);
 const filmTile=root.querySelector('[data-id="film"]');
 if (scrub && filmTile && audience==='solo') {
   const {mountMediaOptions}=await import('./media-options.js');
@@ -276,8 +300,12 @@ const explore = document.querySelector('#discover');
 const picks = explore.querySelector('#picks');
 const message = explore.querySelector('output');
 let budget = 30;
+let visitTopics=new Map();
+const adaptive=solo && layout.adaptation==='adaptive' && variant==='adaptive' &&
+  layout.visibility==='home' && !params.has('interrupted');
 function openDiscovery() {
-  message.textContent = preferences.enabled() ? 'Preview · Remembering choices locally' : 'Preview · Choices stay in this page.';
+  message.textContent = preferences.enabled() ? 'Preview · Remembering choices locally' : 'Preview · No learning. Hides last until reload.';
+  visitTopics=new Map(adaptive && !interrupted()?[15,30,90].map(n=>[n,preferences.read(n).recent]):[]);
   rebuild();
   explore.showModal();
   explore.querySelector('[aria-pressed=true]').focus();
@@ -288,8 +316,9 @@ function rebuild() {
     b.onclick = () => {budget=parseInt(b.textContent,10); rebuild();};
   }
   picks.replaceChildren();
-  const signals=choicesForPage().read();
-  const adaptive=layout.adaptation==='adaptive' && variant==='adaptive';
+  const signals=preferences.read(budget);
+  signals.recent=(visitTopics.get(budget)??[]).filter(topic=>signals.recent.includes(topic));
+  for (const id of pageHides) signals.votes[id]='hide';
   const fixed=layout.adaptation==='fixed';
   if(fixed) signals.votes=Object.fromEntries(Object.entries(signals.votes).filter(([,v])=>v==='hide'));
   for (const item of shortlist(library,{minutes:budget,...signals,variant:adaptive?'adaptive':'stable'})) {
@@ -300,28 +329,34 @@ function rebuild() {
     pick.firstChild.textContent=item.label;
     pick.lastChild.textContent=`${item.minutes} min · ${item.why}`;
     pick.onclick=()=>{
-      if(adaptive) choicesForPage().choose(item.topic);
+      if(adaptive && document.visibilityState==='visible' && !interrupted()) preferences.choose(item.topic,budget);
       message.textContent=`Preview · Selected ${item.label}. Close when you’re done.`;
     };
-    if(fixed) {like.disabled=true;like.textContent='Fixed order';}
+    if(fixed || !preferences.enabled()) {like.disabled=true;like.textContent=fixed?'Fixed order':'Memory off';}
     like.onclick=()=>{
-      choicesForPage().vote(item.id,'like');
-      message.textContent=`More ${item.topic} next time.`;
+      message.textContent=preferences.vote(item.id,'like')?`More ${item.topic} next time.`:'Choice could not be saved.';
     };
     hide.onclick=()=>{
-      choicesForPage().vote(item.id,'hide');
+      const saved=preferences.vote(item.id,'hide');
+      if (!saved) pageHides.add(item.id);
       pick.firstChild.textContent='Hidden'; pick.lastChild.textContent='';
       pick.disabled=like.disabled=true;
       hide.textContent='Undo';
-      hide.onclick=()=>{choicesForPage().vote(item.id,null); rebuild(); explore.querySelector('[aria-pressed=true]').focus();};
-      message.textContent='Hidden from future suggestions.';
+      hide.onclick=()=>{
+        if(saved) preferences.vote(item.id,signals.votes[item.id]??null);
+        pageHides.delete(item.id); rebuild(); explore.querySelector('[aria-pressed=true]').focus();
+      };
+      message.textContent=saved?'Hidden from future suggestions.':'Hidden until reload.';
     };
     picks.append(row);
   }
   if (!picks.children.length) picks.textContent='No matches. Try another length or return home.';
 }
 explore.querySelector('#done').onclick=()=>explore.close();
-explore.querySelector('#reset').onclick=()=>{choicesForPage().reset();rebuild();message.textContent='Choices cleared.';};
+explore.querySelector('#reset').onclick=()=>{
+  if(preferences.enabled() && !preferences.reset()) {message.textContent='Could not clear choices.';return;}
+  visitTopics.clear();pageHides.clear();rebuild();message.textContent='Choices cleared.';
+};
 explore.onkeydown=event=>{
   if (event.repeat && event.key==='Enter') {event.preventDefault();return;}
   if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
@@ -334,7 +369,10 @@ explore.onkeydown=event=>{
   const dx=Number(event.key==='ArrowRight')-Number(event.key==='ArrowLeft');
   const cells=rows[row+dy]?.children;
   if (cells) {
-    const cell=cells[Math.min(cells.length-1,col+dx)];
-    (cell?.disabled ? cells[2] : cell)?.focus();
+    let index=Math.min(cells.length-1,col+dx);
+    const direction=dx || -1;
+    while (cells[index]?.disabled) index+=direction;
+    if (!dx && !cells[index]) index=[...cells].findIndex(cell=>!cell.disabled);
+    cells[index]?.focus();
   }
 };
