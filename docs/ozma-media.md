@@ -390,6 +390,22 @@ draft stays unchanged. Selecting a preset never sends a request. The full-size
 native timer panel exposes the same presets and touch Apply / Cancel buttons;
 smaller panels retain keyboard adjustment. These shortcuts require a typed
 duration control with a one-second step and a range beginning at one second.
+
+For solo surfaces, a `ManipulationAction` can supply a synchronous
+`presets(seat, slot)` callback. Return up to six `{label, value}` records in
+display order. Values are whole seconds for duration or integer percentages
+for brightness. Labels are unique printable strings of 1–12 characters; values
+must also be unique and within the existing adjustment range. For example,
+`[{'label':'Reading','value':80}, {'label':'Evening','value':30}]` places
+Reading first. Page Up and Page Down still select by numerical proximity.
+The owner is responsible for any saved preferences and consent. The controller
+only queries the current authorised seat, and omits personal presets on shared
+and guest surfaces. `composition.presets[decimal_action_id]` is optional, so
+older receivers can continue using the original adjustment schema. An absent
+list retains the default timer shortcuts; an explicit empty or invalid list
+suppresses them. Presets only set a draft. Apply sends the existing scalar
+parameter and never a label or a separate operation.
+
 Closing before submission discards the draft. Live readings may change
 independently while the editor is open. The paired browser appliance stays
 view-only. The Firefox projection checks use temporary owners, a disconnected

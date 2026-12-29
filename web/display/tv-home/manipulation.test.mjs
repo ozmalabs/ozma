@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adjustment, chapterTimeline, displayAdjustment, dialValue} from './manipulation.js';
+import {adjustment, chapterTimeline, displayAdjustment, dialValue, ownerPresets} from './manipulation.js';
+
+test('owner shortcuts retain order and reject malformed groups',()=>{
+  const list=[{label:'Reading',value:80},{label:'Night',value:5}];
+  assert.deepEqual(ownerPresets(list,0,100),list);
+  for(const row of [null,{label:'Night',value:1},{label:'Extra',value:80},{label:'X',value:true},
+      {label:'X',value:101},{label:'X',value:50,url:'private'},{label:'A\nB',value:9}]) {
+    assert.deepEqual(ownerPresets([...list,row],0,100),[]);
+  }
+});
 
 test('the dial uses the same scale at its endpoints and midpoint as the slider',()=>{
   for (const limit of [60,100,900,86400]) {

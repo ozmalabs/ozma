@@ -228,6 +228,12 @@ class MeshActivities:
                     del claims[slot], refs[slot]
                     continue
                 adjustments[slot] = hint
+                if endpoint.audience == 'solo' and hasattr(claim.action, 'presets'):
+                    binding = claim.authority.current()
+                    if binding and binding.term == claim.term and binding.seat.endpoint == name:
+                        presets = claim.action.presets(binding.seat, slot)
+                        if presets is not None:
+                            hint['presets'] = presets
                 if slot[1] == 'seek':
                     timelines[slot] = self.activities[slot[0]].media
                 refs[slot]['params_schema'] = {hint['param']:'uint'}
