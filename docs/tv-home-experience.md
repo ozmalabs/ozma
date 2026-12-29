@@ -97,6 +97,9 @@ Treat missing answers as unknown. A short session, a quick exit, a long browse a
 
 ## Review process
 
+See the [advanced Intent UI plan](advanced-ui-plan.md) for the seven workstreams,
+nine reference experiences and prerequisites for physical qualification.
+
 ![TV Home review dependencies](tv-home-review.drawio.png)
 
 The [editable graph](tv-home-review.drawio) is the runner's dependency source.

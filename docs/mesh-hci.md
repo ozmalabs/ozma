@@ -63,6 +63,34 @@ notification sets. Feed `observe` from an authenticated owner adapter with a
 strictly increasing revision and a bounded lifetime. Expiry drops the view
 and keeps the revision watermark. Only owner evidence can end an activity.
 
+### Recognising a live activity
+
+On home and explicitly invoked surfaces, `definition.meta.ozma_ir.composition.activities`
+optionally maps each visible label field to a presentation hint. Plain profiles
+without a composition carry the same map at `definition.meta.ozma_ir.activities`
+so their layout remains unchanged (`ir.composition?.activities ?? ir.activities`):
+
+```json
+{"build.label": {"id": "ae591598beae466396c47008b1c32ff1", "mode": "view"}}
+```
+
+Look up `{build.label}` by its field name on the base card and any scoped
+controls. Use the same visual cue for the same opaque ID (32 lowercase hex
+digits). `control` means the snapshot includes at least one action for this
+activity; `view` means it includes none. Keep disabled cards disabled and
+resolve only existing actions through the authenticated host. Ignore missing
+or malformed hints. Ambient pages omit these hints, and the normal audience,
+read, role and attention checks still apply.
+
+The ID survives progress, dismissal, handoff and authorised rebind. Rebinding
+withdraws the old endpoint's controls and requires a fresh projection. Expiry,
+end, replacement, privacy changes and host restart retire the ID. Owners must
+signal `replaced=True` when reusing a live key for a different activity.
+Discard stale hints with their snapshot; never use them for input, routing,
+automatic focus, notifications or recovery.
+
+### Control and attention
+
 `claim` requires explicit consent. During `prepare` the source retains input.
 Pass the returned local offer object to `accept` within ten seconds with both
 destination readiness and consent. A declined, revoked or expired offer cannot

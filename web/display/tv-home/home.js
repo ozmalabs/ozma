@@ -30,6 +30,140 @@ const symbols = {
   room:'M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0M12 10v8',
 };
 
+let paletteSerial = 0;
+
+// The mounted view is already audience-filtered. Never search bindings, IDs,
+// live details, or the wider catalogue, even for an empty query.
+function activityPalette(root, tiles) {
+  const doc = root.ownerDocument;
+  const name = `ozma-find-${++paletteSerial}`;
+  const dialog = doc.createElement('dialog');
+  if (typeof dialog.showModal !== 'function' || !doc.defaultView?.MutationObserver) {
+    return {open: () => false, dispose() {}};
+  }
+  dialog.id = name;
+  dialog.setAttribute('aria-label','Find activity');
+  dialog.innerHTML = `<label>Find activity
+    <input autofocus role="combobox" aria-autocomplete="list" aria-expanded="true"
+      aria-controls="${name}-list" aria-describedby="${name}-help" autocomplete="off" spellcheck="false">
+    </label>
+    <div role="listbox" aria-label="Activities" id="${name}-list"></div>
+    <div role="status"></div>
+    <div id="${name}-help">↑ ↓ Choose · Enter focuses only · Esc cancels</div>`;
+  const input = dialog.querySelector('input');
+  const list = dialog.querySelector('[role=listbox]');
+  const message = dialog.querySelector('[role=status]');
+  const style = doc.createElement('style');
+  style.textContent = `
+    dialog#${name}[open] {display:flex;flex-direction:column;gap:1rem;width:min(32rem,94vw);
+      max-height:94dvh;padding:clamp(.9rem,3vw,1.5rem);border:1px solid #546279;border-radius:1.25rem;
+      background:#141e30;color:#f5f7ff;font:1rem/1.4 system-ui;box-shadow:0 1rem 5rem #0008}
+    #${name}::backdrop {background:#050913b8}
+    #${name} label {font-size:1.2rem;font-weight:600}
+    #${name} input {display:block;width:100%;margin-top:.7rem;padding:.7rem;border:0;border-radius:.55rem;
+      background:#091120;color:inherit;font:1rem system-ui;outline:2px solid #90f4df;outline-offset:2px}
+    #${name}-list {overflow:auto;max-height:45dvh;min-height:3rem;overscroll-behavior:contain}
+    #${name} :empty:not(input) {display:none}
+    #${name} [role=option] {padding:.7rem .85rem;overflow-wrap:anywhere;cursor:pointer;border-radius:.55rem}
+    #${name} [aria-selected=true] {background:#90f4df;color:#092328;font-weight:600}
+    #${name} [role=option]:hover {text-decoration:underline}
+    #${name}-help {color:#c0ccdc;font-size:.9rem}
+    #${name}-hint {display:none}
+    @media (min-width:960px) and (pointer:fine) {#${name}-hint {display:inline}}
+  `;
+  doc.head.append(style);
+  const hint = doc.createElement('span');
+  hint.id = `${name}-hint`;
+  hint.textContent = 'Ctrl/⌘ K · Find';
+  root.querySelector('footer output').before(hint);
+  let matches = [], index = 0;
+  const blocked = () => root.closest('[inert],[hidden],[aria-hidden=true],[data-rest],[data-manipulation]');
+  // A host can put Home to rest while the modal is in the top layer.
+  const observer = new MutationObserver(changes => {
+    if (blocked() || !visible(root)) close();
+    else if (changes.some(({target}) => target.matches('button > strong') ||
+      target.querySelector('button[data-id] > strong'))) filter();
+  });
+  function visible(node) {
+    return !node.closest('[hidden],[inert],[aria-hidden=true]') && node.getClientRects().length &&
+      (node.checkVisibility?.({opacityProperty:true,visibilityProperty:true}) ??
+        doc.defaultView.getComputedStyle(node).visibility === 'visible');
+  }
+  function close() {
+    observer.disconnect();
+    dialog.close(); // Native modal focus restoration, including on Escape.
+    dialog.remove();
+    input.value = '';
+    input.removeAttribute('aria-activedescendant');
+    list.replaceChildren();
+    matches = [];
+  }
+  function select(next) {
+    if (!matches.length) return;
+    list.children[index]?.setAttribute('aria-selected','false');
+    index = (next + matches.length) % matches.length;
+    const option = list.children[index];
+    option.setAttribute('aria-selected','true');
+    input.setAttribute('aria-activedescendant',option.id);
+    option.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
+  function choose(i) {
+    const button = matches[i];
+    if (!button) return;
+    if (blocked()) return close();
+    if (!visible(button.firstChild) || button.firstChild.textContent !== list.children[i].textContent) return filter();
+    close();
+    button.focus();
+  }
+  function filter() {
+    if (blocked()) return close();
+    const query = input.value.trim().toLowerCase();
+    matches = [];
+    list.replaceChildren();
+    input.removeAttribute('aria-activedescendant');
+    for (const {button} of tiles.values()) {
+      const label = button.firstChild;
+      if (!root.contains(button) || !visible(label) || !label.textContent.toLowerCase().includes(query)) continue;
+      const i = matches.push(button) - 1;
+      const option = doc.createElement('div');
+      option.id = `${name}-${i}`;
+      option.setAttribute('role','option');
+      option.setAttribute('aria-selected','false');
+      option.textContent = label.textContent;
+      option.onmousedown = e => e.preventDefault();
+      option.onclick = () => choose(i);
+      list.append(option);
+    }
+    message.textContent = matches.length ? '' : 'No matching activities';
+    select(0);
+  }
+  input.oninput = filter;
+  dialog.oncancel = e => { e.preventDefault(); close(); };
+  dialog.onkeydown = e => {
+    if (e.isComposing || !['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === 'Escape' || blocked()) close();
+    else if (e.key === 'Enter') { if (!e.repeat) choose(index); }
+    else select(index + (e.key === 'ArrowDown' ? 1 : -1));
+  };
+  return {
+    open(event) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.shiftKey ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || blocked() ||
+          event.target.isContentEditable || event.target.closest('input,textarea,select,[role=textbox]') ||
+          doc.querySelector('dialog[open],[aria-modal=true]:not([hidden])') || !visible(root)) return false;
+      event.preventDefault();
+      doc.body.append(dialog);
+      dialog.showModal();
+      observer.observe(root, {subtree:true, childList:true, attributes:true,
+        attributeFilter:['inert','hidden','aria-hidden','data-rest','data-manipulation']});
+      filter();
+      return true;
+    },
+    dispose() { close(); style.remove(); hint.remove(); },
+  };
+}
+
 // Views contain opaque IDs only. A trusted host binds those IDs to operations.
 export function mountHome(root, {catalog, activities, layout, motion = true, design = 'fluid', resolvePreview}) {
   const doc = root.ownerDocument;
@@ -99,6 +233,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
   }
   hero.onanimationend = () => hero.classList.remove('changed');
   function focus(id) {
+    if (disposed) return;
     const moved = current && current !== id;
     current = id;
     const {button, row} = tiles.get(id);
@@ -171,11 +306,13 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     }
     root.querySelector('section').append(group);
   }
+  const palette = activityPalette(root, tiles);
   function key(event) {
     if (event.repeat && ['Enter',' '].includes(event.key)) { event.preventDefault(); return; }
     const id = event.target.dataset.id;
     if (disposed || root.inert) return;
     if (root.dataset.manipulation) return tiles.get(id)?.editor?.key(event);
+    if (!busy && palette.open(event)) return;
     if (event.key === 'Enter' && tiles.get(id)?.editor) {
       event.preventDefault();
       return activate(id);
@@ -223,6 +360,7 @@ export function mountHome(root, {catalog, activities, layout, motion = true, des
     },
     dispose() {
       disposed = true;
+      palette.dispose();
       preview?.(null, null);
       tiles.get(current)?.editor?.close();
       feedback.dispose();

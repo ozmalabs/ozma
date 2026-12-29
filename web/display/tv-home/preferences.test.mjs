@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPreferences} from './preferences.js';
+import {readFileSync} from 'node:fs';
+import {createPreferences,createWorkspace} from './preferences.js';
 import {shortlist} from './discovery.js';
 
 function local() {
@@ -10,6 +11,65 @@ function local() {
 }
 const blank = {votes:{}, recent:[]};
 const visit = {intent:'explore', variant:'adaptive', choice:'explicit', interrupted:false};
+const spec = JSON.parse(readFileSync(new URL('./profiles.json',import.meta.url)));
+const settings = {profile:'combine',sections:['tv','gaming'],start:'pc',visibility:'home',
+  adaptation:'explicit',look:'evening',composition:'grid',still:true,artwork:false};
+
+test('solo Home is an explicit snapshot; forget leaves discovery consent alone', () => {
+  const store=local(), home=createWorkspace(store,'solo',spec);
+  store.setItem('ozma.home.preview.v2.solo',JSON.stringify(settings));
+  assert.equal(home.read(),null);
+  assert.equal(home.save(settings),true);
+  const reload=createWorkspace(store,'solo',spec);
+  reload.read().sections.reverse();
+  assert.deepEqual(home.read(),settings);
+  const discovery=createPreferences(store,'solo');
+  assert.equal(discovery.enabled(),false);
+  discovery.enable();
+  discovery.choose('art');
+  assert.equal(reload.forget(),true);
+  assert.equal(home.read(),null);
+  assert.deepEqual(discovery.read().recent,['art']);
+  assert.equal(store.data.size,1);
+});
+
+test('non-solo workspaces never touch storage, even with valid settings', () => {
+  let accesses=0;
+  const store=new Proxy({}, {get() { accesses++; }});
+  for (const audience of ['guest','shared','unknown',undefined]) {
+    const home=createWorkspace(store,audience,spec);
+    assert.equal(home.save(settings),false);
+    assert.equal(home.read(),null);
+    assert.equal(home.forget(),false);
+  }
+  assert.equal(accesses,0);
+});
+
+test('Home validates both directions against current profiles, rows, appearance and policy', () => {
+  const store=local(), home=createWorkspace(store,'solo',spec);
+  assert.ok(home.save({...settings,profile:'favourites',start:''}));
+  const [[key,raw]] = store.data;
+  assert.deepEqual(JSON.parse(raw),{consent:true,settings:{...settings,profile:'favourites',start:''}});
+  for (const patch of [{profile:'constructor'},{sections:['tv']},{sections:['tv','unknown']},
+    {start:'custom'},{start:'weather'},{look:['studio']},{composition:'free'},{still:1},{artwork:null},
+    {visibility:'unknown'},{adaptation:'unknown'},{activity:'movie'},{recent:['art']},{userId:'me'}]) {
+    const bad={...settings,...patch};
+    store.setItem(key,raw);
+    assert.equal(home.save(bad),false);
+    assert.equal(store.getItem(key),raw);
+    store.setItem(key,JSON.stringify({consent:true,settings:bad}));
+    assert.equal(home.read(),null);
+  }
+  for (const invalid of ['{',JSON.stringify({settings}),JSON.stringify({consent:true,settings,trials:[]}),
+    ' '.repeat(2048)+raw]) {
+    store.setItem(key,invalid);
+    assert.equal(home.read(),null);
+  }
+  const blocked=createWorkspace(null,'solo',spec);
+  assert.equal(blocked.read(),null);
+  assert.equal(blocked.save(settings),false);
+  assert.equal(blocked.forget(),false);
+});
 
 test('opt in per audience, reset while enabled, revoke across views and reloads', () => {
   const store = local();

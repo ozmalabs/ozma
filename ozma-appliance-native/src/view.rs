@@ -450,10 +450,12 @@ impl Canvas {
                             t.accent
                         };
                         let label = match (panel.waiting, panel.draft, panel.brightness) {
+                            (true, _, false) => "REQUESTED DURATION",
+                            (_, Some(_), false) => "PREVIEW DURATION",
                             (true, _, _) => "REQUESTED",
                             (_, Some(_), _) => "PREVIEW",
                             (_, _, true) => "BRIGHTNESS",
-                            _ => "DURATION",
+                            _ => "SET DURATION",
                         };
                         self.text(label, cx as f32, (cy - 78) as f32, 24., color);
                         self.text(
@@ -514,7 +516,15 @@ impl Canvas {
                         }
                         if panel.draft.is_some() {
                             self.text(
-                                &format!("Current   {}", value(panel.actual)),
+                                &format!(
+                                    "{}   {}",
+                                    if panel.brightness {
+                                        "Current"
+                                    } else {
+                                        "Set duration"
+                                    },
+                                    value(panel.actual)
+                                ),
                                 cx as f32,
                                 (cy + 102) as f32,
                                 26.,

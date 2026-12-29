@@ -239,6 +239,11 @@ with sync_playwright() as pw:
     expect(page.locator('img[data-preview-asset]')).to_have_attribute('data-preview-asset','5'.zfill(64))
     expect(page.locator('.hero')).to_contain_text('38:00 left')
     snap('seek-preview')
+    page.keyboard.press('ArrowUp')
+    expect(film).to_have_attribute('aria-valuenow','4001')
+    page.keyboard.press('r')
+    expect(film).to_have_attribute('aria-valuenow','3720')
+    expect(page.locator('.hero')).to_contain_text('38:00 left')
     rail=film.locator('.adjust-track').bounding_box()
     x,y=rail['x']+rail['width']/2,rail['y']+rail['height']/2
     page.mouse.move(x,y)
@@ -429,6 +434,22 @@ with sync_playwright() as pw:
     page.keyboard.press('ArrowLeft')
     focused('film')
     assert page.evaluate('document.getAnimations().length') == 0
+    page.goto(url+'?profile=mixed')
+    page.locator('[data-id=custom]').click()
+    page.locator('[name=profile]').select_option('favourites')
+    page.locator('[name=persist]').click()
+    expect(page.locator('main')).to_have_attribute('data-profile','favourites')
+    for audience in ('guest','shared'):
+        page.goto(url+'?audience='+audience)
+        expect(page.locator('main')).not_to_have_attribute('data-profile','favourites')
+        page.locator('[data-id=custom]').click()
+        expect(page.locator('[name=persist]')).to_be_hidden()
+        expect(page.locator('[name=forget]')).to_be_hidden()
+    page.goto(url)
+    expect(page.locator('main')).to_have_attribute('data-profile','favourites')
+    page.locator('[data-id=custom]').click()
+    page.locator('[name=forget]').click()
+    expect(page.locator('main')).not_to_have_attribute('data-profile','favourites')
     if len(sys.argv)>1:
         (Path(sys.argv[1])/'interaction.json').write_text(json.dumps(samples,indent=2)+'\n')
     assert not errors, errors

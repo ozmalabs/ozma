@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 from time import monotonic
 from math import isfinite
+from secrets import token_hex
 
 from .mesh_hci import build_surface, project
 from .ozma_media import MediaId
@@ -52,6 +53,7 @@ class Activity:
     detail: str
     expires: float
     private: bool
+    presentation_id: str  # Opaque for one live incarnation; never used to resolve input.
     holder: str | None = None
     claim_token: object | None = None
     level: int | None = None
@@ -175,7 +177,9 @@ class MeshActivities:
                 self._remove(key)
             return
         private = private or self.spec['activities'][key].get('private',False) is not False
-        holder = previous.holder if previous and private == previous.private and not replaced else None
+        continuing = previous is not None and private == previous.private and not replaced
+        presentation_id = previous.presentation_id if continuing else token_hex(16)
+        holder = previous.holder if continuing else None
         token = previous.claim_token if holder is not None else None
         # Record breaks on ingestion, even if no gesture reads the intervening revision.
         progress_since = None
@@ -184,9 +188,9 @@ class MeshActivities:
             if (prior and not replaced and previous.owner == owner and previous.private == private
                     and revision == previous.revision + 1 and media.position >= prior.position):
                 progress_since = previous.progress_since
-        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,holder,token,level,duration,
+        self.activities[key] = Activity(owner,revision,detail[:80],self.clock()+ttl,private,presentation_id,holder,token,level,duration,
                                         media,progress_since)
-        if replaced or not previous or private != previous.private:
+        if not continuing:
             self._drop_claims(key=key)
             self._cancel_pending(key=key)
             self.offers.pop(key,None)
@@ -258,6 +262,7 @@ class MeshActivities:
                 if previews:
                     hint['previews'] = previews[:64]
         snapshot = build_surface(self.spec,endpoint.role,version=self.generation,live=live,admitted=set(live),
+                             activity_ids={k:self.activities[k].presentation_id for k in live} if interactive else None,
                              reduced_motion=endpoint.reduced_motion,start=start,allow_feature=endpoint.allow_feature,
                              artwork=endpoint.artwork,media_for=media_for,
                              capability_ids=capabilities,capability_refs=refs,adjustments=adjustments,prepare_seek=prepare_seek,

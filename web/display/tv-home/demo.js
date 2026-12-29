@@ -1,6 +1,6 @@
 import {mountHome} from './home.js';
 import {resolveLayout} from './layout.js';
-import {createPreferences} from './preferences.js';
+import {createPreferences,createWorkspace} from './preferences.js';
 import {shortlist} from './discovery.js';
 import {createVidaaCatalog} from '../appliance-catalog.js';
 
@@ -18,18 +18,19 @@ const params = new URLSearchParams(location.search);
 const design = ['baseline','still'].includes(params.get('design')) ? params.get('design') : 'fluid';
 const variant = params.get('variant') === 'stable' ? 'stable' : 'adaptive';
 const spec = await (await fetch('./profiles.json')).json();
-const audience = ['shared','guest'].includes(params.get('audience')) ? params.get('audience') : 'solo';
-const storageKey = `ozma.home.preview.v2.${audience}`;
+const audiences=params.getAll('audience');
+const audience = !audiences.length ? 'solo' : audiences.length===1 && ['solo','shared'].includes(audiences[0])
+  ? audiences[0] : 'guest';
+const solo=audience==='solo';
 let storage;
-try { storage=localStorage; } catch {}
+try { if (solo) storage=localStorage; } catch {}
+const workspace=createWorkspace(storage,audience,spec);
 const preferences=createPreferences(storage,audience);
 const temporary=createPreferences(null,'guest');
 temporary.enable();
 const choicesForPage=()=>preferences.enabled()?preferences:temporary;
-let saved = {};
-try { if(audience!=='guest') saved=JSON.parse(storage.getItem(storageKey))||{}; } catch {}
 const config=params.has('profile')?{profile:params.get('profile'),start:params.get('start'),
-  sections:params.getAll('section')}:saved;
+  sections:params.getAll('section')}:workspace.read()??{};
 const look=params.get('look')??config.look??'';
 const composition=params.get('composition')??config.composition??'';
 const artwork=params.has('artwork')?params.get('artwork')!=='off':config.artwork!==false;
@@ -125,7 +126,10 @@ for (const [key,p] of Object.entries(spec.profiles)) {
   if (key!=='quiet') for (const field of [first,second]) field.add(new Option(p.rows[0].title,key));
 }
 preset.add(new Option('My mix','combine'));
-remember.parentElement.hidden=audience==='guest';
+remember.parentElement.hidden=!solo;
+form.elements.persist.hidden=form.elements.forget.hidden=!solo;
+const status=form.querySelector('output');
+let remembered=false;
 function choices() {
   first.parentElement.hidden=second.parentElement.hidden=preset.value!=='combine';
   const next=resolveLayout(spec,{profile:preset.value,audience,sections:[first.value,second.value]});
@@ -140,7 +144,8 @@ function edit() {
   form.elements.look.value=Object.hasOwn(spec.looks,look)?look:'';
   form.elements.composition.value=['grid','feature'].includes(composition)?composition:'';
   form.elements.artwork.checked=artwork;
-  remember.checked=preferences.enabled();
+  remember.checked=remembered=preferences.enabled();
+  status.textContent=solo && workspace.read()?'Saved Home restores on solo visits in this browser.':'';
   choices();
   form.elements.still.checked = !motion;
   dialog.showModal();
@@ -151,11 +156,22 @@ form.onsubmit = event => {
   if (event.submitter?.value==='cancel') return;
   event.preventDefault();
   try {
+    const query=new URLSearchParams({audience,variant,design});
+    if (event.submitter===form.elements.forget) {
+      if (!workspace.forget()) {status.textContent='Could not forget Home on this device.';return;}
+      location.replace(`${location.pathname}?${query}`);
+      return;
+    }
     const settings={profile:preset.value,start:start.value,still:form.elements.still.checked,sections:[first.value,second.value],
       visibility:visibility.value,adaptation:adaptation.value,look:form.elements.look.value,
       composition:form.elements.composition.value,artwork:form.elements.artwork.checked};
-    const query=new URLSearchParams({audience,variant,design});
-    if (audience==='guest') {
+    if (solo && remember.checked!==remembered) {
+      if (!(remember.checked?preferences.enable():preferences.revoke())) throw Error('Storage unavailable');
+      remembered=remember.checked;
+    }
+    if (event.submitter===form.elements.persist) {
+      if (!workspace.save(settings)) throw Error('Invalid settings or unavailable storage');
+    } else {
       query.set('profile',settings.profile);query.set('start',settings.start);
       query.set('look',settings.look);
       query.set('composition',settings.composition);
@@ -163,12 +179,9 @@ form.onsubmit = event => {
       query.set('visibility',settings.visibility);query.set('adaptation',settings.adaptation);
       for (const key of settings.sections) query.append('section',key);
       if(settings.still) query.set('motion','off');
-    } else {
-      if (!(remember.checked?preferences.enable():preferences.revoke())) throw Error('Storage unavailable');
-      storage.setItem(storageKey,JSON.stringify(settings));
     }
     location.replace(`${location.pathname}?${query}`);
-  } catch { dialog.querySelector('output').textContent='Could not save on this device.'; }
+  } catch { status.textContent='Could not save on this device.'; }
 };
 dialog.onkeydown = event => {
   if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
@@ -184,7 +197,7 @@ dialog.onkeydown = event => {
     field.onchange?.();
   } else controls[controls.indexOf(event.target)+delta]?.focus();
 };
-const motion = params.get('motion')!=='off' && !saved.still;
+const motion = params.get('motion')!=='off' && !config.still;
 const root=document.querySelector('main');
 root.dataset.profile=mode;
 root.dataset.artwork=artwork?'on':'off';

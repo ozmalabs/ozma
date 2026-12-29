@@ -15,6 +15,53 @@ fn widget(keywords: &[&str]) -> WidgetIR {
 }
 
 #[test]
+fn instrument_hierarchy_is_optional_and_requires_a_feature_reading() {
+    let mut timer = widget(&["feature", "motif:time", "reading:remaining"]);
+    timer.accessibility = serde_json::from_value(json!({"reduced_motion":true})).unwrap();
+    let vibe = timer.vibe.as_mut().unwrap();
+    vibe.motion.push("fluid".into());
+    vibe.color.push("cool".into());
+    let baseline = timer.to_definition_json(1);
+    let compile = |words: &[&str]| {
+        let mut authored = timer.clone();
+        for word in words {
+            authored
+                .vibe
+                .as_mut()
+                .unwrap()
+                .keywords
+                .push((*word).into());
+        }
+        authored.to_definition_json(1)
+    };
+    let doc = compile(&[" Hierarchy:Instrument "]);
+    let ir = &doc["meta"]["ozma_ir"];
+    assert_eq!(
+        ir["appearance"],
+        json!({"palette":"cool", "hierarchy":"instrument"})
+    );
+    assert_eq!(ir["interaction"]["mode"], "still");
+    assert_eq!(
+        ir["composition"],
+        baseline["meta"]["ozma_ir"]["composition"]
+    );
+    for key in ["actions", "fields", "layout"] {
+        assert_eq!(doc[key], baseline[key]);
+    }
+    for words in [
+        &["hierarchy:other"][..],
+        &["hierarchy:instrument", "grid"],
+        &["hierarchy:instrument", "hierarchy:label"],
+        &["hierarchy:instrument", "motif:audio"],
+    ] {
+        assert_eq!(
+            compile(words)["meta"]["ozma_ir"]["appearance"],
+            json!({"palette":"cool"})
+        );
+    }
+}
+
+#[test]
 fn shared_reading_cases() {
     let cases: Vec<Value> = serde_json::from_str(include_str!(
         "../../tests/fixtures/display_ir/activity_readings.json"

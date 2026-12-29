@@ -1428,7 +1428,29 @@ export function clearDisplay() {
   document.title = 'Ozma Display';
 }
 
+// One incarnation can have several independently scoped controls. Only restore
+// the exact focused one. IDs stay in memory, outside markup and accessible names.
+const activityFocus = new WeakMap();
+function describeActivity(card, node, action) {
+  const ir = state.document.meta?.ozma_ir;
+  const activities = ir?.composition?.activities ?? ir?.activities;
+  if (!activities || typeof node.label !== 'string') return;
+  const key = /^\{([^{}]+\.label)\}$/.exec(node.label)?.[1];
+  if (!key || !Object.hasOwn(activities, key)) return;
+  const hint = activities[key];
+  if (typeof hint?.id !== 'string' || !/^[a-f0-9]{32}$/.test(hint.id) ||
+      !['view','control'].includes(hint.mode)) return;
+  const status = document.createElement('small');
+  status.className = 'activity-mode';
+  status.textContent = hint.mode === 'view' ? 'Viewing only' : 'Controls available';
+  card.append(status);
+  if (hint.mode === 'control' && action?.action?.key) {
+    activityFocus.set(card, JSON.stringify([hint.id, key, action.action.key]));
+  }
+}
+
 export function renderDefinition(definition, { reducedMotion = false, resolvePreview } = {}) {
+  const previous = activityFocus.get(document.activeElement);
   clearDisplay();
   const documentData = definition.definition || {};
   state.definition = definition;
@@ -1475,7 +1497,15 @@ export function renderDefinition(definition, { reducedMotion = false, resolvePre
 
   const root = renderNode(layout);
   if (root) {
+    if (composition?.mode === 'grid' && ['review','outcome'].includes(composition.comparison)) {
+      root.dataset.comparison = composition.comparison;
+    }
     els.screen.append(root);
+    if (previous) {
+      const matches = [...root.querySelectorAll('[data-action-id]')]
+        .filter(card => activityFocus.get(card) === previous);
+      if (matches.length === 1) matches[0].focus({preventScroll:true});
+    }
     const scene = state.scene;
     const explicitTheme = search.get('theme')?.trim() || document.documentElement?.dataset?.theme ||
       document.body?.dataset?.theme;
@@ -1706,6 +1736,7 @@ function renderWidget(node) {
   const value = document.createElement('div');
   value.className = 'widget-value';
   card.append(value);
+  if (type === 'text') describeActivity(card, node, action);
 
   let track = null;
   let fill = null;

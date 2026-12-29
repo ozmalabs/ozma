@@ -57,6 +57,8 @@ impl PartialEq for Thumbnail {
 
 #[derive(PartialEq)]
 pub(crate) struct Scrubber {
+    pub expanded: bool,
+    pub requested: Option<u32>,
     pub live: u32,
     pub duration: u32,
     pub draft: Option<u32>,
@@ -89,7 +91,7 @@ impl Control {
             .map(|(_, _, id)| id.as_str())
     }
 
-    fn is_seek(&self) -> bool {
+    pub(super) fn is_seek(&self) -> bool {
         self.param == "seek" && self.unit == "s" && self.min == 0 && self.step == 1
     }
 
@@ -417,15 +419,32 @@ impl Model {
             return None;
         }
         let draft = self.edit.as_ref().map(|e| e.preview);
+        let requested = self
+            .notice
+            .and_then(|n| n.seek_request)
+            .filter(|&(id, pos)| id == c.id && pos <= c.max)
+            .map(|(_, pos)| pos);
         Some(Scrubber {
+            expanded: self
+                .cards
+                .iter()
+                .all(|card| card.area.y + card.area.h <= 340),
+            requested,
             live: c.actual,
             duration: c.max,
             draft,
             waiting: self.edit.as_ref().is_some_and(|e| e.waiting),
-            chapter: c.chapter(draft.unwrap_or(c.actual)).to_owned(),
+            chapter: c
+                .chapter(draft.or(requested).unwrap_or(c.actual))
+                .to_owned(),
             ticks: c.chapters.iter().map(|v| v.0).collect(),
             image: self.edit.as_ref().and_then(|e| e.image.clone()),
         })
+    }
+    #[cfg(feature = "network")]
+    pub(super) fn submitted_seek(&self) -> Option<(u32, u32)> {
+        let edit = self.edit.as_ref()?;
+        (edit.waiting && self.control()?.is_seek()).then_some((edit.id, edit.preview))
     }
     pub(super) fn brightness_preview(&self) -> Option<u8> {
         let edit = self.edit.as_ref()?;
@@ -570,9 +589,9 @@ impl Model {
         if self.scalar_panel().is_some_and(|p| !p.brightness) && c.step == 1 {
             let actual = timestamp(c.actual);
             return Some(match &self.edit {
-                None => format!("Current {actual}   ·   OK to adjust duration"),
-                Some(e) if e.waiting => format!("Current {actual}   ·   Requested {}",timestamp(e.preview)),
-                Some(e) => format!("Preview {}   ·   Left/Right seconds   ·   Up/Down minutes   ·   OK apply   ·   Back cancel",timestamp(e.preview)),
+                None => format!("Set duration {actual}   ·   OK to adjust duration"),
+                Some(e) if e.waiting => format!("Set duration {actual}   ·   Requested duration {}",timestamp(e.preview)),
+                Some(e) => format!("Preview duration {}   ·   Left/Right seconds   ·   Up/Down minutes   ·   OK apply   ·   Back cancel",timestamp(e.preview)),
             });
         }
         let actual = format!("Actual {}{}", c.actual, c.unit);
@@ -744,6 +763,43 @@ mod tests {
     }
 
     #[test]
+    fn timeline_preserves_transport_targets_and_distinguishes_coincident_markers() {
+        let mut m = Model::default();
+        let mut canvas = Canvas::new();
+        let mut s = movie();
+        m.update(Event::Display(s.clone()));
+        let index = m.focus.unwrap();
+        let area = m.cards[index].area;
+        assert!(m.scrubber().unwrap().expanded);
+        assert!(area.h >= 100 && area.y + area.h < 350);
+        m.key(Key::Left);
+        assert!(m.scrubber().is_none());
+        canvas.draw(&m);
+        assert_eq!(
+            crate::interact(&mut m, Key::Touch(area.x + area.w / 2, area.y + area.h / 2)),
+            None
+        );
+        assert_eq!(m.focus, Some(index));
+        assert_eq!(m.scrubber().unwrap().draft, Some(1240));
+        let pixels = canvas.draw(&m);
+        let x = 92 + 1096 * 1240 / 5400;
+        assert_eq!(pixels[602 * 1280 + x], 0xff60e4ce);
+        assert_eq!(pixels[582 * 1280 + x], 0xffffcc72);
+        m.key(Key::Down);
+        assert_eq!(m.scrubber().unwrap().chapter, "Above the clouds");
+        assert_eq!(crate::interact(&mut m, Key::Touch(640, 602)), None);
+        assert_eq!(m.scrubber().unwrap().draft, Some(2400));
+        assert_eq!(canvas.draw(&m), Canvas::new().draw(&m));
+        m.key(Key::Back);
+        assert_eq!(m.scrubber().unwrap().chapter, "The crossing");
+        s.definition["layout"]["type"] = json!("column");
+        s.generation += 1;
+        m.update(Event::Display(s));
+        assert!(!m.scrubber().unwrap().expanded);
+        assert_eq!(canvas.draw(&m), Canvas::new().draw(&m));
+    }
+
+    #[test]
     fn seek_image_lifetime_and_damage() {
         let mut m = Model::default();
         let mut s = movie();
@@ -873,10 +929,12 @@ mod tests {
             assert!(!m.media_result(27, Confirmed, now));
             assert_eq!(m.scrubber().unwrap().live, 1240);
             assert_eq!(m.scrubber().unwrap().draft, None);
+            assert_eq!(m.scrubber().unwrap().requested, Some(1245));
             assert_eq!(canvas.draw(&m), Canvas::new().draw(&m));
             m.key(Key::Ok);
             assert!(m.edit.is_none());
             m.update(Event::Display(publication(2, 1241)));
+            assert_eq!(m.scrubber().unwrap().requested, None);
             assert_eq!(
                 m.notice_state(),
                 match outcome {
@@ -1183,6 +1241,32 @@ mod tests {
         ] {
             assert!(shortcuts(Some(&bad), "duration", 1, 86400, 1).is_empty());
         }
+    }
+
+    #[test]
+    fn duration_edit_does_not_reinterpret_remaining_percentage() {
+        let mut m = Model::default();
+        m.update(Event::Display(paired_scalar(true)));
+        assert!(m
+            .adjustment_footer()
+            .unwrap()
+            .contains("Set duration 0:05:00"));
+        m.key(Key::Ok);
+        m.key(Key::Up);
+        assert!(m
+            .adjustment_footer()
+            .unwrap()
+            .contains("Preview duration 0:06:00"));
+        assert!(m.key(Key::Ok).is_some());
+        assert!(m
+            .adjustment_footer()
+            .unwrap()
+            .contains("Requested duration 0:06:00"));
+        assert_eq!(m.scalar_panel().unwrap().actual, 300);
+        assert!(matches!(
+            m.motif(),
+            Some(crate::layout::Motif::Time(Some(35)))
+        ));
     }
 
     #[test]

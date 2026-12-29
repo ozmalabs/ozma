@@ -35,6 +35,8 @@ impl Outcome {
 
 #[derive(Clone, Copy)]
 pub(super) struct Notice {
+    // Presentation only, scoped to this publication; never restore an edit.
+    pub(super) seek_request: Option<(u32, u32)>,
     key: u64,
     state: Outcome,
     until: Option<Instant>,
@@ -80,6 +82,7 @@ impl Model {
     #[cfg(feature = "network")]
     pub(crate) fn media_sent(&mut self, key: u64, now: Instant) {
         self.notice = Some(Notice {
+            seek_request: self.submitted_seek(),
             key,
             state: Outcome::Pending,
             until: Some(now + Duration::from_secs(6)),
@@ -91,6 +94,7 @@ impl Model {
     pub(crate) fn media_unsent(&mut self, now: Instant) {
         self.edit = None;
         self.notice = Some(Notice {
+            seek_request: None,
             key: 0,
             state: Outcome::Unsent,
             until: Some(now + Duration::from_secs(4)),
@@ -148,6 +152,7 @@ impl Model {
             _ => return,
         };
         self.notice = Some(Notice {
+            seek_request: None,
             key: 0,
             state,
             until: Some(now + Duration::from_secs(3)),

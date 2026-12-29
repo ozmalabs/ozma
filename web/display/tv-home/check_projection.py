@@ -7,10 +7,12 @@ from playwright.sync_api import sync_playwright
 DISPLAY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DISPLAY.parents[1]))
 from controller.tv_home import build_tv_home
+from controller.mesh_hci import build_surface
+import json
 from media_fixture import fixture as media_sample
 
 
-def check(browser,touch=False):
+def check(browser,touch=False,reading=None):
     page = browser.new_page(service_workers='block',has_touch=touch)
     origin = 'https://projection.invalid/'
     resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js','activity-art.js')}
@@ -88,6 +90,29 @@ def check(browser,touch=False):
     present(composition='grid',reduced_motion=True)
     assert not page.locator('.ozma-feature').count()
     assert 'Studio PC' not in page.locator('#screen').inner_text()
+    # Recompose a live activity with a new wire action. Keep keyboard focus
+    # only across a matching incarnation and capability, never by card position.
+    spec = json.loads((DISPLAY/'tv-home/profiles.json').read_text())
+    def recompose(identity, number):
+        snap = build_surface(spec, 'mixed', action_ids={'stock':2, 'lights':number},
+            activity_ids={'lights':identity, 'timer':'b'*32}, audience='solo', reduced_motion=True,
+            live={'lights':{'level':35}, 'timer':{'level':60}}, version=number)
+        definition = snap['definition']
+        definition['meta']['ozma_ir']['appearance']['hierarchy'] = 'instrument'
+        page.evaluate('definition => render({definition,id:definition.id,version:definition.version})',definition)
+        nonlocal fields
+        fields = {field['key']:field['id'] for field in definition['fields']}
+        update(snap['values'])
+        page.wait_for_selector('.ozma-feature',state='attached')
+        assert set(page.locator('.activity-mode').all_text_contents()) == {'Viewing only','Controls available'}
+        assert identity not in page.locator('#screen').inner_html()
+    recompose('a'*32, 7)
+    page.locator('[data-action-id="7"]').focus()
+    assert '35%' in title.text_content(), title.text_content()
+    recompose('a'*32, 8)
+    assert page.locator('[data-action-id="8"]:focus').count()
+    recompose('c'*32, 9)
+    assert not page.locator('#screen :focus').count()
     page.add_style_tag(content='''body{margin:0;background:#10151f;--bg-panel:#141c2b;--border:#303947;
       --text:#fff;--text-muted:#c9cdda;--accent:#fdc48c;--radius:16px;font-family:system-ui}''')
     keys = {'timer':73,'lights':18,'job':91,'stock':2}
@@ -414,13 +439,30 @@ def check(browser,touch=False):
         page.wait_for_function('document.querySelector("#media-options output").textContent.includes("unavailable")')
         present(composition='grid')
         assert not page.locator('#media-options').count()
+    if reading:
+        page.set_viewport_size({'width':1050,'height':650})
+        for snapshot, name in zip(reading, ('reading','reading-result')):
+            page.evaluate('definition=>render({definition,id:definition.id,version:1})',snapshot['definition'])
+            screen = page.locator('#screen')
+            assert 'Requested 10:00' in screen.inner_text()
+            assert not screen.locator('[data-action-id]').count()
+            if name == 'reading-result':
+                assert 'Observed 9:59' in screen.inner_text() and '1 of 2 confirmed' in screen.inner_text().lower()
+            if len(sys.argv)>1:
+                screen.screenshot(path=Path(sys.argv[1])/f'{name}.png')
+            page.set_viewport_size({'width':360,'height':720})
+            assert screen.evaluate('el=>el.scrollWidth<=el.clientWidth')
+            page.set_viewport_size({'width':1050,'height':650})
     assert not errors, errors
     print('Controller → browser Display reveal, focus, press and replacement veto passed')
 
 
 if __name__ == '__main__':
+    import asyncio
+    from check_native_appearance import reading_views
+    reading = asyncio.run(reading_views())
     with sync_playwright() as pw:
         browser = pw.firefox.launch()
-        check(browser)
+        check(browser,reading=reading)
         check(browser,touch=True)
         browser.close()

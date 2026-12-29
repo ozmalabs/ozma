@@ -639,6 +639,19 @@ impl Model {
                 0,
                 self.theme,
             );
+            // Reclaim space only from a full-height transport row. Preserve
+            // authored grid geometry and keep targets stable across focus changes.
+            if seek
+                && self.cards.iter().all(|c| c.area.h == 336)
+                && self
+                    .cards
+                    .iter()
+                    .any(|c| matches!(&c.action, Some(Target::Adjust(a)) if a.is_seek()))
+            {
+                for card in &mut self.cards {
+                    card.area.h = 128;
+                }
+            }
             for card in &mut self.cards {
                 match &card.action {
                     Some(Target::Page(p)) if self.page.as_ref() == Some(p) => card.action = None,

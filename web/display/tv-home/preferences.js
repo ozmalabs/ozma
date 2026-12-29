@@ -1,4 +1,53 @@
 import {assess} from './outcomes.js';
+import {resolveLayout} from './layout.js';
+
+// A single explicit snapshot, independent of discovery consent and observations.
+export function createWorkspace(storage, audience, spec) {
+  const key = 'ozma.home.workspace.v1.solo';
+  const fields = ['profile','sections','start','visibility','adaptation','look','composition','still','artwork'];
+  const known = (options, id) => typeof id === 'string' && Object.hasOwn(options,id);
+  function valid(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        Object.keys(value).length !== fields.length || !fields.every(k => Object.hasOwn(value,k))) return false;
+    const {profile,sections,start,visibility,adaptation,look,composition,still,artwork} = value;
+    if (!(profile === 'combine' || known(spec.profiles,profile)) ||
+        !Array.isArray(sections) || sections.length !== 2 ||
+        !Array.from(sections).every(id => id !== 'quiet' && known(spec.profiles,id)) ||
+        !known(spec.policy.visibility,visibility) || !known(spec.policy.adaptation,adaptation) ||
+        !(look === '' || known(spec.looks,look)) || !['','feature','grid'].includes(composition) ||
+        typeof still !== 'boolean' || typeof artwork !== 'boolean') return false;
+    return start === '' || (start !== 'custom' && resolveLayout(spec,{profile,sections,audience})
+      .rows.some(row => row.items.includes(start)));
+  }
+  return {
+    read() {
+      if (audience !== 'solo') return null;
+      try {
+        const raw = storage.getItem(key);
+        if (!raw || raw.length > 2048) return null;
+        const record = JSON.parse(raw);
+        return record?.consent === true && Object.keys(record).length === 2 && valid(record.settings)
+          ? record.settings : null;
+      } catch { return null; }
+    },
+    save(settings) {
+      if (audience !== 'solo') return false;
+      try {
+        if (!valid(settings)) return false;
+        storage.setItem(key,JSON.stringify({consent:true,settings}));
+        return true;
+      } catch { return false; }
+    },
+    forget() {
+      if (audience !== 'solo') return false;
+      try {
+        storage.removeItem(key);
+        storage.removeItem('ozma.home.preview.v2.solo'); // Legacy automatic saves are never restored.
+        return true;
+      } catch { return false; }
+    },
+  };
+}
 
 // Callers supply opaque catalogue keys and coarse topic codes, never display text.
 const maxVotes = 64, maxTopics = 5, maxTrials = 60;
