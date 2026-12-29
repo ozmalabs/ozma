@@ -36,7 +36,11 @@ jobs:
             libxtst6 xvfb xauth tesseract-ocr imagemagick ffmpeg libx11-dev
           python -m pip install aiohttp blake3 'protobuf>=7.36.1' websockets
       - run: cargo test --locked --features kvma
-      - run: cargo test --locked --features portable-kvma -- --include-ignored
+      - name: Test portable receiver including screenshot fixtures
+        run: |
+          export OZMA_SEEK_PREVIEW_DIR="$(mktemp -d)"
+          export OZMA_PICKER_DIR="$(mktemp -d)"
+          cargo test --locked --features portable-kvma -- --include-ignored
       - run: cargo test --locked --no-default-features --features framebuffer,network
       - run: cargo test --locked --no-default-features --features vidaa,network
       - run: cargo build --locked
