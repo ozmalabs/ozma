@@ -15,6 +15,8 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    pub(super) extended_hold: bool,
+    pub(super) stages: Arc<Stages>,
     pub(super) isolate_cpu: bool,
     pub(super) cpu_live: Arc<AtomicU64>,
     pub(super) cpu_starts: AtomicU64,
@@ -42,6 +44,26 @@ pub(crate) struct Registry {
     pub(crate) immediate_join: bool,
     pub(crate) admission: Option<SyncMutex<Admission>>,
     pub(crate) monitor: Option<load::Monitor>,
+}
+
+#[derive(Default)]
+pub(super) struct Stages {
+    raw_lag: AtomicU64,
+    before_fence: AtomicU64,
+    pub(super) received: AtomicU64,
+    pub(super) held: AtomicU64,
+    pub(super) rejected: AtomicU64,
+    finished: SyncMutex<PipelineTotals>,
+}
+
+#[derive(Default)]
+struct PipelineTotals {
+    pipelines: u64,
+    admitted: u64,
+    encoded: u64,
+    input_full: u64,
+    output_full: u64,
+    dependent_drops: u64,
 }
 
 // Count actual stage boundaries, independently of the number of graph snapshots
@@ -93,6 +115,13 @@ pub enum AvcTiming {
 }
 
 impl SessionBackend {
+    /// Allow the initial nine-millisecond hold throughout a shared 60 Hz stream.
+    pub fn with_extended_avc_hold(mut self) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.extended_hold = true;
+        }
+        self
+    }
     /// Experimental isolation for shared software AVC; two workers per process.
     pub fn with_isolated_cpu_avc(mut self) -> Self {
         if let Some(pool) = &mut self.shared_avc {
@@ -216,6 +245,22 @@ impl SessionBackend {
             .as_ref()
             .map_or_else(Default::default, |p| p.work.snapshot())
     }
+
+    /// Per-reader counters summed across the pool. Queue counts are final only
+    /// for successfully drained pipelines. A capture can feed several readers.
+    pub fn shared_avc_stages(&self) -> Option<serde_json::Value> {
+        let stages = &self.shared_avc.as_ref()?.stages;
+        let totals = stages.finished.lock().unwrap();
+        Some(serde_json::json!({
+            "raw_lag":stages.raw_lag.load(Ordering::Relaxed),
+            "before_fence":stages.before_fence.load(Ordering::Relaxed),
+            "received":stages.received.load(Ordering::Relaxed),
+            "held":stages.held.load(Ordering::Relaxed),
+            "rejected":stages.rejected.load(Ordering::Relaxed),
+            "pipelines":totals.pipelines,"admitted":totals.admitted,"encoded":totals.encoded,
+            "input_full":totals.input_full,"output_full":totals.output_full,"dependent_drops":totals.dependent_drops
+        }))
+    }
 }
 
 impl Work {
@@ -321,6 +366,7 @@ impl ReadTimes {
 }
 
 struct RawReader {
+    stages: Option<Arc<Stages>>,
     first: Option<broadcast::Receiver<Frame>>,
     id: String,
     format: FrameFormat,
@@ -355,7 +401,16 @@ impl CaptureSource for RawReader {
                     self.first = None;
                     return Ok(frame);
                 }
-                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Ok(_) => {
+                    if let Some(s) = &self.stages {
+                        s.before_fence.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(n)) => {
+                    if let Some(s) = &self.stages {
+                        s.raw_lag.fetch_add(n, Ordering::Relaxed);
+                    }
+                }
                 Err(broadcast::error::RecvError::Closed) => return Err(MediaError::EndOfStream),
             }
         }
@@ -403,6 +458,7 @@ impl RawFeed {
             return None;
         }
         Some(RawReader {
+            stages: None,
             first,
             id: source.to_owned(),
             format: self.format,
@@ -432,6 +488,7 @@ impl Registry {
             fault: None,
             timing: None,
             work: Arc::default(),
+            stages: Arc::default(),
             source: source.to_owned(),
             entries: Mutex::default(),
             starts: AtomicU64::new(0),
@@ -442,6 +499,7 @@ impl Registry {
             reuse_conversion: true,
             parallel_start: false,
             overlap_capture: false,
+            extended_hold: false,
             isolate_cpu: false,
             cpu_live: Arc::default(),
             cpu_starts: AtomicU64::new(0),
@@ -539,6 +597,7 @@ impl Registry {
         Ok((
             raw,
             RawReader {
+                stages: None,
                 first: None,
                 id: self.source.clone(),
                 format,
@@ -746,6 +805,8 @@ pub(super) async fn open(
             (raw, reader, None)
         }
     };
+    let stages = pool.stages.clone();
+    reader.stages = Some(stages.clone());
     let conversion = match previous.filter(|c| pool.reuse_conversion && c.cache.is_some()) {
         Some(c) => c,
         None => {
@@ -865,8 +926,17 @@ pub(super) async fn open(
                 }
             }
         }
-        if let Err(error) = pipeline.cancel_and_wait().await {
-            tracing::warn!(%error,"shared AVC pipeline ended with error");
+        match pipeline.cancel_and_wait().await {
+            Ok(m) => {
+                let mut totals = stages.finished.lock().unwrap();
+                totals.pipelines += 1;
+                totals.admitted += m.frames_captured;
+                totals.encoded += m.frames_encoded;
+                totals.input_full += m.input_full;
+                totals.output_full += m.output_full;
+                totals.dependent_drops += m.dependent_drops;
+            }
+            Err(error) => tracing::warn!(%error,"shared AVC pipeline ended with error"),
         }
         drop(conversion);
         drop(encoder);

@@ -37,8 +37,17 @@ pub struct PipelineMetrics {
     pub frames_captured: u64,
     /// Access units produced by the encoder.
     pub frames_encoded: u64,
-    /// Frames discarded because a bounded queue was full.
+    /// Total frames discarded across all three drop reasons.
     pub frames_dropped: u64,
+    /// Captured frames discarded because the encoder input queue was full.
+    #[serde(default)]
+    pub input_full: u64,
+    /// Encoded frames discarded because the consumer queue was full.
+    #[serde(default)]
+    pub output_full: u64,
+    /// Dependent frames discarded while waiting for a recovery keyframe.
+    #[serde(default)]
+    pub dependent_drops: u64,
     /// Counted source or encoder failures.
     pub errors: u64,
     /// PTS of the last captured frame, in microseconds.
@@ -94,7 +103,9 @@ const NO_PTS: u64 = u64::MAX;
 struct Counters {
     captured: AtomicU64,
     encoded: AtomicU64,
-    dropped: AtomicU64,
+    input_full: AtomicU64,
+    output_full: AtomicU64,
+    dependent_drops: AtomicU64,
     errors: AtomicU64,
     last_pts: AtomicU64,
 }
@@ -104,7 +115,9 @@ impl Default for Counters {
         Self {
             captured: AtomicU64::new(0),
             encoded: AtomicU64::new(0),
-            dropped: AtomicU64::new(0),
+            input_full: AtomicU64::new(0),
+            output_full: AtomicU64::new(0),
+            dependent_drops: AtomicU64::new(0),
             errors: AtomicU64::new(0),
             last_pts: AtomicU64::new(NO_PTS),
         }
@@ -114,10 +127,18 @@ impl Default for Counters {
 impl Counters {
     fn snapshot(&self) -> PipelineMetrics {
         let last = self.last_pts.load(Ordering::Relaxed);
+        let input_full = self.input_full.load(Ordering::Relaxed);
+        let output_full = self.output_full.load(Ordering::Relaxed);
+        let dependent_drops = self.dependent_drops.load(Ordering::Relaxed);
         PipelineMetrics {
             frames_captured: self.captured.load(Ordering::Relaxed),
             frames_encoded: self.encoded.load(Ordering::Relaxed),
-            frames_dropped: self.dropped.load(Ordering::Relaxed),
+            frames_dropped: input_full
+                .wrapping_add(output_full)
+                .wrapping_add(dependent_drops),
+            input_full,
+            output_full,
+            dependent_drops,
             errors: self.errors.load(Ordering::Relaxed),
             last_pts_micros: (last != NO_PTS).then_some(last),
         }
@@ -363,7 +384,7 @@ async fn run_capture<S: CaptureSource>(
         match frames.try_send(frame) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(frame)) if drop_on_full => {
-                counters.dropped.fetch_add(1, Ordering::Relaxed);
+                counters.input_full.fetch_add(1, Ordering::Relaxed);
                 tracing::debug!(source = %source_id, "dropping frame: encoder queue full");
                 let _ = frame;
             }
@@ -517,7 +538,7 @@ async fn forward(
     // After losing an encoded reference, never pass dependent pictures to
     // the decoder, even if the provider cannot force an IDR immediately.
     if *recovering && !frame.is_keyframe() {
-        counters.dropped.fetch_add(1, Ordering::Relaxed);
+        counters.dependent_drops.fetch_add(1, Ordering::Relaxed);
         return true;
     }
     match output.try_send(frame) {
@@ -527,7 +548,7 @@ async fn forward(
         }
         Err(mpsc::error::TrySendError::Full(frame)) if drop_on_full => {
             *recovering = true;
-            counters.dropped.fetch_add(1, Ordering::Relaxed);
+            counters.output_full.fetch_add(1, Ordering::Relaxed);
             tracing::debug!("dropping encoded frame: consumer queue full");
             let _ = frame;
             true
@@ -561,6 +582,26 @@ mod tests {
             input,
             MediaFormat::new(ozma_protocol::Codec::H264, 320, 240, 30, 2_000),
         )
+    }
+
+    #[tokio::test]
+    async fn full_encoder_queue_counts_only_input_drops() {
+        let (tx, _rx) = mpsc::channel(1);
+        let counters = Arc::new(Counters::default());
+        run_capture(
+            FakeCapture::default().with_fps(1_000).with_frame_limit(3),
+            tx,
+            CancelToken::new(),
+            counters.clone(),
+            true,
+        )
+        .await
+        .unwrap();
+        let metrics = counters.snapshot();
+        assert_eq!(metrics.input_full, 2);
+        assert_eq!(metrics.output_full, 0);
+        assert_eq!(metrics.dependent_drops, 0);
+        assert_eq!(metrics.frames_dropped, 2);
     }
 
     #[tokio::test]
@@ -728,7 +769,13 @@ mod tests {
         .await
         .unwrap();
         assert!(seen.load(Ordering::Acquire));
-        assert!(pipeline.cancel_and_wait().await.unwrap().frames_dropped >= 2);
+        let metrics = pipeline.cancel_and_wait().await.unwrap();
+        assert!(metrics.output_full >= 1);
+        assert!(metrics.dependent_drops >= 1);
+        assert_eq!(
+            metrics.frames_dropped,
+            metrics.input_full + metrics.output_full + metrics.dependent_drops
+        );
     }
 
     #[tokio::test]

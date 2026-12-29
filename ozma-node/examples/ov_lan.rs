@@ -214,6 +214,8 @@ async fn main() -> anyhow::Result<()> {
             .with_dimensions(1920, 1080)
             .with_fps(fps);
         capture.fast_start = true;
+        let resume = std::env::var_os("OV_RESUME_DISPATCH").is_some();
+        capture.resume_on_dispatch = resume;
         let shm = ozma_capture::x11::ShmReads::default();
         if std::env::var_os("OV_SHM").is_some() {
             capture.shm_reads = Some(shm.clone());
@@ -239,6 +241,12 @@ async fn main() -> anyhow::Result<()> {
         };
         let provider = std::env::var("OV_AVC_PROVIDER").unwrap_or_else(|_| "cpu".into());
         let isolated = std::env::var_os("OV_ISOLATE_CPU").is_some();
+        let extended = std::env::var_os("OV_EXTENDED_HOLD").is_some();
+        let backend = if extended {
+            backend.with_extended_avc_hold()
+        } else {
+            backend
+        };
         let backend = if isolated {
             backend.with_isolated_cpu_avc()
         } else {
@@ -514,6 +522,13 @@ async fn main() -> anyhow::Result<()> {
                 report["driven"] = json!(driven);
             }
             report["provider"] = json!(provider);
+            report["resume_on_dispatch"] = json!(resume);
+            report["stages"] = json!(backend.shared_avc_stages());
+            report["hold_ms"] = json!(if extended { 9 } else { 4 });
+            ensure!(
+                report["stages"]["pipelines"] == 1,
+                "incomplete pipeline accounting"
+            );
             report["overlap_count"] = json!(backend.avc_overlap_count());
             report["shm_reads"] = json!(shm.count());
             if isolated {

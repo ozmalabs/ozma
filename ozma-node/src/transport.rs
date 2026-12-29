@@ -931,6 +931,11 @@ async fn start_media(
     }
     let mut source = FrameRateLimitedCapture::new(source, effective_max_fps);
     source.startup_jitter = shared && effective_max_fps == 60;
+    source.extended_hold =
+        source.startup_jitter && backend.shared_avc.as_ref().is_some_and(|p| p.extended_hold);
+    if shared {
+        source.stages = backend.shared_avc.as_ref().map(|p| p.stages.clone());
+    }
     if effective_max_fps == 30 {
         source.last_extra = last_extra;
     }
@@ -995,6 +1000,8 @@ impl SessionSource {
 /// Enforce the admitted maximum on outgoing media even when a capture device
 /// or the fake fallback produces frames faster than the selected encoder rate.
 struct FrameRateLimitedCapture {
+    extended_hold: bool,
+    stages: Option<Arc<shared::Stages>>,
     startup_jitter: bool,
     last_extra: Option<Arc<AtomicU64>>,
     source: SessionSource,
@@ -1007,6 +1014,8 @@ impl FrameRateLimitedCapture {
     fn new(source: SessionSource, max_fps: u32) -> Self {
         Self {
             startup_jitter: false,
+            extended_hold: false,
+            stages: None,
             source,
             interval: Duration::from_secs_f64(1.0 / f64::from(max_fps.max(1))),
             last_extra: None,
@@ -1026,7 +1035,11 @@ impl FrameRateLimitedCapture {
             let wait = due.checked_duration_since(now)?;
             // Initial X11 reads can take ~12 ms before settling near 3 ms.
             // Keep the original cadence deadline when completion times converge.
-            let bound = if self.startup_jitter && seq < 6 { 9 } else { 4 };
+            let bound = if self.extended_hold || (self.startup_jitter && seq < 6) {
+                9
+            } else {
+                4
+            };
             return (!wait.is_zero() && wait <= Duration::from_millis(bound)).then_some(due);
         }
         // Only compensate for jitter from a real extra read. Never penalize
@@ -1078,12 +1091,21 @@ impl CaptureSource for FrameRateLimitedCapture {
                 Some(frame) => frame,
                 None => self.source.next_frame().await?,
             };
+            if let Some(s) = &self.stages {
+                s.received.fetch_add(1, Ordering::Relaxed);
+            }
             if let Some(due) = self.hold_until(Instant::now(), frame.sequence()) {
+                if let Some(s) = &self.stages {
+                    s.held.fetch_add(1, Ordering::Relaxed);
+                }
                 tracing::debug!(target:"ozma_video::phase",held_seq=frame.sequence());
                 tokio::time::sleep_until(due.into()).await;
             }
             if self.admit_frame(Instant::now()) {
                 return Ok(frame);
+            }
+            if let Some(s) = &self.stages {
+                s.rejected.fetch_add(1, Ordering::Relaxed);
             }
         }
     }
@@ -1866,6 +1888,15 @@ mod video_fragment_tests {
         assert!(capture
             .hold_until(start + Duration::from_millis(8), 6)
             .is_none());
+        capture.extended_hold = true;
+        assert_eq!(
+            capture.hold_until(start + Duration::from_millis(8), 600),
+            capture.hold_until(start + Duration::from_millis(8), 1)
+        );
+        assert!(capture
+            .hold_until(start + Duration::from_millis(4), 600)
+            .is_none());
+        assert!(!capture.admit_frame(start + Duration::from_millis(8)));
         let early = start + Duration::from_millis(12);
         let due = capture.hold_until(early, 2).unwrap();
         assert!(due - early <= Duration::from_millis(4));

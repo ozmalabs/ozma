@@ -131,6 +131,24 @@ when their pipeline drops. The harness checks `cpu_workers: [1, 0]` (started,
 still active) after drain. The experiment is off by default. Worker isolation
 can increase scheduling cost and reduce delivered cadence under contention.
 
+## Cadence and drop accounting
+
+For 60 Hz rotations `--extended-hold` permits a single early picture to wait
+up to 9 ms throughout the stream (default 9 ms for sequences 0–5, then 4 ms).
+It leaves the admission deadline and tolerance unchanged. `--resume-dispatch`
+sets `X11CaptureConfig::resume_on_dispatch` on the native path. When a
+scheduled read finishes late, the next read is due one period after the last
+dispatch or now, whichever is later. Missed periods never accumulate. The
+default waits a full period after late completion. Both options are experimental.
+
+`sender.stages` reports raw broadcast lag, pre-fence rejection, received and
+held frames, cadence rejection, admission, encoder input overflow, completed
+encodes, output overflow and suppressed dependent frames. Held frames are a
+subset of received frames. Queue counters are collected after successful drain.
+Compare captures to received frames only for a single reader. Residuals can
+include unfinished operations at shutdown. `PipelineMetrics.frames_dropped`
+remains the sum of `input_full`, `output_full` and `dependent_drops`.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

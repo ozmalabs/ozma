@@ -97,6 +97,8 @@ pub struct X11CaptureConfig {
     pub fps: u32,
     /// Try continuous native Linux capture and limit probing on x11grab fallback.
     pub fast_start: bool,
+    /// Experimental: rebase late 60 Hz reads on dispatch instead of completion.
+    pub resume_on_dispatch: bool,
     /// Opt in to Linux MIT-SHM 1.2 reads and count successful transfers.
     pub shm_reads: Option<ShmReads>,
     /// ffmpeg executable (a bare `ffmpeg` uses `PATH`).
@@ -144,6 +146,7 @@ impl X11CaptureConfig {
             height: X11_DEFAULT_HEIGHT,
             fps: X11_DEFAULT_FPS,
             fast_start: false,
+            resume_on_dispatch: false,
             shm_reads: None,
             ffmpeg_bin: PathBuf::from(X11_DEFAULT_FFMPEG_BIN),
             connect_timeout: X11_DEFAULT_CONNECT_TIMEOUT,
@@ -550,6 +553,21 @@ impl CaptureProvider for X11CaptureProvider {
         self.config.validate()?;
         Ok(Box::new(X11CaptureSource::new(self.config.clone())?))
     }
+}
+
+#[cfg(target_os = "linux")]
+fn next_native_slot(
+    due: tokio::time::Instant,
+    now: tokio::time::Instant,
+    interval: Duration,
+    dispatch: Option<tokio::time::Instant>,
+) -> tokio::time::Instant {
+    if due > now {
+        return due;
+    }
+    // A long read has already consumed a period. Permit one current read,
+    // never a burst for the preceding missed periods.
+    (dispatch.unwrap_or(now) + interval).max(now)
 }
 
 /// Only use the explicitly configured local screen when its geometry and
@@ -1071,7 +1089,15 @@ impl CaptureSource for X11CaptureSource {
                     if extra {
                         tracing::debug!(target:"ozma_video::phase",extra_seq=next_sequence(self.last_sequence));
                     } else {
-                        self.next_emit = Some(if due <= now { now + interval } else { due });
+                        let resume = self.config.resume_on_dispatch && self.config.fps == 60;
+                        self.next_emit = Some(next_native_slot(
+                            due,
+                            now,
+                            interval,
+                            self.read_start
+                                .filter(|_| resume)
+                                .map(tokio::time::Instant::from_std),
+                        ));
                     }
                     let pts = monotonic_pts(elapsed_micros(self.origin), self.last_pts);
                     let seq = next_sequence(self.last_sequence);
@@ -1403,6 +1429,22 @@ mod tests {
         assert_eq!(&baseline[4..6], ["-fflags", "nobuffer"]);
         assert_eq!(&fast[4..6], ["-probesize", "32"]);
         assert_eq!(fast[6..], baseline[6..]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn late_dispatch_never_banks_capture_slots() {
+        let start = tokio::time::Instant::now();
+        let period = Duration::from_micros(16667);
+        let due = start + period;
+        let late = start + period * 4;
+        assert_eq!(next_native_slot(due, start, period, Some(start)), due);
+        assert_eq!(next_native_slot(due, late, period, None), late + period);
+        assert_eq!(next_native_slot(due, late, period, Some(start)), late);
+        assert_eq!(
+            next_native_slot(due, late, period, Some(late - period / 2)),
+            late - period / 2 + period
+        );
     }
 
     #[cfg(target_os = "linux")]

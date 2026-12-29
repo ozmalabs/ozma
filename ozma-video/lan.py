@@ -131,6 +131,10 @@ def trial(args, local, remote, fps, mode):
         }
         env["TMPDIR"] = tmp
         env["OV_AVC_PROVIDER"] = args.provider
+        if args.resume_dispatch:
+            env["OV_RESUME_DISPATCH"] = "1"
+        if args.extended_hold:
+            env["OV_EXTENDED_HOLD"] = "1"
         if args.isolate_cpu:
             env["OV_ISOLATE_CPU"] = "1"
         if args.overlap_capture:
@@ -230,6 +234,8 @@ def main():
     parser.add_argument("--overlap-capture", action="store_true")
     parser.add_argument("--shm", action="store_true")
     parser.add_argument("--isolate-cpu", action="store_true")
+    parser.add_argument("--extended-hold", action="store_true")
+    parser.add_argument("--resume-dispatch", action="store_true")
     parser.add_argument(
         "--prepare-tls",
         choices=["none", "sender", "viewer", "both", "background"],
@@ -261,6 +267,10 @@ def main():
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if (args.extended_hold or args.resume_dispatch) and (
+        not args.rotate or args.fps != [60]
+    ):
+        parser.error("cadence controls require --rotate --fps 60")
     if args.isolate_cpu and (not args.rotate or args.provider != "cpu"):
         parser.error("--isolate-cpu requires --rotate and CPU")
     if args.overlap_capture and (args.fps != [60] or args.provider != "cpu"):
@@ -385,6 +395,13 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if (
+                            args.resume_dispatch
+                            and sender.get("resume_on_dispatch") is not True
+                        ):
+                            raise ValueError("dispatch scheduling unavailable")
+                        if args.extended_hold and sender.get("hold_ms") != 9:
+                            raise ValueError("extended hold unavailable")
                         if args.isolate_cpu and sender.get("cpu_workers") != [1, 0]:
                             raise ValueError("isolated CPU worker did not drain")
                         if args.shm and sender.get("shm_reads", 0) < sender["captures"]:
