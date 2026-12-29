@@ -1,4 +1,4 @@
-"""Explicit, single-use media controls for paired native Display publications."""
+"""Explicit, single-use Intent UI controls for paired native Display publications."""
 import asyncio
 from copy import deepcopy
 import json
@@ -8,6 +8,7 @@ from . import display_protocol as wire
 from .intent_fulfillment import Status
 from .media_display import CHOICE_SCHEMA, decode_choices
 from .media_execution import EDITION, SEEK, TRACKS, MediaExecution
+from .mesh_manipulation import ManipulationAction, ManipulationSession
 
 
 def _offered(view, payload):
@@ -21,7 +22,101 @@ def _offered(view, payload):
     return False
 
 
-class MediaPublication:
+class IntentPublication:
+    """One paired input, bound to a single published Display target."""
+
+    def snapshot(self):
+        return deepcopy(self._snapshot)
+
+    async def dispatch(self, frame, data, current):
+        if self._used or current() is not True:
+            return 'denied'
+        _, definition = wire.decode_frame(frame)
+        doc = self._snapshot['definition']
+        if definition.hash != wire.definition_hash(dict(doc, version=definition.version)):
+            return 'denied'
+        tag, event = wire.decode_frame(data)
+        number = self._action['id']
+        if (tag != wire.TAG_INTERACTION_EVENT or event.WhichOneof('event') != 'action'
+                or event.target_id != doc['id'] or event.node_id != number
+                or event.action.action_id != number or not event.action.idempotency_key):
+            return 'denied'
+        return await self._dispatch(event.action, current)
+
+
+class AdjustmentPublication(IntentPublication):
+    """Pair an owner-generated lighting or timer surface with one approved link.
+
+    read_owner() feeds fresh observations through MeshActivities.observe. Its
+    return value is deliberately ignored. Only the owner can change a reading.
+    """
+    def __init__(self, link, *, modality, read_owner):
+        owner = link.authority
+        if (owner.scope not in ('brightness','duration') or not callable(read_owner)
+                or not isinstance(owner.operation, ManipulationAction)
+                or not link.reconcile() or not owner.operation.allowed(link.seat)):
+            raise PermissionError('Unavailable adjustment')
+        self._link, self._seat = link, link.seat
+        self._operation, self._binding = owner.operation, link.binding
+        self._modality, self._read_owner = modality, read_owner
+        self._snapshot = link.mesh.surface(link.seat.endpoint)
+        if not self._snapshot:
+            raise PermissionError('No admitted surface')
+        doc = self._snapshot['definition']
+        number = owner.operation.number
+        self._generation = doc['version']
+        self._revision = link.mesh.activities[owner.key].revision
+        self._sequence = owner.sequence
+        self._action = next((a for a in doc['actions'] if a['id'] == number), None)
+        if (not self._action or not self._action.get('permissions') or not self._valid()
+                or self._action.get('params_schema') != {owner.scope:'uint'}):
+            raise PermissionError('Missing adjustment authority')
+        doc['id'] = 'intent-' + token_hex(16)
+        doc['meta']['ozma_ir']['composition']['intent_action'] = number
+        self._used = False
+        self.readback = None
+
+    def _valid(self):
+        link = self._link
+        return (link.seat == self._seat and link.binding == self._binding
+                and link.authority.operation is self._operation and link.authority.sequence == self._sequence
+                and link._resolved(self._generation, self._operation.number, self._modality)
+                and self._operation.allowed(self._seat))
+
+    async def _dispatch(self, invoke, current):
+        if not self._valid():
+            return 'denied'
+        try:
+            session = ManipulationSession(self._link, generation=self._generation,
+                action_id=self._operation.number, modality=self._modality, revision=self._revision, ttl=4)
+        except (ValueError, PermissionError):
+            return 'denied'
+        self._used = True
+        self._sequence += 1
+        result = await session.dispatch_invoke(invoke, sequence=self._sequence)
+        if result.status not in (Status.FULFILLED, Status.LAUNCHED, Status.UNKNOWN):
+            return 'denied'
+        if not self._valid() or current() is not True:
+            return 'unknown'
+        try:
+            await asyncio.wait_for(self._read_owner(), 1)
+        except Exception:
+            return 'unknown'
+        reading = session.observed
+        if (not reading or reading[0] <= self._revision or not self._valid() or current() is not True):
+            return 'unknown'
+        self.readback = reading
+        requested = session.requested
+        return 'confirmed' if result.status == Status.FULFILLED and reading[1] == requested else 'unknown'
+
+    async def successor(self, result, current):
+        if (self.readback is None or not self._valid() or not current()
+                or self._link.mesh.activities[self._link.authority.key].revision != self.readback[0]):
+            return None
+        return AdjustmentPublication(self._link, modality=self._modality, read_owner=self._read_owner)
+
+
+class MediaPublication(IntentPublication):
     """One per publication, shared across reconnects and concurrent sockets.
 
     The host provides a fixed operation, authenticated seat and factory for
@@ -61,23 +156,8 @@ class MediaPublication:
         self._used = False
         self.readback = None
 
-    def snapshot(self):
-        return deepcopy(self._snapshot)
-
-    async def dispatch(self, frame, data, current):
-        if self._used or current() is not True:
-            return 'denied'
-        _, definition = wire.decode_frame(frame)
-        doc = self._snapshot['definition']
-        if definition.hash != wire.definition_hash(dict(doc, version=definition.version)):
-            return 'denied'
-        tag, event = wire.decode_frame(data)
+    async def _dispatch(self, invoke, current):
         number = self._action['id']
-        if (tag != wire.TAG_INTERACTION_EVENT or event.WhichOneof('event') != 'action'
-                or event.target_id != doc['id'] or event.node_id != number
-                or event.action.action_id != number or not event.action.idempotency_key):
-            return 'denied'
-        invoke = event.action
         if self._operation == SEEK:
             if invoke.params or not invoke.HasField('params_json') or len(invoke.params_json) > 64:
                 return 'denied'
@@ -119,14 +199,34 @@ class MediaPublication:
         return 'denied'
 
 
-class MediaRegistrations:
+    async def successor(self, result, current):
+        if self._project_next is None:
+            return None
+        observed = self.readback
+        if result == 'unknown':
+            action, self._uncertain = self._uncertain, None
+            if action is None:
+                return None
+            observed = await asyncio.wait_for(action.reconcile(self._seat, current), 2)
+        if observed is None or not current():
+            return None
+        successor = self._project_next(observed, result)
+        if self._operation == SEEK and isinstance(successor, MediaPublication):
+            hint = successor._adjust
+            if (not hint or hint['max'] != observed.duration
+                    or successor._snapshot['values'].get(hint['field']) != observed.position):
+                return None
+        return successor
+
+
+class IntentRegistrations:
     """Single-loop host registry. One active registration per paired digest."""
     def __init__(self):
         self._entries = {}
 
     def register(self, digest, generation, binding):
-        if not isinstance(binding, MediaPublication) or binding._used:
-            raise ValueError('Expected a new media publication')
+        if not isinstance(binding, IntentPublication) or binding._used:
+            raise ValueError('Expected a new intent publication')
         self._entries[digest] = generation, binding
 
     def revoke(self, digest):
@@ -138,18 +238,10 @@ class MediaRegistrations:
 
     async def refresh(self, publications, expected, binding, result, current):
         """Only the dispatching socket may refresh. Never change the receipt."""
-        if binding._project_next is None or result not in ('confirmed','unknown') or not current():
+        if result not in ('confirmed','unknown') or not current():
             return False
-        observed = binding.readback
-        if result == 'unknown':
-            action, binding._uncertain = binding._uncertain, None
-            if action is None:
-                return False
-            observed = await asyncio.wait_for(action.reconcile(binding._seat, current), 2)
-        if observed is None or not current():
-            return False
-        successor = binding._project_next(observed, result)
-        if (not isinstance(successor, MediaPublication) or successor._used
+        successor = await binding.successor(result, current)
+        if (type(successor) is not type(binding) or successor._used
                 or successor._seat != binding._seat or successor._operation != binding._operation
                 or successor._action != binding._action or not current()):
             return False
@@ -158,12 +250,10 @@ class MediaRegistrations:
         successor._snapshot['definition']['meta']['ozma_ir']['composition']['observed_after'] = (
             binding._snapshot['definition']['id'])
         snapshot = successor.snapshot()
-        if successor._operation == SEEK:
-            hint = successor._adjust
-            if (hint['max'] != observed.duration
-                    or snapshot['values'].get(hint['field']) != observed.position):
-                return False
         digest, generation, _, _ = expected
         publications.change('refresh', snapshot, expected=expected)
         self.register(digest, generation + 1, successor)
         return True
+
+
+MediaRegistrations = IntentRegistrations

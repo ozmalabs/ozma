@@ -134,7 +134,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
                 origin=self.origin,
                 access=TimerAccess(self.path, self.clock),
                 preview_for=lambda *key: self.bindings.get(key),
-                media_for=self.controls,
+                intent_for=self.controls,
             )
         )
         await runner.setup()
@@ -321,6 +321,48 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private detail", await page.inner_text("body"))
         self.assertFalse(errors)
         self.assertEqual(self.owner.state()[0], 0)
+
+    async def test_paired_owner_adjustment(self):
+        from controller.appliance_publish import MIME, Publications
+        from controller.media_publication import AdjustmentPublication
+        from controller.tests.test_mesh_manipulation import AdjustmentFixture
+
+        fixture = AdjustmentFixture()
+        fixture.setup_adjustments()
+        client = self.client()
+        self.operator.grant(await self.pair(client), 'remote', 60)
+        digest, = self.operator.db.execute("SELECT digest FROM timer_access WHERE role='remote'").fetchone()
+        publications = Publications(self.operator)
+        async def read_owner():
+            fixture.mesh.observe('room','lights',2,level=72)
+        binding = AdjustmentPublication(fixture.link,modality='touch',read_owner=read_owner)
+        snapshot = binding.snapshot()
+        publications.change('publish',snapshot)
+        generation,_,_ = publications.current(digest)
+        self.controls.register(digest,generation,binding)
+        offer = {'methods':[dict(id='native-widgets', location='device', accepts=[MIME],
+                                interactions=['buttons','focus'])]}
+        ws = await self.register(client,'remote',display=offer,media_receipts=True)
+        self.assertEqual((await ws.receive_json())['type'],'registered')
+        _, original = display.decode_frame(await ws.receive_bytes(timeout=3))
+        await ws.receive_bytes(timeout=3)
+        event = display.action_pb2.InteractionEvent(node_id=41,target_id=original.id,
+            action=display.action_pb2.ActionInvoke(action_id=41,idempotency_key=55,
+                params_json=b'{"brightness":72}'))
+        await ws.send_bytes(display.encode_frame('interaction_event',event))
+        msg = await ws.receive(timeout=3)
+        while msg.type == WSMsgType.BINARY:
+            msg = await ws.receive(timeout=3)
+        self.assertEqual(json.loads(msg.data),dict(type='receipt',key='55',result='confirmed'))
+        _, fresh = display.decode_frame(await ws.receive_bytes(timeout=3))
+        _, update = display.decode_frame(await ws.receive_bytes(timeout=3))
+        composition = json.loads(fresh.definition_json)['meta']['ozma_ir']['composition']
+        self.assertEqual(composition['observed_after'],original.id)
+        self.assertEqual(composition['intent_action'],41)
+        field = next(f.id for f in fresh.fields if f.key=='lights.level')
+        self.assertEqual(next(v.unsigned for v in update.values if v.field_id==field),72)
+        self.assertEqual(fixture.calls,[('one',72)])
+        self.assertEqual(self.owner.state()[0],0)
 
     async def test_paired_media_dispatch(self):
         from controller.appliance_publish import MIME, Publications

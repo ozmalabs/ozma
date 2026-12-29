@@ -15,7 +15,7 @@ mod adjustment;
 #[path = "picker.rs"]
 mod picker;
 use crate::view::media_art::Feature;
-pub(crate) use adjustment::{timestamp, Scrubber};
+pub(crate) use adjustment::{timestamp, ScalarPanel, Scrubber};
 pub(crate) use picker::Picker;
 
 // Keep the wire definition authoritative for field/action IDs. The IR translator
@@ -134,6 +134,7 @@ pub(crate) enum Motif {
     Audio,
     Workspace(Option<u8>),
     Lighting(Option<u8>),
+    LightingPreview(u8),
     Play,
     Time(Option<u8>),
 }
@@ -537,7 +538,14 @@ impl Model {
             "cinema" => Motif::Cinema,
             "audio" => Motif::Audio,
             "workspace" => Motif::Workspace(level("progress")),
-            "lighting" => Motif::Lighting(level("brightness")),
+            "lighting" => match self.brightness_preview() {
+                Some(draft)
+                    if composition["intent_action"] == id && level("brightness").is_some() =>
+                {
+                    Motif::LightingPreview(draft)
+                }
+                _ => Motif::Lighting(level("brightness")),
+            },
             "play" => Motif::Play,
             "time" => Motif::Time(level("remaining")),
             _ => return None,
@@ -602,10 +610,15 @@ impl Model {
             let translated = translate(raw);
             let root = translated.as_ref().unwrap_or(raw);
             self.theme = self.theme.styled(root, s);
+            let fallback = match &s.definition["meta"]["ozma_ir"]["composition"] {
+                c if c.get("intent_action").is_some() => json!("Controls"),
+                c if c.get("media_action").is_some() => json!("Playback"),
+                _ => s.definition["id"].clone(),
+            };
             self.title = text(
                 root.get("name")
                     .or_else(|| root.get("title"))
-                    .unwrap_or(&s.definition["id"]),
+                    .unwrap_or(&fallback),
                 s,
             );
             // Reserve the same strip for the whole page so focus and editing

@@ -208,6 +208,7 @@ impl Illustration<'_> {
         let reading = match motif {
             Motif::Time(Some(n)) => Some(("Remaining", n)),
             Motif::Lighting(Some(n)) => Some(("Brightness", n)),
+            Motif::LightingPreview(n) => Some(("Preview", n)),
             Motif::Workspace(Some(n)) => Some(("Progress", n)),
             _ => None,
         };
@@ -239,6 +240,7 @@ impl Illustration<'_> {
             Motif::Audio => self.audio(),
             Motif::Workspace(n) => self.workspace(n),
             Motif::Lighting(n) => self.lighting(n),
+            Motif::LightingPreview(n) => self.lighting(Some(n)),
             Motif::Play => self.play(),
             Motif::Time(n) => self.time(n),
         }

@@ -347,6 +347,35 @@ its original expiry. A concurrent owner update wins. The next definition has
 a new target ID and restarts its data sequence at one. Only the projection
 travels over Display; provider observations stay on the host.
 
+### Paired Intent UI adjustments
+
+The same stream now carries lighting brightness and timer duration through
+`ManipulationSession`. Supply `intent_for=IntentRegistrations()` to the paired
+host. `media_for` and `MediaRegistrations` remain compatibility names. Both
+binding types share one registry and the same single-use publication rules.
+
+Create `AdjustmentPublication(link, modality=mode, read_owner=refresh)` only
+for a consented `ActivityLink` with a matching input capability. Use the
+authenticated modality. Construction creates a new mesh surface, invalidating
+the previous input generation for that endpoint. Publish its `snapshot()` and
+register it with the actual pairing digest and publication generation.
+
+`refresh()` is a trusted async owner callback. It has one second to feed
+readings through `MeshActivities.observe`; its return value is ignored.
+Confirmation requires both fulfilled Intent UI dispatch and a strictly newer
+matching owner reading. A differing fresh reading can replace the surface with
+an unconfirmed notice. Missing readings leave the registration consumed.
+Neither publication refresh nor receipt processing renews the owner lease.
+The host must re-register on recovery and remove revoked bindings. The default
+appliance CLI installs no household device adapters.
+
+![Native lighting: current, local preview, requested and confirmed](ozma-light-adjustment.jpg)
+
+`composition.intent_action` identifies the tracked adjustment. A local lamp
+illustration previews brightness only while editing. During submission the
+illustration returns to the owner reading; the amber marker shows the request.
+The native timer displays duration separately from the remaining-time motif.
+
 ### Native interaction feedback
 
 The paired Rust client advertises `media_receipts: true`. For a publication

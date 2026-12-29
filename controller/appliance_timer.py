@@ -234,6 +234,7 @@ def create_app(
     lease_seconds=300,
     preview_for=None,
     media_for=None,
+    intent_for=None,
     allow_input=lambda source: source in ("remote", "touch"),
 ):
     """Optional preview_for(pairing_digest, generation, handle) returns a trusted
@@ -243,6 +244,10 @@ def create_app(
     MediaPublication for all connections or None. Neither the remote role nor
     an advertised renderer capability grants permission to control playback.
     """
+    if intent_for is not None:
+        if media_for is not None:
+            raise ValueError('Supply a single intent registry')
+        media_for = intent_for
     if preview_for is not None and (access is None or not callable(preview_for)):
         raise ValueError('Preview delivery requires paired HTTPS access and a host binding')
     if media_for is not None and (access is None or not callable(media_for)):
@@ -475,15 +480,15 @@ def create_app(
                     elif (media_for is not None and native and native_offer(hello)
                           and hello.get('paired_previews') is not True
                           and data is not None and current == generation and active == frame and admitted()):
-                        from .media_publication import MediaPublication, MediaRegistrations
+                        from .media_publication import IntentPublication, IntentRegistrations
                         binding = media_for(digest, generation)
-                        if isinstance(binding, MediaPublication):
+                        if isinstance(binding, IntentPublication):
                             def valid():
                                 return (not ws.closed and authorized() and admitted()
                                         and media_for(digest, generation) is binding
                                         and publications.current(digest) == (generation, frame, data))
                             result = await binding.dispatch(frame, msg.data, valid)
-                            if isinstance(media_for, MediaRegistrations):
+                            if isinstance(media_for, IntentRegistrations):
                                 await ws.send_json(dict(receipt, result=result))
                                 try:
                                     await media_for.refresh(publications, (digest, generation, frame, data),

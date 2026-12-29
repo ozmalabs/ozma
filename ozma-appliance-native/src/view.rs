@@ -25,6 +25,7 @@ pub struct Canvas {
     adjustment: Option<String>,
     notice: Option<crate::layout::Outcome>,
     scrubber: Option<crate::layout::Scrubber>,
+    scalar: Option<crate::layout::ScalarPanel>,
     damage: Option<Area>,
     clip: Area,
     card_bounds: Option<Area>,
@@ -44,6 +45,7 @@ impl Canvas {
             adjustment: None,
             notice: None,
             scrubber: None,
+            scalar: None,
             damage: None,
             clip: cache::FULL,
             card_bounds: None,
@@ -193,6 +195,11 @@ impl Canvas {
                 next.dirty(old, m)
             });
         let scrubber = m.scrubber();
+        let scalar = m.scalar_panel();
+        if scalar != self.scalar {
+            self.scalar = scalar;
+            dirty = Some(cache::Dirty::Region(cache::FULL));
+        }
         let adjustment = if scrubber.is_none() {
             m.adjustment_footer()
         } else {
@@ -396,6 +403,61 @@ impl Canvas {
                         m.panels.radius,
                         if down { t.track } else { t.panel },
                     );
+                    if let Some(panel) = self
+                        .scalar
+                        .filter(|_| m.focus == Some(i) && a.w >= 520 && a.h >= 250)
+                    {
+                        let cx = a.x + a.w / 2;
+                        let cy = a.y + a.h / 2;
+                        let value = |n| {
+                            if panel.brightness {
+                                format!("{n}%")
+                            } else {
+                                crate::layout::timestamp(n)
+                            }
+                        };
+                        let draft = panel.draft.unwrap_or(panel.actual);
+                        let color = if panel.draft.is_some() {
+                            0xffcc72
+                        } else {
+                            t.accent
+                        };
+                        let label = match (panel.waiting, panel.draft, panel.brightness) {
+                            (true, _, _) => "REQUESTED",
+                            (_, Some(_), _) => "PREVIEW",
+                            (_, _, true) => "BRIGHTNESS",
+                            _ => "DURATION",
+                        };
+                        self.text(label, cx as f32, (cy - 78) as f32, 24., color);
+                        self.text(
+                            &value(draft),
+                            cx as f32,
+                            (cy + 14) as f32,
+                            92.,
+                            t.foreground,
+                        );
+                        if panel.brightness {
+                            let width = (a.w - 120).min(780);
+                            let left = cx - width / 2;
+                            let pos = |v: u32| left + width * v as usize / 100;
+                            self.rect(left, cy + 48, width, 10, 5, t.track);
+                            self.rect(left, cy + 48, pos(panel.actual) - left, 10, 5, t.accent);
+                            self.rect(pos(panel.actual) - 10, cy + 43, 20, 20, 10, t.accent);
+                            if panel.draft.is_some() {
+                                self.rect(pos(draft) - 3, cy + 35, 6, 36, 3, color);
+                            }
+                        }
+                        if panel.draft.is_some() {
+                            self.text(
+                                &format!("Current   {}", value(panel.actual)),
+                                cx as f32,
+                                (cy + 102) as f32,
+                                26.,
+                                t.muted,
+                            );
+                        }
+                        continue;
+                    }
                     if let Some(name) = &c.image {
                         if self.image(
                             name,
@@ -524,7 +586,7 @@ impl Canvas {
         if let Some(state) = self.notice {
             let y = if m.feature { 694 } else { 662 };
             self.rect(308, y - 28, 664, 44, 22, t.panel);
-            self.text(state.label(), 640., y as f32, 25., state.color());
+            self.text(m.outcome_label(state), 640., y as f32, 25., state.color());
             return;
         }
         self.text(

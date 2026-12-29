@@ -42,23 +42,39 @@ pub(super) struct Notice {
 }
 
 impl Model {
-    fn media_id(&self) -> Option<u32> {
+    fn receipt_id(&self) -> Option<u32> {
         let Event::Display(s) = &self.event else {
             return None;
         };
-        s.definition["meta"]["ozma_ir"]["composition"]["media_action"]
-            .as_u64()?
-            .try_into()
-            .ok()
+        let c = &s.definition["meta"]["ozma_ir"]["composition"];
+        match (c.get("media_action"), c.get("intent_action")) {
+            (Some(v), None) | (None, Some(v)) => v.as_u64()?.try_into().ok(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn outcome_label(&self, state: Outcome) -> &'static str {
+        if matches!(&self.event,Event::Display(s) if s.definition["meta"]["ozma_ir"]["composition"].get("intent_action").is_some())
+        {
+            match state {
+                Outcome::Pending => "Waiting for a reading…",
+                Outcome::Confirmed => "Change confirmed",
+                Outcome::Unknown => "Change unconfirmed   ·   Check the device",
+                Outcome::Reconciled => "Current reading   ·   Change unconfirmed",
+                _ => state.label(),
+            }
+        } else {
+            state.label()
+        }
     }
 
     pub(super) fn blocked_media(&self, id: Option<u32>) -> bool {
-        self.notice.is_some_and(|n| n.consumed) && id.is_some() && id == self.media_id()
+        self.notice.is_some_and(|n| n.consumed) && id.is_some() && id == self.receipt_id()
     }
 
     #[cfg(feature = "network")]
     pub(crate) fn is_media_request(&self, action: &crate::Action) -> bool {
-        matches!(action,crate::Action::Invoke{id,..} if Some(*id)==self.media_id())
+        matches!(action,crate::Action::Invoke{id,..} if Some(*id)==self.receipt_id())
     }
 
     #[cfg(feature = "network")]
@@ -119,7 +135,10 @@ impl Model {
         if !old.consumed
             || before.generation == after.generation
             || composition["observed_after"] != id
-            || composition["media_action"].as_u64() != self.media_id().map(u64::from)
+            || self.receipt_id().is_none()
+            || ["intent_action", "media_action"].iter().any(|key| {
+                composition[*key] != before.definition["meta"]["ozma_ir"]["composition"][*key]
+            })
         {
             return;
         }

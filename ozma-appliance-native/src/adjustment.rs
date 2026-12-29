@@ -276,6 +276,26 @@ pub(super) fn control(
 }
 
 impl Model {
+    pub(crate) fn scalar_panel(&self) -> Option<ScalarPanel> {
+        let Event::Display(s) = &self.event else {
+            return None;
+        };
+        let c = self.control()?;
+        if s.definition["meta"]["ozma_ir"]["composition"]["intent_action"] != c.id {
+            return None;
+        }
+        let brightness = match (c.param.as_str(), c.unit.as_str()) {
+            ("brightness", "%") if c.max == 100 && c.min == 0 => true,
+            ("duration", "s") => false,
+            _ => return None,
+        };
+        Some(ScalarPanel {
+            brightness,
+            actual: c.actual,
+            draft: self.edit.as_ref().map(|e| e.preview),
+            waiting: self.edit.as_ref().is_some_and(|e| e.waiting),
+        })
+    }
     /// Opaque local lookup key for the active draft. Never resolve as a URL or path.
     pub fn seek_preview_asset(&self) -> Option<&str> {
         let edit = self.edit.as_ref()?;
@@ -319,6 +339,18 @@ impl Model {
             image: self.edit.as_ref().and_then(|e| e.image.clone()),
         })
     }
+    pub(super) fn brightness_preview(&self) -> Option<u8> {
+        let edit = self.edit.as_ref()?;
+        let c = self.control()?;
+        (c.param == "brightness"
+            && c.unit == "%"
+            && c.max <= 100
+            && !edit.waiting
+            && edit.index == self.focus?
+            && edit.id == c.id)
+            .then_some(edit.preview as u8)
+    }
+
     fn control(&self) -> Option<&Control> {
         match self.cards.get(self.focus?)?.action.as_ref()? {
             Target::Adjust(c) => Some(c),
@@ -440,6 +472,14 @@ impl Model {
             Some(e) => format!("{actual}     ·     Preview {}{}     ·     Arrows to adjust     ·     OK to apply     ·     Back to cancel", e.preview, c.unit),
         })
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct ScalarPanel {
+    pub brightness: bool,
+    pub actual: u32,
+    pub draft: Option<u32>,
+    pub waiting: bool,
 }
 
 #[cfg(test)]
@@ -783,7 +823,68 @@ mod tests {
             }
             m.update(Event::Display(publication(2, 1242)));
             save("reconciled", &m);
+            let mut lamp = snapshot();
+            lamp.definition["id"] = json!("intent-light");
+            lamp.definition["meta"]["ozma_ir"]["composition"]["intent_action"] = json!(73);
+            lamp.values.insert("lights.level".into(), json!(20));
+            m.update(Event::Display(lamp.clone()));
+            save("light-live", &m);
+            m.key(Key::Ok);
+            for _ in 0..13 {
+                m.key(Key::Right);
+            }
+            save("light-preview", &m);
+            assert!(m.key(Key::Ok).is_some());
+            let now = std::time::Instant::now();
+            m.media_sent(7, now);
+            save("light-pending", &m);
+            assert!(m.media_result(7, Confirmed, now));
+            lamp.generation += 1;
+            lamp.definition["id"] = json!("intent-next");
+            lamp.definition["meta"]["ozma_ir"]["composition"]["observed_after"] =
+                json!("intent-light");
+            lamp.values.insert("lights.level".into(), json!(85));
+            m.update(Event::Display(lamp));
+            save("light-confirmed", &m);
         }
+    }
+
+    #[cfg(feature = "network")]
+    #[test]
+    fn paired_light_preview_is_local_and_restores_owner_artwork() {
+        use crate::layout::{Motif, Outcome};
+        use std::time::Instant;
+        let mut s = snapshot();
+        s.definition["id"] = json!("intent-lamp");
+        s.definition["meta"]["ozma_ir"]["composition"]["intent_action"] = json!(73);
+        let mut m = Model::default();
+        m.update(Event::Display(s.clone()));
+        let mut canvas = Canvas::new();
+        let live = canvas.draw(&m).to_vec();
+        m.key(Key::Ok);
+        m.key(Key::Right);
+        assert_eq!(m.motif(), Some(Motif::LightingPreview(52)));
+        assert_eq!(m.event, Event::Display(s.clone()));
+        assert_eq!(canvas.draw(&m), Canvas::new().draw(&m));
+        m.key(Key::Back);
+        assert_eq!(canvas.draw(&m), live);
+        m.key(Key::Ok);
+        m.key(Key::Right);
+        let action = m.key(Key::Ok).unwrap();
+        assert!(m.is_media_request(&action));
+        let now = Instant::now();
+        m.media_sent(1, now);
+        assert_eq!(m.motif(), Some(Motif::Lighting(Some(47))));
+        assert_eq!(m.outcome_label(Outcome::Pending), "Waiting for a reading…");
+        assert!(m.media_result(1, Outcome::Unknown, now));
+        s.definition["meta"]["ozma_ir"]["composition"]["observed_after"] = json!("intent-lamp");
+        s.definition["id"] = json!("intent-next");
+        s.generation += 1;
+        s.values.insert("lights.level".into(), json!(50));
+        m.update(Event::Display(s));
+        assert_eq!(m.notice_state(), Some(Outcome::Reconciled));
+        assert_eq!(m.motif(), Some(Motif::Lighting(Some(50))));
+        assert_eq!(canvas.draw(&m), Canvas::new().draw(&m));
     }
 
     #[test]
