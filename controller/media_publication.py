@@ -29,7 +29,7 @@ class MediaPublication:
     replacement player's state. Publish snapshot() once, then register this
     object against the pairing digest and resulting publication generation.
     """
-    def __init__(self, snapshot, action_id, operation, *, seat, build):
+    def __init__(self, snapshot, action_id, operation, *, seat, build, project_next=None):
         self._snapshot = deepcopy(snapshot)
         doc = self._snapshot['definition']
         # InteractionEvent echoes the target ID but carries no version.
@@ -54,6 +54,8 @@ class MediaPublication:
             raise ValueError('Missing or conflicting media control')
         self._action = rows[0]
         self._operation, self._seat, self._build = operation, seat, build
+        self._project_next = project_next
+        self._uncertain = None
         self._used = False
         self.readback = None
 
@@ -102,10 +104,60 @@ class MediaPublication:
         try:
             result = await asyncio.wait_for(action.invoke(self._seat, current), 5)
         except Exception:
+            result = None
+        if current() is not True:
             return 'unknown'
-        if current() is not True or result.status == Status.UNKNOWN:
+        if result is None or result.status == Status.UNKNOWN:
+            if self._project_next is not None:
+                self._uncertain = action
             return 'unknown'
         if result.status == Status.FULFILLED and action.readback is not None:
             self.readback = action.readback
             return 'confirmed'
         return 'denied'
+
+
+class MediaRegistrations:
+    """Single-loop host registry. One active registration per paired digest."""
+    def __init__(self):
+        self._entries = {}
+
+    def register(self, digest, generation, binding):
+        if not isinstance(binding, MediaPublication) or binding._used:
+            raise ValueError('Expected a new media publication')
+        self._entries[digest] = generation, binding
+
+    def revoke(self, digest):
+        self._entries.pop(digest, None)
+
+    def __call__(self, digest, generation):
+        version, binding = self._entries.get(digest, (None, None))
+        return binding if generation == version else None
+
+    async def refresh(self, publications, expected, binding, result, current):
+        """Only the dispatching socket may refresh. Never change the receipt."""
+        if binding._project_next is None or result not in ('confirmed','unknown') or not current():
+            return False
+        observed = binding.readback
+        if result == 'unknown':
+            action, binding._uncertain = binding._uncertain, None
+            if action is None:
+                return False
+            observed = await asyncio.wait_for(action.reconcile(binding._seat, current), 2)
+        if observed is None or not current():
+            return False
+        successor = binding._project_next(observed, result)
+        if (not isinstance(successor, MediaPublication) or successor._used
+                or successor._seat != binding._seat or successor._operation != binding._operation
+                or successor._action != binding._action or not current()):
+            return False
+        snapshot = successor.snapshot()
+        if successor._operation == SEEK:
+            hint = successor._adjust
+            if (hint['max'] != observed.duration
+                    or snapshot['values'].get(hint['field']) != observed.position):
+                return False
+        digest, generation, _, _ = expected
+        publications.change('refresh', snapshot, expected=expected)
+        self.register(digest, generation + 1, successor)
+        return True

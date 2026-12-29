@@ -322,6 +322,31 @@ state and a fresh registration for the next interaction. The native renderer
 still depends on these owner updates for visible confirmation. The default
 timer CLI installs no media bindings or live player callbacks.
 
+### Refreshing the presentation from owner observations
+
+For automatic refresh, pass a `MediaRegistrations` instance as `media_for`.
+Register the first published binding with `register(digest, generation, binding)`
+and call `revoke(digest)` when the owner withdraws control. Give the binding a
+synchronous `project_next(observation, outcome)` callback. It must rebuild the
+viewer-safe projection and return a fresh `MediaPublication` bound to that
+observation, or `None` to stop. Include the callback on each successor to keep
+refreshing. Rebind any viewer-scoped artwork for the new generation separately.
+
+The socket sends the receipt first. `confirmed` uses the receiver readback.
+For `unknown` the registry attempts one additional read (two-second timeout)
+with the original permissions, session and target identity. The observed
+position can differ from the requested position. This read never dispatches
+another command, changes the receipt or creates evidence of command success.
+If there is no safe observation the old registration stays consumed. A denied
+command does not trigger automatic publication.
+
+Refresh requires the same seat, action and operation. Seek projections must
+carry the observed position and duration. A transaction compares the pairing,
+generation, definition and data before replacing the publication, preserving
+its original expiry. A concurrent owner update wins. The next definition has
+a new target ID and restarts its data sequence at one. Only the projection
+travels over Display; provider observations stay on the host.
+
 `MediaContinuity.move` stages a viewer-scoped choice, position, duration and
 epoch on a second authenticated activity link. It requires an unoccupied,
 invoked home endpoint, source consent, destination consent and a fresh ready

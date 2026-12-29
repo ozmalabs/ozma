@@ -126,6 +126,8 @@ class MediaExecution(IntentAction):
         if op != EDITION and self._target != displayed.identity:
             raise ValueError('Playback identity changed')
         self._used = False
+        self._last_sample = displayed
+        self._continuity_lost = False
         self.readback: Observation | None = None
 
     def definition(self):
@@ -153,6 +155,26 @@ class MediaExecution(IntentAction):
             return _DENIED
         return await self.invoke(seat,current)
 
+    def _admitted(self, seat, current):
+        return (seat == self._seat and current() is True and self.allowed(seat)
+                and self.permitted(seat, self._declaration) is True and self._select() == self._choice)
+
+    async def reconcile(self, seat, current):
+        """Read current state only. This cannot establish which request caused it."""
+        if (not self._used or self._continuity_lost or self.readback is not None
+                or not self._admitted(seat, current)):
+            return None
+        state = await self._observe()
+        last = self._last_sample
+        if (not isinstance(state, Observation) or state.sequence <= last.sequence
+                or state.session != self._displayed.session or state.identity != self._target
+                or (last.identity == state.identity and
+                    (last.player != state.player or last.duration != state.duration))
+                or not self._admitted(seat, current)):
+            return None
+        self._last_sample = state
+        return state
+
     async def invoke(self, seat, current):
         if self._used or seat != self._seat:
             return _DENIED
@@ -160,8 +182,7 @@ class MediaExecution(IntentAction):
         declaration = self._declaration
 
         def admitted():
-            return (current() is True and self.allowed(seat)
-                    and self.permitted(seat, declaration) is True and self._select() == self._choice)
+            return self._admitted(seat, current)
 
         async def send(item):
             if item != declaration or not admitted():
@@ -190,8 +211,10 @@ class MediaExecution(IntentAction):
                     or state.session != previous.session or state.identity != identity
                     or (not opened and (state.player != previous.player or state.duration != previous.duration))
                     or not admitted()):
+                self._continuity_lost = isinstance(state, Observation)
                 return False
             previous = state
+            self._last_sample = state
             return True
 
         if not await sample(previous.identity):

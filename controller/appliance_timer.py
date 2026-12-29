@@ -470,7 +470,7 @@ def create_app(
                     elif (media_for is not None and native and native_offer(hello)
                           and hello.get('paired_previews') is not True
                           and data is not None and current == generation and active == frame and admitted()):
-                        from .media_publication import MediaPublication
+                        from .media_publication import MediaPublication, MediaRegistrations
                         binding = media_for(digest, generation)
                         if isinstance(binding, MediaPublication):
                             def valid():
@@ -478,6 +478,15 @@ def create_app(
                                         and media_for(digest, generation) is binding
                                         and publications.current(digest) == (generation, frame, data))
                             result = await binding.dispatch(frame, msg.data, valid)
+                            if isinstance(media_for, MediaRegistrations):
+                                await ws.send_json({'type':'receipt', 'result':result})
+                                try:
+                                    await media_for.refresh(publications, (digest, generation, frame, data),
+                                                            binding, result, valid)
+                                except Exception:
+                                    # Presentation failure must never replay an effect or revise its receipt.
+                                    await ws.close(code=1011, message=b'Media refresh unavailable')
+                                continue
                     await ws.send_json({"type": "receipt", "result": result})
                 else:
                     break

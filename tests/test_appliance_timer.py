@@ -125,7 +125,8 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         self.owner = TimerOwner(":memory:", self.clock)
         self.operator = TimerAccess(self.path, self.clock)
         self.bindings = {}
-        self.controls = {}
+        from controller.media_publication import MediaRegistrations
+        self.controls = MediaRegistrations()
         self.addCleanup(self.operator.db.close)
         runner = web.AppRunner(
             create_app(
@@ -133,7 +134,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
                 origin=self.origin,
                 access=TimerAccess(self.path, self.clock),
                 preview_for=lambda *key: self.bindings.get(key),
-                media_for=lambda *key: self.controls.get(key),
+                media_for=self.controls,
             )
         )
         await runner.setup()
@@ -337,8 +338,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         offer = {'methods':[dict(id='native-widgets', location='device', accepts=[MIME],
                                 interactions=['buttons','focus'])]}
 
-        def publish(op):
-            displayed = fixture.router.state
+        def make_binding(op, displayed, project_next=None):
             def build(payload):
                 params = dict(position_seconds=payload['seek']) if op == SEEK else dict(payload=payload)
                 return fixture.bind(op, displayed=displayed, **params)
@@ -351,12 +351,15 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
                        fields=[dict(id=1,key='position',type='uint')],
                        layout=dict(type='row',children=[dict(label='Player',action='playback')]),
                        meta=dict(ozma_ir=dict(composition=comp)))
-            binding = MediaPublication(dict(definition=doc,values=dict(position=displayed.position)),
-                                       1,op,seat='desk',build=build)
+            return MediaPublication(dict(definition=doc,values=dict(position=displayed.position)),
+                                    1,op,seat='desk',build=build,project_next=project_next)
+
+        def publish(op, project_next=None):
+            binding = make_binding(op,fixture.router.state,project_next)
             snapshot = binding.snapshot()
             publications.change('publish',snapshot)
             generation,_,_ = publications.current(digest)
-            self.controls[digest,generation] = binding
+            self.controls.register(digest,generation,binding)
             return snapshot['definition']['id'], binding
 
         async def connect(**options):
@@ -409,7 +412,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         fixture.router.ignore = False
         target, binding = publish(SEEK)
         ws = await connect(display=offer)
-        fixture.router.on_properties = self.controls.clear
+        fixture.router.on_properties = lambda: self.controls.revoke(digest)
         self.assertNotEqual(await send(ws,target,{'seek':45}),'confirmed')
         self.assertIsNone(binding.readback)
         self.assertEqual(len(fixture.router.effects),3)
@@ -419,6 +422,56 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await send(ws,target,{'seek':45}),'confirmed')
         self.assertEqual(binding.readback.position,45)
         self.assertEqual(len(fixture.router.effects),4)
+        observations = []
+        def project_next(observed, outcome):
+            observations.append((observed.position, outcome))
+            return make_binding(SEEK,observed,project_next)
+
+        target, binding = publish(SEEK,project_next)
+        ws = await connect(display=offer)
+        old = publications.current(digest)
+        def expiry():
+            return self.operator.db.execute('SELECT until FROM native_display WHERE digest=?',(digest,)).fetchone()[0]
+        deadline = expiry()
+        self.clock.now += 2
+        self.assertEqual(await send(ws,target,{'seek':61}),'confirmed')
+        async def successor():
+            _, definition = display.decode_frame(await ws.receive_bytes(timeout=3))
+            _, update = display.decode_frame(await ws.receive_bytes(timeout=3))
+            self.assertEqual(update.sequence,1)
+            self.assertEqual(update.definition_version,definition.version)
+            self.assertEqual(update.values[0].unsigned,61)
+            self.assertNotIn(b'private-',definition.definition_json)
+            return definition.id
+        fresh = await successor()
+        self.assertNotEqual(target,fresh)
+        self.assertEqual(expiry(),deadline)
+        self.assertEqual(observations,[(61,'confirmed')])
+        self.assertEqual(await send(ws,target,{'seek':97}),'denied')
+        fixture.router.ignore = True
+        self.assertEqual(await send(ws,fresh,{'seek':97}),'unknown')
+        recovered = await successor()
+        self.assertNotEqual(fresh,recovered)
+        self.assertEqual(observations,[(61,'confirmed'),(61,'unknown')])
+        self.assertEqual(len(fixture.router.effects),6)
+        self.assertEqual(await send(ws,fresh,{'seek':97}),'denied')
+        self.assertEqual(len(fixture.router.effects),6)
+        with self.assertRaises(ValueError):
+            publications.change('refresh',binding.snapshot(),expected=(digest,*old))
+        self.assertEqual(expiry(),deadline)
+        fixture.router.ignore = False
+        # A competing owner update during projection must win, even if the
+        # command has already been confirmed by the receiver.
+        def changed(observed, outcome):
+            publications.change('update', {'position':73})
+            return make_binding(SEEK,observed)
+        target, binding = publish(SEEK,changed)
+        ws = await connect(display=offer)
+        before = publications.current(digest)[0]
+        self.assertEqual(await send(ws,target,{'seek':70}),'confirmed')
+        _, update = display.decode_frame(await ws.receive_bytes(timeout=3))
+        self.assertEqual(update.values[0].unsigned,73)
+        self.assertEqual(publications.current(digest)[0],before)
         target, binding = publish(SEEK)
         ws = await connect(display=offer)
         self.clock.now += 60
