@@ -69,26 +69,30 @@ async def run(binary):
                     second=await context.new_page()
                     await second.goto(page.url)
                     if media: await second.evaluate("()=>{window.channel=new BroadcastChannel('studio-test');channel.onmessage=e=>window.pressure=e.data}")
-                    await second.evaluate('''async ([port,token,frames,record,gpu])=>{
-                      const {initialize,regionalLink,Reconstruction,TemporalReceiver,regionalRecording,residentCompositor}=await import('/pkg/index.js');
+                    await second.evaluate('''async ([port,token,frames,record,gpu,durable])=>{
+                      const {initialize,regionalLink,Reconstruction,TemporalReceiver,regionalRecording,residentCompositor,durableRecording}=await import('/pkg/index.js');
                       await initialize();
                       let renderer;
                       if(gpu){
                         const canvas=document.querySelector('canvas');canvas.width=1920;canvas.height=1080;
                         renderer=await residentCompositor({canvas,sources:[{id:'mirror',width:1920,height:1080,
-                          profile:{primaries:'rec709',transfer:'srgb',whiteNits:100},canView:()=>true}],layout:[{id:'mirror',x:0,y:0}]});
+                          profile:{primaries:'rec709',transfer:'srgb',whiteNits:100},canView:()=>true}],root:'screen',nodes:[
+                            {id:'stage',width:1920,height:1080,layout:[{id:'mirror',x:0,y:0}]},
+                            {id:'screen',width:1920,height:1080,layout:[{id:'stage',x:0,y:0}]}]});
                       }
+                      let permitted=true;
+                      const options={id:'studio-mirror',scope:'mirror',canView:s=>s==='mirror'&&permitted,expiresAt:Date.now()+300000,
+                        width:1920,height:1080,tile:128,epoch:1n,revision:1n,Reconstruction,TemporalReceiver,
+                        maxBytes:128*1024*1024,maxFrames:frames};
+                      let archive=record&&(durable?await durableRecording(options):regionalRecording(options));
                       window.launch=()=>{
                       const link=new WebSocket(`ws://127.0.0.1:${port}/regions/mirror?token=${encodeURIComponent(token)}`);
                       window.report={};const start=performance.now();
                       const ticks=[];
                       if(record){
-                        let permitted=true;
-                        const archive=regionalRecording({scope:'mirror',canView:s=>s==='mirror'&&permitted,
-                          width:1920,height:1080,tile:128,epoch:1n,revision:1n,Reconstruction,TemporalReceiver,
-                          maxBytes:128*1024*1024,maxFrames:frames});
                         link.addEventListener('message',archive.record);
                         window.verifyReplay=async()=>{
+                          if(durable){await archive.flush();await archive.close();archive=await durableRecording({...options,reopen:true});}
                           const {anchors,bytes,last}=archive.stats();
                           if(last!==BigInt(frames)||anchors.length!==Math.ceil(frames/300))throw Error('archive coverage');
                           const begin=performance.now();let next=1n;
@@ -99,9 +103,9 @@ async def run(binary):
                           const seek=await archive.replay({from,to:from,onFrame:({sequence,tick,pixels})=>{
                             if(sequence!==from||pixels[0]!==((Number(tick)*3)&255))throw Error('seek pixels');
                           }});
-                          permitted=false;const cleared=archive.stats();
+                          permitted=false;await archive.withdraw();const cleared=archive.stats();
                           if(!cleared.closed||cleared.bytes||seek!==1||delivered!==frames)throw Error('recording integrity');
-                          return {delivered,bytes,anchors:anchors.map(Number),seek:Number(from),elapsedMs:performance.now()-begin};
+                          return {durable,delivered,bytes,anchors:anchors.map(Number),seek:Number(from),elapsedMs:performance.now()-begin};
                         };
                       }
                       window.client=regionalLink({link,width:1920,height:1080,tile:128,epoch:1n,revision:1n,Reconstruction,TemporalReceiver,updatesOnly:true,
@@ -114,7 +118,7 @@ async def run(binary):
                           if(sequence===1n)report.firstMs=performance.now()-start;
                           if(sequence===BigInt(frames)){if(renderer)report.gpu=renderer.stats();report.elapsedMs=performance.now()-start;client.close();}
                         }});};
-                    }''',[config['port'],config['tokens']['mirror'],frames,record,gpu])
+                    }''',[config['port'],config['tokens']['mirror'],frames,record,gpu,os.getenv('OV_DURABLE')=='1'])
                 await page.evaluate('''async()=>{const {initialize}=await import('/pkg/index.js');await initialize();}''')
                 if media: media_task=asyncio.create_task(native(session,media,True))
                 if full: await second.evaluate('launch()')
@@ -246,6 +250,13 @@ async def run(binary):
                         failure=error
                 result['pressure']=monitor.stop()
                 monitor=None
+                if media:
+                    events=await session.evaluate('window.mediaEvents??[]')
+                    rows=result['pressure']['samples']
+                    for event in events:
+                        matches=[i for i,row in enumerate(rows) if row['wallMs']-row['intervalMs']<event['at']<=row['wallMs']]
+                        event['sampleIndex']=matches[0] if len(matches)==1 else None
+                    result['mediaEvents']=events
                 if record:result['replay']=await second.evaluate('verifyReplay()')
                 print(json.dumps({k:v for k,v in result.items() if k!='pressure'}))
                 if os.getenv('OV_STUDIO_REPORT'):

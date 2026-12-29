@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planBatch,batchDispatcher,representationJob} from './graph.js';
+import {planBatch,batchDispatcher,representationJob,representationStream} from './graph.js';
 
 const capacity={computeUs:100,bytes:200,bps:300,encodes:1,decodes:2};
 const encode={computeUs:50,bytes:100,bps:0,encodes:1,decodes:0};
@@ -11,6 +11,21 @@ function viewer(id,shared=encode){
     work:[shared,{computeUs:20,bytes:50,bps:100,encodes:0,decodes:1}]}]};
 }
 const run=(jobs,reserved={bps:100})=>planBatch({jobs,capacity,reserved,nowMs:1});
+test('continuous stream fences decoder generations, repairs independently and enforces elapsed deadline',async()=>{
+  let now=1;const seen=[],clock=()=>now,dispatcher=batchDispatcher({capacity,clock});
+  const s=representationStream({dispatcher,clock,canView:()=>true,profiles:{lookup:()=>true},present:v=>!!seen.push(v)});
+  const base={...viewer('a').routes[0],resources:{encode:1,encodeMs:1,observedMs:0,expiresMs:100},
+    base:null,maxError:0,ready:true,lease:()=>true};
+  const raw={...base,kind:'raw',networkMs:4,prepare:()=>0};
+  const avc={...base,kind:'avc',profile:{codec:1},reference:{},prepare:()=>1};
+  const send=(sequence,offer)=>s.deliver({epoch:1n,sequence,offers:[offer,raw],limits:{...viewer('a').limits,maxError:0}});
+  assert.equal(await send(1n,avc),'avc');
+  assert.equal(await send(2n,{...avc,base:1n}),'avc');
+  assert.equal(await send(3n,{...avc,base:2n,reference:{}}),'raw');
+  assert.equal(await send(4n,{...avc,prepare:()=>null}),'raw');
+  assert.equal(await send(5n,{...avc,prepare:()=>{now=20;return 1;}}),null);
+  s.close();assert.equal(await send(6n,avc),null);assert.deepEqual(seen,[1,1,0,0]);
+});
 test('execute shared acquisition once and recheck provider grant after preparation',async()=>{
   const d=batchDispatcher({capacity,clock:()=>1});let executions=0,live=true;
   const op={...encode,lease:()=>live,execute:()=>++executions};

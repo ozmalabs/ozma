@@ -4,5 +4,5 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "exports": {".": "./index.js", "./session": "./session.js", "./core": "./core/ozma_video_wasm.js"},
-  "files": ["index.js", "resources.js", "placement.js", "composition.js", "nested.js", "colour.js", "resident.js", "graph.js", "operations.js", "gpu.js", "pacing.js", "tiles.js", "references.js", "adaptation.js", "hybrid.js", "profiles.js", "motion_link.js", "motion_gpu.js", "motion_wire.js", "regional.js", "recording.js", "startup.js", "session.js", "session.md", "core", "session", "COPYING", "README.md"]
+  "files": ["index.js", "resources.js", "placement.js", "composition.js", "nested.js", "colour.js", "resident.js", "graph.js", "operations.js", "gpu.js", "pacing.js", "tiles.js", "references.js", "adaptation.js", "hybrid.js", "profiles.js", "motion_link.js", "motion_gpu.js", "motion_wire.js", "regional.js", "recording.js", "durable.js", "startup.js", "session.js", "session.md", "core", "session", "COPYING", "README.md"]
 }

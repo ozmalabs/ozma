@@ -26,6 +26,36 @@ def serving(file):
 
 
 class Delivery(unittest.TestCase):
+    def test_computational_replay(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as tmp:
+            path=Path(tmp)/'archive.db'
+            db=origin.connect(path)
+            self.addCleanup(db.close)
+            origin.initialize(db)
+            subprocess.check_output([*CMD,'record',path,'2','1','1000000'])
+            a,b=[origin.issue(db,1,120,allow_compact=True) for _ in range(2)]
+            plain=origin.issue(db,1,120)
+            def get(port,token,status,mode=None):
+                client=http.client.HTTPConnection('127.0.0.1',port,timeout=10)
+                client.request('GET','/1/compact.yuv',headers={'Authorization':'Bearer '+token})
+                r=client.getresponse();body=r.read();client.close()
+                self.assertEqual((r.status,r.getheader('X-Representation')),(status,mode))
+                if status!=200:self.assertFalse(body)
+                return body
+            with serving(path) as port:
+                get(port,plain,401)
+                pixels=get(port,a,200,'computed')
+                self.assertEqual(len(pixels),1080000)
+                self.assertEqual(get(port,b,200,'retained'),pixels)
+                origin.revoke(db,a);get(port,a,401);get(port,plain,401)
+            with serving(path) as port:
+                self.assertEqual(get(port,b,200,'retained'),pixels)
+                with db:db.execute("UPDATE compact SET body=x'00'")
+                self.assertEqual(get(port,b,200,'computed'),pixels)
+                origin.archive(db,{'other':b'x'},1,1000000)
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM compact').fetchone()[0],0)
+                get(port,b,401)
+
     def check_objects(self, port, token, expected, allowed):
         for path, body in expected.items():
             client = http.client.HTTPConnection('127.0.0.1', port, timeout=5)

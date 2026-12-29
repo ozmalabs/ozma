@@ -16,13 +16,24 @@ test('resident validates grants, profiles and placement before requesting WebGPU
   await assert.rejects(create({ profile: { ...source.profile, transfer: 'pq' } }), /profile/);
   await assert.rejects(create({}, { x: 1 }), /placement/);
   await assert.rejects(create({}, { opacity: NaN }), /placement/);
+  const node = (id, child) => ({ ...canvas, id, layout: [{ id: child, x: 0, y: 0 }] });
+  const graph = nodes => residentCompositor({ canvas, sources: [source], nodes, root: 'root' });
+  await assert.rejects(graph([node('root', 'a'), node('a', 'root')]), /cycle/);
+  await assert.rejects(graph([node('root', 1), node('a', 1)]), /unreachable/);
+  await assert.rejects(graph([node('root', 1), node(1, 1)]), /graph id/);
+  await assert.rejects(graph([{ ...node('root', 1), width: 3 }]), /root/);
+  await assert.rejects(graph([node('root', 2)]), /unknown/);
+  await assert.rejects(graph([node('root', 9), ...Array.from({ length: 8 }, (_, i) => node(i+2, i+1))]), /depth/);
 });
 
-async function exercise(residentCompositor, colourCompositor) {
+async function exercise(residentCompositor, colourCompositor, nested) {
   const request = GPUAdapter.prototype.requestDevice;
   const write = GPUQueue.prototype.writeTexture, map = GPUBuffer.prototype.mapAsync;
   const uploads = [];
-  let maps = 0;
+  let maps = 0, passes = 0, textures = 0;
+  const begin = GPUCommandEncoder.prototype.beginRenderPass, texture = GPUDevice.prototype.createTexture;
+  GPUCommandEncoder.prototype.beginRenderPass = function(...args) { passes++; return begin.apply(this, args); };
+  GPUDevice.prototype.createTexture = function(...args) { textures++; return texture.apply(this, args); };
   GPUQueue.prototype.writeTexture = function(...args) {
     uploads.push(args[1].byteLength);
     return write.apply(this, args);
@@ -47,9 +58,20 @@ async function exercise(residentCompositor, colourCompositor) {
   ];
   const layout = [{ id: 'back', x: 0, y: 0 },
     { id: 'front', x: 1, y: 1, width: 10, height: 4, opacity: .67 }];
-  const cpu = colourCompositor({ sources, nodes: [{ id: 'root', width, height, layout }], root: 'root',
+  const nodes = [{ id: 'root', width, height, layout }];
+  if (nested) {
+    // Out-of-gamut, above-white highlights must survive until the final blend.
+    sources[1].profile = { primaries: 'rec2020', transfer: 'linear', unitNits: 400 };
+    nodes[0].layout = [layout[0], { ...layout[1], id: 'parent', opacity: .23 },
+      { id: 'shared', x: 0, y: 0, opacity: .15 }];
+    nodes.push({ id: 'parent', width: 5, height: 2, layout: [{ id: 'shared', x: 0, y: 0, opacity: .65 }] },
+      { id: 'shared', width: 5, height: 2, layout: [{ id: 'front', x: 0, y: 0 },
+        { id: 'front', x: 0, y: 0, opacity: .5 }] });
+  }
+  const graph = { nodes, root: 'root' };
+  const cpu = colourCompositor({ sources, ...graph,
     output: { ...profile, peakNits: 100, toneMap: 'clip' } });
-  const gpu = await residentCompositor({ canvas, sources, layout });
+  const gpu = await residentCompositor({ canvas, sources, ...(nested ? graph : { layout }) });
   GPUAdapter.prototype.requestDevice = request;
   check(gpu.backend === 'webgpu', 'missing WebGPU');
   function compare(label) {
@@ -72,15 +94,20 @@ async function exercise(residentCompositor, colourCompositor) {
   const patch = new Uint8Array(27).subarray(3).fill(211);
   const change = tile(2, 0, 3, 2, patch);
   try {
+    passes = 0;
     check(gpu.push('back', 1n, [tile(0,0,width,height,base)]) && cpu.push('back', 1n, base), 'base');
+    check(passes === 2, 'unchanged groups redrawn');
     check(gpu.push('front', 1n, [tile(0,0,5,2,front)], 2n) && cpu.push('front', 1n, front, 2n), 'overlay');
     const error = await device.popErrorScope();
     if (error) throw Error(error.message);
     compare('linear blend');
     const before = gpu.stats();
+    const allocated = textures;
+    passes = 0;
     check(!gpu.push('front', 2n, [change, { ...change, x: 3 }], 2n), 'invalid batch');
     check(!gpu.push('front', 1n, [change], 2n) && !gpu.push('front', 2n, [change], 1n), 'stale');
     check(gpu.push('front', 2n, [change], 2n), 'sparse upload');
+    check(passes === nodes.length + 1 && textures === allocated, 'group reuse');
     front.set(patch.subarray(0,12), 8);
     front.set(patch.subarray(12), 28);
     patch.fill(0);
@@ -117,6 +144,8 @@ async function exercise(residentCompositor, colourCompositor) {
     check(gpu.stats().closed && !canvas.getContext('webgpu').getConfiguration(), 'device loss');
   } finally {
     GPUQueue.prototype.writeTexture = write;
+    GPUCommandEncoder.prototype.beginRenderPass = begin;
+    GPUDevice.prototype.createTexture = texture;
     GPUBuffer.prototype.mapAsync = map;
     gpu.close(); cpu.close();
   }
@@ -134,14 +163,17 @@ with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.getenv('OZMA_CHROMIUM'),
         args=['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-features=Vulkan',
               '--disable-vulkan-surface', '--use-vulkan=swiftshader'])
-    page = browser.new_page()
-    page.route('https://localhost/', lambda r: r.fulfill(content_type='text/html', body='ok'))
-    page.goto('https://localhost/')
-    page.evaluate(sys.stdin.read())
+    script = sys.stdin.read()
+    for nested in (False, True):
+        page = browser.new_page()
+        page.route('https://localhost/', lambda r: r.fulfill(content_type='text/html', body='ok'))
+        page.goto('https://localhost/')
+        page.evaluate(script, nested)
+        page.close()
     browser.close()
-`], { timeout: 30000, input: `async () => {
+`], { timeout: 30000, input: `async nested => {
     const { residentCompositor } = await import('${url('./resident.js')}');
     const { colourCompositor } = await import('${url('./colour.js')}');
-    await (${exercise})(residentCompositor, colourCompositor);
+    await (${exercise})(residentCompositor, colourCompositor, nested);
   }` });
 });
