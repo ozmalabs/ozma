@@ -290,7 +290,144 @@ changes, a short-lived content ticket. Seek and track changes must match the
 current representation. The edition path skips display wake and launcher
 preparation. Independent readback is required; uncertain or partial changes
 must be reconciled before any new operation. Tests use the real router with
-a fake Kodi transport. No production stream handler is enabled by this code.
+a fake Kodi transport.
+
+### Opt-in paired native dispatch
+
+The paired appliance host accepts a `media_for(digest, generation)` lookup.
+Omitting it leaves publications read-only. A trusted application owner can
+create a `MediaPublication` with a dedicated action from `MediaExecution.definition()`,
+an exact projected choice group or seek adjustment, a fixed operation, an
+authenticated seat and a synchronous `build(payload)` factory. Pin the factory
+to the observation used for the display and recheck seat, timeline epoch,
+receiver and operation authority through the execution permission callbacks.
+For seek, bind the current choice on the host and pass only `payload['seek']`
+as the proposed position. For tracks or edition, validate the four projected
+handles through `MediaExecution`. A track binding cannot open a different offer.
+
+Publish `binding.snapshot()` **once** via `Publications.change('publish', ...)`.
+Register the same binding instance under the actual pairing digest and resulting
+generation for every socket. Remove the registration on revocation. Do not
+reconstruct it on reconnect. The snapshot has a unique target ID because native
+`InteractionEvent` echoes an ID without a definition version. Paired browser
+preview sessions remain view-only. A native method advertisement is only a
+format check; the host registration and permission checks supply authority.
+
+The first valid submission consumes the registration before dispatch. The host
+rechecks the publication, data, lease and registration during execution. A
+`confirmed` receipt requires independent readback; `binding.readback` remains
+host-only. An `unknown` outcome requires a fresh owner observation before
+reconciliation. Never replay the command. Publish a new snapshot with observed
+state and a fresh registration for the next interaction. The native renderer
+still depends on these owner updates for visible confirmation. The default
+timer CLI installs no media bindings or live player callbacks.
+
+### Refreshing the presentation from owner observations
+
+For automatic refresh, pass a `MediaRegistrations` instance as `media_for`.
+Register the first published binding with `register(digest, generation, binding)`
+and call `revoke(digest)` when the owner withdraws control. Give the binding a
+synchronous `project_next(observation, outcome)` callback. It must rebuild the
+viewer-safe projection and return a fresh `MediaPublication` bound to that
+observation, or `None` to stop. Include the callback on each successor to keep
+refreshing. Rebind any viewer-scoped artwork for the new generation separately.
+
+The socket sends the receipt first. `confirmed` uses the receiver readback.
+For `unknown` the registry attempts one additional read (two-second timeout)
+with the original permissions, session and target identity. The observed
+position can differ from the requested position. This read never dispatches
+another command, changes the receipt or creates evidence of command success.
+If there is no safe observation the old registration stays consumed. A denied
+command does not trigger automatic publication.
+
+Refresh requires the same seat, action and operation. Seek projections must
+carry the observed position and duration. A transaction compares the pairing,
+generation, definition and data before replacing the publication, preserving
+its original expiry. A concurrent owner update wins. The next definition has
+a new target ID and restarts its data sequence at one. Only the projection
+travels over Display; provider observations stay on the host.
+
+### Paired Intent UI adjustments
+
+The same stream now carries lighting brightness and timer duration through
+`ManipulationSession`. Supply `intent_for=IntentRegistrations()` to the paired
+host. `media_for` and `MediaRegistrations` remain compatibility names. Both
+binding types share one registry and the same single-use publication rules.
+
+Create `AdjustmentPublication(link, modality=mode, read_owner=refresh)` only
+for a consented `ActivityLink` with a matching input capability. Use the
+authenticated modality. Construction creates a new mesh surface, invalidating
+the previous input generation for that endpoint. Publish its `snapshot()` and
+register it with the actual pairing digest and publication generation.
+
+`refresh()` is a trusted async owner callback. It has one second to feed
+readings through `MeshActivities.observe`; its return value is ignored.
+Confirmation requires both fulfilled Intent UI dispatch and a strictly newer
+matching owner reading. A differing fresh reading can replace the surface with
+an unconfirmed notice. Missing readings leave the registration consumed.
+Neither publication refresh nor receipt processing renews the owner lease.
+The host must re-register on recovery and remove revoked bindings. The default
+appliance CLI installs no household device adapters.
+
+![Native lighting: current, local preview, requested and confirmed](ozma-light-adjustment.jpg)
+
+`composition.intent_action` identifies the tracked adjustment. A local lamp
+illustration previews brightness only while editing. During submission the
+illustration returns to the owner reading; the amber marker shows the request.
+The native timer displays duration separately from the remaining-time motif.
+
+The generic browser Display editor presents a responsive dial for typed
+brightness (0–100%) and whole-second duration (1–86400 seconds) adjustments
+with step 1. Hosts serving `tv-home/manipulation.js` should also serve
+`tv-home/dial.css`. Drag or tap the arc, use the accessible range input, or
+use the increment buttons. The timer's dial and slider share a scale; Extend
+changes the upper bound without changing the draft. Arrow Up/Down adjust
+minutes, Left/Right seconds. Apply or Enter on the slider submits once.
+Closing before submission discards the draft. Live readings may change
+independently while the editor is open. The paired browser appliance stays
+view-only. The Firefox projection checks use temporary owners, a disconnected
+adapter and a local dispatch callback.
+
+For fluid browser Display scenes the brightness and duration dials and the
+playback picker expand from the initiating card. A temporary, inert background
+uses the card and dialog bounds. Controls have final hit targets and keyboard
+focus immediately. Closing restores focus immediately and uses only a blank
+background for the return. Input, resize, viewport scroll, scene disposal,
+visibility loss or a reduced-motion change cancel the visual effect. The
+authored reveal and settle timings are capped at 300 ms. Missing styles or
+motion support skip the transition. The review gallery includes a single-play
+WebP sampled from Firefox; timings are authored samples, not frame-rate evidence.
+
+![Native lighting at 0, 36 and 180 ms; timer current, preview and request](ozma-control-motion.jpg)
+
+The paired native controls use the authored fluid focus timing, capped at
+180 ms, for the local draft marker and lamp illumination. Retargeting starts
+at the interpolated position. Text and submission use the exact draft on
+every input. Reduced motion, missing timing metadata, cancellation and
+submission bypass the sweep. The timer scale fits the current and proposed
+durations, from one minute through 24 hours. For one-second timer controls,
+Left/Right adjust seconds and Up/Down adjust minutes. The hourglass continues
+to use the independent remaining percentage reported by the owner.
+
+### Native interaction feedback
+
+The paired Rust client advertises `media_receipts: true`. For a publication
+with `composition.media_action`, it tracks the matching action's random
+idempotency key. The server echoes the key as a decimal string in the
+requesting socket's receipt. A queued request shows a pending message; a
+local queue failure allows retry. Missing confirmation after six seconds
+becomes uncertain. Only a matching pending request can accept a result.
+The action remains consumed until replacement, including after denial or
+timeout. Neither an acknowledgement nor a timeout moves the live marker.
+
+An owner refresh includes `composition.observed_after` with the preceding
+Display target ID. A matching successor shows a short confirmation or a
+message that current playback is visible but the requested change remains
+unconfirmed. Other replacements and disconnects discard the old feedback.
+The nine native seek captures in the review gallery include pending,
+confirmed, denied, unknown and reconciled states.
+
+![Five native seek outcomes with separate requested and observed positions](ozma-native-outcomes.jpg)
 
 `MediaContinuity.move` stages a viewer-scoped choice, position, duration and
 epoch on a second authenticated activity link. It requires an unoccupied,
@@ -318,6 +455,22 @@ SDR, at most 16 MiB, 30 seconds, 900 frames and 1920 × 1080. It uses bounded
 ffprobe and FFmpeg processes. Unsupported formats, HDR, missing permission,
 timeouts and stale revisions yield no still. The review uses silent synthetic
 clips; no library scan or full-length movie decoding is required.
+
+### Native paired preview delivery
+
+The Rust receiver's `--connect` path and Home's paired display use the same
+`/display/preview` POST as the browser. The HTTPS origin and session cookie
+come from pairing, and the fingerprint comes from the applied `DisplaySession`.
+The generic `--display` transport and offline layouts do not start this worker.
+
+One background worker fetches and decodes PNGs. It keeps the latest focused
+feature and draft thumbnail requests, preferring the draft when both are
+pending. A newer selection supersedes a queued request. An in-flight request
+can finish within the existing HTTP timeout; results from an obsolete focus,
+generation or pairing are discarded. A failed lookup leaves the ordinary
+text/illustration fallback until selection or publication changes. Asset
+completion wakes the renderer without occupying an input or Display event slot.
+The native TLS test uses a temporary OpenSSL certificate and a loopback peer.
 
 The [executable review DAG](tv-home-review.drawio) runs extraction, provider
 execution and loopback transport before the dependent asset, choice and

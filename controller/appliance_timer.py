@@ -233,14 +233,25 @@ def create_app(
     origin=None,
     lease_seconds=300,
     preview_for=None,
+    media_for=None,
+    intent_for=None,
     allow_input=lambda source: source in ("remote", "touch"),
 ):
     """Optional preview_for(pairing_digest, generation, handle) returns a trusted
     (MediaPreviewAssets, viewer_scope, subject) binding or None. Register only
     handles published for this pairing. No viewer identity comes from the body.
+    media_for(pairing_digest, generation) must return the same host-authorised
+    MediaPublication for all connections or None. Neither the remote role nor
+    an advertised renderer capability grants permission to control playback.
     """
+    if intent_for is not None:
+        if media_for is not None:
+            raise ValueError('Supply a single intent registry')
+        media_for = intent_for
     if preview_for is not None and (access is None or not callable(preview_for)):
         raise ValueError('Preview delivery requires paired HTTPS access and a host binding')
+    if media_for is not None and (access is None or not callable(media_for)):
+        raise ValueError('Media controls require paired HTTPS access and a host binding')
     app = web.Application(middlewares=[guard(access, origin)])
     sockets = set()
     publications = Publications(access) if access is not None else None
@@ -256,6 +267,7 @@ def create_app(
         "interaction-composition.js": "interaction-composition.js",
         "activity-art.js": "activity-art.js",
         "tv-home/manipulation.js": "tv-home/manipulation.js",
+        "tv-home/dial.css": "tv-home/dial.css",
         "tv-home/media-options.js": "tv-home/media-options.js",
         "tv-home/media-options.css": "tv-home/media-options.css",
         "protocol.js": "protocol.js",
@@ -457,11 +469,36 @@ def create_app(
                         renew()
                 elif msg.type == WSMsgType.BINARY:
                     result = "denied"
+                    receipt = {'type':'receipt'}
+                    if native and data is not None and hello.get('media_receipts') is True:
+                        tag, event = display.decode_frame(msg.data)
+                        if tag == display.TAG_INTERACTION_EVENT and event.WhichOneof('event') == 'action':
+                            receipt['key'] = str(event.action.idempotency_key)
                     if writable:
                         result = owner.invoke(
                             source, msg.data, admitted(), generation=generation
                         )
-                    await ws.send_json({"type": "receipt", "result": result})
+                    elif (media_for is not None and native and native_offer(hello)
+                          and hello.get('paired_previews') is not True
+                          and data is not None and current == generation and active == frame and admitted()):
+                        from .media_publication import IntentPublication, IntentRegistrations
+                        binding = media_for(digest, generation)
+                        if isinstance(binding, IntentPublication):
+                            def valid():
+                                return (not ws.closed and authorized() and admitted()
+                                        and media_for(digest, generation) is binding
+                                        and publications.current(digest) == (generation, frame, data))
+                            result = await binding.dispatch(frame, msg.data, valid)
+                            if isinstance(media_for, IntentRegistrations):
+                                await ws.send_json(dict(receipt, result=result))
+                                try:
+                                    await media_for.refresh(publications, (digest, generation, frame, data),
+                                                            binding, result, valid)
+                                except Exception:
+                                    # Presentation failure must never replay an effect or revise its receipt.
+                                    await ws.close(code=1011, message=b'Media refresh unavailable')
+                                continue
+                    await ws.send_json(dict(receipt, result=result))
                 else:
                     break
         except (TimeoutError, ConnectionError, ValueError, TypeError):

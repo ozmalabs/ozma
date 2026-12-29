@@ -18,6 +18,9 @@ parser.add_argument('--rust',action='store_true',help='Include offline IR compil
 args = parser.parse_args()
 OUT = args.output.resolve()
 OUT.mkdir(parents=True, exist_ok=True)
+SEEK_STATES = ('live','fallback','preview','chapter','pending','confirmed','denied','unknown','reconciled')
+CONTROL_STATES = ('light-live','light-start','light-moving','light-preview','light-pending','light-confirmed',
+                  'timer-live','timer-preview','timer-pending')
 commands = {
     'extraction': [sys.executable,'-B','-m','unittest','controller.tests.test_media_frame_extraction'],
     'execution': [sys.executable,'-B','-m','unittest','controller.tests.test_media_execution'],
@@ -86,12 +89,19 @@ def run(stage):
                             cwd=native,env={**os.environ,'OZMA_SEEK_PREVIEW_DIR':temp},stdout=log,
                             stderr=subprocess.STDOUT,check=True,timeout=180)
                         frames=set()
-                        for name in ('live','fallback','preview','chapter','pending'):
+                        for name in SEEK_STATES:
                             with Image.open(directory/f'{name}.ppm') as frame:
                                 if frame.size != (1280,720): return 'failed'
                                 frames.add(frame.tobytes())
                                 frame.save(OUT/f'native-seek-{name}.png')
-                        if len(frames)!=5: return 'failed'
+                        if len(frames)!=len(SEEK_STATES): return 'failed'
+                        frames.clear()
+                        for name in CONTROL_STATES:
+                            with Image.open(directory/f'{name}.ppm') as frame:
+                                if frame.size != (1280,720): return 'failed'
+                                frames.add(frame.tobytes())
+                                frame.save(OUT/f'native-{name}.png')
+                        if len(frames)!=len(CONTROL_STATES): return 'failed'
                     build = subprocess.run(['cargo','build','--offline','--locked','-j','1','--message-format=json'],
                                            cwd=native,stdout=subprocess.PIPE,stderr=log,check=True,timeout=600,text=True)
                     binary = next(item['executable'] for item in map(json.loads,build.stdout.splitlines())
@@ -170,9 +180,12 @@ def report():
             name=f'{surface}-media-{key}'
             if not (OUT/f'{name}.png').is_file(): return 'failed'
             contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
-    contents.append('</main><h2>OzmaMedia · timeline and tracks</h2><main>')
+    if not (OUT/'browser-dial-motion.webp').is_file(): return 'failed'
+    contents.append('</main><h2>Intent UI · controls and playback</h2>'
+                    '<a href="browser-dial-motion.webp">Play dial opening and return · sampled Firefox frames</a><main>')
     native_options = ['native-options-feature','native-options-picker'] if args.rust else []
-    for name in ['edition-tracks']+native_options+(['native-seek-'+k for k in ('live','fallback','preview','chapter','pending')] if args.rust else []):
+    if args.rust: native_options.extend('native-'+name for name in CONTROL_STATES)
+    for name in ['edition-tracks','browser-dial-expansion','browser-light-dial','browser-timer-dial']+native_options+(['native-seek-'+k for k in SEEK_STATES] if args.rust else []):
         if not (OUT/f'{name}.png').is_file(): return 'failed'
         contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
     contents.append('</main><h2>Direct adjustment</h2><main>')

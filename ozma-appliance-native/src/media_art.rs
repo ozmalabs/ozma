@@ -260,11 +260,15 @@ impl Model {
     /// Supply only bytes resolved by the trusted host for the current asset.
     #[allow(dead_code)]
     pub fn set_feature_png(&mut self, asset: &str, bytes: &[u8]) -> bool {
+        self.install_feature(asset, decode_png(bytes))
+    }
+
+    pub(crate) fn install_feature(&mut self, asset: &str, image: Option<Image>) -> bool {
         self.feature_image = None;
         if self.feature_asset() != Some(asset) {
             return false;
         }
-        let Some(image) = decode_png(bytes) else {
+        let Some(image) = image else {
             return false;
         };
         self.feature_image = Some(Feature {

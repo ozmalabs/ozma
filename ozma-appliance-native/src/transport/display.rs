@@ -19,6 +19,10 @@ pub(super) struct Display {
 }
 
 impl Display {
+    pub(super) fn fingerprint(&self) -> Option<[u8; 32]> {
+        self.session.applied_hash()?.try_into().ok()
+    }
+
     /// Bulk-channel payload: big-endian resource ID followed by PNG bytes.
     pub(super) fn receive_resource(&mut self, payload: &[u8]) -> Result<Option<Event>, ()> {
         Ok(self.scene.resource(payload)?.map(Event::Scene))

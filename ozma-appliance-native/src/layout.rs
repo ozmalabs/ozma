@@ -1,6 +1,9 @@
 use crate::{Action, Event, Key, Snapshot};
 use serde_json::{json, Value};
 use std::time::Instant;
+#[path = "outcome.rs"]
+mod outcome;
+pub use outcome::Outcome;
 #[path = "widgets/style.rs"]
 mod style;
 use style::{color, Theme};
@@ -12,7 +15,7 @@ mod adjustment;
 #[path = "picker.rs"]
 mod picker;
 use crate::view::media_art::Feature;
-pub(crate) use adjustment::{timestamp, Scrubber};
+pub(crate) use adjustment::{timestamp, ScalarPanel, Scrubber};
 pub(crate) use picker::Picker;
 
 // Keep the wire definition authoritative for field/action IDs. The IR translator
@@ -131,6 +134,7 @@ pub(crate) enum Motif {
     Audio,
     Workspace(Option<u8>),
     Lighting(Option<u8>),
+    LightingPreview(u8),
     Play,
     Time(Option<u8>),
 }
@@ -152,6 +156,7 @@ fn reading(s: &Snapshot, binding: &Value, kind: &str) -> Option<u8> {
 }
 
 pub struct Model {
+    notice: Option<outcome::Notice>,
     pub(crate) picker: Option<Picker>,
     pub(crate) feature_image: Option<Feature>,
     pub(crate) feature: bool,
@@ -168,6 +173,7 @@ pub struct Model {
 impl Default for Model {
     fn default() -> Self {
         Self {
+            notice: None,
             picker: None,
             feature_image: None,
             feature: false,
@@ -532,7 +538,14 @@ impl Model {
             "cinema" => Motif::Cinema,
             "audio" => Motif::Audio,
             "workspace" => Motif::Workspace(level("progress")),
-            "lighting" => Motif::Lighting(level("brightness")),
+            "lighting" => match self.brightness_preview() {
+                Some(draft)
+                    if composition["intent_action"] == id && level("brightness").is_some() =>
+                {
+                    Motif::LightingPreview(draft)
+                }
+                _ => Motif::Lighting(level("brightness")),
+            },
             "play" => Motif::Play,
             "time" => Motif::Time(level("remaining")),
             _ => return None,
@@ -563,6 +576,7 @@ impl Model {
         let same = matches!((&self.event, &event), (Event::Display(last), Event::Display(s))
             if last.generation == s.generation && last.definition == s.definition);
         if !same {
+            self.replace_notice(&event, Instant::now());
             self.history.clear();
             self.page = match &event {
                 Event::Display(s) => start_page(&s.definition["layout"]).map(str::to_owned),
@@ -596,10 +610,15 @@ impl Model {
             let translated = translate(raw);
             let root = translated.as_ref().unwrap_or(raw);
             self.theme = self.theme.styled(root, s);
+            let fallback = match &s.definition["meta"]["ozma_ir"]["composition"] {
+                c if c.get("intent_action").is_some() => json!("Controls"),
+                c if c.get("media_action").is_some() => json!("Playback"),
+                _ => s.definition["id"].clone(),
+            };
             self.title = text(
                 root.get("name")
                     .or_else(|| root.get("title"))
-                    .unwrap_or(&s.definition["id"]),
+                    .unwrap_or(&fallback),
                 s,
             );
             // Reserve the same strip for the whole page so focus and editing
@@ -726,6 +745,12 @@ impl Model {
             return None;
         }
         let target = self.cards.get(index)?.action.clone()?;
+        if self.blocked_media(target.wire_id()) {
+            return None;
+        }
+        if self.notice.is_some_and(|n| !n.consumed) {
+            self.notice = None;
+        }
         if self.focus != Some(index) {
             self.feature_image = None;
         }

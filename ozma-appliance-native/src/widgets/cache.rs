@@ -182,7 +182,7 @@ impl Frame {
             Event::Pair(s) => Screen::Pair(s.clone()),
             Event::Status(s) => Screen::Status(s.chars().take(72).collect()),
             #[cfg(feature = "network")]
-            Event::Scene(_) | Event::Receipt(_) => Screen::Scene,
+            Event::Scene(_) | Event::Receipt(_) | Event::MediaResult(..) => Screen::Scene,
         };
         let motif = m.motif();
         let media = m.focused_media();

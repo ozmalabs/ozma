@@ -154,7 +154,8 @@ class Publications:
             return generation, None, None
         return generation, definition, data
 
-    def change(self, operation, payload=None, seconds=120):
+    def change(self, operation, payload=None, seconds=120, *, expected=None):
+        """An owner refresh replaces one exact publication without extending its lease."""
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             now = self.access.clock()
@@ -176,9 +177,14 @@ class Publications:
                     (digest,),
                 )
                 return
-            if operation == "publish" and 1 <= seconds <= 3600:
+            if operation == 'refresh':
+                if (expected is None or not previous or until <= now
+                        or expected != (digest, *self.current(digest))):
+                    raise ValueError('Publication changed before refresh')
+                deadline = min(deadline, until)
+            if operation == 'refresh' or (operation == "publish" and 1 <= seconds <= 3600):
                 generation += 1
-                until = min(deadline, now + seconds)
+                until = deadline if operation == 'refresh' else min(deadline, now + seconds)
                 # The native session rejects duplicate/regressing full definitions.
                 # Keep the wire version monotone even across a fast clear/republish.
                 doc = payload["definition"]

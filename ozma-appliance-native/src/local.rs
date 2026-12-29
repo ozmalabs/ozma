@@ -250,10 +250,11 @@ impl Interaction {
     }
 
     fn draw(&mut self, canvas: &mut Canvas, model: &Model, now: Instant) {
-        canvas.draw_feedback(
+        canvas.draw_motion(
             model,
             self.pressed.map(|(i, _)| i),
             self.feedback.highlight(now),
+            self.feedback.draft_geometry(model, now),
         );
     }
 

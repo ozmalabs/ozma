@@ -88,7 +88,7 @@ class ManipulationSession:
         self._allow_progress = False  # Always require the current revision at start.
         self._sequence = owner.sequence
         self._deadline = owner.clock() + ttl
-        self._draft = self._ack = None
+        self._draft = self._ack = self._requested = None
         self._state = 'open'
         if type(revision) is not int or action_id != self._action.number or not self._current():
             raise PermissionError('Stale or unavailable manipulation')
@@ -135,6 +135,10 @@ class ManipulationSession:
             if value is not None:
                 return item.revision, value
         return None
+
+    @property
+    def requested(self):
+        return self._requested
 
     @property
     def ack(self):
@@ -188,6 +192,7 @@ class ManipulationSession:
         if value is None or not self._owner._consume(self._link.seat, self._binding, sequence):
             return _denied()
         self._sequence = sequence
+        self._requested = value
         self._draft = None
         self._state = 'pending'
         unknown = Result(Status.UNKNOWN, 'Manipulation outcome unknown.')

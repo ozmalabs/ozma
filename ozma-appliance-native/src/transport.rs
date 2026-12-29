@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only WITH OzmaPluginException
 mod display;
+mod previews;
+pub(crate) use previews::Previews;
 mod registration;
 
 use crate::{
@@ -28,7 +30,7 @@ const TIMEOUT: Duration = Duration::from_secs(4);
 const COOKIE: &str = "__Host-ozma-timer=";
 fn paired_registration() -> String {
     serde_json::json!({"type":"register", "device_id":"remote", "protocol":"protobuf",
-        "method":"browser-definition", "display":crate::capabilities::offer()})
+        "method":"browser-definition", "display":crate::capabilities::offer(), "media_receipts":true})
     .to_string()
 }
 // Only reads become nonblocking after the handshake. Keep writes (including
@@ -290,10 +292,20 @@ fn wait_for_input(
 }
 
 fn channel(
+    socket: Socket,
+    actions: &Receiver<Action>,
+    events: &Sender<Event>,
+    backoff: &mut Duration,
+) -> End {
+    stream(socket, actions, events, backoff, None)
+}
+
+fn stream(
     mut socket: Socket,
     actions: &Receiver<Action>,
     events: &Sender<Event>,
     backoff: &mut Duration,
+    preview: Option<(&Previews, &Server, &str)>,
 ) -> End {
     let mut display = display::Display::default();
     let mut scene_mode = false;
@@ -349,6 +361,11 @@ fn channel(
             }
             Ok(Message::Binary(frame)) => match display.receive(&frame) {
                 Ok(Some(event)) => {
+                    if let (Some((loader, server, cookie)), Event::Display(snapshot)) =
+                        (preview, &event)
+                    {
+                        loader.bind(snapshot.generation, display.fingerprint(), server, cookie);
+                    }
                     if first {
                         if quit_during(actions, Duration::ZERO) {
                             return End::Quit;
@@ -365,9 +382,17 @@ fn channel(
             },
             Ok(Message::Text(text)) => {
                 if let Ok(reply) = serde_json::from_str::<serde_json::Value>(&text) {
-                    if reply["type"] == "receipt" && reply["result"] == "received" {
+                    if reply["type"] == "receipt" {
                         if let Some(key) = reply["key"].as_str().and_then(|s| s.parse().ok()) {
-                            if events.send(Event::Receipt(key)).is_err() {
+                            use crate::layout::Outcome;
+                            let event = match reply["result"].as_str() {
+                                Some("received") => Event::Receipt(key),
+                                Some("confirmed") => Event::MediaResult(key, Outcome::Confirmed),
+                                Some("denied") => Event::MediaResult(key, Outcome::Denied),
+                                Some("unknown") => Event::MediaResult(key, Outcome::Unknown),
+                                _ => continue,
+                            };
+                            if events.send(event).is_err() {
                                 return End::Quit;
                             }
                         }
@@ -423,7 +448,12 @@ fn quit_during(actions: &Receiver<Action>, delay: Duration) -> bool {
     }
 }
 
-pub fn run(origin: String, actions: Receiver<Action>, events: Sender<Event>) -> Result<(), String> {
+pub fn run(
+    origin: String,
+    actions: Receiver<Action>,
+    events: Sender<Event>,
+    previews: Previews,
+) -> Result<(), String> {
     let server = Server::new(origin)?;
     let mut session: Option<(String, String)> = None;
     let mut delay = Duration::ZERO;
@@ -445,8 +475,17 @@ pub fn run(origin: String, actions: Receiver<Action>, events: Sender<Event>) -> 
                         Some(cookie),
                         &paired_registration(),
                     )
-                    .map(|ws| channel(ws, &actions, &events, &mut backoff))
-                {
+                    .map(|ws| {
+                        let end = stream(
+                            ws,
+                            &actions,
+                            &events,
+                            &mut backoff,
+                            Some((&previews, &server, cookie)),
+                        );
+                        previews.clear();
+                        end
+                    }) {
                     Ok(End::Quit) => return Ok(()),
                     Ok(End::Revoked) => {
                         session = None;

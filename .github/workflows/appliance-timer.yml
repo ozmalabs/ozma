@@ -19,6 +19,7 @@ on:
       - 'controller/media_preview_assets.py'
       - 'controller/media_frame_extraction.py'
       - 'controller/media_execution.py'
+      - 'controller/media_publication.py'
       - 'controller/media_display.py'
       - 'controller/tests/test_media_display.py'
       - 'controller/media_continuity.py'

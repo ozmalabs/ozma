@@ -106,7 +106,7 @@ function previewFrame(doc, {previews,max}, resolvePreview) {
 
 // Generic Display uses the same draft lifecycle with a native range control.
 // A successful socket write alone cannot establish receipt or execution.
-export function displayAdjustment(card, action, hint, doc, values, dispatch, resolvePreview) {
+export function displayAdjustment(card, action, hint, doc, values, dispatch, resolvePreview, transition) {
   const uint = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
   if (!hint || typeof hint !== 'object' || !action || action.requires_confirmation ||
       !Array.isArray(doc.fields) || !Array.isArray(doc.actions)) return;
@@ -129,25 +129,40 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
   const apply=document.createElement('button');
   const cancel=document.createElement('button');
   apply.textContent='Apply'; cancel.textContent='Close';
-  const box=document.createElement('div');
+  const instrument = !timeline && step===1 && ((param==='brightness' && min===0 && max===100 && unit==='%') ||
+    (param==='duration' && min===1 && max<=86400 && unit==='s'));
+  const box=document.createElement(instrument?'dialog':'div');
   box.style.cssText='display:grid;gap:.65rem;padding:1rem;color:var(--text);background:var(--bg-panel)';
   if (timeline) {
     box.dataset.scrubber='';
     output.style.cssText='white-space:pre-line;overflow-wrap:anywhere;font-variant-numeric:tabular-nums';
   }
-  if (art) {
+  let dial;
+  if (instrument) {
+    box.removeAttribute('style');
+    dial=mountDial(box,input,output,apply,cancel,hint,value=>editor.preview(value),close);
+    card.setAttribute('aria-haspopup','dialog');
+  } else if (art) {
     const header=document.createElement('div');
     header.style.cssText='display:grid;grid-template-columns:min(35%,12rem) minmax(0,1fr);gap:1rem;align-items:center';
     art.frame.style.width='100%';
     header.append(art.frame,output);
     box.append(header,input,apply,cancel);
   } else box.append(output,input,apply,cancel);
-  let editor,phase;
-  function dispose() { art?.clear(); editor?.close(); box.remove(); }
-  function close() { dispose(); card.focus(); }
+  let editor,phase,cancelMotion;
+  function interrupt() { cancelMotion?.(); cancelMotion=undefined; }
+  function dispose() { interrupt(); dial?.stop(); art?.clear(); editor?.close(); box.remove(); }
+  function close() {
+    interrupt();
+    const exiting=dial && box.isConnected && card.isConnected ?
+      transition?.(box,card.getBoundingClientRect(),box.getBoundingClientRect(),true) : undefined;
+    dispose(); card.focus(); cancelMotion=exiting;
+  }
   function open() {
     const value=values.get(source.id);
-    if (!valid(value)) return;
+    if (!valid(value) || box.isConnected) return;
+    interrupt();
+    const origin=dial && card.getBoundingClientRect();
     editor ??= adjustment({...hint,value,request:n=>({status:dispatch({[param]:n})?'uncertain':'rejected'})},state=>{
       phase=state.phase;
       art?.show(state);
@@ -155,7 +170,8 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
       input.value=state.draft;
       input.disabled=['request','uncertain','acknowledged'].includes(phase);
       apply.disabled=phase!=='preview';
-      if (timeline) {
+      if (dial) dial.render(state);
+      else if (timeline) {
         const {format,label}=timeline;
         const preview=`${format(state.draft)} / ${format(max)} · ${label(state.draft)}`;
         input.setAttribute('aria-valuetext',preview);
@@ -163,11 +179,19 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
       } else output.textContent=`${messages[phase]} ${state.draft}${unit} · Live ${state.live}${unit}`;
       if (box.isConnected && input.disabled) cancel.focus();
     });
-    card.after(box); editor.open(); (input.disabled?cancel:input).focus();
+    if (dial) {document.body.append(box);box.showModal();}
+    else card.after(box);
+    editor.open(); (input.disabled?cancel:input).focus();
+    if (dial && getComputedStyle(box).display==='grid') {
+      cancelMotion=transition?.(box,origin,box.getBoundingClientRect());
+    }
   }
   input.oninput=()=>editor.preview(input.valueAsNumber);
   apply.onclick=()=>editor.submit(); cancel.onclick=close;
   box.onkeydown=e=>{
+    if (dial && param==='duration' && e.target===input && ['ArrowUp','ArrowDown','ArrowRight','ArrowLeft'].includes(e.key)) {
+      e.preventDefault(); editor.preview(input.valueAsNumber+({ArrowUp:60,ArrowDown:-60,ArrowLeft:-1,ArrowRight:1})[e.key]); return;
+    }
     if (timeline && e.target===input && ['PageUp','PageDown'].includes(e.key)) {
       e.preventDefault(); e.stopPropagation();
       editor.preview(timeline.adjacent(input.valueAsNumber,e.key==='PageUp'?-1:1));
@@ -182,6 +206,109 @@ export function displayAdjustment(card, action, hint, doc, values, dispatch, res
     if (valid(actual)) editor.observe(actual);
     else { if (box.isConnected) close(); editor=null; }
   }};
+}
+
+// A 270° arc leaves room for the current reading. Lock its scale while dragging.
+export function dialValue(x,y,limit) {
+  const angle=Math.atan2(x,-y)*180/Math.PI;
+  return Math.round(limit*(Math.max(-135,Math.min(135,angle))+135)/270);
+}
+
+function mountDial(box,input,output,apply,cancel,hint,preview,close) {
+  const timer=hint.param==='duration';
+  const title=timer?'Timer duration':'Brightness';
+  if (!document.querySelector('link[data-ozma-dial]')) {
+    const link=document.createElement('link');
+    link.rel='stylesheet';link.dataset.ozmaDial='';link.href=new URL('dial.css',import.meta.url).href;
+    document.head.append(link);
+  }
+  const format=n=>timer?[Math.floor(n/3600),Math.floor(n/60)%60,n%60].slice(n>=3600?0:1)
+    .map((v,i)=>i?String(v).padStart(2,'0'):String(v)).join(':'):`${n}%`;
+  const point=(fraction,r=128)=>{
+    const a=(fraction-.5)*1.5*Math.PI;
+    return [160+Math.sin(a)*r,160-Math.cos(a)*r];
+  };
+  box.className='ozma-dial';box.setAttribute('aria-label',title);
+  box.innerHTML=`<section><div class="dial-face" aria-hidden="true">
+    <svg viewBox="0 0 320 320">
+      <path class="rail" d="M69.49 250.51 A128 128 0 1 1 250.51 250.51"/>
+      <path class="reading" pathLength="100" d="M69.49 250.51 A128 128 0 1 1 250.51 250.51"/>
+      ${Array.from({length:61},(_,i)=>{const [x,y]=point(i/60,108),[a,b]=point(i/60,i%5?112:117);
+        return `<line x1="${x}" y1="${y}" x2="${a}" y2="${b}"/>`;}).join('')}
+      <circle class="live" r="6"/><circle class="marker" r="10"/>
+    </svg><div class="dial-value"><small></small><strong></strong></div>
+    <span class="dial-limit"></span></div></section>
+    <section class="dial-controls"><h2>${title}</h2><div class="dial-current"></div>
+    <div class="dial-steps"></div><div class="dial-actions"></div></section>`;
+  const find=s=>box.querySelector(s),face=find('.dial-face');
+  const step=timer?60:5;
+  for(const sign of [-1,1]) {
+    const button=document.createElement('button');button.type='button';
+    button.textContent=(sign<0?'−':'+')+(timer?'1 min':'5%');
+    button.onclick=()=>preview(input.valueAsNumber+sign*step);
+    find('.dial-steps').append(button);
+  }
+  input.setAttribute('aria-label',title);
+  face.after(input);find('.dial-actions').append(cancel,apply);
+  find('.dial-current').after(output);
+  let drag,limit,latest;
+  const scales=[60,300,900,1800,3600,10800,21600,43200,86400];
+  const scaleButton=document.createElement('button');
+  if (timer) {
+    scaleButton.type='button';scaleButton.className='dial-scale';
+    scaleButton.onclick=()=>{
+      const next=scales.find(n=>n>limit);
+      limit=limit===hint.max?undefined:Math.min(hint.max,next);
+      render(latest);
+    };
+    input.after(scaleButton);
+  }
+  const place=(name,n)=>{
+    const [x,y]=point(Math.min(1,n/limit));const dot=find(name);
+    dot.setAttribute('cx',x);dot.setAttribute('cy',y);
+  };
+  function render(state) {
+    latest=state;
+    const {phase,draft,live}=state;
+    if (!limit || Math.max(draft,live)>limit) limit=timer?Math.min(hint.max,scales.find(n=>n>=Math.max(draft,live))):100;
+    input.max=limit;input.value=draft;
+    if (timer) {
+      scaleButton.disabled=input.disabled;
+      scaleButton.textContent=limit===hint.max?'Fit scale':`Extend to ${format(Math.min(hint.max,scales.find(n=>n>limit)))}`;
+    }
+    find('.reading').setAttribute('stroke-dasharray',`${Math.min(100,live/limit*100)} 100`);
+    place('.live',live);place('.marker',draft);
+    find('.dial-limit').textContent=`0   —   ${format(limit)}`;
+    find('strong').textContent=format(draft);
+    find('small').textContent=input.disabled?'Requested':phase==='preview'?'Preview':'Setting';
+    find('.dial-current').textContent=`Current  ${format(live)}`;
+    input.setAttribute('aria-valuetext',format(draft));
+    output.textContent=phase==='preview'?'Drag the dial or use the slider.':messages[phase];
+    for(const b of box.querySelectorAll('.dial-steps button')) b.disabled=input.disabled;
+    face.style.setProperty('--intensity',timer?0.09:0.03+draft/450);
+  }
+  function move(e) {
+    if (!drag || e.pointerId!==drag.id || input.disabled) return;
+    const r=face.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
+    if (Math.hypot(x,y)<.22) return;
+    // Crossing the gap must never wrap a nearly full setting to zero.
+    if (y>Math.abs(x)) return;
+    const next=dialValue(x,y,drag.scale);
+    if (drag.last!=null && Math.abs(next-drag.last)>drag.scale*.6) return;
+    drag.last=next;preview(next);
+  }
+  face.onpointerdown=e=>{
+    if (input.disabled || drag || e.button!==0 || !e.isPrimary) return;
+    e.preventDefault();input.focus();face.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,initial:input.valueAsNumber,scale:limit};move(e);
+  };
+  face.onpointermove=move;
+  face.onpointerup=e=>{if(drag?.id===e.pointerId){move(e);drag=null;}};
+  face.onpointercancel=face.onlostpointercapture=e=>{
+    if(drag?.id===e.pointerId){const {initial}=drag;drag=null;preview(initial);}
+  };
+  box.oncancel=e=>{e.preventDefault();close();};
+  return {render,stop(){drag=null;limit=undefined;box.close();}};
 }
 
 export function chapterTimeline({unit,min,max,step,chapters}) {

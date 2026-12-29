@@ -23,7 +23,10 @@ pub struct Canvas {
     artwork: media_art::Cache,
     frame: Option<cache::Frame>,
     adjustment: Option<String>,
+    notice: Option<crate::layout::Outcome>,
     scrubber: Option<crate::layout::Scrubber>,
+    scalar: Option<crate::layout::ScalarPanel>,
+    geometry: Option<f32>,
     damage: Option<Area>,
     clip: Area,
     card_bounds: Option<Area>,
@@ -41,7 +44,10 @@ impl Canvas {
             artwork: Default::default(),
             frame: None,
             adjustment: None,
+            notice: None,
             scrubber: None,
+            scalar: None,
+            geometry: None,
             damage: None,
             clip: cache::FULL,
             card_bounds: None,
@@ -182,6 +188,15 @@ impl Canvas {
         }
     }
     pub fn draw_feedback(&mut self, m: &Model, pressed: Option<usize>, highlight: u8) -> &[u32] {
+        self.draw_motion(m, pressed, highlight, None)
+    }
+    pub fn draw_motion(
+        &mut self,
+        m: &Model,
+        pressed: Option<usize>,
+        highlight: u8,
+        geometry: Option<f32>,
+    ) -> &[u32] {
         let next = cache::Frame::new(m, pressed, highlight, &mut self.artwork);
         let first_frame = self.frame.is_none();
         let mut dirty = self
@@ -191,12 +206,36 @@ impl Canvas {
                 next.dirty(old, m)
             });
         let scrubber = m.scrubber();
+        let scalar = m.scalar_panel();
+        if self.geometry != geometry {
+            self.geometry = geometry;
+            if dirty.is_none() && scalar == self.scalar {
+                self.damage = None;
+                self.frame = Some(next);
+                if let Some(card) = m.focus.and_then(|i| m.cards.get(i)) {
+                    self.repaint(m, pressed, card.area);
+                }
+                if m.feature && scalar.is_some_and(|s| s.brightness) {
+                    self.repaint(m, pressed, composition::ART);
+                }
+                return &self.presented;
+            }
+            dirty = Some(cache::Dirty::Region(cache::FULL));
+        }
+        if scalar != self.scalar {
+            self.scalar = scalar;
+            dirty = Some(cache::Dirty::Region(cache::FULL));
+        }
         let adjustment = if scrubber.is_none() {
             m.adjustment_footer()
         } else {
             None
         };
-        if self.adjustment != adjustment || self.scrubber != scrubber {
+        if self.adjustment != adjustment
+            || self.scrubber != scrubber
+            || self.notice != m.notice_state()
+        {
+            self.notice = m.notice_state();
             self.scrubber = scrubber;
             self.adjustment = adjustment;
             dirty = Some(cache::Dirty::Region(if dirty.is_some() {
@@ -390,6 +429,99 @@ impl Canvas {
                         m.panels.radius,
                         if down { t.track } else { t.panel },
                     );
+                    if let Some(panel) = self
+                        .scalar
+                        .filter(|_| m.focus == Some(i) && a.w >= 520 && a.h >= 250)
+                    {
+                        let cx = a.x + a.w / 2;
+                        let cy = a.y + a.h / 2;
+                        let value = |n| {
+                            if panel.brightness {
+                                format!("{n}%")
+                            } else {
+                                crate::layout::timestamp(n)
+                            }
+                        };
+                        let draft = panel.draft.unwrap_or(panel.actual);
+                        let color = if panel.draft.is_some() {
+                            0xffcc72
+                        } else {
+                            t.accent
+                        };
+                        let label = match (panel.waiting, panel.draft, panel.brightness) {
+                            (true, _, _) => "REQUESTED",
+                            (_, Some(_), _) => "PREVIEW",
+                            (_, _, true) => "BRIGHTNESS",
+                            _ => "DURATION",
+                        };
+                        self.text(label, cx as f32, (cy - 78) as f32, 24., color);
+                        self.text(
+                            &value(draft),
+                            cx as f32,
+                            (cy + 14) as f32,
+                            92.,
+                            t.foreground,
+                        );
+                        if panel.brightness {
+                            let width = (a.w - 120).min(780);
+                            let left = cx - width / 2;
+                            let pos = |v: u32| left + width * v as usize / 100;
+                            self.rect(left, cy + 48, width, 10, 5, t.track);
+                            self.rect(left, cy + 48, pos(panel.actual) - left, 10, 5, t.accent);
+                            self.rect(pos(panel.actual) - 10, cy + 43, 20, 20, 10, t.accent);
+                            if panel.draft.is_some() {
+                                let mark = left
+                                    + (width as f32 * self.geometry.unwrap_or(draft as f32) / 100.)
+                                        .round() as usize;
+                                self.rect(mark - 3, cy + 35, 6, 36, 3, color);
+                            }
+                        } else {
+                            let width = (a.w - 120).min(780);
+                            let left = cx - width / 2;
+                            let displayed = self.geometry.unwrap_or(draft as f32);
+                            let extent = panel.actual.max(draft).max(displayed.ceil() as u32);
+                            let scale = [60, 300, 900, 1800, 3600, 10800, 21600, 43200, 86400]
+                                .into_iter()
+                                .find(|&n| n >= extent)
+                                .unwrap_or(extent);
+                            let pos =
+                                |v: f32| left + (width as f32 * v / scale as f32).round() as usize;
+                            let live = pos(panel.actual as f32);
+                            for i in 0..=60 {
+                                let x = left + width * i / 60;
+                                let h = if i % 5 == 0 { 24 } else { 12 };
+                                self.rect(
+                                    x - 2,
+                                    cy + 53 - h / 2,
+                                    4,
+                                    h,
+                                    2,
+                                    if x <= live { t.accent } else { t.track },
+                                );
+                            }
+                            self.rect(live - 7, cy + 46, 14, 14, 7, t.accent);
+                            if panel.draft.is_some() {
+                                self.rect(pos(displayed) - 3, cy + 34, 6, 38, 3, color);
+                            }
+                            self.text("0", left as f32, (cy + 98) as f32, 20., t.muted);
+                            let end = if scale < 3600 {
+                                format!("{} min", scale / 60)
+                            } else {
+                                format!("{} h", scale / 3600)
+                            };
+                            self.text(&end, (left + width) as f32, (cy + 98) as f32, 20., t.muted);
+                        }
+                        if panel.draft.is_some() {
+                            self.text(
+                                &format!("Current   {}", value(panel.actual)),
+                                cx as f32,
+                                (cy + 102) as f32,
+                                26.,
+                                t.muted,
+                            );
+                        }
+                        continue;
+                    }
                     if let Some(name) = &c.image {
                         if self.image(
                             name,
@@ -515,6 +647,12 @@ impl Canvas {
             return;
         }
         let adjustment = m.adjustment_footer();
+        if let Some(state) = self.notice {
+            let y = if m.feature { 694 } else { 662 };
+            self.rect(308, y - 28, 664, 44, 22, t.panel);
+            self.text(m.outcome_label(state), 640., y as f32, 25., state.color());
+            return;
+        }
         self.text(
             if let Some(footer) = &adjustment {
                 footer

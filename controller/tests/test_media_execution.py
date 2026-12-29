@@ -51,7 +51,8 @@ class FakeRouter(MediaRouter):
             value = {i: k for k, i in state.subtitle_streams}.get(params['subtitle'])
             self.state = replace(state, subtitle=value)
         elif method == 'Player.Seek':
-            self.state = replace(state, position=params['value']['time']['seconds'])
+            value = params['value']['time']
+            self.state = replace(state, position=value['hours']*3600 + value['minutes']*60 + value['seconds'])
         elif method == 'Player.Open':
             self.state = replace(state, identity=self.opened, player=2)
         else:
@@ -59,8 +60,8 @@ class FakeRouter(MediaRouter):
         return 'OK'
 
 
-class ExecutionTest(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
+class ExecutionFixture:
+    def setup_execution(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.choices, self.index, _, _ = offline_fixture(directory.name)
@@ -96,6 +97,10 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
                       position_seconds=23 if op == SEEK else None, payload=self.payload(int(op == EDITION)))
         return MediaExecution(ref, {'change': intent}, declaration, **(kwargs | changes))
 
+class ExecutionTest(ExecutionFixture, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.setup_execution()
+
     async def invoke(self, action):
         return (await action.invoke('desk', lambda: True)).status
 
@@ -111,6 +116,21 @@ class ExecutionTest(unittest.IsolatedAsyncioTestCase):
         off = self.bind(payload=self.payload(0) | {'subtitle_id': None})
         self.assertEqual(await self.invoke(off), Status.FULFILLED)
         self.assertEqual(self.router.effects[-1][1]['subtitle'], 'off')
+
+    async def test_reconciliation_never_replays_or_crosses_a_session(self):
+        self.router.ignore = True
+        action = self.bind(SEEK)
+        self.assertEqual(await self.invoke(action),Status.UNKNOWN)
+        calls = list(self.router.effects)
+        self.assertIsNone(await action.reconcile('other', lambda: True))
+        self.assertIsNone(await action.reconcile('desk', lambda: False))
+        self.permit = False
+        self.assertIsNone(await action.reconcile('desk', lambda: True))
+        self.permit = True
+        self.router.state = replace(self.router.state, session='different')
+        self.assertIsNone(await action.reconcile('desk', lambda: True))
+        self.assertIsNone(action.readback)
+        self.assertEqual(self.router.effects,calls)
 
     async def test_display_choices_are_bound_once(self):
         action = self.bind()

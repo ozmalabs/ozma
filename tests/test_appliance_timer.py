@@ -125,6 +125,8 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         self.owner = TimerOwner(":memory:", self.clock)
         self.operator = TimerAccess(self.path, self.clock)
         self.bindings = {}
+        from controller.media_publication import MediaRegistrations
+        self.controls = MediaRegistrations()
         self.addCleanup(self.operator.db.close)
         runner = web.AppRunner(
             create_app(
@@ -132,6 +134,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
                 origin=self.origin,
                 access=TimerAccess(self.path, self.clock),
                 preview_for=lambda *key: self.bindings.get(key),
+                intent_for=self.controls,
             )
         )
         await runner.setup()
@@ -153,7 +156,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(cookie["samesite"], "Strict")
             return (await response.json())["code"]
 
-    async def register(self, client, role):
+    async def register(self, client, role, **options):
         ws = await client.ws_connect("/ws", origin=self.origin, ssl=self.trust)
         self.addAsyncCleanup(ws.close)
         await ws.send_json(
@@ -162,6 +165,7 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
                 "device_id": role,
                 "protocol": "protobuf",
                 "method": "browser-definition",
+                **options,
             }
         )
         return ws
@@ -317,6 +321,215 @@ class SecureTimerTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private detail", await page.inner_text("body"))
         self.assertFalse(errors)
         self.assertEqual(self.owner.state()[0], 0)
+
+    async def test_paired_owner_adjustment(self):
+        from controller.appliance_publish import MIME, Publications
+        from controller.media_publication import AdjustmentPublication
+        from controller.tests.test_mesh_manipulation import AdjustmentFixture
+
+        fixture = AdjustmentFixture()
+        fixture.setup_adjustments()
+        client = self.client()
+        self.operator.grant(await self.pair(client), 'remote', 60)
+        digest, = self.operator.db.execute("SELECT digest FROM timer_access WHERE role='remote'").fetchone()
+        publications = Publications(self.operator)
+        async def read_owner():
+            fixture.mesh.observe('room','lights',2,level=72)
+        binding = AdjustmentPublication(fixture.link,modality='touch',read_owner=read_owner)
+        snapshot = binding.snapshot()
+        publications.change('publish',snapshot)
+        generation,_,_ = publications.current(digest)
+        self.controls.register(digest,generation,binding)
+        offer = {'methods':[dict(id='native-widgets', location='device', accepts=[MIME],
+                                interactions=['buttons','focus'])]}
+        ws = await self.register(client,'remote',display=offer,media_receipts=True)
+        self.assertEqual((await ws.receive_json())['type'],'registered')
+        _, original = display.decode_frame(await ws.receive_bytes(timeout=3))
+        await ws.receive_bytes(timeout=3)
+        event = display.action_pb2.InteractionEvent(node_id=41,target_id=original.id,
+            action=display.action_pb2.ActionInvoke(action_id=41,idempotency_key=55,
+                params_json=b'{"brightness":72}'))
+        await ws.send_bytes(display.encode_frame('interaction_event',event))
+        msg = await ws.receive(timeout=3)
+        while msg.type == WSMsgType.BINARY:
+            msg = await ws.receive(timeout=3)
+        self.assertEqual(json.loads(msg.data),dict(type='receipt',key='55',result='confirmed'))
+        _, fresh = display.decode_frame(await ws.receive_bytes(timeout=3))
+        _, update = display.decode_frame(await ws.receive_bytes(timeout=3))
+        composition = json.loads(fresh.definition_json)['meta']['ozma_ir']['composition']
+        self.assertEqual(composition['observed_after'],original.id)
+        self.assertEqual(composition['intent_action'],41)
+        field = next(f.id for f in fresh.fields if f.key=='lights.level')
+        self.assertEqual(next(v.unsigned for v in update.values if v.field_id==field),72)
+        self.assertEqual(fixture.calls,[('one',72)])
+        self.assertEqual(self.owner.state()[0],0)
+
+    async def test_paired_media_dispatch(self):
+        from controller.appliance_publish import MIME, Publications
+        from controller.media_publication import MediaPublication
+        from controller.media_execution import SEEK, TRACKS
+        from controller.tests.test_media_execution import ExecutionFixture
+
+        fixture = ExecutionFixture()
+        fixture.addCleanup = self.addCleanup
+        fixture.setup_execution()
+        client = self.client()
+        self.operator.grant(await self.pair(client), 'remote', 60)
+        digest, = self.operator.db.execute("SELECT digest FROM timer_access WHERE role='remote'").fetchone()
+        publications = Publications(self.operator)
+        offer = {'methods':[dict(id='native-widgets', location='device', accepts=[MIME],
+                                interactions=['buttons','focus'])]}
+
+        def make_binding(op, displayed, project_next=None):
+            def build(payload):
+                params = dict(position_seconds=payload['seek']) if op == SEEK else dict(payload=payload)
+                return fixture.bind(op, displayed=displayed, **params)
+            comp = dict(mode='grid', anchor='none')
+            if op == SEEK:
+                comp['adjustments'] = {'1':dict(param='seek',field='position',min=0,max=120,step=1,unit='s')}
+            else:
+                comp['choices'] = {'1':dict(editions=fixture.editions)}
+            doc = dict(version=1, actions=[fixture.bind(op).definition()],
+                       fields=[dict(id=1,key='position',type='uint')],
+                       layout=dict(type='row',children=[dict(label='Player',action='playback')]),
+                       meta=dict(ozma_ir=dict(composition=comp)))
+            return MediaPublication(dict(definition=doc,values=dict(position=displayed.position)),
+                                    1,op,seat='desk',build=build,project_next=project_next)
+
+        def publish(op, project_next=None):
+            binding = make_binding(op,fixture.router.state,project_next)
+            snapshot = binding.snapshot()
+            publications.change('publish',snapshot)
+            generation,_,_ = publications.current(digest)
+            self.controls.register(digest,generation,binding)
+            return snapshot['definition']['id'], binding
+
+        async def connect(**options):
+            ws = await self.register(client,'remote',**options)
+            self.assertEqual((await ws.receive_json())['type'],'registered')
+            await ws.receive_bytes(timeout=3)
+            await ws.receive_bytes(timeout=3)
+            return ws
+
+        async def send(ws,target,payload,key=11, *, correlated=False):
+            event = display.action_pb2.InteractionEvent(node_id=1,target_id=target,
+                action=display.action_pb2.ActionInvoke(action_id=1,idempotency_key=key,
+                    params_json=json.dumps(payload).encode()))
+            await ws.send_bytes(display.encode_frame('interaction_event',event))
+            while True:
+                response = await ws.receive(timeout=5)
+                if response.type == WSMsgType.TEXT:
+                    result = json.loads(response.data)
+                    if correlated:
+                        self.assertEqual(result.pop('key'),str(key))
+                    self.assertEqual(set(result),{'type','result'})
+                    return result['result']
+                self.assertEqual(response.type,WSMsgType.BINARY)
+
+        target, binding = publish(TRACKS)
+        request = fixture.payload(0)
+        browser = await connect(paired_previews=True)
+        self.assertEqual(await send(browser,target,request),'denied')
+        ws = await connect(display=offer)
+        self.assertEqual(await send(ws,target,request,0),'denied')
+        self.assertEqual(await send(ws,target,request | dict(audio_id='f'*64)),'denied')
+        self.assertFalse(fixture.router.effects)
+        import asyncio
+        other = await connect(display=offer)
+        results = await asyncio.gather(send(ws,target,request),send(other,target,request,12))
+        self.assertCountEqual(results,['confirmed','denied'])
+        self.assertEqual(binding.readback,fixture.router.state)
+        self.assertEqual(len(fixture.router.effects),2)
+        await ws.close()
+        ws = await connect(display=offer)
+        self.assertEqual(await send(ws,target,request,12),'denied')
+        self.assertEqual(len(fixture.router.effects),2)
+        new_target, binding = publish(SEEK)
+        ws = await connect(display=offer)
+        self.assertEqual(await send(ws,target,{'seek':23}),'denied')
+        self.assertEqual(await send(ws,new_target,{'seek':True}),'denied')
+        fixture.router.ignore = True
+        self.assertEqual(await send(ws,new_target,{'seek':23}),'unknown')
+        self.assertIsNone(binding.readback)
+        self.assertEqual(await send(ws,new_target,{'seek':23},13),'denied')
+        self.assertEqual(len(fixture.router.effects),3)
+        fixture.router.ignore = False
+        target, binding = publish(SEEK)
+        ws = await connect(display=offer)
+        fixture.router.on_properties = lambda: self.controls.revoke(digest)
+        self.assertNotEqual(await send(ws,target,{'seek':45}),'confirmed')
+        self.assertIsNone(binding.readback)
+        self.assertEqual(len(fixture.router.effects),3)
+        fixture.router.on_properties = lambda: None
+        target, binding = publish(SEEK)
+        ws = await connect(display=offer)
+        self.assertEqual(await send(ws,target,{'seek':45}),'confirmed')
+        self.assertEqual(binding.readback.position,45)
+        self.assertEqual(len(fixture.router.effects),4)
+        observations = []
+        def project_next(observed, outcome):
+            observations.append((observed.position, outcome))
+            return make_binding(SEEK,observed,project_next)
+
+        target, binding = publish(SEEK,project_next)
+        ws = await connect(display=offer,media_receipts=True)
+        old = publications.current(digest)
+        def expiry():
+            return self.operator.db.execute('SELECT until FROM native_display WHERE digest=?',(digest,)).fetchone()[0]
+        deadline = expiry()
+        self.clock.now += 2
+        async def submit(target,position):
+            return await send(ws,target,{'seek':position},2**64-1,correlated=True)
+        self.assertEqual(await submit(target,61),'confirmed')
+        async def successor(previous):
+            _, definition = display.decode_frame(await ws.receive_bytes(timeout=3))
+            composition = json.loads(definition.definition_json)['meta']['ozma_ir']['composition']
+            self.assertEqual(composition['observed_after'],previous)
+            self.assertEqual(composition['media_action'],1)
+            _, update = display.decode_frame(await ws.receive_bytes(timeout=3))
+            self.assertEqual(update.sequence,1)
+            self.assertEqual(update.definition_version,definition.version)
+            self.assertEqual(update.values[0].unsigned,61)
+            self.assertNotIn(b'private-',definition.definition_json)
+            return definition.id
+        fresh = await successor(target)
+        self.assertNotEqual(target,fresh)
+        self.assertEqual(expiry(),deadline)
+        self.assertEqual(observations,[(61,'confirmed')])
+        self.assertEqual(await submit(target,97),'denied')
+        fixture.router.ignore = True
+        self.assertEqual(await submit(fresh,97),'unknown')
+        recovered = await successor(fresh)
+        self.assertNotEqual(fresh,recovered)
+        self.assertEqual(observations,[(61,'confirmed'),(61,'unknown')])
+        self.assertEqual(len(fixture.router.effects),6)
+        self.assertEqual(await submit(fresh,97),'denied')
+        self.assertEqual(len(fixture.router.effects),6)
+        with self.assertRaises(ValueError):
+            publications.change('refresh',binding.snapshot(),expected=(digest,*old))
+        self.assertEqual(expiry(),deadline)
+        fixture.router.ignore = False
+        # A competing owner update during projection must win, even if the
+        # command has already been confirmed by the receiver.
+        def changed(observed, outcome):
+            publications.change('update', {'position':73})
+            return make_binding(SEEK,observed)
+        target, binding = publish(SEEK,changed)
+        ws = await connect(display=offer)
+        before = publications.current(digest)[0]
+        self.assertEqual(await send(ws,target,{'seek':70}),'confirmed')
+        _, update = display.decode_frame(await ws.receive_bytes(timeout=3))
+        self.assertEqual(update.values[0].unsigned,73)
+        self.assertEqual(publications.current(digest)[0],before)
+        target, binding = publish(SEEK)
+        ws = await connect(display=offer)
+        self.clock.now += 60
+        message = await ws.receive(timeout=3)
+        while message.type == WSMsgType.BINARY:
+            message = await ws.receive(timeout=3)
+        self.assertEqual(message.data,1008)
+        self.assertIsNone(binding.readback)
+        self.assertEqual(self.owner.state()[0],0)
 
     async def test_paired_display_preview(self):
         from playwright.async_api import async_playwright, expect

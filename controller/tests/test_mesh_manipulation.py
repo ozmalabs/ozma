@@ -12,6 +12,8 @@ from controller.mesh_activity_owner import ActivityLink, ComposedOwner, Seat
 from controller.mesh_manipulation import ManipulationAction, ManipulationSession
 from controller.tv_home import SPEC
 from controller.appliance_publish import compile_example
+from controller.media_publication import AdjustmentPublication, IntentRegistrations
+from controller.display_protocol import encode_frame
 
 
 def invoke(raw, number=41, **fields):
@@ -19,8 +21,8 @@ def invoke(raw, number=41, **fields):
     return decode_action_invoke(message.SerializeToString())
 
 
-class Manipulations(unittest.IsolatedAsyncioTestCase):
-    def setUp(self):
+class AdjustmentFixture:
+    def setup_adjustments(self):
         self.now = 0
         self.granted = self.admitted = self.permitted = True
         self.calls = []
@@ -49,7 +51,8 @@ class Manipulations(unittest.IsolatedAsyncioTestCase):
                                    {scope: action}, clock=clock)[scope]
         self.link = ActivityLink(self.mesh, Seat('local', 'panel'), self.owner)
         binding = self.owner.acquire(self.link.seat, consent=True)
-        self.assertTrue(self.link.attach(binding, consent=True))
+        if not self.link.attach(binding, consent=True):
+            raise AssertionError('Fixture link not admitted')
         self.version = self.mesh.surface('panel')['definition']['version']
 
     def start(self, revision=1, modality='touch', ttl=10, **options):
@@ -64,6 +67,69 @@ class Manipulations(unittest.IsolatedAsyncioTestCase):
             self.response.set()
             await asyncio.Future()
         return Result(self.response, 'synthetic')
+
+class Manipulations(AdjustmentFixture, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.setup_adjustments()
+
+    async def test_paired_adjustment_requires_independent_readback(self):
+        from controller.appliance_publish import Publications
+        from controller.appliance_timer_access import TimerAccess
+        access = TimerAccess(':memory:',lambda:self.now)
+        self.addCleanup(access.db.close)
+        token, code = access.pair()
+        access.grant(code,'remote',60)
+        digest = access.digest(token)
+        pubs, registry = Publications(access), IntentRegistrations()
+        for key,param,reading,requested,actual,expected in [
+                ('lights','brightness','level',65,65,'confirmed'),
+                ('timer','duration','duration',600,599,'unknown'),
+                ('lights','brightness','level',65,None,'unknown')]:
+            self.setup_link(key,param)
+            async def observe():
+                if actual is not None:
+                    self.mesh.observe('room',key,2,**{reading:actual})
+                return requested  # A callback return is not an observation.
+            binding = AdjustmentPublication(self.link,modality='touch',read_owner=observe)
+            snapshot = binding.snapshot()
+            pubs.change('publish',snapshot,seconds=15)
+            generation, frame, data = pubs.current(digest)
+            registry.register(digest,generation,binding)
+            event = action_pb2.InteractionEvent(node_id=41,target_id=snapshot['definition']['id'],
+                action=action_pb2.ActionInvoke(action_id=41,idempotency_key=99,
+                    params_json=json.dumps({param:requested}).encode()))
+            raw = encode_frame('interaction_event',event)
+            current = lambda: registry(digest,generation) is binding
+            result = await binding.dispatch(frame,raw,current)
+            self.assertEqual(result,expected)
+            self.assertEqual(await binding.dispatch(frame,raw,current),'denied')
+            self.assertEqual(self.calls.pop(),('one',requested))
+            self.assertFalse(self.calls)
+            refreshed = await registry.refresh(pubs,(digest,generation,frame,data),binding,result,current)
+            self.assertEqual(refreshed,actual is not None)
+            if refreshed:
+                successor = registry(digest,generation+1).snapshot()
+                self.assertEqual(successor['values'][key+'.'+reading],actual)
+                self.assertEqual(successor['definition']['meta']['ozma_ir']['composition']['observed_after'],
+                                 snapshot['definition']['id'])
+
+    async def test_paired_adjustment_stale_and_revoked(self):
+        async def revoked():
+            self.granted = False
+            self.mesh.observe('room','lights',2,level=70)
+        for stale in (True,False):
+            self.setup_link('lights','brightness')
+            binding = AdjustmentPublication(self.link,modality='touch',read_owner=revoked)
+            snapshot = binding.snapshot()
+            frame,_ = compile_example(snapshot)
+            if stale:
+                self.mesh.observe('room','lights',2,level=55)
+            event = action_pb2.InteractionEvent(node_id=41,target_id=snapshot['definition']['id'],
+                action=action_pb2.ActionInvoke(action_id=41,idempotency_key=3,params_json=b'{"brightness":70}'))
+            result = await binding.dispatch(frame,encode_frame('interaction_event',event),lambda:True)
+            self.assertEqual(result,'denied' if stale else 'unknown')
+            self.assertIsNone(binding.readback)
+        self.assertEqual(self.calls,[('one',70)])
 
     def test_only_authorised_controls_expose_declared_readback(self):
         for key, param, field, value in [('lights','brightness','lights.level',35),('timer','duration','timer.duration',300)]:
