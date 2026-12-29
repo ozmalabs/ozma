@@ -133,6 +133,8 @@ def trial(args, local, remote, fps, mode):
         env["OV_AVC_PROVIDER"] = args.provider
         if args.overlap_capture:
             env["OV_OVERLAP_CAPTURE"] = "1"
+        if args.shm:
+            env["OV_SHM"] = "1"
         if args.prepare_tls in ("both", "sender"):
             env["OV_PREPARE_TLS"] = "1"
         elif args.prepare_tls == "background":
@@ -224,6 +226,7 @@ def main():
     parser.add_argument("--seconds", type=int, default=12)
     parser.add_argument("--pairs", type=int, default=0)
     parser.add_argument("--overlap-capture", action="store_true")
+    parser.add_argument("--shm", action="store_true")
     parser.add_argument(
         "--prepare-tls",
         choices=["none", "sender", "viewer", "both", "background"],
@@ -321,6 +324,7 @@ def main():
         "viewer_binary_sha256": viewer_digest,
         "paired_sender": args.both,
         "overlap_capture": args.overlap_capture,
+        "shm": args.shm,
         "prepare_tls": args.prepare_tls,
         "incumbent": args.incumbent,
         "established": args.established,
@@ -375,6 +379,8 @@ def main():
                             results = trial(args, local, remote, fps, mode)
                         sender, viewer = results.pop(0)
                         run.update(sender=sender, viewer=viewer)
+                        if args.shm and sender.get("shm_reads", 0) < sender["captures"]:
+                            raise ValueError("incomplete MIT-SHM capture")
                         if args.provider == "auto:fault":
                             validate_fault(sender, viewer)
                         if args.rotate:

@@ -97,10 +97,28 @@ pub struct X11CaptureConfig {
     pub fps: u32,
     /// Try continuous native Linux capture and limit probing on x11grab fallback.
     pub fast_start: bool,
+    /// Opt in to Linux MIT-SHM 1.2 reads and count successful transfers.
+    pub shm_reads: Option<ShmReads>,
     /// ffmpeg executable (a bare `ffmpeg` uses `PATH`).
     pub ffmpeg_bin: PathBuf,
     /// Bound on spawning ffmpeg and receiving the first frame.
     pub connect_timeout: Duration,
+}
+
+/// Shared counter for a single configured MIT-SHM source.
+#[derive(Debug, Clone, Default)]
+pub struct ShmReads(std::sync::Arc<std::sync::atomic::AtomicU64>);
+impl PartialEq for ShmReads {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for ShmReads {}
+impl ShmReads {
+    /// Count completed server transfers, including any later discarded by capture.
+    pub fn count(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 impl Default for X11CaptureConfig {
@@ -126,6 +144,7 @@ impl X11CaptureConfig {
             height: X11_DEFAULT_HEIGHT,
             fps: X11_DEFAULT_FPS,
             fast_start: false,
+            shm_reads: None,
             ffmpeg_bin: PathBuf::from(X11_DEFAULT_FFMPEG_BIN),
             connect_timeout: X11_DEFAULT_CONNECT_TIMEOUT,
         }
@@ -539,6 +558,31 @@ impl CaptureProvider for X11CaptureProvider {
 struct NativeDisplay {
     conn: x11rb::rust_connection::RustConnection,
     index: usize,
+    segment: Option<(u32, std::fs::File, Vec<u8>)>,
+}
+
+#[cfg(target_os = "linux")]
+fn create_segment(
+    conn: &x11rb::rust_connection::RustConnection,
+    len: usize,
+) -> Option<(u32, std::fs::File, Vec<u8>)> {
+    use x11rb::{connection::Connection, protocol::shm::ConnectionExt};
+    let version = conn.shm_query_version().ok()?.reply().ok()?;
+    if (version.major_version, version.minor_version) < (1, 2) || len > 1920 * 1080 * 4 {
+        return None;
+    }
+    let id = conn.generate_id().ok()?;
+    let reply = conn
+        .shm_create_segment(id, len as u32, false)
+        .ok()?
+        .reply()
+        .ok()?;
+    let file = std::fs::File::from(reply.shm_fd);
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() != len as u64 {
+        return None;
+    }
+    Some((id, file, vec![0; len]))
 }
 
 #[cfg(target_os = "linux")]
@@ -573,12 +617,21 @@ fn native_rgb(
     {
         return None;
     }
-    let NativeDisplay { conn, index } = match existing {
+    let opening = existing.is_none();
+    let NativeDisplay {
+        conn,
+        index,
+        mut segment,
+    } = match existing {
         Some(display) => display,
         None => {
             let (conn, index) = x11rb::connect(Some(&config.display)).ok()?;
             conn.xfixes_query_version(2, 0).ok()?.reply().ok()?;
-            NativeDisplay { conn, index }
+            NativeDisplay {
+                conn,
+                index,
+                segment: None,
+            }
         }
     };
     let setup = conn.setup();
@@ -606,24 +659,66 @@ fn native_rgb(
     {
         return None;
     }
-    let image = conn
-        .get_image(
-            ImageFormat::Z_PIXMAP,
-            screen.root,
-            0,
-            0,
-            screen.width_in_pixels,
-            screen.height_in_pixels,
-            u32::MAX,
-        )
-        .ok()?;
-    let pointer = conn.query_pointer(screen.root).ok()?;
-    let cursor = conn.xfixes_get_cursor_image().ok()?;
-    // GetImageReply::try_parse clones the entire payload. Borrow the cookie's
-    // checked reply buffer until RGB packing is complete instead.
-    let reply = image.raw_reply().ok()?;
     let len = config.frame_len()?;
-    let pixels = image_pixels(reply.as_ref(), len / 3)?;
+    if opening && config.shm_reads.is_some() {
+        segment = create_segment(&conn, (len / 3).checked_mul(4)?);
+    }
+    let reply;
+    let pointer;
+    let cursor;
+    let pixels = if let Some((id, file, buffer)) = &mut segment {
+        use std::os::unix::fs::FileExt;
+        use x11rb::protocol::shm::ConnectionExt as _;
+        let image = conn
+            .shm_get_image(
+                screen.root,
+                0,
+                0,
+                screen.width_in_pixels,
+                screen.height_in_pixels,
+                u32::MAX,
+                ImageFormat::Z_PIXMAP.into(),
+                *id,
+                0,
+            )
+            .ok()?;
+        pointer = conn.query_pointer(screen.root).ok()?;
+        cursor = conn.xfixes_get_cursor_image().ok()?;
+        let image = image.reply().ok()?;
+        if image.depth != 24
+            || image.visual != screen.root_visual
+            || image.size as usize != buffer.len()
+        {
+            return None;
+        }
+        // Read only after the X server acknowledges this acquisition. A
+        // private copy avoids aliasing a mutable server mapping in Rust.
+        file.read_exact_at(buffer, 0).ok()?;
+        config
+            .shm_reads
+            .as_ref()?
+            .0
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        buffer.as_slice()
+    } else {
+        let image = conn
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                screen.root,
+                0,
+                0,
+                screen.width_in_pixels,
+                screen.height_in_pixels,
+                u32::MAX,
+            )
+            .ok()?;
+        // GetImageReply::try_parse clones the entire payload. Borrow the cookie's
+        // checked reply buffer until RGB packing is complete instead.
+        pointer = conn.query_pointer(screen.root).ok()?;
+        cursor = conn.xfixes_get_cursor_image().ok()?;
+        reply = image.raw_reply().ok()?;
+        image_pixels(reply.as_ref(), len / 3)?
+    };
     let mut rgb = vec![0; len];
     for (dst, src) in rgb
         .as_chunks_mut::<3>()
@@ -633,7 +728,6 @@ fn native_rgb(
     {
         *dst = [src[2], src[1], src[0]];
     }
-    drop(reply);
     let pointer = pointer.reply().ok()?;
     let cursor = cursor.reply().ok()?;
     if pointer.same_screen {
@@ -656,7 +750,14 @@ fn native_rgb(
             }
         }
     }
-    Some((NativeDisplay { conn, index }, rgb))
+    Some((
+        NativeDisplay {
+            conn,
+            index,
+            segment,
+        },
+        rgb,
+    ))
 }
 
 /// RGB24 from x11grab or the opt-in persistent local X11 reader.
@@ -1302,6 +1403,49 @@ mod tests {
         assert_eq!(&baseline[4..6], ["-fflags", "nobuffer"]);
         assert_eq!(&fast[4..6], ["-probesize", "32"]);
         assert_eq!(fast[6..], baseline[6..]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires disposable 640x480 OV_TEST_XVFB"]
+    fn shared_memory_matches_core_across_repaints() {
+        use x11rb::{
+            connection::Connection,
+            protocol::xproto::{ConnectionExt, CreateGCAux, Rectangle},
+        };
+        let config =
+            X11CaptureConfig::new(std::env::var("OV_TEST_XVFB").unwrap()).with_dimensions(640, 480);
+        let (conn, index) = x11rb::connect(Some(&config.display)).unwrap();
+        let root = conn.setup().roots[index].root;
+        let mut shared = config.clone();
+        shared.shm_reads = Some(Default::default());
+        let mut previous = None;
+        for color in [0x481295, 0xabcd40, 0x90ef34] {
+            let gc = conn.generate_id().unwrap();
+            conn.create_gc(gc, root, &CreateGCAux::new().foreground(color))
+                .unwrap()
+                .check()
+                .unwrap();
+            conn.poly_fill_rectangle(
+                root,
+                gc,
+                &[Rectangle {
+                    x: 0,
+                    y: 0,
+                    width: 640,
+                    height: 480,
+                }],
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+            let (display, actual) = native_rgb(&shared, previous).unwrap();
+            let (_, expected) = native_rgb(&config, None).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(&actual[..3], &color.to_be_bytes()[1..]);
+            previous = Some(display);
+        }
+        assert_eq!(shared.shm_reads.unwrap().count(), 3);
     }
 
     #[cfg(target_os = "linux")]

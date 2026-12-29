@@ -214,6 +214,10 @@ async fn main() -> anyhow::Result<()> {
             .with_dimensions(1920, 1080)
             .with_fps(fps);
         capture.fast_start = true;
+        let shm = ozma_capture::x11::ShmReads::default();
+        if std::env::var_os("OV_SHM").is_some() {
+            capture.shm_reads = Some(shm.clone());
+        }
         let registry = CaptureRegistry::new().with_x11_display(capture);
         let mut caps = NodeCapabilities::fake("ov-lan");
         caps.capture = registry.enumerate()?;
@@ -505,6 +509,7 @@ async fn main() -> anyhow::Result<()> {
             }
             report["provider"] = json!(provider);
             report["overlap_count"] = json!(backend.avc_overlap_count());
+            report["shm_reads"] = json!(shm.count());
             #[cfg(feature = "resident-nvenc")]
             if provider.starts_with("auto:") {
                 use ozma_node::transport::ProviderEvent;
@@ -542,7 +547,7 @@ async fn main() -> anyhow::Result<()> {
         }
         println!(
             "{}",
-            json!({"overlap_count":backend.avc_overlap_count(),"tls_prepare_us":if round==0 {tls_prepare_us}else{0},"join":join,"keys":keys,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
+            json!({"shm_reads":shm.count(),"overlap_count":backend.avc_overlap_count(),"tls_prepare_us":if round==0 {tls_prepare_us}else{0},"join":join,"keys":keys,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
         );
         std::io::stdout().flush()?;
     }

@@ -104,6 +104,21 @@ of supplying planes, the ordinary encoder handles the original input. A timeout
 can therefore add delay and duplicate computation. No preparation crosses a
 session boundary. Established viewers still need a newly authorized picture.
 
+## Experimental local MIT-SHM reads
+
+Add `--shm` to compare Linux MIT-SHM 1.2 with the default core X11 GetImage
+path. Use a disposable local Xvfb. The native fast path requires an exact
+24-bit TrueColor screen, 32-bit BGRX layout and at most 1920×1080 pixels.
+Each capture connection owns a server-allocated segment and private staging
+buffer. After each fresh server reply, the reader copies the exact bytes
+from the file descriptor, packs RGB and applies the usual cursor overlay.
+No mapping or frame is reused across connections. This is not zero-copy.
+If setup is unavailable the source can use ordinary GetImage; the `--shm`
+harness rejects trials without sufficient completed segment transfers.
+`shm_reads` may exceed `captures` when a transfer finishes during teardown.
+This experiment adds a `shm_reads` field to `X11CaptureConfig`; callers
+using struct literals should specify `None` for the default path.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add
