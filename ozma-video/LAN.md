@@ -50,6 +50,31 @@ The sender verifies that only one encoder started and that the graph drains
 when both viewers depart. This is a join measurement. It excludes the cost of
 establishing the incumbent; it must not be credited as cold startup.
 
+`--established` extends that setup to twelve assembled pictures before the
+second request, updating the stripe after each incumbent picture. The two
+scenarios intentionally have different capture and encoder histories. Compare
+them as separate workloads. Sender `join` is `[minimum_sequence, admission_us]`
+for a resident admission, otherwise null. `keys` contains `[sequence, ready_us]`
+at the shared encoder output. Join, keys and reads use the same local monotonic
+origin. Missing observations must be reported as unavailable. Both observation
+channels are bounded and optional; neither changes grant or cadence rules.
+
+For shared 60 fps capture, the limiter can retain one early frame until its
+admission window opens, for up to 9 ms on source sequences 0–5 and 4 ms
+thereafter. A new viewer joining an older source does not restart that window.
+This covers the transition from slower initial reads to faster repeated reads.
+The 30 fps default and the post-admission acquisition fence remain unchanged.
+
+## Local provider comparison
+
+Run `python3 -B ozma-video/interop/regional/lan_providers.py` on each approved
+Linux host with FFmpeg. It generates the same 12-frame 1080p YUV source on
+each host and exercises CPU AVC, up to four VAAPI render devices and up to two
+CUDA device indices. A hardware pass requires matching the software decode of
+that provider's stream byte for byte. Compare source hashes before inspecting
+results. The measurements include starting FFmpeg for each operation. They are
+neither per-frame latency nor evidence of equivalent rate-distortion behaviour.
+
 For motion runs, sender `reads` entries are `[sequence, dispatch_us, ready_us]`
 and `paint_flushes` entries are `[stripe_x, flush_us]`, relative to a sender
 clock origin. The bounded observation channel drops telemetry on overload.

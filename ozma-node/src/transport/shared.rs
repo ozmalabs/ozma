@@ -15,6 +15,7 @@ use tokio::sync::Mutex;
 pub(crate) mod load;
 
 pub(crate) struct Registry {
+    timing: Option<tokio::sync::mpsc::Sender<AvcTiming>>,
     observations: Option<tokio::sync::mpsc::Sender<(u64, Clock, Clock)>>,
     work: Arc<Work>,
     pub(crate) graph: Arc<Graph>,
@@ -64,7 +65,30 @@ pub struct SharedVideoWork {
     pub lag_events: u64,
 }
 
+/// Optional monotonic timing events. Sequence numbers belong to the source;
+/// encoder identifiers distinguish simultaneous representations.
+#[derive(Debug, Clone, Copy)]
+pub enum AvcTiming {
+    Join {
+        encoder: u64,
+        minimum: u64,
+        at: Clock,
+    },
+    Key {
+        encoder: u64,
+        sequence: u64,
+        at: Clock,
+    },
+}
+
 impl SessionBackend {
+    /// Instrument admitted live joins and keyframes without blocking delivery.
+    pub fn with_avc_timing(mut self, sink: tokio::sync::mpsc::Sender<AvcTiming>) -> Self {
+        if let Some(pool) = &mut self.shared_avc {
+            pool.timing = Some(sink);
+        }
+        self
+    }
     /// Optional nonblocking local telemetry for a single shared X11 source.
     /// Samples are sequence, read dispatch and completion; a full channel
     /// drops telemetry, never a picture. No pixel data leaves the pool.
@@ -291,6 +315,7 @@ impl Registry {
             // No measured CPU win yet. Retention requires an explicit budget.
             graph: Graph::new(0),
             observations: None,
+            timing: None,
             work: Arc::default(),
             source: source.to_owned(),
             entries: Mutex::default(),
@@ -551,6 +576,7 @@ pub(super) async fn open(
         if tx.receiver_count() == 1 {
             continue;
         }
+        let admitted = pool.timing.as_ref().map(|_| Clock::now());
         let minimum = entry.raw.acquisition.load(Ordering::SeqCst);
         if minimum == u64::MAX {
             continue;
@@ -559,6 +585,13 @@ pub(super) async fn open(
             continue;
         };
         entry.refresh.request(minimum);
+        if let (Some(sink), Some(at)) = (&pool.timing, admitted) {
+            let _ = sink.try_send(AvcTiming::Join {
+                encoder: delivery.node().input.unwrap(),
+                minimum,
+                at,
+            });
+        }
         pool.work.resident_joins.fetch_add(1, Ordering::Relaxed);
         tracing::debug!(target: "ozma_video::phase", join_min = minimum, join_encoder = delivery.node().input.unwrap());
         return Ok((
@@ -680,6 +713,7 @@ pub(super) async fn open(
     pool.starts.fetch_add(1, Ordering::Relaxed);
     let live = pool.live.clone();
     let work = pool.work.clone();
+    let timing = pool.timing.clone();
     live.fetch_add(1, Ordering::Release);
     tokio::spawn(async move {
         loop {
@@ -693,6 +727,9 @@ pub(super) async fn open(
                         *sample.lock().unwrap()=observed;
                     }
                     if frame.is_keyframe() {
+                        if let Some(sink)=&timing {
+                            let _=sink.try_send(AvcTiming::Key{encoder:encoder_id,sequence:frame.sequence(),at:Clock::now()});
+                        }
                         tracing::debug!(target: "ozma_video::phase", key_seq = frame.sequence(), key_encoder = encoder_id);
                     }
                     if tx.send(frame).is_err(){break;}

@@ -45,6 +45,7 @@ use crate::audio_runtime::AudioRuntime;
 use crate::backend::SessionBackend;
 pub(crate) mod shared;
 use crate::client_capture::{ClientCaptureHub, MAX_CAMERA_ACCESS_UNIT};
+pub use shared::AvcTiming;
 use shared::VideoFeed;
 
 /// A bound QUIC listener plus the certificate information clients need.
@@ -899,6 +900,7 @@ async fn start_media(
         }
     }
     let mut source = FrameRateLimitedCapture::new(source, effective_max_fps);
+    source.startup_jitter = shared && effective_max_fps == 60;
     if effective_max_fps == 30 {
         source.last_extra = last_extra;
     }
@@ -929,6 +931,7 @@ impl SessionSource {
 /// Enforce the admitted maximum on outgoing media even when a capture device
 /// or the fake fallback produces frames faster than the selected encoder rate.
 struct FrameRateLimitedCapture {
+    startup_jitter: bool,
     last_extra: Option<Arc<AtomicU64>>,
     source: SessionSource,
     interval: Duration,
@@ -939,6 +942,7 @@ struct FrameRateLimitedCapture {
 impl FrameRateLimitedCapture {
     fn new(source: SessionSource, max_fps: u32) -> Self {
         Self {
+            startup_jitter: false,
             source,
             interval: Duration::from_secs_f64(1.0 / f64::from(max_fps.max(1))),
             last_extra: None,
@@ -956,7 +960,10 @@ impl FrameRateLimitedCapture {
         if self.interval == Duration::from_secs_f64(1.0 / 60.0) {
             let due = self.next_frame_at?.checked_sub(self.interval / 8)?;
             let wait = due.checked_duration_since(now)?;
-            return (!wait.is_zero() && wait <= Duration::from_millis(4)).then_some(due);
+            // Initial X11 reads can take ~12 ms before settling near 3 ms.
+            // Keep the original cadence deadline when completion times converge.
+            let bound = if self.startup_jitter && seq < 6 { 9 } else { 4 };
+            return (!wait.is_zero() && wait <= Duration::from_millis(bound)).then_some(due);
         }
         // Only compensate for jitter from a real extra read. Never penalize
         // scheduled delivery when the optional work was declined.
@@ -1782,6 +1789,16 @@ mod video_fragment_tests {
         assert!(capture.admit_frame(start));
         assert!(capture
             .hold_until(start + Duration::from_millis(8), 1)
+            .is_none());
+        capture.startup_jitter = true;
+        assert!(capture
+            .hold_until(start + Duration::from_millis(4), 1)
+            .is_none());
+        assert!(capture
+            .hold_until(start + Duration::from_millis(8), 1)
+            .is_some());
+        assert!(capture
+            .hold_until(start + Duration::from_millis(8), 6)
             .is_none());
         let early = start + Duration::from_millis(12);
         let due = capture.hold_until(early, 2).unwrap();

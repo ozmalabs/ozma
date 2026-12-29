@@ -100,7 +100,13 @@ def trial(args, local, remote, fps, mode):
             local,
             str(fps),
             str(args.seconds),
-            "incumbent" if args.incumbent else "paired" if args.both else mode,
+            "established"
+            if args.established
+            else "incumbent"
+            if args.incumbent
+            else "paired"
+            if args.both
+            else mode,
         ]
         with subprocess.Popen(
             command,
@@ -150,10 +156,13 @@ def main():
     parser.add_argument("--aligned", action="store_true")
     parser.add_argument("--both", action="store_true")
     parser.add_argument("--incumbent", action="store_true")
+    parser.add_argument("--established", action="store_true")
     parser.add_argument(
         "--fps", type=int, choices=[30, 60], nargs="+", default=[30, 60]
     )
     args = parser.parse_args()
+    if args.established:
+        args.incumbent = True
     if args.incumbent:
         args.both = True
     if (args.both and not args.pairs) or (args.aligned and args.pairs):
@@ -187,6 +196,7 @@ def main():
         "binary_sha256": digest,
         "paired_sender": args.both,
         "incumbent": args.incumbent,
+        "established": args.established,
         "runs": [],
     }
     with (

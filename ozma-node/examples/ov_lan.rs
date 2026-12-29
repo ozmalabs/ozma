@@ -38,7 +38,8 @@ async fn main() -> anyhow::Result<()> {
     let aligned = args[5].starts_with("aligned-");
     ensure!(ip.is_private() && matches!(fps, 30 | 60) && (4..=45).contains(&seconds));
     let startup = args[5] == "startup";
-    let incumbent = args[5] == "incumbent";
+    let established = args[5] == "established";
+    let incumbent = args[5] == "incumbent" || established;
     let paired_sender = args[5] == "paired" || incumbent;
     if args[1] == "receive" {
         for index in 0..if startup { 2 } else { 1 } {
@@ -193,12 +194,15 @@ async fn main() -> anyhow::Result<()> {
         let mut caps = NodeCapabilities::fake("ov-lan");
         caps.capture = registry.enumerate()?;
         caps.encode = vec![ozma_encode::H264SoftwareEncoder::capability()];
-        let (sink, mut samples) = tokio::sync::mpsc::channel(16);
+        let origin = Instant::now();
+        let (sink, mut samples) = tokio::sync::mpsc::channel(64);
+        let (events, mut timings) = tokio::sync::mpsc::channel(128);
         let backend = Arc::new(
             SessionBackend::new(caps, ConsentPolicy::for_machine(MachineClass::Server))
                 .with_capture_registry(registry)
                 .with_shared_x11("ov-lan")?
                 .with_x11_read_times(sink)
+                .with_avc_timing(events)
                 .with_parallel_avc_start(),
         );
         let runtime = QuicRuntime::bind_on((ip, 0).into())?;
@@ -275,13 +279,20 @@ async fn main() -> anyhow::Result<()> {
                 NativeSessionClient::connect_with_config(&local, &cert, NativeClientConfig::new())
                     .await?;
             let mut assembly = VideoAssembler::new(8 * 1024 * 1024, 4);
+            let mut seen = 0;
             tokio::time::timeout(Duration::from_secs(4), async {
                 loop {
                     if let ClientEvent::Media(p) = client.recv_event().await? {
                         if p.kind == ozma_protocol::ChannelKind::Video {
                             if let Some(frame) = assembly.push(&p.payload)? {
-                                ensure!(frame.keyframe);
-                                break;
+                                if seen == 0 {
+                                    ensure!(frame.keyframe);
+                                }
+                                seen += 1;
+                                if !established || seen == 12 {
+                                    break;
+                                }
+                                paint((seen * 17) as i16)?;
                             }
                         }
                     }
@@ -300,7 +311,6 @@ async fn main() -> anyhow::Result<()> {
         let mut painted = Vec::new();
         let mut reads = Vec::new();
         let mut phase_set = false;
-        let origin = Instant::now();
         let mut n = 0;
         let mut released = false;
         loop {
@@ -336,10 +346,38 @@ async fn main() -> anyhow::Result<()> {
         server.abort();
         let _ = server.await;
         let w = backend.shared_video_work();
+        let mut join = None;
+        let mut keys = Vec::new();
+        let mut encoder_id = None;
+        while let Ok(event) = timings.try_recv() {
+            use ozma_node::transport::AvcTiming;
+            let id = match event {
+                AvcTiming::Join {
+                    encoder,
+                    minimum,
+                    at,
+                } => {
+                    ensure!(join
+                        .replace((minimum, at.duration_since(origin).as_micros()))
+                        .is_none());
+                    encoder
+                }
+                AvcTiming::Key {
+                    encoder,
+                    sequence,
+                    at,
+                } => {
+                    keys.push((sequence, at.duration_since(origin).as_micros()));
+                    encoder
+                }
+            };
+            ensure!(*encoder_id.get_or_insert(id) == id);
+        }
+        ensure!(join.is_some() == released);
         ensure!(released == (incumbent && round == 1));
         println!(
             "{}",
-            json!({"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
+            json!({"join":join,"keys":keys,"resident_joins":w.resident_joins,"captures":w.capture_frames,"outputs":w.encoder_outputs,"keyframes":w.keyframes,"bytes":w.encoder_bytes,"refreshes":w.refresh_requests,"drained":true,"paint_flushes":painted,"reads":reads,"aligned":phase_set})
         );
         std::io::stdout().flush()?;
     }
