@@ -201,6 +201,17 @@ define:
 - **Density**: compact and comfortable if the target supports both.
 - **Shape**: corner radii, stroke weights, and gauge/arc vocabulary.
 
+Use the [interaction design review](../interaction-design.md) to describe
+visual character, the relationship between input and feedback, interruption,
+and the still experience before choosing motion tokens.
+The [appearance presets](../interaction-design.md#authored-appearance-across-display-surfaces)
+support material, density, typography, shape and palette independently of motion.
+Use [composition keywords](../interaction-design.md#composition-follows-the-activity)
+to request a focused preview or a grid with larger targets.
+The [authored motion presets](../interaction-design.md#authored-motion-across-display-surfaces)
+map existing `vibe.motion` keywords to bounded Display timing hints. Set
+`accessibility.reduced_motion` to true to veto decorative motion for a scene.
+
 Widgets should consume tokens and expose only intentional overrides. A pack
 that hard-codes a complete visual style is harder to make coherent and harder
 to translate to constrained targets.
@@ -340,6 +351,7 @@ closed rather than partially installing.
 - [ ] Assets are relative, hashed, and declared in the manifest.
 - [ ] Executable assets declare an iframe/WASM sandbox.
 - [ ] Theme tokens cover palette, typography, spacing, motion, and focus.
+- [ ] Review the resting composition, repeated interaction, reversal, reduced-motion equivalent and intended emotional response.
 - [ ] Vibe/shape metadata is separated into source, user, and derived tags.
 - [ ] Accessibility text, contrast, reduced motion, and scaling are checked.
 - [ ] The pack stays within size budgets.

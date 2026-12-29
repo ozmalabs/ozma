@@ -1,4 +1,5 @@
 # Ozma Media Indexing and Fulfilment Plan
+See [picture policy and mixed dynamic range](picture-policy.md) for the executable decision graph, native receiver and browser paths.
 **Status:** In progress; runtime and deployment qualification remain open
 
 **2026-12-24 evidence update:** The retained continuous viewer sync report

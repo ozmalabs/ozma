@@ -132,7 +132,10 @@ pub fn widget_irs_to_definition_json(
     );
 
     let mut meta = Map::new();
-    meta.insert("ozma_ir".to_owned(), compact_projection(widgets));
+    meta.insert(
+        "ozma_ir".to_owned(),
+        projection_with_bindings(widgets, &actions, &fields),
+    );
     document.insert("meta".to_owned(), Value::Object(meta));
     Value::Object(document)
 }
@@ -141,8 +144,16 @@ pub fn widget_irs_to_definition_json(
 ///
 /// This is intentionally small: full source, parsed documents, and assets stay
 /// in the asset pack. The wire definition only carries identity, semantic
-/// binding, source hash, and asset identifiers.
+/// binding, source hash, asset identifiers, and optional timing, appearance and composition.
 pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
+    projection_with_bindings(widgets, &compile_actions(widgets), &compile_fields(widgets))
+}
+
+fn projection_with_bindings(
+    widgets: &[WidgetIR],
+    actions: &[CompiledAction],
+    fields: &[CompiledField],
+) -> Value {
     let mut projection = Map::new();
     projection.insert("schema".to_owned(), Value::String(IR_SCHEMA.to_owned()));
     projection.insert(
@@ -150,7 +161,210 @@ pub fn compact_projection(widgets: &[WidgetIR]) -> Value {
         Value::Array(widgets.iter().map(compact_widget).collect()),
     );
     projection.insert("lossless".to_owned(), Value::Bool(true));
+    if let Some(interaction) = compile_interaction(widgets) {
+        projection.insert("interaction".to_owned(), interaction);
+    }
+    if let Some(appearance) = compile_appearance(widgets) {
+        projection.insert("appearance".to_owned(), appearance);
+    }
+    if let Some(composition) = compile_composition(widgets, actions, fields) {
+        projection.insert("composition".to_owned(), composition);
+    }
     Value::Object(projection)
+}
+
+fn choose<'a>(
+    keywords: impl Iterator<Item = &'a String> + Clone,
+    presets: [&'static str; 2],
+) -> Option<&'static str> {
+    // Search in preset priority order, independent of widget and keyword order.
+    presets.into_iter().find(|preset| {
+        keywords
+            .clone()
+            .any(|word| word.trim().eq_ignore_ascii_case(preset))
+    })
+}
+
+fn compile_composition(
+    widgets: &[WidgetIR],
+    actions: &[CompiledAction],
+    fields: &[CompiledField],
+) -> Option<Value> {
+    let keywords = widgets
+        .iter()
+        .filter_map(|widget| widget.vibe.as_ref())
+        .flat_map(|vibe| &vibe.keywords);
+    let mode = choose(keywords, ["grid", "feature"])?;
+    let anchor = if mode == "feature" { "focus" } else { "none" };
+    let mut composition = serde_json::json!({"mode": mode, "anchor": anchor});
+    if mode == "feature" {
+        let (motifs, readings) = compile_motifs(widgets, actions, fields);
+        if !motifs.is_empty() {
+            composition["motifs"] = Value::Object(motifs);
+        }
+        if !readings.is_empty() {
+            composition["readings"] = Value::Object(readings);
+        }
+    }
+    Some(composition)
+}
+
+#[derive(Default)]
+struct FeatureChoices<'a> {
+    motifs: BTreeSet<&'static str>,
+    readings: BTreeSet<(&'a str, &'static str)>,
+}
+
+fn sole_choice<T: Copy>(choices: &BTreeSet<T>) -> Option<T> {
+    let mut iter = choices.iter();
+    let choice = *iter.next()?;
+    iter.next().is_none().then_some(choice)
+}
+
+fn compile_motifs(
+    widgets: &[WidgetIR],
+    actions: &[CompiledAction],
+    fields: &[CompiledField],
+) -> (Map<String, Value>, Map<String, Value>) {
+    // Resolve conflicts across all widgets sharing an action, regardless of order.
+    let mut choices: BTreeMap<&str, FeatureChoices> = BTreeMap::new();
+    for widget in widgets {
+        let Some(vibe) = &widget.vibe else { continue };
+        let mut local = FeatureChoices::default();
+        for keyword in &vibe.keywords {
+            let metric = widget.binding.metric.as_str();
+            match keyword.trim().to_ascii_lowercase().as_str() {
+                "motif:cinema" => local.motifs.insert("cinema"),
+                "motif:audio" => local.motifs.insert("audio"),
+                "motif:workspace" => local.motifs.insert("workspace"),
+                "motif:lighting" => local.motifs.insert("lighting"),
+                "motif:play" => local.motifs.insert("play"),
+                "motif:time" => local.motifs.insert("time"),
+                "reading:remaining" => local.readings.insert((metric, "remaining")),
+                "reading:brightness" => local.readings.insert((metric, "brightness")),
+                "reading:progress" => local.readings.insert((metric, "progress")),
+                _ => continue,
+            };
+        }
+        // A reading cannot borrow a motif from another widget sharing its action.
+        if local.motifs.is_empty() {
+            continue;
+        }
+        for action in &widget.actions {
+            let entry = choices.entry(&action.key).or_default();
+            entry.motifs.extend(&local.motifs);
+            entry.readings.extend(&local.readings);
+        }
+    }
+    let mut motifs = Map::new();
+    let mut readings = Map::new();
+    let uint_fields: BTreeSet<_> = fields
+        .iter()
+        .filter(|f| f.value_type == "uint")
+        .map(|f| f.key.as_str())
+        .collect();
+    for action in actions {
+        let Some(options) = choices.get(action.key.as_str()) else {
+            continue;
+        };
+        let Some(motif) = sole_choice(&options.motifs) else {
+            continue;
+        };
+        motifs.insert(action.id.to_string(), Value::from(motif));
+        let Some((field, kind)) = sole_choice(&options.readings) else {
+            continue;
+        };
+        if !field.trim().is_empty()
+            && uint_fields.contains(field)
+            && matches!(
+                (motif, kind),
+                ("time", "remaining") | ("lighting", "brightness") | ("workspace", "progress")
+            )
+        {
+            readings.insert(
+                action.id.to_string(),
+                serde_json::json!({"field":field, "kind":kind}),
+            );
+        }
+    }
+    (motifs, readings)
+}
+
+fn compile_appearance(widgets: &[WidgetIR]) -> Option<Value> {
+    let vibes = || widgets.iter().filter_map(|widget| widget.vibe.as_ref());
+    let mut appearance = Map::new();
+    for (key, preset) in [
+        (
+            "material",
+            choose(vibes().flat_map(|v| &v.material), ["matte", "luminous"]),
+        ),
+        (
+            "density",
+            choose(vibes().flat_map(|v| &v.density), ["compact", "comfortable"]),
+        ),
+        (
+            "typography",
+            choose(
+                vibes().flat_map(|v| &v.typography),
+                ["technical", "editorial"],
+            ),
+        ),
+        (
+            "shape",
+            choose(vibes().flat_map(|v| &v.form), ["square", "rounded"]),
+        ),
+        (
+            "palette",
+            choose(vibes().flat_map(|v| &v.color), ["warm", "cool"]),
+        ),
+    ] {
+        if let Some(value) = preset {
+            appearance.insert(key.to_owned(), Value::from(value));
+        }
+    }
+    (!appearance.is_empty()).then_some(Value::Object(appearance))
+}
+
+fn compile_interaction(widgets: &[WidgetIR]) -> Option<Value> {
+    // Declaration order defines precedence across both keywords and widgets.
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    enum Motion {
+        Fluid,
+        Expressive,
+        Precise,
+        Still,
+    }
+
+    let mut motion = None;
+    for widget in widgets {
+        if widget.accessibility.as_ref().and_then(|a| a.reduced_motion) == Some(true) {
+            motion = Some(Motion::Still);
+            break;
+        }
+        if let Some(vibe) = &widget.vibe {
+            for keyword in &vibe.motion {
+                let preset = match keyword.trim().to_ascii_lowercase().as_str() {
+                    "still" | "reduced" => Motion::Still,
+                    "precise" => Motion::Precise,
+                    "expressive" => Motion::Expressive,
+                    "fluid" => Motion::Fluid,
+                    _ => continue,
+                };
+                motion = motion.max(Some(preset));
+            }
+        }
+    }
+
+    let (mode, [focus, press, reveal, settle]) = match motion? {
+        Motion::Still => ("still", [0; 4]),
+        Motion::Precise => ("fluid", [110, 90, 140, 150]),
+        Motion::Expressive => ("fluid", [180, 130, 260, 280]),
+        Motion::Fluid => ("fluid", [160, 120, 200, 220]),
+    };
+    Some(serde_json::json!({
+        "mode": mode,
+        "durations": {"focus": focus, "press": press, "reveal": reveal, "settle": settle},
+    }))
 }
 
 /// Definition document for one widget.

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Ozma · Signal bench</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="workbench.js"></script>
+<header><strong><i aria-hidden="true"></i>ozma</strong><span>Signal bench</span><small>Offline demo</small></header>
+<main hidden>
+  <aside><h2 id="profile"></h2><div id="activities"></div></aside>
+  <article>
+    <div class="title"><div><small id="source"></small><h1></h1></div>
+      <button id="toggle" aria-expanded="false" aria-controls="details">Signal details</button>
+    </div>
+    <section class="scope" aria-label="Synthetic signal">
+      <div class="readout"><small>Local preview</small><output for="level" id="value"></output></div>
+      <svg viewBox="0 0 840 220" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div class="legend"><small>Synthetic stereo</small><small>01 / 02</small></div>
+      <div id="details" inert>
+        <h2>Signal details</h2>
+        <p>Two synthetic channels. Change the level to scale both traces. No audio is played.</p>
+        <p id="difference"></p>
+        <button id="back">← Back</button>
+      </div>
+    </section>
+    <div class="control"><label for="level">Preview level</label><button id="reset">Reset</button></div>
+    <input type="range" min="0" max="100" value="62" id="level">
+    <div class="ticks" aria-hidden="true"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+    <footer>
+      <div role="status"><small id="state"></small><div id="result"></div></div>
+      <button id="apply">Simulate apply</button>
+      <div id="choices" hidden><button id="fail">Simulate failure</button> <button id="success">Simulate success</button></div>
+    </footer>
+  </article>
+</main>
+</html>

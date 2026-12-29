@@ -1,0 +1,16 @@
+{
+  "ref": {
+    "key": "workbench.progress",
+    "action_id": 41,
+    "label": "Check progress",
+    "permissions": ["job.read"],
+    "params": {"intent": "current-build"}
+  },
+  "compiled": {
+    "key": "workbench.progress",
+    "id": 41,
+    "label": "Check progress",
+    "permissions": ["job.read"],
+    "params_schema": {}
+  }
+}

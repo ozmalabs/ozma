@@ -1,0 +1,9 @@
+[
+  {"keywords": [], "expected": null},
+  {"keywords": ["featured", "grid layout", "unknown"], "expected": null},
+  {"keywords": ["feature"], "expected": {"mode": "feature", "anchor": "focus"}},
+  {"keywords": ["unknown", "  FeAtUrE\t"], "expected": {"mode": "feature", "anchor": "focus"}},
+  {"keywords": ["grid"], "expected": {"mode": "grid", "anchor": "none"}},
+  {"keywords": ["feature", " GrId "], "expected": {"mode": "grid", "anchor": "none"}},
+  {"keywords": ["grid", "feature"], "expected": {"mode": "grid", "anchor": "none"}}
+]

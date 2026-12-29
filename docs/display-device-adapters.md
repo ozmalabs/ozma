@@ -10,6 +10,9 @@ generation or gRPC build step for the controller to talk to them. The canonical
 design is in [`protobuf-core-plan.md`](protobuf-core-plan.md); the browser
 reference implementation is in [`web/display/`](../web/display/README.md).
 
+For a remote-controlled TV and a touch display using the same application,
+see the [appliance implementation and acceptance sequence](appliance-endpoints-plan.md).
+
 ## The device model
 
 The controller sends one definition and then compact updates:

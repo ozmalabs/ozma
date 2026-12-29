@@ -3308,12 +3308,16 @@ class MediaIndex:
 
     def select_delivery_offer(
         self, request: OfferRequest, *, at: datetime | None = None,
+        representation: tuple[str, str, str] | None = None,
+        rendition_id: str | None = None,
     ) -> OfferSelection | None:
         """Select only offers and grants in the request's exact principal scope.
 
         The caller must authorize access to this principal scope before using
         the catalog. This method does not grant access based on possession of
-        the database connection.
+        the database connection. An optional (provider, provider item ID,
+        source revision) restricts candidates before ranking. This prevents a
+        sibling representation from replacing an explicit viewer choice.
         """
         with closing(self._connect()) as db:
             rows = db.execute("""
@@ -3333,6 +3337,12 @@ class MediaIndex:
         try:
             for row in rows:
                 offer = DeliveryOffer.from_dict(json.loads(row[0]))
+                if representation is not None and representation != (
+                    offer.provider, offer.provider_item_id, offer.source_revision,
+                ):
+                    continue
+                if rendition_id is not None and offer.rendition_id != rendition_id:
+                    continue
                 grant = OfferGrant(
                     grant_id=row[1], offer_id=row[2], principal_scope=row[3],
                     permissions=frozenset(json.loads(row[4])),

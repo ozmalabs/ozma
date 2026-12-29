@@ -24,9 +24,13 @@ from urllib.parse import urlsplit
 import httpx
 
 if __package__:
+    from .ozma_media import MediaId, OzmaMedia
     from .jellyfin_auth import jellyfin_authorization_header
+    from .picture_policy import plan as picture_plan
 else:
+    from ozma_media import MediaId, OzmaMedia
     from jellyfin_auth import jellyfin_authorization_header
+    from picture_policy import plan as picture_plan
 
 log = logging.getLogger("ozma.media_router")
 
@@ -36,7 +40,8 @@ UNSUPPORTED_ROOM_WORDS = (
 )
 TV_WORDS = ("tv", "television", "telly", "lounge", "living room", "living", "kodi", "here")
 MUSIC_WORDS = ("spotify", "music", "song", "album", "playlist", "radio", "podcast")
-KODI_EFFECTFUL_METHODS = {"Player.Open", "Player.PlayPause", "Player.Seek", "Player.Stop"}
+KODI_EFFECTFUL_METHODS = {"Player.Open", "Player.PlayPause", "Player.Seek", "Player.Stop",
+                          "Player.SetAudioStream", "Player.SetSubtitle"}
 
 
 def _norm(text: str) -> str:
@@ -67,6 +72,7 @@ class MediaRouterConfig:
     tv_entity: str = "media_player.lounge_tv"
     default_target: str = "lounge"
     receiver_content_origin: str = ""
+    picture_preference: str = 'reference'
 
     @classmethod
     def from_env(cls) -> "MediaRouterConfig":
@@ -82,6 +88,7 @@ class MediaRouterConfig:
             ha_token=os.environ.get("OZMA_HA_TOKEN", ""),
             tv_entity=os.environ.get("OZMA_TV_ENTITY", "media_player.lounge_tv"),
             default_target=os.environ.get("OZMA_MEDIA_TARGET_DEFAULT", "lounge"),
+            picture_preference=os.environ.get('OZMA_PICTURE_PREFERENCE', 'reference'),
             receiver_content_origin=os.environ.get(
                 "OZMA_MEDIA_RECEIVER_CONTENT_ORIGIN", ""
             ).rstrip("/"),
@@ -116,6 +123,14 @@ class MediaItem:
     match_evidence: dict[str, Any] | None = None
     selection_evidence: dict[str, Any] | None = None
     playback_evidence: dict[str, Any] | None = None
+    series_identity: MediaId | None = None
+
+    def ozma_media(self, *, associations=()) -> OzmaMedia:
+        """Build catalogue facts separately from the legacy playback response."""
+        year = self.raw.get('year') if self.source == 'kodi' and self.kind == 'episode' else self.year
+        return OzmaMedia.from_provider(MediaId(self.source, self.kind, self.id), self.title,
+                                       year, self.raw, series=self.series_identity,
+                                       associations=associations)
 
     def to_dict(self) -> dict[str, Any]:
         item = {
@@ -162,8 +177,50 @@ class KodiCommandOutcomeUnknown(MediaRouterError):
 
 
 class MediaRouter:
-    def __init__(self, config: MediaRouterConfig) -> None:
+    def __init__(self, config: MediaRouterConfig, *, picture_session=None, picture_context=None) -> None:
         self.config = config
+        self._picture_session = picture_session
+        self._picture_context = picture_context
+        self._picture_monitor = None
+
+    async def close_picture(self):
+        """Release the previous display lease on replacement, stop or shutdown."""
+        monitor, self._picture_monitor = self._picture_monitor, None
+        if monitor is not None and monitor is not asyncio.current_task():
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+        if self._picture_session is not None:
+            return await self._picture_session.stop()
+
+    async def _watch_picture(self, player_id, item_id, kind):
+        try:
+            while True:
+                await asyncio.sleep(2)
+                observed = (await self._kodi('Player.GetItem', {'playerid':player_id})).get('item') or {}
+                if str(observed.get('id')) != item_id or observed.get('type') != kind:
+                    break
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning('Picture session lost playback readback')
+        if self._picture_monitor is asyncio.current_task():
+            try:
+                await self.close_picture()
+            except Exception:
+                log.warning('Picture restoration outcome unknown')
+
+    async def _prepare_picture(self, item, details):
+        try:
+            options = self._picture_context(item) if self._picture_context else {}
+            display = dict(options.get('display', {}))
+            # Kodi owns this video plane. Never apply the Ozma SDR shader here.
+            display['owns_pixels'] = False
+            return picture_plan({**item.raw, **details, 'type':item.kind}, display,
+                                preference=options.get('preference',self.config.picture_preference),
+                                lux=options.get('lux'))
+        except Exception:
+            log.warning('Picture evidence unavailable; keeping original playback')
+            return None
 
     # ── Kodi JSON-RPC ─────────────────────────────────────────────────────
 
@@ -376,6 +433,7 @@ class MediaRouter:
     async def play_granted_content(
         self, content_url: str, ticket: str, offer_id: str,
         target: str | None = None,
+        *, before_open=None,
     ) -> dict[str, Any]:
         """Open one controller content URL using its short-lived viewer cookie."""
         if not self.config.kodi_enabled:
@@ -403,8 +461,14 @@ class MediaRouter:
 
         cookie = quote(f"ozma_media_content={ticket}", safe=".-_")
         file_url = f"{content_url}|Cookie={cookie}"
-        await self._ensure_tv_on()
-        await self._ensure_kodi_ready()
+        # A session-bound edition change must never wake a display, start an
+        # application or tear down the picture before checking its binding.
+        if before_open is None:
+            await self._ensure_tv_on()
+            await self._ensure_kodi_ready()
+            await self.close_picture()
+        elif await before_open() is not True:
+            raise MediaRouterError("Playback binding changed")
         try:
             await self._kodi("Player.Open", {"item": {"file": file_url}})
         except KodiRpcError as exc:
@@ -466,6 +530,18 @@ class MediaRouter:
             raise MediaRouterError(f"Jellyfin HTTP {r.status_code}: {r.text[:200]}")
         return r.json()
 
+    async def moonfin_sessions(self, device_id: str) -> list[dict]:
+        """Internal input to the advisory observer. Never publish raw sessions."""
+        if not isinstance(device_id, str) or not device_id.strip():
+            raise ValueError('Missing Moonfin device')
+        try:
+            rows = await self._jellyfin('/Sessions', {'DeviceId': device_id})
+        except (MediaRouterError, ValueError):
+            raise MediaRouterError('Moonfin session read unavailable') from None
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise MediaRouterError('Invalid Moonfin session response')
+        return [row for row in rows if row.get('DeviceId') == device_id]
+
     async def search_jellyfin(
         self, query: str, kind: str = "auto", limit: int = 10, *, descriptions: bool = False
     ) -> list[MediaItem]:
@@ -490,7 +566,7 @@ class MediaRouter:
                 id=item.get("Id", ""),
                 title=item.get("Name", ""),
                 year=item.get("ProductionYear"),
-                kind="series" if item.get("Type") == "Series" else "movie",
+                kind={"Series":"series", "Episode":"episode"}.get(item.get("Type"), "movie"),
                 source="jellyfin",
                 raw=item,
             )
@@ -722,6 +798,7 @@ class MediaRouter:
                     playcount=int(e.get("playcount") or 0),
                     resume_position=float((e.get("resume") or {}).get("position") or 0.0),
                     show_title=e.get("showtitle") or series.title,
+                    series_identity=MediaId(series.source, 'series', series.id),
                     season=int(e.get("season") or 0),
                     episode=int(e.get("episode") or 0),
                     raw=e,
@@ -750,6 +827,7 @@ class MediaRouter:
                 "add it to the Kodi/Jellyfin library or use a Jellyfin receiver"
             )
         await self._ensure_tv_on()
+        await self.close_picture()
         await self._stop_playback()
         await self._ensure_kodi_ready()
 
@@ -760,22 +838,25 @@ class MediaRouter:
         else:
             raise MediaRouterError("Only movies and episodes can be played on Kodi")
 
+        detail = {}
         try:
             details = await self._kodi(
                 "VideoLibrary.GetMovieDetails" if item.kind == "movie" else "VideoLibrary.GetEpisodeDetails",
                 {
                     ("movieid" if item.kind == "movie" else "episodeid"): int(item.id),
-                    "properties": ["resume"],
+                    "properties": ["resume", "streamdetails"] + (["genre"] if item.kind == 'movie' else []),
                 },
             )
+            detail = details.get("moviedetails" if item.kind == "movie" else "episodedetails", {})
             resume = float(
-                (details.get("moviedetails" if item.kind == "movie" else "episodedetails", {}).get("resume") or {}).get("position")
+                (detail.get("resume") or {}).get("position")
                 or 0.0
             )
         except MediaRouterError:
             resume = 0.0
         if resume > 0:
             params["options"] = {"resume": True}
+        picture = await self._prepare_picture(item, detail)
 
         try:
             await self._kodi("Player.Open", params)
@@ -789,6 +870,18 @@ class MediaRouter:
             else:
                 raise
         item.playback_evidence = await self._wait_for_playback(item)
+        if picture is not None and isinstance(item.playback_evidence,dict):
+            evidence = item.playback_evidence['picture'] = {'plan':picture, 'status':'advisory'}
+            if picture['settings'] and self._picture_session is not None:
+                try:
+                    evidence['result'] = await self._picture_session.start(picture)
+                    evidence['status'] = 'evaluated'
+                    self._picture_monitor = asyncio.create_task(self._watch_picture(
+                        item.playback_evidence['player_id'], str(item.id), item.kind))
+                except Exception:
+                    # Never turn successful Player.Open into a retry of the video.
+                    evidence['status'] = 'unavailable'
+                    log.warning('Picture adjustment unavailable; retaining playback')
         return resume > 0
 
     # ── Public API ────────────────────────────────────────────────────────
@@ -941,6 +1034,19 @@ class MediaRouter:
             return None
         return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2]) + float(milliseconds) / 1000
 
+    async def set_audio_stream(self, player: int, stream: int) -> None:
+        """Send once. The caller must independently observe the selected track."""
+        if any(type(n) is not int or n < 0 for n in (player, stream)):
+            raise MediaRouterError("Invalid audio binding")
+        await self._kodi('Player.SetAudioStream', {'playerid': player, 'stream': stream})
+
+    async def set_subtitle(self, player: int, stream: int | None) -> None:
+        """None disables subtitles. Acknowledgement alone cannot confirm state."""
+        if type(player) is not int or player < 0 or (stream is not None and (type(stream) is not int or stream < 0)):
+            raise MediaRouterError("Invalid subtitle binding")
+        await self._kodi('Player.SetSubtitle', {'playerid': player, 'subtitle': 'off' if stream is None else stream,
+                                               'enable': stream is not None})
+
     async def control(
         self,
         action: str,
@@ -949,6 +1055,7 @@ class MediaRouter:
         position_seconds: int | None = None,
         offer_id: str | None = None,
         expected_content_url: str | None = None,
+        before_seek=None,
     ) -> dict[str, Any]:
         """Control one active Kodi video player and confirm the resulting state."""
         if not self.config.kodi_enabled:
@@ -972,6 +1079,7 @@ class MediaRouter:
         players = await self._kodi("Player.GetActivePlayers")
         video_players = [player for player in players if player.get("type") == "video"]
         if not video_players:
+            await self.close_picture()
             return {"ok": False, "status": "no_active_video", "action": action}
         if len(video_players) != 1:
             return {"ok": False, "status": "ambiguous_active_video", "action": action}
@@ -1011,6 +1119,8 @@ class MediaRouter:
             if total is not None and position_seconds is not None and position_seconds > total:
                 raise MediaRouterError("Seek position exceeds the active item's duration")
             assert position_seconds is not None
+            if before_seek is not None and await before_seek(player_id) is not True:
+                raise MediaRouterError("Seek binding changed")
             try:
                 await self._kodi(
                     "Player.Seek", {
@@ -1050,6 +1160,7 @@ class MediaRouter:
                         "Kodi may have stopped playback, but active-player readback failed; check before retrying."
                     ) from None
                 if not active:
+                    await self.close_picture()
                     return {
                         "ok": True, "status": "stopped", "action": action,
                         "evidence": {

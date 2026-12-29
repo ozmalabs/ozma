@@ -1,0 +1,21 @@
+{
+  "definition": {
+    "id": "mix-room", "version": 1,
+    "layout": {
+      "name": "Mix room   /   Live session",
+      "theme": {"tokens":{"background":"#101326","surface":"#20263e","accent":"#71ebd1","muted":"#b9c2e3","track":"#374365"}},
+      "width": 1172, "height": 452,
+      "widgets": [
+        {"type":"gauge","x":0,"y":0,"w":300,"h":280,"label":"DSP load","metric":"load","unit":"%","warn_color":"#ffc675","crit_color":"#ff607b"},
+        {"type":"sparkline","x":300,"y":0,"w":572,"h":280,"metric":"latency","label":"Latency","decimals":1,"unit":" ms","color":"#84e7ff","fill":true,"history_seconds":30,"samples":[4,5,4,4,7,5,6,4,6,6,9,8,7,5,6,5,7,6]},
+        {"type":"image","x":872,"y":0,"w":300,"h":280,"url":"asset://signal.png","label":"Signal monitor"},
+        {"type":"bar","x":0,"y":280,"w":396,"h":172,"metric":"ram","label":"Memory","unit":"%","color":"#be9cff"},
+        {"type":"label","x":396,"y":280,"w":388,"h":172,"text":"{source}","label":"Monitor input","typography":{"size_px":42,"tracking":2}},
+        {"type":"button","x":784,"y":280,"w":388,"h":172,"action":"listen","params":{"input":"{source}"},"text":"Listen here","font_size":38}
+      ]
+    },
+    "fields": [{"id":1,"key":"load","type":"uint"},{"id":2,"key":"ram","type":"uint"},{"id":3,"key":"latency","type":"real"},{"id":4,"key":"source","type":"string"}],
+    "actions": [{"id":8,"key":"listen"}]
+  },
+  "values":{"load":81,"ram":58,"latency":5.3,"source":"Studio A"}
+}

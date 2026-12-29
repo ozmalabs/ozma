@@ -1,0 +1,27 @@
+{
+  "definition": {
+    "id": "studio", "version": 1,
+    "layout": {
+      "name": "Studio", "type": "column",
+      "children": [
+        {"type": "row", "children": [
+          {"type": "gauge", "label": "CPU", "metric": "cpu", "unit": "%"},
+          {"type": "bar", "label": "Memory", "metric": "memory", "unit": "%"},
+          {"type": "text", "label": "Temperature", "metric": "temp", "unit": " °C"}
+        ]},
+        {"type": "text", "text": "{source}   →   {output}"},
+        {"type": "row", "children": [
+          {"type": "text", "text": "Choose input", "action": "select"},
+          {"type": "text", "text": "Audio settings", "action": "audio"}
+        ]}
+      ]
+    },
+    "fields": [
+      {"key":"cpu","id":1,"type":"uint"}, {"key":"memory","id":2,"type":"uint"},
+      {"key":"temp","id":3,"type":"real"}, {"key":"source","id":4,"type":"string"},
+      {"key":"output","id":5,"type":"string"}
+    ],
+    "actions": [{"id":7,"key":"select"},{"id":11,"key":"audio"}]
+  },
+  "values": {"cpu":32,"memory":68,"temp":22.5,"source":"Workstation","output":"Lounge"}
+}

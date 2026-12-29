@@ -1,0 +1,27 @@
+{
+  "definition": {
+    "id": "studio-pages", "version": 1,
+    "layout": {
+      "start_page": "home",
+      "pages": {
+        "home": {
+          "name": "Studio", "type": "column",
+          "children": [
+            {"type":"text", "text":"Now playing: {source}"},
+            {"type":"text", "label":"Audio settings", "navigate":"audio"}
+          ]
+        },
+        "audio": {
+          "name":"Audio", "type":"column",
+          "children": [
+            {"type":"text", "text":"Select {source}", "action":"select", "params":{"source":"{source}"}},
+            {"type":"text", "label":"Back", "navigate":{"back":true}}
+          ]
+        }
+      }
+    },
+    "fields": [{"key":"source", "id":1, "type":"string"}],
+    "actions": [{"key":"select", "id":7}]
+  },
+  "values": {"source":"Workstation"}
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room timer</title>
+<style>
+  body { margin: 0; color: #f2f6ff; background: #101a2a; font: 1.25rem system-ui; text-align: center; }
+  main { max-width: 55rem; margin: auto; padding: 5vw; }
+  h1 { font-size: 1.5rem; font-weight: 500; }
+  .node-heading, .widget-label, .widget-action { display: none; }
+  .widget:first-child:not(.has-action) { font: bold clamp(2rem, 15vw, 8rem) monospace; color: #71ecd1; }
+  .node-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.25rem; margin: 2rem 0; }
+  button, .has-action { font: inherit; padding: 1rem; border: 0; border-radius: .6rem; color: white; background: #2754aa; cursor: pointer; }
+  [aria-disabled=true] { background: #34435a; color: #c8d0dd; cursor: default; }
+  :focus { outline: .25rem solid #ffdb62; outline-offset: .25rem; }
+  #connection { font-size: 1rem; color: #c8d0dd; }
+  a { color: #71ecd1; }
+</style>
+<main>
+  <h1>Room timer</h1>
+  <div id="screen" hidden></div>
+  <p id="connection" role="status">Connecting…</p>
+  <button hidden id="renew">Enable input</button>
+  <p><a hidden id="diagnostics" href="/diagnostics">Browser diagnostics</a></p>
+</main>
+<!-- Diagnostic elements used by the shared browser renderer. -->
+<div hidden>
+  <span id="empty-state"></span><span id="definition-meta"></span><span id="stats"></span>
+  <span id="fields-empty"></span><table id="fields-table"><tbody id="fields-body"></tbody></table>
+</div>
+<script src="diagnostics-link.js"></script>
+<script type="module" src="timer.js"></script>
+</html>

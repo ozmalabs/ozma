@@ -1,0 +1,82 @@
+name: Appliance timer
+on:
+  pull_request:
+    paths: &timer_paths
+      - '.github/workflows/appliance-timer.yml'
+      - 'controller/appliance_timer*.py'
+      - 'controller/appliance_publish.py'
+      - 'controller/tv_home.py'
+      - 'controller/mesh_hci.py'
+      - 'controller/mesh_intent.py'
+      - 'controller/mesh_manipulation.py'
+      - 'controller/tests/test_mesh_manipulation.py'
+      - 'controller/ozma_media.py'
+      - 'controller/ozma_media_links.py'
+      - 'controller/ozma_media_representations.py'
+      - 'controller/tests/test_ozma_media_representations.py'
+      - 'controller/tests/test_ozma_media_timeline.py'
+      - 'controller/media_presentation.py'
+      - 'controller/media_preview_assets.py'
+      - 'controller/media_frame_extraction.py'
+      - 'controller/media_execution.py'
+      - 'controller/media_display.py'
+      - 'controller/tests/test_media_display.py'
+      - 'controller/media_continuity.py'
+      - 'controller/tests/test_media_frame_extraction.py'
+      - 'controller/tests/test_media_execution.py'
+      - 'controller/tests/test_media_continuity.py'
+      - 'controller/media_choices.py'
+      - 'controller/tests/test_media_preview_assets.py'
+      - 'controller/tests/test_media_choices.py'
+      - 'controller/tests/test_media_presentation.py'
+      - 'controller/tests/test_ozma_media_links.py'
+      - 'controller/tests/test_ozma_media.py'
+      - 'tests/fixtures/ozma_media.json'
+      - 'controller/intent_fulfillment.py'
+      - 'controller/tests/test_mesh_intent.py'
+      - 'tests/fixtures/display_ir/mesh_intent.json'
+      - 'tests/fixtures/display_ir/interaction_motion.json'
+      - 'tests/fixtures/display_ir/interaction_appearance.json'
+      - 'tests/fixtures/display_ir/interaction_composition.json'
+      - 'tests/fixtures/display_ir/activity_art.json'
+      - 'tests/fixtures/display_ir/activity_readings.json'
+      - 'controller/tests/test_activity_readings.py'
+      - 'controller/tests/test_mesh_presentation.py'
+      - 'controller/mesh_activity*.py'
+      - 'controller/tests/test_mesh_recovery.py'
+      - 'controller/tests/test_mesh_owner.py'
+      - 'controller/picture_moonfin.py'
+      - 'controller/tests/test_mesh_activity.py'
+      - 'controller/tests/test_mesh_hci.py'
+      - 'controller/tests/test_tv_home.py'
+      - 'tests/test_appliance_publish.py'
+      - 'controller/display_protocol.py'
+      - 'controller/proto_gen/ozma/v1/**'
+      - 'web/display/**'
+      - 'docs/tv-home*'
+      - 'tests/*appliance_timer*.py'
+  push:
+    paths: *timer_paths
+permissions:
+  contents: read
+jobs:
+  timer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install aiohttp blake3 'protobuf>=7.36.1' playwright==1.58.0 httpx 'pydantic>=2,<3' 'Pillow>=10'
+      - run: python -m playwright install --with-deps firefox
+      - run: sudo apt-get install -y ffmpeg
+      - run: python -m unittest discover -s tests -p test_appliance_timer.py -v
+      - run: python -m unittest discover -s tests -p test_appliance_publish.py -v
+      - run: python web/display/tv-home/review.py "$RUNNER_TEMP/tv-home-review"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tv-home-review
+          path: ${{ runner.temp }}/tv-home-review
+          retention-days: 7

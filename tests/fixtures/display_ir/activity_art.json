@@ -1,0 +1,13 @@
+[
+  {"keywords": ["motif:cinema"], "expected": "cinema"},
+  {"keywords": ["  MoTiF:AuDiO\t"], "expected": "audio"},
+  {"keywords": ["motif:workspace", "motif:WORKSPACE"], "expected": "workspace"},
+  {"keywords": ["motif:unknown", "motif:lighting"], "expected": "lighting"},
+  {"keywords": ["playful", "motif:play"], "expected": "play"},
+  {"keywords": ["MOTIF:TIME"], "expected": "time"},
+  {"keywords": [], "expected": null},
+  {"keywords": ["audio", "cinema", "motif:unknown"], "expected": null},
+  {"keywords": ["motif: audio", "xmotif:play", "motif:timer", "motif:cinema:extra"], "expected": null},
+  {"keywords": ["motif:audio", "motif:time", "motif:audio"], "expected": null},
+  {"keywords": ["motif:time", "motif:audio"], "expected": null}
+]

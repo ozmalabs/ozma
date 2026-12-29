@@ -1,0 +1,28 @@
+{
+  "vidaa": {
+    "kind": "display", "model": "Synthetic VIDAA remote TV", "firmware": "tv-fixture-1", "adapter_revision": "remote-1",
+    "providers": [
+      {"provider":"panel", "operation":"display", "source":"scene", "modes":["available","unavailable","unavailable"], "permission":"granted", "ttl":30},
+      {"provider":"keys", "operation":"input", "source":"d-pad", "modes":["available","unavailable","unavailable"], "permission":"granted", "ttl":15},
+      {"provider":"remote-mic", "operation":"capture", "source":"ptt", "modes":["available","unavailable","unavailable"], "permission":"denied", "ttl":5},
+      {"provider":"array", "operation":"capture", "source":"array probe", "modes":["unsupported","unsupported","unsupported"], "permission":"unknown", "ttl":20},
+      {"provider":"speakers", "operation":"speaker", "source":"audio sink", "modes":["available","available","unavailable"], "permission":"granted", "ttl":20},
+      {"provider":"native", "operation":"playback", "source":"receiver probe", "modes":["unknown","unknown","unavailable"], "permission":"unknown", "ttl":10},
+      {"provider":"events", "operation":"inference", "source":"provider probe", "modes":["unavailable","unavailable","unknown"], "permission":"unknown", "ttl":10}
+    ]
+  },
+  "touch": {
+    "kind":"display", "model":"Synthetic touch panel", "firmware":"panel-fixture-1", "adapter_revision":"touch-1",
+    "providers":[
+      {"provider":"panel", "operation":"display", "source":"scene", "modes":["available","unavailable","unavailable"], "permission":"granted", "ttl":30},
+      {"provider":"touch", "operation":"input", "source":"gesture", "modes":["available","unavailable","unavailable"], "permission":"granted", "ttl":15}
+    ]
+  },
+  "satellite": {
+    "kind":"speaker", "model":"Synthetic audio satellite", "firmware":"audio-fixture-1", "adapter_revision":"audio-1",
+    "providers":[
+      {"provider":"speaker", "operation":"speaker", "source":"audio sink", "modes":["available","available","unavailable"], "permission":"granted", "ttl":20},
+      {"provider":"mic", "operation":"capture", "source":"audio source", "modes":["available","unavailable","unavailable"], "permission":"unknown", "ttl":5}
+    ]
+  }
+}
