@@ -522,9 +522,9 @@ impl Canvas {
                             );
                         }
                         if presets {
-                            for (minutes, r) in panel.presets(a) {
+                            for (setting, r) in panel.presets(a) {
                                 let x = r.x + r.w / 2;
-                                let selected = draft == minutes * 60;
+                                let selected = draft == setting;
                                 self.rect(
                                     r.x,
                                     r.y,
@@ -533,11 +533,14 @@ impl Canvas {
                                     14,
                                     if selected { color } else { t.track },
                                 );
+                                let label = m.preset_label(setting).unwrap_or("");
+                                let size = 22_f32
+                                    .min((r.w - 10) as f32 / label.chars().count().max(1) as f32);
                                 self.text(
-                                    &format!("{minutes} min"),
+                                    label,
                                     x as f32,
                                     (cy + 160) as f32,
-                                    22.,
+                                    size,
                                     if selected { t.background } else { t.foreground },
                                 );
                             }

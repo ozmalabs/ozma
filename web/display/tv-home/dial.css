@@ -35,7 +35,9 @@
 .ozma-dial .dial-actions,.ozma-dial .dial-steps {display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
 .ozma-dial .dial-actions {margin-top:1.5rem}
 .ozma-dial .dial-presets {display:flex;gap:.35rem;margin:.65rem 0;flex-wrap:wrap}
-.ozma-dial .dial-presets::before {content:'Minutes';flex-basis:100%;text-align:left;color:#bed2dc;font-size:.85rem}
+.ozma-dial .dial-presets::before {content:attr(data-heading);flex-basis:100%;text-align:left;color:#bed2dc;font-size:.85rem}
+.ozma-dial .dial-presets[data-heading=Presets] button {min-width:5.5rem;overflow-wrap:anywhere;padding:.35rem}
+.ozma-dial .dial-presets span {display:block;font-size:.8rem;font-weight:400;opacity:.85}
 .ozma-dial .dial-presets button {flex:1;min-width:2.5rem;min-height:2.75rem;padding:0;font-size:.95rem}
 .ozma-dial .dial-presets [aria-pressed=true] {background:#ffce8322;border-color:var(--gold);color:var(--gold)}
 .ozma-dial button {min-height:3rem;color:inherit;background:#233c49;border:1px solid #415965;border-radius:.85rem;font:600 1rem system-ui;cursor:pointer}

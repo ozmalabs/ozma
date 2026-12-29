@@ -5,6 +5,47 @@ use std::sync::Arc;
 
 const TIMER_MINUTES: [u32; 6] = [5, 10, 15, 25, 30, 60];
 
+fn shortcuts(
+    rows: Option<&Value>,
+    param: &str,
+    min: u32,
+    max: u32,
+    step: u32,
+) -> Vec<(u32, String)> {
+    if step != 1 {
+        return vec![];
+    }
+    let Some(rows) = rows else {
+        return TIMER_MINUTES
+            .into_iter()
+            .filter(|n| param == "duration" && n * 60 <= max && n * 60 >= min)
+            .map(|n| (n * 60, format!("{n} min")))
+            .collect();
+    };
+    let Some(rows) = rows.as_array().filter(|r| r.len() <= 6) else {
+        return vec![];
+    };
+    let mut result: Vec<(u32, String)> = vec![];
+    for row in rows {
+        let (Some(value), Some(label)) = (number(&row["value"]), row["label"].as_str()) else {
+            return vec![];
+        };
+        if !(min..=max).contains(&value)
+            || row.as_object().map(|o| o.len()) != Some(2)
+            || label.trim() != label
+            || !(1..=12).contains(&label.chars().count())
+            || label.chars().any(|c| {
+                c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+            })
+            || result.iter().any(|(v, l)| *v == value || l == label)
+        {
+            return vec![];
+        }
+        result.push((value, label.to_owned()));
+    }
+    result
+}
+
 #[derive(Clone)]
 pub(crate) struct Thumbnail(pub Arc<Image>);
 
@@ -27,6 +68,7 @@ pub(crate) struct Scrubber {
 
 #[derive(Clone, PartialEq)]
 pub struct Control {
+    shortcuts: Vec<(u32, String)>,
     pub(super) id: u32,
     param: String,
     min: u32,
@@ -265,6 +307,13 @@ pub(super) fn control(
         }
     }
     Some(Control {
+        shortcuts: shortcuts(
+            s.definition["meta"]["ozma_ir"]["composition"]["presets"].get(id.to_string()),
+            param,
+            min,
+            max,
+            step,
+        ),
         id,
         param: param.into(),
         min,
@@ -291,14 +340,24 @@ impl Model {
             ("duration", "s") if c.min == 1 && c.max <= 86400 => false,
             _ => return None,
         };
+        let mut shortcuts = [None; 6];
+        for (slot, (value, _)) in shortcuts.iter_mut().zip(&c.shortcuts) {
+            *slot = Some(*value);
+        }
         Some(ScalarPanel {
-            max: c.max,
-            step: c.step,
+            shortcuts,
             brightness,
             actual: c.actual,
             draft: self.edit.as_ref().map(|e| e.preview),
             waiting: self.edit.as_ref().is_some_and(|e| e.waiting),
         })
+    }
+    pub(crate) fn preset_label(&self, value: u32) -> Option<&str> {
+        self.control()?
+            .shortcuts
+            .iter()
+            .find(|(v, _)| *v == value)
+            .map(|(_, s)| s.as_str())
     }
     pub(crate) fn tap_preset(&mut self, index: usize, x: usize, y: usize) -> bool {
         if self.focus != Some(index) {
@@ -308,7 +367,7 @@ impl Model {
             return false;
         };
         let a = self.cards[index].area;
-        let Some((minutes, _)) = panel
+        let Some((value, _)) = panel
             .presets(a)
             .find(|(_, r)| (r.x..r.x + r.w).contains(&x) && (r.y..r.y + r.h).contains(&y))
         else {
@@ -321,7 +380,7 @@ impl Model {
             self.activate(index);
         }
         if let Some(edit) = self.edit.as_mut() {
-            edit.preview = minutes * 60;
+            edit.preview = value;
         }
         true
     }
@@ -429,15 +488,12 @@ impl Model {
             let previous = edit.preview;
             let minutes = self.scalar_panel().is_some_and(|p| !p.brightness) && c.step == 1;
             match key {
-                Key::PageUp | Key::PageDown if minutes => {
-                    let mut candidates = TIMER_MINUTES
-                        .into_iter()
-                        .map(|m| m * 60)
-                        .filter(|&n| n >= c.min && n <= c.max);
+                Key::PageUp | Key::PageDown if self.scalar_panel().is_some() => {
+                    let candidates = c.shortcuts.iter().map(|(v, _)| *v);
                     let target = if key == Key::PageUp {
-                        candidates.find(|&n| n > edit.preview)
+                        candidates.filter(|&n| n > edit.preview).min()
                     } else {
-                        candidates.rfind(|&n| n < edit.preview)
+                        candidates.filter(|&n| n < edit.preview).max()
                     };
                     if let Some(value) = target {
                         edit.preview = value;
@@ -530,8 +586,7 @@ impl Model {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct ScalarPanel {
-    pub max: u32,
-    pub step: u32,
+    shortcuts: [Option<u32>; 6],
     pub brightness: bool,
     pub actual: u32,
     pub draft: Option<u32>,
@@ -553,17 +608,15 @@ impl ScalarPanel {
         )
     }
     pub(crate) fn presets(self, a: super::Area) -> impl Iterator<Item = (u32, super::Area)> {
-        let count = if !self.brightness && self.step == 1 && a.h >= 370 && a.w >= 660 {
-            TIMER_MINUTES
-                .iter()
-                .take_while(|&&n| n * 60 <= self.max)
-                .count()
+        let count = if a.h >= 370 && a.w >= 660 {
+            self.shortcuts.iter().flatten().count()
         } else {
             0
         };
-        let stride = (a.w.saturating_sub(80) / count.max(1)).min(118);
-        TIMER_MINUTES
+        let stride = (a.w.saturating_sub(80) / count.max(1)).min(166);
+        self.shortcuts
             .into_iter()
+            .flatten()
             .take(count)
             .enumerate()
             .map(move |(i, n)| {
@@ -999,13 +1052,17 @@ mod tests {
             m.update(Event::Display(publication(2, 1242)));
             save("reconciled", &m);
             let mut lamp = paired_scalar(false);
+            lamp.definition["meta"]["ozma_ir"]["composition"]["adjustments"]["73"]["step"] =
+                json!(1);
+            lamp.definition["meta"]["ozma_ir"]["composition"]["presets"] = json!({"73":[
+                {"label":"Reading","value":80},{"label":"Evening","value":30},{"label":"Night","value":5}]});
             lamp.definition["id"] = json!("intent-light");
             lamp.definition["meta"]["ozma_ir"]["composition"]["intent_action"] = json!(73);
             lamp.values.insert("lights.level".into(), json!(20));
             m.update(Event::Display(lamp.clone()));
             save("light-live", &m);
             m.key(Key::Ok);
-            for _ in 0..13 {
+            for _ in 0..65 {
                 m.key(Key::Right);
             }
             let mut feedback = crate::interaction::Feedback::new(&m.event, false);
@@ -1094,6 +1151,38 @@ mod tests {
         assert_eq!(m.notice_state(), Some(Outcome::Reconciled));
         assert_eq!(m.motif(), Some(Motif::Lighting(Some(50))));
         assert_eq!(canvas.draw(&m), Canvas::new().draw(&m));
+    }
+
+    #[test]
+    fn authored_order_is_independent_of_numeric_navigation() {
+        let mut s = paired_scalar(false);
+        s.definition["meta"]["ozma_ir"]["composition"]["adjustments"]["73"]["step"] = json!(1);
+        s.definition["meta"]["ozma_ir"]["composition"]["presets"] = json!({"73":[
+            {"label":"Reading","value":80},{"label":"Evening","value":30},{"label":"Night","value":5}]});
+        let mut m = Model::default();
+        m.update(Event::Display(s));
+        let area = m.cards[m.focus.unwrap()].area;
+        let values: Vec<_> = m
+            .scalar_panel()
+            .unwrap()
+            .presets(area)
+            .map(|(v, _)| v)
+            .collect();
+        assert_eq!(values, [80, 30, 5]);
+        m.key(Key::Ok);
+        m.key(Key::PageDown);
+        assert_eq!(m.scalar_panel().unwrap().draft, Some(30));
+        m.key(Key::PageUp);
+        assert!(
+            matches!(m.key(Key::Ok),Some(Action::Invoke{params,..}) if params==json!({"brightness":80}))
+        );
+        for bad in [
+            json!([]),
+            json!([{"label":"x","value":true}]),
+            json!([{"label":"x","value":90000}]),
+        ] {
+            assert!(shortcuts(Some(&bad), "duration", 1, 86400, 1).is_empty());
+        }
     }
 
     #[test]

@@ -29,12 +29,12 @@ class AdjustmentFixture:
         self.response = Status.FULFILLED
         self.setup_link('lights', 'brightness')
 
-    def setup_link(self, key, scope, *, epoch=None):
+    def setup_link(self, key, scope, *, epoch=None, presets=None, audience='solo'):
         def clock():
             return self.now
 
         self.mesh = MeshActivities(json.loads(SPEC.read_text()), {key: 'room'}, clock=clock)
-        self.endpoint = Endpoint('mixed', 'solo', 'home', {key}, {key}, {'touch', 'keyboard'},
+        self.endpoint = Endpoint('mixed', audience, 'home', {key}, {key}, {'touch', 'keyboard'},
                                  occupied=False, capabilities={(key, scope, 'touch')})
         self.mesh.bind('panel', self.endpoint)
         self.mesh.observe('room', key, 1, level=35, duration=300 if key == 'timer' else None,
@@ -46,7 +46,7 @@ class AdjustmentFixture:
         action = ManipulationAction(dict(key=scope, action_id=41, params={'intent': 'adjust'},
                                          permissions=['write']), {'adjust': intent}, declarations,
                                     {op: self.handle}, granted=lambda seat, p: self.granted,
-                                    permitted=lambda seat, d: self.permitted)
+                                    permitted=lambda seat, d: self.permitted, presets=presets)
         self.owner = ComposedOwner('room', key, 'instance', lambda *args: self.admitted,
                                    {scope: action}, clock=clock)[scope]
         self.link = ActivityLink(self.mesh, Seat('local', 'panel'), self.owner)
@@ -71,6 +71,36 @@ class AdjustmentFixture:
 class Manipulations(AdjustmentFixture, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.setup_adjustments()
+
+    def test_presets_stay_with_the_authorised_seat(self):
+        rows = [dict(label='Reading',value=80),dict(label='Evening',value=30)]
+        seen = []
+        def provide(seat,slot):
+            seen.append((seat,slot))
+            return rows
+        self.setup_link('lights','brightness',presets=provide)
+        def project():
+            snap = self.mesh.surface('panel')
+            compile_example(snap)
+            return snap['definition']['meta']['ozma_ir']['composition'].get('presets',{}).get('41')
+        original = project()
+        self.assertEqual(original,rows)
+        self.assertEqual(seen[-1],(self.link.seat,('lights','brightness')))
+        for invalid in [True,101,-1,4.5,'40',80]:
+            rows[1]['value']=invalid
+            self.assertEqual(project(),[])
+        self.assertEqual(original[1]['value'],30)
+        rows[1]['value']=30
+        rows[1]['url']='private'
+        self.assertEqual(project(),[])
+        self.granted=False
+        seen.clear()
+        self.assertIsNone(project())
+        self.assertFalse(seen)
+        self.granted=True
+        self.setup_link('lights','brightness',presets=provide,audience='shared')
+        self.assertIsNone(project())
+        self.assertFalse(seen)
 
     async def test_paired_adjustment_requires_independent_readback(self):
         from controller.appliance_publish import Publications

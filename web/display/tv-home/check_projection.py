@@ -117,6 +117,8 @@ def check(browser,touch=False):
     from controller.tests.test_mesh_manipulation import Manipulations
     fixture = Manipulations()
     fixture.setUp()
+    fixture.setup_link('lights','brightness',presets=lambda seat,slot:[
+        dict(label='Reading',value=80),dict(label='Evening',value=30),dict(label='Night',value=5)])
     snapshot = fixture.mesh.surface('panel')
     fields = {f['key']:f['id'] for f in snapshot['definition']['fields']}
     page.evaluate('definition => render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
@@ -192,6 +194,12 @@ def check(browser,touch=False):
         page.mouse.up()
     assert abs(int(slider.input_value())-83)<=1 and panel.get_attribute('data-level')=='35', (slider.input_value(),bounds,errors)
     assert illustration.get_attribute('data-level')==slider.input_value()
+    assert dial.locator('.dial-presets button').count()==3
+    dial.get_by_role('button',name='Evening, 30%').click()
+    assert slider.input_value()=='30' and panel.get_attribute('data-level')=='35'
+    slider.press('PageUp')
+    assert slider.input_value()=='80'
+    assert dial.locator('.dial-presets button').first.get_attribute('aria-pressed')=='true'
     assert not panel.locator('.activity-art').is_visible()
     if len(sys.argv)>1:
         dial.screenshot(path=Path(sys.argv[1])/'browser-light-dial.png')

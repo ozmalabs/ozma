@@ -26,6 +26,38 @@ class ManipulationAction(IntentAction):
 
     The normal parameterless ActivityLink route cannot commit a gesture.
     """
+    def __init__(self, *args, presets=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Host-only callback: resolve preferences for the authorised seat at
+        # projection time. Never cache a person's choices on the shared action.
+        if presets is not None and not callable(presets):
+            raise ValueError('Expected a seat-specific preset provider')
+        self._presets = presets
+
+    def presets(self, seat, slot):
+        if self._presets is None or slot not in _LIMITS:
+            return None
+        if not self.allowed(seat):
+            return []
+        try:
+            rows = self._presets(seat, slot)
+        except (LookupError, OSError, ValueError):
+            return []
+        if not isinstance(rows, list) or len(rows) > 6:
+            return []
+        low, high = _LIMITS[slot]
+        result = []
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != {'label','value'}:
+                return []
+            label, value = row['label'], row['value']
+            if (type(value) is not int or not low <= value <= high or not isinstance(label,str)
+                    or not label.isprintable() or label.strip()!=label or not 1 <= len(label) <= 12
+                    or any(r['label']==label or r['value']==value for r in result)):
+                return []
+            result.append(dict(label=label,value=value))
+        return result
+
     def adjustment(self, slot, item):
         if slot[1] == 'seek' and item.media is not None:
             return dict(field=slot[0]+'.position', param='seek', min=0, max=item.media.duration,

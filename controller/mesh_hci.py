@@ -212,6 +212,8 @@ def build_surface(spec, role, *, action_ids, live=None, version=1, escape=None, 
                 fields[name] = dict(key=name,id=crc32(name.encode()),type='uint',unit=hint['unit'])
                 ir = view.setdefault('meta',{}).setdefault('ozma_ir',{})
                 composition = ir.setdefault('composition',{'mode':'grid','anchor':'none'})
+                if 'presets' in hint:
+                    composition.setdefault('presets',{})[str(number)] = hint.pop('presets')
                 composition.setdefault('adjustments',{})[str(number)] = hint
             yield dict(type='text',label=base['label'],text=entry.get('label',scope.replace('_',' ').capitalize()),action_id=number)
 
