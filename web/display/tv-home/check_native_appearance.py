@@ -1,4 +1,5 @@
 """Compare appearance and activity illustrations via the native CPU preview."""
+import asyncio
 import json
 from pathlib import Path
 import struct
@@ -27,7 +28,28 @@ def png(ppm):
             +chunk(b'IEND',b''))
 
 
+async def reading_views():
+    from controller.tests.test_mesh_manipulation import Manipulations
+    from controller.media_publication import ComposedAdjustment
+    from controller.appliance_publish import compile_example
+    from controller.display_protocol import action_pb2, encode_frame
+    fixture = Manipulations()
+    fixture.setUp()
+    binding = ComposedAdjustment('Reading', fixture.reading_steps(599), modality='touch')
+    preview = binding.snapshot()
+    frame, _ = compile_example(preview)
+    event = action_pb2.InteractionEvent(node_id=1, target_id=preview['definition']['id'],
+        action=action_pb2.ActionInvoke(action_id=1, idempotency_key=1, params_json=b'{}'))
+    result = await binding.dispatch(frame, encode_frame('interaction_event', event), lambda: True)
+    assert result == 'unknown' and fixture.calls == [('one', 80), ('one', 600)]
+    return preview, binding.report()
+
 def compare(binary, out):
+    for name, snapshot in zip(('reading', 'reading-result'), asyncio.run(reading_views())):
+        fixture = out/f'native-{name}.json'
+        fixture.write_text(json.dumps(snapshot))
+        pixels = subprocess.check_output([binary, '--preview', fixture], timeout=15)
+        (out/f'native-{name}.png').write_bytes(png(pixels))
     activities = json.loads(SPEC.read_text())['activities']
     actions = {key:i for i,key in enumerate(activities,1)}
     frames = set()

@@ -5,7 +5,7 @@ import json
 from secrets import token_hex
 
 from . import display_protocol as wire
-from .intent_fulfillment import Status
+from .intent_fulfillment import Status, eligible_declarations
 from .media_display import CHOICE_SCHEMA, decode_choices
 from .media_execution import EDITION, SEEK, TRACKS, MediaExecution
 from .mesh_manipulation import ManipulationAction, ManipulationSession
@@ -50,7 +50,7 @@ class AdjustmentPublication(IntentPublication):
     read_owner() feeds fresh observations through MeshActivities.observe. Its
     return value is deliberately ignored. Only the owner can change a reading.
     """
-    def __init__(self, link, *, modality, read_owner):
+    def __init__(self, link, *, modality, read_owner, _surface=None):
         owner = link.authority
         if (owner.scope not in ('brightness','duration') or not callable(read_owner)
                 or not isinstance(owner.operation, ManipulationAction)
@@ -59,7 +59,7 @@ class AdjustmentPublication(IntentPublication):
         self._link, self._seat = link, link.seat
         self._operation, self._binding = owner.operation, link.binding
         self._modality, self._read_owner = modality, read_owner
-        self._snapshot = link.mesh.surface(link.seat.endpoint)
+        self._snapshot = link.mesh.surface(link.seat.endpoint) if _surface is None else deepcopy(_surface)
         if not self._snapshot:
             raise PermissionError('No admitted surface')
         doc = self._snapshot['definition']
@@ -114,6 +114,134 @@ class AdjustmentPublication(IntentPublication):
                 or self._link.mesh.activities[self._link.authority.key].revision != self.readback[0]):
             return None
         return AdjustmentPublication(self._link, modality=self._modality, read_owner=self._read_owner)
+
+
+class ComposedAdjustment(IntentPublication):
+    """A host-authored review and one explicit Apply across independent owners.
+
+    Steps are (ActivityLink, requested integer, async owner reader). All must
+    already hold the same solo seat. No rollback, retry or ambient execution.
+    """
+    def __init__(self, title, steps, *, modality):
+        if (not isinstance(title, str) or not title.isprintable() or not title.strip()
+                or len(title) > 48 or len(steps) != 2
+                or {link.authority.scope for link, _, _ in steps} != {'brightness', 'duration'}):
+            raise ValueError('Expected a short title, brightness and timer duration')
+        first = steps[0][0]
+        mesh, self._seat = first.mesh, first.seat
+        endpoint = mesh.endpoints[self._seat.endpoint]
+        if (endpoint.audience != 'solo' or endpoint.visibility != 'home' or endpoint.occupied is not False
+                or any(link.mesh is not mesh or link.seat != self._seat for link, _, _ in steps)):
+            raise PermissionError('Expected one available solo surface')
+        if len({link.authority.key for link, _, _ in steps}) != len(steps):
+            raise ValueError('Each activity may appear once')
+        surface = mesh.surface(self._seat.endpoint)
+        if not surface:
+            raise PermissionError('Unavailable surface')
+        self._steps = []
+        self._title = title
+        self._report = None
+        self._finished = False
+        permissions = set()
+        for link, value, reader in steps:
+            part = AdjustmentPublication(link, modality=modality, read_owner=reader, _surface=surface)
+            activity = mesh.activities[link.authority.key]
+            hint = part._operation.adjustment((link.authority.key, link.authority.scope), activity)
+            if not hint or type(value) is not int or not hint['min'] <= value <= hint['max']:
+                raise ValueError('Invalid requested adjustment')
+            permissions.update(part._action['permissions'])
+            self._steps.append((part, value, hint['value']))
+        self._action = dict(id=1, key='apply', label='Apply all', params_schema={}, permissions=sorted(permissions))
+        self._available = tuple(self._ready(part) for part, _, _ in self._steps)
+        self._used = not all(self._available)
+        self._snapshot = self._view()
+
+    @staticmethod
+    def _ready(part):
+        if not part._valid():
+            return False
+        op = part._operation
+        available = eligible_declarations(op.intent, op.declarations, op.handlers,
+                                          lambda d: op.permitted(part._seat, d) is True)
+        return bool(available) and len({(d.id, d.revision) for d in available}) == len(available)
+
+    def _current(self, part):
+        link = part._link
+        return self._ready(part) and link.mesh.activities[link.authority.key].revision == part._revision
+
+    def _view(self):
+        rows = []
+        for index, (part, target, initial) in enumerate(self._steps):
+            light = part._link.authority.scope == 'brightness'
+            def fmt(n):
+                return f'{n}%' if light else f'{n//60}:{n%60:02}'
+            text = f'{fmt(initial)} → {fmt(target)}'
+            if self._report is not None:
+                text = self._report[index]
+                if part.readback is not None:
+                    text += f' · {fmt(part.readback[1])}'
+            elif not self._available[index]:
+                text = 'No eligible provider'
+            rows.append(dict(type='text', label='Brightness' if light else 'Timer duration', text=text))
+        composition = dict(mode='grid', anchor='none')
+        children = [dict(type='row', children=rows)]
+        layout = dict(type='column', name=self._title, children=children)
+        if not self._used:
+            composition['intent_action'] = 1
+            # Native local navigation never sends a cancellation to either owner.
+            review = deepcopy(layout)
+            review['children'].append(dict(type='row', children=[
+                dict(type='text', label='Keep current settings', text='Cancel', navigate='dismissed'),
+                dict(type='text', label='Stop if unconfirmed', text='Apply all', action_id=1)]))
+            dismissed = dict(type='column', name=self._title, children=[
+                dict(type='text', label='No changes requested', text='Review again', navigate={'back': True})])
+            layout.update(start_page='review', pages=dict(review=review, dismissed=dismissed))
+        return dict(definition=dict(id='intent-' + token_hex(16), version=1, fields=[], layout=layout,
+                    actions=[] if self._used else [self._action], meta={'ozma_ir': {'composition': composition}}),
+                    values={})
+
+    async def _dispatch(self, invoke, current):
+        if invoke.params or (invoke.HasField('params_json') and invoke.params_json != b'{}'):
+            return 'denied'
+        self._used = True
+        # Leave time for the receipt before the receiver's six-second timeout.
+        try:
+            async with asyncio.timeout(5):
+                result = await self._apply(current)
+        except TimeoutError:
+            result = 'unknown'
+        self._finished = True
+        return result
+
+    async def _apply(self, current):
+        self._report = ['Skipped'] * len(self._steps)
+        for i, (part, _, _) in enumerate(self._steps):
+            if not self._current(part):
+                self._report[i] = 'Unavailable or changed'
+        if any(row != 'Skipped' for row in self._report):
+            return 'denied'
+        for i, (part, value, _) in enumerate(self._steps):
+            if current() is not True or not self._current(part):
+                self._report[i] = 'Unavailable or changed'
+                return 'unknown' if i else 'denied'
+            message = wire.action_pb2.ActionInvoke(action_id=part._action['id'],
+                params_json=wire.canonical_json_bytes({part._link.authority.scope: value}))
+            self._report[i] = 'Unconfirmed'
+            try:
+                result = await part._dispatch(message, current)
+            except Exception:
+                return 'unknown'
+            if result != 'confirmed':
+                if result == 'denied':
+                    self._report[i] = 'Declined'
+                return 'unknown' if i else result
+            self._report[i] = 'Confirmed'
+        return 'confirmed'
+
+    def report(self):
+        if not self._finished or not all(part._valid() for part, _, _ in self._steps):
+            return None
+        return self._view()
 
 
 class MediaPublication(IntentPublication):
@@ -238,7 +366,16 @@ class IntentRegistrations:
 
     async def refresh(self, publications, expected, binding, result, current):
         """Only the dispatching socket may refresh. Never change the receipt."""
-        if result not in ('confirmed','unknown') or not current():
+        if not current():
+            return False
+        if isinstance(binding, ComposedAdjustment):
+            report = binding.report()
+            if report is None or not current():
+                return False
+            publications.change('refresh', report, expected=expected)
+            self.revoke(expected[0])
+            return True
+        if result not in ('confirmed','unknown'):
             return False
         successor = await binding.successor(result, current)
         if (type(successor) is not type(binding) or successor._used

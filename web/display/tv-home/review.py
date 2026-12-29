@@ -152,7 +152,7 @@ def report():
         contents.append(f'<section><h3>{look.title()}</h3><a href="{name}"><img src="{name}" alt="{look}"></a></section>')
     if args.rust:
         contents.append('</main><h2>Native receiver · same activity layout</h2><main>')
-        for look in ('evening','studio','arcade','grid'):
+        for look in ('evening','studio','arcade','grid','reading','reading-result'):
             name = f'native-{look}.png'
             if not (OUT/name).is_file():
                 return 'failed'
