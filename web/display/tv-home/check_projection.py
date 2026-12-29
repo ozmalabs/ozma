@@ -342,10 +342,6 @@ def check(browser,touch=False,reading=None):
     assert shell.count()==1
     present(composition='grid',reduced_motion=True)
     assert not shell.count() and not dial.count()
-    if touch:
-        assert not errors,errors
-        page.close()
-        return
     fixture.setup_link('film','seek')
     chapters=[dict(start_ms=0,end_ms=4000000,title='The ascent'),
               dict(start_ms=4000000,end_ms=6000000,title='Above the clouds')]
@@ -366,6 +362,13 @@ def check(browser,touch=False,reading=None):
     tile.press('Enter')
     assert slider.input_value()=='3720'
     page.wait_for_selector(f'img[data-preview-asset="{rows[1]["asset"]}"]')
+    strip = page.locator('.scrub-strip')
+    assert strip.locator('.scrub-thumbnail').count() == 3
+    if touch:
+        strip.locator('.scrub-thumbnail').first.tap()
+        assert slider.input_value() == '0'
+        page.locator('.scrub-original').tap()
+        assert slider.input_value() == '3720'
     slider.press('PageDown')
     assert slider.input_value()=='4000'
     page.wait_for_selector(f'img[data-preview-asset="{rows[2]["asset"]}"]')
@@ -376,6 +379,11 @@ def check(browser,touch=False,reading=None):
     assert slider.input_value()=='3720'
     present()
     assert not slider.count()
+    assert not strip.count()
+    if touch:
+        assert not errors,errors
+        page.close()
+        return
     snapshot=build_tv_home('mixed',audience='solo',action_ids={'film':7,'music':9,'stock':1},
                            media_for=media_sample,reduced_motion=True)
     fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
