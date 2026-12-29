@@ -183,7 +183,7 @@ def report():
     contents.append('</main><h2>OzmaMedia · timeline and tracks</h2><main>')
     native_options = ['native-options-feature','native-options-picker'] if args.rust else []
     if args.rust: native_options.extend('native-'+name for name in CONTROL_STATES)
-    for name in ['edition-tracks']+native_options+(['native-seek-'+k for k in SEEK_STATES] if args.rust else []):
+    for name in ['edition-tracks','browser-light-dial','browser-timer-dial']+native_options+(['native-seek-'+k for k in SEEK_STATES] if args.rust else []):
         if not (OUT/f'{name}.png').is_file(): return 'failed'
         contents.append(f'<section><h3>{name}</h3><a href="{name}.png"><img src="{name}.png" alt="{name}"></a></section>')
     contents.append('</main><h2>Direct adjustment</h2><main>')

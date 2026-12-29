@@ -1,0 +1,38 @@
+.ozma-dial {
+  --mint:#70e5cc; --gold:#ffce83;
+  box-sizing:border-box; width:min(49rem,95vw); max-height:94dvh; padding:clamp(1rem,4vw,2.5rem);
+  background:linear-gradient(130deg,#162c38,#0d1b26); color:#f0fafc;
+  border:1px solid #39525f; border-radius:1.75rem; box-shadow:0 2rem 6rem #0008;
+  font:500 1rem/1.4 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+}
+.ozma-dial[open] {display:grid; grid-template-columns:1.12fr 1fr; align-items:center; gap:clamp(1rem,4vw,3rem)}
+.ozma-dial::backdrop {background:#030b13c9}
+.ozma-dial section {min-width:0}
+.ozma-dial .dial-face {position:relative;aspect-ratio:1;touch-action:none;user-select:none;cursor:crosshair;container-type:inline-size;
+  background:radial-gradient(circle,rgb(112 229 204 / var(--intensity)),transparent 68%)}
+.ozma-dial svg {width:100%;height:100%;fill:none;stroke-linecap:round;display:block}
+.ozma-dial path {stroke:#354d59;stroke-width:8}
+.ozma-dial .reading {stroke:var(--mint)}
+.ozma-dial line {stroke:#91aebd;stroke-width:1.5}
+.ozma-dial circle {fill:var(--mint);stroke:#122331;stroke-width:3}
+.ozma-dial .marker {fill:var(--gold)}
+.ozma-dial .dial-value,.ozma-dial .dial-limit {position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center}
+.ozma-dial small {text-transform:uppercase;letter-spacing:.14em;color:var(--gold);font-size:clamp(.68rem,4cqw,.9rem)}
+.ozma-dial strong {display:block;font-size:clamp(1.45rem,13cqw,3.5rem);letter-spacing:-.045em}
+.ozma-dial .dial-limit {top:85%;color:#bfd2db;font-size:.875rem;white-space:pre}
+.ozma-dial input {display:block;width:94%;margin:0 auto;height:2rem;accent-color:var(--gold)}
+.ozma-dial h2 {margin:0 0 .4rem;font:650 clamp(1.55rem,4vw,2.1rem)/1.15 system-ui;letter-spacing:-.035em}
+.ozma-dial .dial-current {color:var(--mint);font-size:1.25rem}
+.ozma-dial output {display:block;color:#bed2dc;margin:.8rem 0 1.5rem;font-size:.94rem}
+.ozma-dial .dial-actions,.ozma-dial .dial-steps {display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+.ozma-dial .dial-actions {margin-top:1.5rem}
+.ozma-dial button {min-height:3rem;color:inherit;background:#233c49;border:1px solid #415965;border-radius:.85rem;font:600 1rem system-ui;cursor:pointer}
+.ozma-dial .dial-actions button:last-child {background:var(--mint);color:#092328}
+.ozma-dial .dial-scale {display:block;margin:.25rem auto 0;color:#b7d8e6;font-size:.9rem;background:transparent;border:0;min-height:2.75rem;text-decoration:underline;text-underline-offset:4px}
+.ozma-dial :focus-visible {outline:3px solid var(--gold);outline-offset:3px}
+.ozma-dial button:disabled {opacity:.5;cursor:default}
+@media(max-width:620px) {
+  .ozma-dial[open] {grid-template-columns:1fr;text-align:center}
+  .ozma-dial .dial-face {width:min(100%,38dvh);margin:auto}
+  .ozma-dial output,.ozma-dial .dial-actions {margin:.65rem 0}
+}

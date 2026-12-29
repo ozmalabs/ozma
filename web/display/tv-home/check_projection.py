@@ -10,13 +10,13 @@ from controller.tv_home import build_tv_home
 from media_fixture import fixture as media_sample
 
 
-def check(browser):
-    page = browser.new_page(service_workers='block')
+def check(browser,touch=False):
+    page = browser.new_page(service_workers='block',has_touch=touch)
     origin = 'https://projection.invalid/'
     resources = {origin+file: DISPLAY/file for file in ('protocol.js','client.js','interaction-motion.js','interaction-appearance.js','interaction-composition.js','activity-art.js')}
     errors = []
     resources[origin+'tv-home/manipulation.js'] = DISPLAY/'tv-home/manipulation.js'
-    for name in ('media-options.css','media-options.js'):
+    for name in ('media-options.css','media-options.js','dial.css'):
         resources[origin+'tv-home/'+name] = DISPLAY/'tv-home'/name
     page.on('pageerror',lambda error: errors.append(str(error)))
     page.on('websocket',lambda _: errors.append('Unexpected socket'))
@@ -128,6 +128,22 @@ def check(browser):
     assert slider.input_value()=='35'
     slider.press('ArrowRight')
     assert slider.input_value()=='36' and panel.get_attribute('data-level')=='35'
+    dial = page.locator('.ozma-dial')
+    face = dial.locator('.dial-face')
+    page.wait_for_function('getComputedStyle(document.querySelector(".ozma-dial")).display==="grid"')
+    bounds = face.bounding_box()
+    def point(x,y):
+        return (bounds['x']+x*bounds['width'],bounds['y']+y*bounds['height'])
+    if touch:
+        page.touchscreen.tap(*point(.9,.5))
+    else:
+        page.mouse.move(*point(.5,.1))
+        page.mouse.down()
+        page.mouse.move(*point(.9,.5),steps=8)
+        page.mouse.up()
+    assert abs(int(slider.input_value())-83)<=1 and panel.get_attribute('data-level')=='35', (slider.input_value(),bounds,errors)
+    if len(sys.argv)>1:
+        dial.screenshot(path=Path(sys.argv[1])/'browser-light-dial.png')
     slider.press('Escape')
     assert tile.evaluate('el=>el===document.activeElement')
     tile.press('Enter')
@@ -136,6 +152,60 @@ def check(browser):
     slider.press('Enter')
     page.wait_for_selector('[data-manipulation=rejected]',timeout=2000)
     assert panel.get_attribute('data-level')=='35'
+    fixture.setup_link('timer','duration')
+    snapshot=fixture.mesh.surface('panel')
+    fields={f['key']:f['id'] for f in snapshot['definition']['fields']}
+    page.set_viewport_size({'width':375,'height':760})
+    page.evaluate('definition=>render({definition,id:definition.id,version:definition.version})',snapshot['definition'])
+    update(snapshot['values'])
+    assert not dial.count()
+    page.wait_for_selector('[data-adjustable]')
+    tile.press('Enter')
+    slider.press('ArrowUp')
+    assert slider.input_value()=='360'
+    bounds=face.bounding_box()
+    if touch:
+        page.touchscreen.tap(*point(.5,.1))
+    else:
+        page.mouse.click(*point(.5,.1))
+    assert abs(int(slider.input_value())-450)<=2,slider.input_value()
+    assert slider.get_attribute('max')=='900'
+    assert dial.evaluate('el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight')
+    if len(sys.argv)>1:
+        dial.screenshot(path=Path(sys.argv[1])/'browser-timer-dial.png')
+    selected=slider.input_value()
+    dial.locator('.dial-scale').click()
+    assert slider.get_attribute('max')=='1800' and slider.input_value()==selected
+    update({'timer.duration':305})
+    assert '5:05' in dial.locator('.dial-current').text_content()
+    slider.press('Escape')
+    tile.press('Enter')
+    assert slider.input_value()=='305'
+    slider.press('Escape')
+    page.set_viewport_size({'width':1280,'height':720})
+    # Exercise the real editor against a local dispatch function, independently
+    # of the offline Display client, whose socket is intentionally closed.
+    awaitable = '''async definition=>{
+      const {displayAdjustment}=await import('./tv-home/manipulation.js');
+      const action=definition.actions.find(a=>a.id===41);
+      const hint=definition.meta.ozma_ir.composition.adjustments['41'];
+      const field=definition.fields.find(f=>f.key===hint.field);
+      window.sent=[];
+      window.editor=displayAdjustment(document.querySelector('[data-action-id="41"]'),action,hint,
+        definition,new Map([[field.id,300]]),params=>{sent.push(params);return true;});
+      editor.open();
+    }'''
+    page.evaluate(awaitable,snapshot['definition'])
+    dial.locator('.dial-steps button').last.click()
+    assert page.evaluate('sent')==[]
+    dial.locator('.dial-actions button').last.click()
+    assert page.evaluate('sent')==[{'duration':360}]
+    assert slider.is_disabled()
+    page.evaluate('editor.dispose()')
+    if touch:
+        assert not errors,errors
+        page.close()
+        return
     fixture.setup_link('film','seek')
     chapters=[dict(start_ms=0,end_ms=4000000,title='The ascent'),
               dict(start_ms=4000000,end_ms=6000000,title='Above the clouds')]
@@ -229,4 +299,5 @@ if __name__ == '__main__':
     with sync_playwright() as pw:
         browser = pw.firefox.launch()
         check(browser)
+        check(browser,touch=True)
         browser.close()

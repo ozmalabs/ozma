@@ -376,6 +376,18 @@ illustration previews brightness only while editing. During submission the
 illustration returns to the owner reading; the amber marker shows the request.
 The native timer displays duration separately from the remaining-time motif.
 
+The generic browser Display editor presents a responsive dial for typed
+brightness (0–100%) and whole-second duration (1–86400 seconds) adjustments
+with step 1. Hosts serving `tv-home/manipulation.js` should also serve
+`tv-home/dial.css`. Drag or tap the arc, use the accessible range input, or
+use the increment buttons. The timer's dial and slider share a scale; Extend
+changes the upper bound without changing the draft. Arrow Up/Down adjust
+minutes, Left/Right seconds. Apply or Enter on the slider submits once.
+Closing before submission discards the draft. Live readings may change
+independently while the editor is open. The paired browser appliance stays
+view-only. The Firefox projection checks use temporary owners, a disconnected
+adapter and a local dispatch callback.
+
 ![Native lighting at 0, 36 and 180 ms; timer current, preview and request](ozma-control-motion.jpg)
 
 The paired native controls use the authored fluid focus timing, capped at

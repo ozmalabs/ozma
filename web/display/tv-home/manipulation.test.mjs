@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {adjustment, chapterTimeline, displayAdjustment} from './manipulation.js';
+import {adjustment, chapterTimeline, displayAdjustment, dialValue} from './manipulation.js';
+
+test('the dial uses the same scale at its endpoints and midpoint as the slider',()=>{
+  for (const limit of [60,100,900,86400]) {
+    assert.equal(dialValue(-1,1,limit),0);
+    assert.equal(dialValue(0,-1,limit),limit/2);
+    assert.equal(dialValue(1,1,limit),limit);
+    assert.equal(dialValue(1,0,limit),Math.round(limit*5/6));
+  }
+});
 
 const movie = {min:0,max:7200,step:1,unit:'s',chapters:[
   {start_ms:60500,end_ms:120000,title:'Scene two'},
