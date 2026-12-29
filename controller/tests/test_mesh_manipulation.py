@@ -12,7 +12,7 @@ from controller.mesh_activity_owner import ActivityLink, ComposedOwner, Seat
 from controller.mesh_manipulation import ManipulationAction, ManipulationSession
 from controller.tv_home import SPEC
 from controller.appliance_publish import compile_example
-from controller.media_publication import AdjustmentPublication, IntentRegistrations
+from controller.media_publication import AdjustmentPublication, ComposedAdjustment, IntentRegistrations
 from controller.display_protocol import encode_frame
 
 
@@ -29,21 +29,26 @@ class AdjustmentFixture:
         self.response = Status.FULFILLED
         self.setup_link('lights', 'brightness')
 
-    def setup_link(self, key, scope, *, epoch=None, presets=None, audience='solo'):
+    def setup_link(self, key, scope, *, epoch=None, presets=None, audience='solo', combined=False, number=41):
         def clock():
             return self.now
 
-        self.mesh = MeshActivities(json.loads(SPEC.read_text()), {key: 'room'}, clock=clock)
-        self.endpoint = Endpoint('mixed', audience, 'home', {key}, {key}, {'touch', 'keyboard'},
-                                 occupied=False, capabilities={(key, scope, 'touch')})
-        self.mesh.bind('panel', self.endpoint)
+        if number == 41:
+            keys = {'lights', 'timer'} if combined else {key}
+            caps = {(key, scope, 'touch')}
+            if combined:
+                caps.add(('timer', 'duration', 'touch'))
+            self.mesh = MeshActivities(json.loads(SPEC.read_text()), dict.fromkeys(keys, 'room'), clock=clock)
+            self.endpoint = Endpoint('mixed', audience, 'home', keys, keys, {'touch', 'keyboard'},
+                                     occupied=False, capabilities=caps)
+            self.mesh.bind('panel', self.endpoint)
         self.mesh.observe('room', key, 1, level=35, duration=300 if key == 'timer' else None,
                           media=SeekableMedia(MediaId('fixture','movie','cut-a'),3720,6000,epoch) if scope=='seek' else None)
         op = Operation(contract='fixture', name=scope, revision='1')
         intent = Intent(scope='room', outcome='adjust', subject=key, evidence='accepted')
         declarations = [Declaration(**intent.model_dump(exclude_none=True), operation=op,
                                     provider=name, id=name, revision='1') for name in ('one', 'two')]
-        action = ManipulationAction(dict(key=scope, action_id=41, params={'intent': 'adjust'},
+        action = ManipulationAction(dict(key=scope, action_id=number, params={'intent': 'adjust'},
                                          permissions=['write']), {'adjust': intent}, declarations,
                                     {op: self.handle}, granted=lambda seat, p: self.granted,
                                     permitted=lambda seat, d: self.permitted, presets=presets)
@@ -71,6 +76,90 @@ class AdjustmentFixture:
 class Manipulations(AdjustmentFixture, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.setup_adjustments()
+
+    def reading_steps(self, actual=600, audience='solo'):
+        self.setup_link('lights', 'brightness', combined=True, audience=audience)
+        light = self.link
+        self.setup_link('timer', 'duration', number=42)
+
+        async def read_light():
+            self.mesh.observe('room', 'lights', 2, level=80)
+
+        async def read_timer():
+            self.mesh.observe('room', 'timer', 2, duration=actual)
+
+        return [(light, 80, read_light), (self.link, 600, read_timer)]
+
+    async def test_composed_preflight_and_partial_outcomes(self):
+        with self.assertRaises(PermissionError):
+            ComposedAdjustment('Reading', self.reading_steps(audience='shared'), modality='touch')
+        steps = self.reading_steps()
+        self.permitted = False
+        blocked = ComposedAdjustment('Reading', steps, modality='touch')
+        self.assertIn('No eligible provider', str(blocked.snapshot()))
+        self.assertFalse(blocked.snapshot()['definition']['actions'])
+        self.permitted = True
+        for case in ('stale', 'changed', 'unobserved', 'revoked'):
+            steps = self.reading_steps()
+            async def observe():
+                self.assertIsNone(binding.report())
+                if case != 'unobserved':
+                    self.mesh.observe('room', 'lights', 2, level=80)
+                if case == 'changed':
+                    self.mesh.observe('room', 'timer', 2, duration=301)
+                if case == 'revoked':
+                    self.link.authority.operation.permitted = lambda *_: False
+            steps[0] = (steps[0][0], 80, observe)
+            binding = ComposedAdjustment('Reading', steps, modality='touch')
+            snapshot = binding.snapshot()
+            review = snapshot['definition']['layout']['pages']['review']
+            cancel = review['children'][1]['children'][0]
+            self.assertEqual(cancel['navigate'], 'dismissed')
+            self.assertNotIn('action_id', cancel)
+            frame, _ = compile_example(snapshot)
+            if case == 'stale':
+                self.mesh.observe('room', 'timer', 2, duration=301)
+            event = action_pb2.InteractionEvent(node_id=1, target_id=snapshot['definition']['id'],
+                action=action_pb2.ActionInvoke(action_id=1, idempotency_key=99, params_json=b'{"duration":1}'))
+            self.assertEqual(await binding.dispatch(frame, encode_frame('interaction_event', event), lambda: True), 'denied')
+            event.action.params_json = b'{}'
+            result = await binding.dispatch(frame, encode_frame('interaction_event', event), lambda: True)
+            self.assertEqual(result, 'denied' if case == 'stale' else 'unknown')
+            self.assertEqual(self.calls, [] if case == 'stale' else [('one', 80)])
+            self.calls.clear()
+            self.assertIn('Skipped' if case == 'unobserved' else 'Unavailable or changed', str(binding.report()))
+
+    async def test_composed_reading(self):
+        from controller.appliance_publish import Publications
+        from controller.appliance_timer_access import TimerAccess
+        access = TimerAccess(':memory:', lambda: self.now)
+        self.addCleanup(access.db.close)
+        token, code = access.pair()
+        access.grant(code, 'remote', 60)
+        digest = access.digest(token)
+        pubs, registry = Publications(access), IntentRegistrations()
+        for actual, expected in [(600, 'confirmed'), (599, 'unknown')]:
+            binding = ComposedAdjustment('Reading', self.reading_steps(actual), modality='touch')
+            snapshot = binding.snapshot()
+            pubs.change('publish', snapshot, seconds=15)
+            generation, frame, data = pubs.current(digest)
+            registry.register(digest, generation, binding)
+            event = action_pb2.InteractionEvent(node_id=1, target_id=snapshot['definition']['id'],
+                action=action_pb2.ActionInvoke(action_id=1, idempotency_key=99, params_json=b'{}'))
+            raw = encode_frame('interaction_event', event)
+            current = lambda: registry(digest, generation) is binding
+            self.assertFalse(self.calls)
+            result = await binding.dispatch(frame, raw, current)
+            self.assertEqual(result, expected)
+            self.assertEqual(await binding.dispatch(frame, raw, current), 'denied')
+            self.assertEqual(self.calls, [('one', 80), ('one', 600)])
+            self.calls.clear()
+            report = binding.report()['definition']
+            self.assertFalse(report['actions'])
+            self.assertIn('Confirmed', str(report))
+            self.assertIn('10:00' if actual == 600 else 'Unconfirmed · 9:59', str(report))
+            self.assertTrue(await registry.refresh(pubs, (digest, generation, frame, data), binding, result, current))
+            self.assertFalse(current())
 
     def test_presets_stay_with_the_authorised_seat(self):
         rows = [dict(label='Reading',value=80),dict(label='Evening',value=30)]

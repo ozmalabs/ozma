@@ -140,6 +140,17 @@ class ProposalResponse(BaseModel):
     valid_for: float = Field(gt=0, le=60)
 
 
+def eligible_declarations(intent, declarations, handlers, permitted):
+    """Side-effect-free candidate projection shared by preview and execution."""
+    return tuple(item for item in declarations if (
+        item.scope == intent.scope and item.outcome == intent.outcome
+        and item.subject == intent.subject and item.evidence == intent.evidence
+        and (intent.source is None or item.provider.casefold() == intent.source.casefold())
+        and (intent.destination is None or item.destination == intent.destination)
+        and item.operation in handlers and permitted(item)
+    ))
+
+
 async def fulfill(
     intent: Intent,
     declarations: Iterable[Declaration],
@@ -151,13 +162,7 @@ async def fulfill(
     planner_permitted: PlannerPermit | None = None,
 ) -> Result:
     """Plan over an admitted projection; recheck each proposed binding before invoking it."""
-    candidates = tuple(item for item in declarations if (
-        item.scope == intent.scope and item.outcome == intent.outcome
-        and item.subject == intent.subject and item.evidence == intent.evidence
-        and (intent.source is None or item.provider.casefold() == intent.source.casefold())
-        and (intent.destination is None or item.destination == intent.destination)
-        and item.operation in handlers and permitted(item)
-    ))
+    candidates = eligible_declarations(intent, declarations, handlers, permitted)
     if not candidates:
         return Result(Status.NOT_FOUND, "I couldn't find an eligible way to fulfill that request.")
     lookup = {(item.id, item.revision): item for item in candidates}

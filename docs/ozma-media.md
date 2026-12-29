@@ -509,3 +509,36 @@ continuity checks. `--rust` also sends a temporary catalogue projection to
 the native picker and revalidates its submission in Python. It captures the
 feature, picker, live timeline, fallback, two previews and pending readback.
 The final household trial remains manual.
+
+### Reviewing two owner adjustments together
+
+`ComposedAdjustment` in `controller/media_publication.py` lets a trusted host
+offer a named activity such as **Reading**. The first supported combination
+is brightness and timer duration, in host-specified order. The host supplies
+two `(ActivityLink, integer target, async reader)` tuples and the input modality.
+Both links need independent consent for the same solo seat on an unoccupied
+home surface. Setting duration does not start a timer.
+
+The ordinary Display layout shows both current and requested readings. A
+paired native receiver also gets a review page with Cancel focused first.
+Cancel navigates locally; the user can return to review until expiry. It
+doesn't revoke the publication. Paired browsers remain view-only. Missing
+authority prevents construction. With valid links but no eligible provider,
+publish the read-only snapshot without registering an input binding.
+
+Register actionable previews with `IntentRegistrations` as for a single
+adjustment. Apply takes no parameters. The host consumes the request once,
+checks both revisions and permissions, then checks each step again before
+dispatch. Each application supplies an independent observation through
+`MeshActivities.observe`. Only a fulfilled request with a newer matching
+reading allows the next step. The overall deadline is five seconds. An
+unconfirmed change stops the sequence without retry or rollback. A partial
+result has an `unknown` receipt; the read-only report distinguishes confirmed,
+conflicting, unavailable and skipped steps while the links remain valid.
+The report preserves the publication expiry. A fresh attempt requires a new
+preview and explicit Apply.
+
+The offline review's continuity stage exercises stale inputs, revoked provider
+permission, missing readback and replay. With `--rust`, `native-reading.png`
+and `native-reading-result.png` show the synthetic 35% → 80% lamp change and
+5:00 → 10:00 timer request with a conflicting 9:59 reading.
