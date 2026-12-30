@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Runtime video operations and offline route qualification.
 pub mod conference;
+pub mod correction;
 pub mod distribution;
 pub mod hybrid;
 pub mod incumbent;

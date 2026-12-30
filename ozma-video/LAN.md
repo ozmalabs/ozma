@@ -256,6 +256,17 @@ The fixture assumes identical AVC decoding and checks the selected maximum
 error independently. Production use requires a scoped authenticated envelope,
 verified decoder compatibility and feedback. No live session uses this format.
 
+`compact` and `compact_exact` use limits 12 and 0 with a byte budget equal
+to the unused portion of the AVC candidate allowance. The smaller eligible
+packet wins between flat runs (tag 0) and repeated rows (tag 1). Row groups
+specify first row, repeat count and run count as little-endian u16 values.
+Each run gives column and length (u16), then one replacement byte. Adjacent
+rows share a group only for identical correction lists. An empty packet
+requires no edits. The caller supplies plane dimensions and packet length.
+All records are checked before writing. `cargo test -p ozma-node --example
+ov_delivery` also checks independent Y/U/V reconstructions on a 320×180
+NV12 gradient sequence using two software decoders.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

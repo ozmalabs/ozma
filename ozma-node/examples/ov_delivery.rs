@@ -173,6 +173,7 @@ fn correct(out: &mut [u8], bytes: &[u8]) -> Result<()> {
 }
 
 struct Viewer {
+    compact: bool,
     decoder: Option<H264Decoder>,
     history: History,
     pixels: Option<Vec<u8>>,
@@ -183,6 +184,7 @@ struct Viewer {
 impl Viewer {
     fn new(max_error: u8) -> Self {
         Self {
+            compact: false,
             decoder: None,
             history: History::default(),
             pixels: None,
@@ -238,12 +240,24 @@ impl Viewer {
             reference.filter(|_| avc.measurement.max_error > self.limits.max_error)
         {
             let start = Instant::now();
-            repair = corrections(target, reference, self.limits.max_error)?;
+            if self.compact {
+                repair = ozma_video::correction::encode(
+                    target,
+                    reference,
+                    W,
+                    self.limits.max_error,
+                    self.limits.bytes.saturating_sub(avc.measurement.bytes) as usize,
+                )
+                .map_err(|e| anyhow::anyhow!("{e:?}"))?
+                .unwrap_or_default();
+            } else {
+                repair = corrections(target, reference, self.limits.max_error)?;
+            }
             // Sender needs a local AVC decode to compute the residual.
             avc.measurement.encode_us += avc.measurement.decode_us + us(start);
             let start = Instant::now();
             let mut display = reference.to_vec();
-            correct(&mut display, &repair)?;
+            self.apply_repair(&mut display, &repair)?;
             avc.measurement.decode_us += us(start);
             avc.measurement.bytes += repair.len() as u64;
             avc.measurement.max_error = target
@@ -275,7 +289,7 @@ impl Viewer {
                     .decode_low_delay(unit, DecodeMeta::new(0, seq, key))
                     .await?;
                 let mut display = picture.yuv.y.to_vec();
-                correct(&mut display, &repair)?;
+                self.apply_repair(&mut display, &repair)?;
                 display
             } else {
                 self.decoder = None;
@@ -298,7 +312,18 @@ impl Viewer {
         self.events.push(json!({"seq":seq,"kind":format!("{:?}",selected.kind),"base":selected.base,"lost":lost,"bytes":selected.measurement.bytes,"error":selected.measurement.max_error,"exact_bytes":packet.len(),"exact_encode_us":encode,"exact_decode_us":decode}));
         self.events.last_mut().unwrap()["repair_bytes"] =
             json!(if chosen == 0 { repair.len() } else { 0 });
+        if self.compact && chosen == 0 && !repair.is_empty() {
+            self.events.last_mut().unwrap()["repair_tag"] = json!(repair[0]);
+        }
         Ok(())
+    }
+
+    fn apply_repair(&self, display: &mut [u8], repair: &[u8]) -> Result<()> {
+        if self.compact {
+            ozma_video::correction::apply(display, W, repair).map_err(|e| anyhow::anyhow!("{e:?}"))
+        } else {
+            correct(display, repair)
+        }
     }
 }
 
@@ -316,6 +341,14 @@ async fn main() -> Result<()> {
         Viewer::new(12),
         Viewer::new(12),
         Viewer::new(0),
+        Viewer {
+            compact: true,
+            ..Viewer::new(12)
+        },
+        Viewer {
+            compact: true,
+            ..Viewer::new(0)
+        },
     ];
     let mut avc = Vec::new();
     for seq in 0..72u64 {
@@ -367,7 +400,7 @@ async fn main() -> Result<()> {
     }
     println!(
         "{}",
-        json!({"scope":"offline monochrome luma, candidate payload only","avc":avc,"exact":viewers[0].events,"bounded":viewers[1].events,"continuous":viewers[2].events,"corrected":viewers[3].events,"lossless":viewers[4].events})
+        json!({"scope":"offline monochrome luma, candidate payload only","avc":avc,"exact":viewers[0].events,"bounded":viewers[1].events,"continuous":viewers[2].events,"corrected":viewers[3].events,"lossless":viewers[4].events,"compact":viewers[5].events,"compact_exact":viewers[6].events})
     );
     Ok(())
 }
@@ -389,5 +422,67 @@ fn correction_bounds_and_runs() -> Result<()> {
     ] {
         ensure!(correct(&mut decoded, bad).is_err());
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn independent_colour_planes_keep_prediction_intact() -> Result<()> {
+    use ozma_media::PixelFormat;
+    use ozma_video::correction;
+    let format = FrameFormat::new(PixelFormat::Nv12, 320, 180);
+    let mut encoder =
+        AvcProvider::Software.build(format, MediaFormat::new(Codec::H264, 320, 180, 60, 1000))?;
+    let mut sender = H264Decoder::new()?;
+    let mut receiver = H264Decoder::new()?;
+    let mut predicted = 0;
+    for seq in 0..8u64 {
+        let mut nv12 = Vec::new();
+        let mut planes = [Vec::new(), Vec::new(), Vec::new()];
+        for i in 0..320 * 180 {
+            let shift = if i % 320 < 32 { seq as usize * 13 } else { 0 };
+            planes[0].push((16 + (i % 320 / 3 + i / 320 / 3 + shift) % 220) as u8);
+        }
+        nv12.extend_from_slice(&planes[0]);
+        for i in 0..160 * 90 {
+            let shift = if i % 160 < 16 { seq as usize } else { 0 };
+            let u = (16 + (i % 160 + shift * 5) % 225) as u8;
+            let v = (240 - (i / 160 + shift * 9) % 225) as u8;
+            planes[1].push(u);
+            planes[2].push(v);
+            nv12.extend_from_slice(&[u, v]);
+        }
+        let unit = encoder
+            .encode(Frame::with_data(format, seq * 16667, seq, false, nv12)?)
+            .await?;
+        let key = unit.is_keyframe();
+        if !key {
+            predicted += 1;
+        }
+        let a = sender
+            .decode_low_delay(unit.data(), DecodeMeta::new(0, seq, key))
+            .await?
+            .yuv;
+        let b = receiver
+            .decode_low_delay(unit.data(), DecodeMeta::new(0, seq, key))
+            .await?
+            .yuv;
+        for (index, (src, dst)) in [(a.y, b.y), (a.u, b.u), (a.v, b.v)].into_iter().enumerate() {
+            ensure!(src == dst);
+            let width = if index == 0 { 320 } else { 160 };
+            for limit in [0, 12] {
+                let packet =
+                    correction::encode(&planes[index], &src, width, limit, src.len() * 7 + 1)
+                        .unwrap()
+                        .unwrap();
+                let mut display = dst.clone();
+                correction::apply(&mut display, width, &packet).unwrap();
+                ensure!(display
+                    .iter()
+                    .zip(&planes[index])
+                    .all(|(a, b)| a.abs_diff(*b) <= limit));
+            }
+        }
+    }
+    ensure!(predicted > 0);
     Ok(())
 }
