@@ -35,7 +35,7 @@ the configured peer, pins both sources and provisions both grants using their
 live incarnations. This configuration explicitly enables two source inputs to
 one composite output. It doesn't increase the ordinary encoder track budget.
 
-The output contains **both bearer credentials**. Transfer it through a trusted
+The output contains **both bearer credentials**. Use [controller delivery](pair-delivery.md) or transfer it through a trusted
 private operator channel to the named peer. Keep it out of logs, browsers,
 Matrix rooms and source control. The file alone does not prove listener readiness.
 After restart or source loss retire the prior grants and select again with a
@@ -75,7 +75,7 @@ session. Recovery never requests access or restarts the receiver automatically.
 If a request reply was lost before the session ID was recorded, that offer is
 retired. Revoke on the target before provisioning a replacement. Keep the offer
 in place until Stop completes. If the target cannot confirm termination, revoke
-locally and remove stale handoff files. Transfer remains manual.
+locally and remove stale handoff files.
 
 ## Local verification
 

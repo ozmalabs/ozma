@@ -8,6 +8,9 @@ The [project plan](../project-plan.md) owns release decisions. This DAG tracks a
 
 ## Run locally
 
+For automatic transfer, see [controller delivery](pair-delivery.md). The DAG's
+federation branch requires OpenSSL for temporary local TLS identities.
+
 For the Linux target, receiving Setup panel and native viewer, see
 [Receive a shared window and camera](pair-setup.md).
 

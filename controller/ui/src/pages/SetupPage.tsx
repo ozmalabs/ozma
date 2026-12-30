@@ -19,6 +19,7 @@ declare const __OZMA_GRAPH_PREVIEW__: boolean
 import SetupViewer from './SetupViewer'
 import { readRecovery, recoveryKey, SetupRecovery } from './SetupRecovery'
 import ReceivingPanel from './ReceivingPanel'
+import SharingPanel from './SharingPanel'
 
 type GraphDevice = {
   id: string
@@ -1110,6 +1111,7 @@ function SetupWorkspace({ userId }: { userId: string }) {
       </header>
 
       <ReceivingPanel />
+      <SharingPanel />
 
       <section aria-label="Saved setups" className="rounded-2xl border border-oz-border bg-oz-surface p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">

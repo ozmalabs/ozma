@@ -1,0 +1,253 @@
+"""Opt-in delivery for one explicitly pinned peer and one local offer slot."""
+
+import asyncio
+import http.client
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import threading
+import time
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+if __package__:
+    from . import federation_pair as pair
+    from .pair_transport import Link
+else:
+    import federation_pair as pair
+    from pair_transport import Link
+
+
+def _state(path, default):
+    try:
+        return json.loads(pair._private_bytes(path, 1 << 20), object_pairs_hook=pair._unique)
+    except FileNotFoundError:
+        return default
+
+
+def _check(condition):
+    if not condition:
+        raise ValueError('Invalid delivery configuration or message')
+
+
+class Delivery:
+    def __init__(self, config, slot, link):
+        self.cfg = config
+        self.slot = Path(slot)
+        _check(self.slot.is_absolute() and pair._private_parent(self.slot))
+        self.lock = threading.Lock()
+        self.link = link
+        self.address = (config['address'], config['port'])
+        self.incoming = config['role'] == 'receive'
+        self.state = Path(str(self.slot) + ('.inbox' if self.incoming else '.delivery'))
+
+    @classmethod
+    def configured(cls):
+        path = os.getenv('OZMA_PAIR_DELIVERY_CONFIG')
+        if not path:
+            return None
+        cfg = json.loads(pair._private_bytes(path, 16384), object_pairs_hook=pair._unique)
+        _check(set(cfg) == {'role', 'sender', 'recipient', 'target', 'origin', 'client',
+                           'address', 'port', 'ca', 'cert', 'key', 'peer_sha256'})
+        _check(cfg['role'] in ('send', 'receive') and cfg['sender'] != cfg['recipient'])
+        _check(all(isinstance(cfg[k], str) and Path(cfg[k]).is_absolute() for k in ('key', 'cert', 'ca')))
+        for name in ('sender', 'recipient', 'target', 'client'):
+            _check(isinstance(cfg[name], str) and 0 < len(cfg[name]) <= 256 and cfg[name].isprintable())
+        _check(pair._mesh_origin(cfg['origin']) and isinstance(cfg['address'], str)
+               and ipaddress.IPv4Address(cfg['address']) in ipaddress.IPv4Network('10.0.0.0/8'))
+        _check(type(cfg['port']) is int and 1024 <= cfg['port'] <= 65535)
+        slot = os.environ['OZMA_FEDERATION_PAIR_FILE' if cfg['role'] == 'receive' else 'OZMA_PAIR_OUTBOX']
+        with pair._open_private(cfg['key']):
+            pass
+        return cls(cfg, slot, Link(cfg['ca'], cfg['cert'], cfg['key'], cfg['peer_sha256']))
+
+    def _valid(self, offer):
+        return offer and all(offer.get(k) == self.cfg[k] for k in ('target', 'origin', 'client', 'recipient'))
+
+    def _envelope(self, action, revision, expiry):
+        return dict(version=1, action=action, revision=revision, expires_at=expiry,
+                    sender=self.cfg['sender'], recipient=self.cfg['recipient'])
+
+    def _queue(self, offer):
+        # Bind queued work to the reviewed peer as well as to the precise file.
+        identity = [self.cfg[k] for k in ('sender', 'recipient', 'peer_sha256', 'target', 'origin', 'client')]
+        record = _state(self.state, {'peer': identity, 'items': {}})
+        _check(record['peer'] == identity and isinstance(record['items'], dict))
+        for key, item in record['items'].items():
+            if key != offer['revision'] and item['state'] in ('queued', 'delivered', 'withdrawing'):
+                _check(item['expiry'] <= time.time())
+        return record
+
+    def status(self, action=None, expected=None):
+        with self.lock:
+            offer = pair._load(pair._mesh_origin, self.slot, expired=True)
+            if self.incoming or not self._valid(offer):
+                return {'available': False}
+            revision = offer['revision']
+            record = self._queue(offer)
+            item = record['items'].setdefault(revision, {'expiry': offer['expires_at'], 'state': 'ready'})
+            state = 'expired' if item['expiry'] <= time.time() else item['state']
+            if action:
+                if expected != revision or state not in {'send': ('ready',), 'withdraw': ('queued', 'delivered')}[action]:
+                    raise HTTPException(409, 'Refresh sharing status')
+                state = item['state'] = 'queued' if action == 'send' else 'withdrawing'
+                pair._save(self.state, record)
+            return dict(available=True, recipient=self.cfg['recipient'], state=state,
+                        **{k: offer[k] for k in ('target', 'window', 'camera', 'expires_at', 'revision')})
+
+    def dispatch(self):
+        with self.lock:
+            raw = pair._private_bytes(self.slot, 65536)
+            offer = pair.parse_offer(raw, pair._mesh_origin)
+            if not self._valid(offer):
+                return
+            record = self._queue(offer)
+            revision = offer['revision']
+            item = record['items'].get(revision)
+            if not item or item['state'] not in ('queued', 'withdrawing'):
+                return
+            sending = item['state'] == 'queued'
+            message = self._envelope('offer' if sending else 'withdraw', revision, item['expiry'])
+            if sending:
+                message['offer'] = raw.decode()
+            ack = self.link.send(self.address, message)
+            if ack == self._envelope('withdrawn', revision, item['expiry']):
+                item['state'] = 'withdrawn'
+            elif sending and ack == self._envelope('delivered', revision, item['expiry']):
+                item['state'] = 'delivered'
+            else:
+                return
+            pair._save(self.state, record)
+
+    def accepted(self, offer):
+        state = _state(self.state, {})
+        return self._valid(offer) and state.get('current') == offer['revision'] and state.get('peer') == self.cfg['peer_sha256']
+
+    def receive(self, msg):
+        with self.lock:
+            rev, expiry, action = msg['revision'], msg['expires_at'], msg['action']
+            _check(self.incoming and type(msg['version']) is int and type(expiry) is int
+                   and time.time() < expiry <= time.time() + 1800 and re.fullmatch('[0-9a-f]{64}', rev))
+            expected = self._envelope(action, rev, expiry)
+            if action == 'offer':
+                raw = msg['offer'].encode()
+                expected['offer'] = msg['offer']
+                offer = pair.parse_offer(raw, pair._mesh_origin)
+                _check(self._valid(offer) and offer['revision'] == rev and offer['expires_at'] == expiry)
+            _check(action in ('offer','withdraw') and msg == expected)
+            state = _state(self.state, {'peer': self.cfg['peer_sha256'], 'current': None, 'retired': []})
+            _check(state['peer'] == self.cfg['peer_sha256'])
+            if action == 'withdraw' or rev in state['retired']:
+                if rev not in state['retired']:
+                    state['retired'].append(rev)
+                if state['current'] == rev:
+                    state['current'] = None
+                pair._save(self.state, state)
+                self._retire(rev)
+                return self._envelope('withdrawn', rev, expiry)
+            current = pair._load(pair._mesh_origin, self.slot, expired=True)
+            if os.path.lexists(self.slot):
+                _check(current and current['revision'] in (state['current'], rev))
+                _check(current['revision'] == rev or current['expires_at'] <= time.time())
+            if state['current'] and state['current'] != rev:
+                _check(current and current['expires_at'] <= time.time())
+                state['retired'].append(state['current'])
+                old = state['current']
+                state['current'] = None
+                pair._save(self.state, state)
+                self._retire(old)
+            if not current or current['revision'] != rev:
+                # Preserve the exact reviewed bytes; normalize nothing on receipt.
+                pair._save_bytes(self.slot, raw)
+            state['current'] = rev
+            pair._save(self.state, state)
+            return self._envelope('delivered', rev, expiry)
+
+    def _retire(self, revision):
+        journal = Path(str(self.slot) + '.journal')
+        record = pair._read_journal(journal)
+        current = pair._load(pair._mesh_origin, self.slot, expired=True)
+        if record['revision'] == revision:
+            pair._cleanup(record)
+            if current and current['revision'] == revision and record['session_id'] and not record['ended']:
+                try:
+                    pair._admit(current, 'stop', record['session_id'])
+                except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
+                    pass  # Withdrawal acknowledges inbox removal only.
+            record.update(revision=None, session_id=None, ended=False)
+            record['retired'].append(revision)
+            pair._save(journal, record)
+        if current and current['revision'] == revision:
+            self.slot.unlink()
+
+
+def install(app, require_admin):
+    service = Delivery.configured()
+    if not service:
+        return None
+    if service.incoming:
+        @app.on_event('startup')
+        async def listen():
+            server = service.link.server(service.address, service.receive)
+            service.server = server
+            service.thread = threading.Thread(target=server.serve_forever, name='pair-inbox', daemon=True)
+            service.thread.start()
+
+        @app.on_event('shutdown')
+        async def close():
+            await asyncio.to_thread(service.server.shutdown)
+            service.server.server_close()
+            await asyncio.to_thread(service.thread.join)
+        return service
+
+    router = APIRouter(prefix='/api/v1/federation/share')
+
+    async def handle(request, action=None):
+        require_admin(request)
+        try:
+            revision = None
+            if action:
+                _check(request.headers.get('content-type','').split(';')[0] == 'application/json')
+                data = json.loads(await request.body(), object_pairs_hook=pair._unique)
+                _check(isinstance(data, dict) and set(data) == {'revision'})
+                revision = data['revision']
+            result = await run_in_threadpool(service.status, action, revision)
+        except (ValueError, KeyError, TypeError, OSError, RecursionError):
+            raise HTTPException(409, 'Share unavailable') from None
+        return JSONResponse(result, headers={'Cache-Control':'private, no-store'})
+
+    @router.get('')
+    async def status(request: Request):
+        return await handle(request)
+
+    @router.post('/send')
+    async def send(request: Request):
+        return await handle(request, 'send')
+
+    @router.post('/withdraw')
+    async def withdraw(request: Request):
+        return await handle(request, 'withdraw')
+
+    async def pump():
+        while True:
+            try:
+                await asyncio.to_thread(service.dispatch)
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, RecursionError):
+                pass  # Leave queued until acknowledgement or absolute expiry.
+            await asyncio.sleep(5)
+
+    @app.on_event('startup')
+    async def start():
+        service.task = asyncio.create_task(pump(), name='pair-outbox')
+
+    @app.on_event('shutdown')
+    async def stop():
+        service.task.cancel()
+        await asyncio.gather(service.task, return_exceptions=True)
+
+    app.include_router(router)
+    return None

@@ -107,7 +107,7 @@ impl Selection {
             .map_err(|e| anyhow::anyhow!("Pair provisioning failed: {}", e.message))?;
         let offer = serde_json::json!({
             "target": backend.capabilities().node_id, "origin":format!("http://{origin}"),
-            "client": self.client,"window":"selected-window", "camera":camera,
+            "client": self.client,"window":"selected-window", "camera":camera,"recipient":self.peer,
             "expires_at": self.expires_at,"credentials":[format!("{left}.{a}"),format!("{right}.{b}")]
         });
         if let Err(error) = publish(&self.output, &offer) {

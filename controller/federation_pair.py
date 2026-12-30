@@ -54,14 +54,24 @@ def _private_parent(path):
             and not parent.st_mode & 0o077)
 
 
-def _load(origin_allowed):
-    path = os.getenv("OZMA_FEDERATION_PAIR_FILE")
+def _load(origin_allowed, path=None, *, expired=False):
+    path = path or os.getenv("OZMA_FEDERATION_PAIR_FILE")
     if not path:
         return None
     try:
-        raw = _private_bytes(path, 65536)
+        return parse_offer(_private_bytes(path, 65536), origin_allowed, expired=expired)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return None
+
+
+def parse_offer(raw, origin_allowed, *, expired=False):
+    try:
+        if len(raw) > 65536:
+            return None
         pair = json.loads(raw.decode(), object_pairs_hook=_unique)
         ids = {"target", "client", "window", "camera"}
+        if isinstance(pair, dict) and 'recipient' in pair:
+            ids.add('recipient')
         if not isinstance(pair, dict) or pair.keys() != ids | {"origin", "credentials", "expires_at"}:
             return None
         if not all(isinstance(pair[k], str) and pair[k].isprintable()
@@ -69,7 +79,8 @@ def _load(origin_allowed):
             return None
         if pair["camera"] == pair["window"] or not origin_allowed(pair["origin"]):
             return None
-        if type(pair["expires_at"]) is not int or not time.time() < pair["expires_at"] < 2**53:
+        if (type(pair["expires_at"]) is not int or not 0 < pair["expires_at"] < 2**53
+                or (not expired and pair["expires_at"] <= time.time())):
             return None
         creds = pair["credentials"]
         if (not isinstance(creds, list) or len(creds) != 2
@@ -153,7 +164,10 @@ def _read_journal(path):
 
 
 def _save(path, record):
-    raw = json.dumps(record).encode()
+    _save_bytes(path, json.dumps(record).encode())
+
+
+def _save_bytes(path, raw):
     if len(raw) > _JOURNAL_LIMIT:
         raise ValueError  # Never evict tombstones to make space.
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
@@ -214,13 +228,15 @@ def _publish(path, sid, data, journal, record):
         os.link(tmp.name, path)
 
 
-def build_router(require_admin, *, origin_allowed=_mesh_origin):
+def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
     router = APIRouter(prefix="/api/v1/federation/pair")
-    lock = threading.Lock()
+    lock = inbox.lock if inbox else threading.Lock()
     observed = None
 
     def reconcile_file(journal, record):
         pair = _load(origin_allowed)
+        if inbox and pair and not inbox.accepted(pair):
+            pair = None
         revision = pair["revision"] if pair else None
         if revision in record["retired"]:
             pair = revision = None

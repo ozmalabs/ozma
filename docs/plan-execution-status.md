@@ -1,5 +1,7 @@
 # Plan execution status
 
+Pair delivery: an administrator can send a reviewed offer to one configured receiver over mutually authenticated TLS. Persistent queue and inbox records cover retries and retirement. Withdrawal acknowledges removal; authoritative grant revocation remains target-local. See [configuration and limits](matrix-lessons/pair-delivery.md).
+
 Pair recovery: a private journal preserves known session IDs and retired revisions across controller restarts. The loopback test replaces the Python process during approval and again while streaming, reconciles by GET and stops the original session. An unconfirmed create requires target-side review.
 
 [Receiving a shared pair](matrix-lessons/pair-setup.md): Linux startup selection and private export, controller admission, Setup review and native window handoff. Verified controller-to-QUIC loopback with generated media and an Xvfb receiver; operator transfer, real hardware and deployed mesh remain separate.

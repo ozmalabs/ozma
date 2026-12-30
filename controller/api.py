@@ -1181,7 +1181,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         # WireGuard bypass: trusted mesh traffic
         context_read = request.method == "GET" and path == "/api/v1/intent/context"
         status_read = request.method == "GET" and path == "/api/v1/intent/status"
-        if (not shared_proxy and not path.startswith("/api/v1/federation/pair")
+        if (not shared_proxy and not path.startswith("/api/v1/federation/")
                 and not ((context_read or status_read) and request.headers.get("authorization"))
                 and is_wireguard_source(client_ip, _auth)):
             ctx = AuthContext(
@@ -20460,15 +20460,20 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
     if __package__:
         from .federation_pair import build_router as _pair_router
+        from .pair_delivery import install as _install_pair_delivery
     else:
         from federation_pair import build_router as _pair_router
+        from pair_delivery import install as _install_pair_delivery
 
     def _require_pair_admin(request: Request) -> None:
         ctx = _require_scope(request, SCOPE_ADMIN)
         if not _auth.enabled or ctx.auth_method != "jwt":
             raise HTTPException(403, "Authenticated administrator required")
 
-    app.include_router(_pair_router(_require_pair_admin))
+    if os.getenv('OZMA_PAIR_DELIVERY_CONFIG') and not _auth.enabled:
+        raise ValueError('Pair delivery requires controller authentication')
+    inbox = _install_pair_delivery(app, _require_pair_admin)
+    app.include_router(_pair_router(_require_pair_admin, inbox=inbox))
 
     # Static files — mounted last so they don't shadow API routes
     static_dir = Path(__file__).parent / "static"

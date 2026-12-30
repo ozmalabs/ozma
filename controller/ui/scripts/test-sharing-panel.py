@@ -1,0 +1,112 @@
+"""Run with python3 scripts/test-sharing-panel.py after npm ci and Playwright Chromium setup."""
+
+import os
+from pathlib import Path
+import subprocess
+import time
+
+from playwright.sync_api import expect, sync_playwright
+
+
+ENTRY = '''
+import { createRoot } from 'react-dom/client'
+import { setToken } from './src/auth/tokenStorage'
+import SharingPanel from './src/pages/SharingPanel'
+setToken('test-only')
+createRoot(document.querySelector('main')).render(<SharingPanel />)
+'''
+
+
+def run(page):
+    url = 'http://sender.test/api/v1/federation/share'
+    calls = []
+    offer = dict(available=True, recipient='Pat', target='Studio', window='Slides', camera='Desk',
+                 expires_at=int(time.time()) + 600, revision='rev1', state='ready', token='private-token')
+
+    def respond(route):
+        request = route.request
+        assert request.headers['authorization'] == 'Bearer test-only'
+        calls.append((request.method, request.url, request.post_data_json))
+        route.fulfill(status=code, json=data)
+
+    page.route(url + '**', respond)
+    panel = page.get_by_role('region')
+    code, data = 200, offer
+    page.goto('http://sender.test/')
+    for text in ['Share with Pat', 'Target: Studio', 'Window: Slides', 'Camera: Desk',
+                 'View only', 'removes the recipient’s offer', 'does not revoke grants',
+                 'guarantee that live streams stop', 'revoke access on the target']:
+        expect(panel).to_contain_text(text)
+    expect(panel).not_to_contain_text('private-token')
+
+    refresh = panel.get_by_role('button', name='Refresh offer')
+    send = panel.get_by_role('button', name='Send view-only offer')
+    withdraw = panel.get_by_role('button', name='Withdraw offer')
+    review = panel.get_by_role('checkbox', name='I’ve reviewed')
+    expect(withdraw).to_have_count(0)
+    expect(send).to_be_disabled()
+    review.check()
+    expect(send).to_be_enabled()
+    data = dict(offer, recipient='Sam', revision='rev2')
+    refresh.click()
+    expect(panel).to_contain_text('Share with Sam')
+    expect(review).not_to_be_checked()
+    expect(send).to_be_disabled()
+    review.check()
+    code, data = 409, {'detail': 'private error'}
+    send.click()
+    expect(panel).to_contain_text('Could not confirm')
+    expect(panel).not_to_contain_text('private error')
+    expect(send).to_be_disabled()
+    code, data = 200, dict(offer, revision='rev3')
+    refresh.click()
+    expect(review).not_to_be_checked()
+    review.check()
+    data = dict(offer, state='queued', revision='rev4')
+    send.click()
+    expect(panel).to_contain_text('queued')
+    expect(send).to_have_count(0)
+    expect(withdraw).to_be_enabled()
+    data = dict(offer, state='delivered', revision='rev5')
+    refresh.click()
+    expect(panel).to_contain_text('delivered')
+    expect(send).to_have_count(0)
+    data = dict(offer, state='withdrawing')
+    withdraw.click()
+    expect(panel).to_contain_text('Withdrawing the offer')
+    expect(panel.get_by_role('button')).to_have_count(1)
+    for state in ['withdrawn', 'expired']:
+        data = dict(offer, state=state)
+        refresh.click()
+        expect(panel).to_contain_text('Offer ' + state)
+        expect(panel.get_by_role('button')).to_have_count(1)
+    data = dict(offer, expires_at=int(time.time()) - 1)
+    refresh.click()
+    expect(send).to_be_disabled()
+    data = {'available': False}
+    refresh.click()
+    expect(panel).to_have_count(0)
+    get = ('GET', url, None)
+    assert calls == [get, get, ('POST', url + '/send', {'revision': 'rev2'}),
+                     get, ('POST', url + '/send', {'revision': 'rev3'}),
+                     get, ('POST', url + '/withdraw', {'revision': 'rev5'}),
+                     get, get, get, get], calls
+
+
+if __name__ == '__main__':
+    bundle = subprocess.check_output(
+        ['node_modules/.bin/esbuild', '--bundle', '--loader=tsx', '--jsx=automatic', '--format=esm'],
+        cwd=Path(__file__).resolve().parents[1], input=ENTRY, text=True,
+    )
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
+        page = browser.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(error))
+        page.route('http://sender.test/', lambda route: route.fulfill(
+            content_type='text/html', body='<main></main><script type="module" src="/app.js"></script>'))
+        page.route('**/app.js', lambda route: route.fulfill(content_type='text/javascript', body=bundle))
+        run(page)
+        assert not errors, errors
+        browser.close()
+    print('SharingPanel Chromium checks passed')
