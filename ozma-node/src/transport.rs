@@ -1346,6 +1346,7 @@ async fn session_loop(
                         if let Err(error) = send_video_frame(&*transport, &frame, || {
                             backend.manager().allows_video(session_id, client_id)
                         }).await {
+                            backend.manager().expire_if_due(session_id);
                             debug!(error = %error, "sending video frame failed");
                             break;
                         }

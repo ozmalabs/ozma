@@ -711,8 +711,20 @@ impl SessionManager {
             s.state.is_active()
                 && &s.spec.client_id == client
                 && s.permissions.contains(ozma_protocol::Permission::View)
-                && now < reservation_deadline(record)
+                && !reservation_expired(record, now)
         })
+    }
+
+    /// The per-fragment permission check can notice expiry before the timer
+    /// wakes. Record that reason before normal transport cleanup runs.
+    pub fn expire_if_due(&self, id: &SessionId) {
+        let now = self.now();
+        let mut inner = self.state();
+        if let Some(record) = inner.sessions.get_mut(id) {
+            if !record.session.state.is_terminal() && reservation_expired(record, now) {
+                let _ = self.end_record(record, EndReason::IdleTimeout, now);
+            }
+        }
     }
 
     pub fn setup_admission(&self, id: &SessionId) -> Option<SetupAdmission> {

@@ -63,16 +63,26 @@ cargo run --locked -p ozma-client --features window --bin ozma-receive -- \
 ```
 
 The controller requires JWT admin authentication. Use a single controller
-process; lifecycle state is held in memory. Keep the offer in place until
-Stop completes. Do not replace the file while a session is running. On a lost
-controller or uncertain state, revoke locally on the target and remove stale
-handoff files. No automatic controller-to-controller credential transfer is
-implemented. Only private Linux receiver files are supported.
+process and keep the offer at a stable path in an owner-only writable directory.
+The controller stores a mode `0600` journal alongside the offer (`.journal`
+suffix). It records session IDs, retired offer revisions and a handoff fingerprint.
+It contains no grant credentials or session tokens. Preserve it across restarts:
+deleting or restoring an older journal discards retirement history. At 1 MiB the
+controller refuses further updates instead of dropping history.
+
+After restarting the controller, open Setup to query the target for the known
+session. Recovery never requests access or restarts the receiver automatically.
+If a request reply was lost before the session ID was recorded, that offer is
+retired. Revoke on the target before provisioning a replacement. Keep the offer
+in place until Stop completes. If the target cannot confirm termination, revoke
+locally and remove stale handoff files. Transfer remains manual.
 
 ## Local verification
 
 The DAG tests the Python receiving routes with a loopback peer and generated
-video. To exercise the actual receiver binary instead of the Rust test receiver:
+video. It replaces the controller process after requesting access and again
+after decoding, then checks that the same session can be stopped. To exercise
+the actual receiver binary instead of the Rust test receiver:
 
 ```sh
 cargo build --locked -p ozma-client --features window --bin ozma-receive

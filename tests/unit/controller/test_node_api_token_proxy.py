@@ -290,6 +290,25 @@ def test_c5a_graph_projects_usb_instances_and_only_authorized_provider_evidence(
     assert len(fake_node.requests) == request_count
 
 
+def test_received_pair_requires_admin_even_on_trusted_mesh(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.delenv('OZMA_FEDERATION_PAIR_FILE', raising=False)
+    monkeypatch.setattr(controller_api, 'is_wireguard_source', lambda *_: True)
+    monkeypatch.setattr(controller_api, 'verify_jwt', lambda token, _: {
+        'sub': 'fixture', 'scopes': ['read', 'write', 'admin'] if token == 'admin' else ['read']
+    })
+    ca = SimpleNamespace(controller_keypair=SimpleNamespace(public_key=b'test-public-key'))
+    app, _ = _build_app(1, tmp_path, auth_enabled=True, mesh_ca=ca)
+    endpoint = '/api/v1/federation/pair'
+    with _client(app) as client:
+        assert client.get(endpoint).status_code in (401, 403)
+        assert client.get(endpoint, headers={'Authorization': 'Bearer reader'}).status_code == 403
+        response = client.get(endpoint, headers={'Authorization': 'Bearer admin'})
+        assert response.status_code == 200
+        assert response.json() == {'available': False}
+
+
 def test_agent_control_and_schema_scopes(tmp_path, monkeypatch):
     from types import SimpleNamespace
 

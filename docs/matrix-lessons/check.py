@@ -22,6 +22,8 @@ DOCS = {
 COMMANDS = {
     'F': [('.', [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'examples/matrix-federation']),
           ('.', [sys.executable, '-B', '-m', 'pytest', '-q', '-p', 'no:cacheprovider', 'controller/tests/test_federation_pair.py']),
+          ('.', [sys.executable, '-B', '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
+                 'tests/unit/controller/test_node_api_token_proxy.py::test_received_pair_requires_admin_even_on_trusted_mesh']),
           ('.', ['cargo', 'test', '--locked', '--offline', '-p', 'ozma-auth', '--lib', 'offline_grant']),
           ('.', ['cargo', 'test', '--locked', '--offline', '-p', 'ozma-capture', '--lib', 'provider::tests']),
           ('.', ['cargo', 'test', '--locked', '--offline', '-p', 'ozma-capture', '--lib', 'isolated']),

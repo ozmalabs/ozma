@@ -1,5 +1,7 @@
 # Parity matrix
 
+**Pair recovery (partial):** one receiving controller can reconcile a known session across restart. The local journal does not coordinate multiple controllers or protect against filesystem rollback.
+
 **Pair workflow (partial):** Linux target configuration and native receiver, JWT-admin Setup review and manual private offer transfer. [Scope and test commands](matrix-lessons/pair-setup.md). No automated peer exchange or physical camera qualification.
 
 **Federation (partial):** [target-bound view grants](matrix-lessons/target-grants.md) use the mesh peer listener, persisted generations and opt-in isolated capture. Two mandatory sources can share one target session and stream. Physical hardware qualification and multi-target coordination remain open. Browser Setup blanking is covered separately with simulated decoder callbacks.

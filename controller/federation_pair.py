@@ -29,20 +29,37 @@ def _unique(items):
     return result
 
 
+def _open_private(path):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    source = os.fdopen(os.open(path, flags), "rb")
+    info = os.fstat(source.fileno())
+    if (info.st_uid != os.geteuid() or info.st_nlink != 1
+            or info.st_mode != stat.S_IFREG | 0o600):
+        source.close()
+        raise ValueError
+    return source
+
+
+def _private_bytes(path, limit):
+    with _open_private(path) as source:
+        raw = source.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError
+    return raw
+
+
+def _private_parent(path):
+    parent = path.parent.lstat()
+    return (stat.S_ISDIR(parent.st_mode) and parent.st_uid == os.geteuid()
+            and not parent.st_mode & 0o077)
+
+
 def _load(origin_allowed):
     path = os.getenv("OZMA_FEDERATION_PAIR_FILE")
     if not path:
         return None
     try:
-        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        with os.fdopen(os.open(path, flags), "rb") as source:
-            info = os.fstat(source.fileno())
-            if (info.st_uid != os.geteuid() or info.st_nlink != 1
-                    or info.st_mode != stat.S_IFREG | 0o600):
-                return None
-            raw = source.read(65537)
-        if len(raw) > 65536:
-            return None
+        raw = _private_bytes(path, 65536)
         pair = json.loads(raw.decode(), object_pairs_hook=_unique)
         ids = {"target", "client", "window", "camera"}
         if not isinstance(pair, dict) or pair.keys() != ids | {"origin", "credentials", "expires_at"}:
@@ -110,54 +127,132 @@ def _admit(pair, action, session_id):
     return sid, state, data
 
 
-def _publish(path, sid, data):
+_JOURNAL_LIMIT = 1024 * 1024
+
+
+def _read_journal(path):
+    try:
+        raw = _private_bytes(path, _JOURNAL_LIMIT)
+    except FileNotFoundError:
+        return {"revision": None, "session_id": None, "ended": False,
+                "retired": [], "handoff": None}
+    record = json.loads(raw.decode(), object_pairs_hook=_unique)
+    if (not isinstance(record, dict) or record.keys() != {
+            "revision", "session_id", "ended", "retired", "handoff"}):
+        raise ValueError
+    revision, sid = record["revision"], record["session_id"]
+    retired, handoff = record["retired"], record["handoff"]
+    if (not isinstance(retired, list) or type(record["ended"]) is not bool
+            or any(not re.fullmatch(r"[0-9a-f]{64}", r) for r in retired)
+            or (revision is not None and not re.fullmatch(r"[0-9a-f]{64}", revision))
+            or revision in retired or (revision is None and (sid or record["ended"]))
+            or (sid is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", sid))
+            or (handoff is not None and (not sid or not re.fullmatch(r"[0-9a-f]{64}", handoff)))):
+        raise ValueError
+    return record
+
+
+def _save(path, record):
+    raw = json.dumps(record).encode()
+    if len(raw) > _JOURNAL_LIMIT:
+        raise ValueError  # Never evict tombstones to make space.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        try:
+            os.fchmod(tmp.fileno(), 0o600)
+            tmp.write(raw)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, path)
+        except Exception:
+            os.unlink(tmp.name)
+            raise
+    directory = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def _identity(path, info, raw):
+    # Inodes can be reused across restarts. Bind to the destination, file
+    # metadata and exact bytes, without persisting receiver credentials.
+    key = [str(path.absolute()), info.st_dev, info.st_ino, info.st_mtime_ns]
+    return hashlib.sha256(json.dumps(key).encode() + raw).hexdigest()
+
+
+def _cleanup(record):
+    output = os.getenv("OZMA_FEDERATION_HANDOFF_FILE")
+    if output and record["handoff"]:
+        path = Path(output)
+        try:
+            if _private_parent(path) and stat.S_ISREG(path.lstat().st_mode):
+                with _open_private(path) as source:
+                    info = os.fstat(source.fileno())
+                    raw = source.read(_JOURNAL_LIMIT + 1)
+                    if (_identity(path, info, raw) == record["handoff"]
+                            and os.path.samestat(path.lstat(), info)):
+                        path.unlink()
+        except (FileNotFoundError, ValueError):
+            pass
+    record["handoff"] = None
+
+
+def _publish(path, sid, data, journal, record):
     offer, transport = data["offer"], data["transport"]
     if (offer["session_id"] != sid or not isinstance(offer["token"], str)
             or not offer["token"] or not isinstance(transport, dict) or not transport):
         raise ValueError
-    # Publish only the complete file. Keep the inode pinned so cleanup never
-    # mistakes a later receiver's replacement for our own file.
-    tmp = tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False)
-    try:
+    raw = json.dumps({"offer": offer, "transport": transport}, allow_nan=False).encode()
+    if len(raw) > _JOURNAL_LIMIT:
+        raise ValueError
+    with tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
         os.fchmod(tmp.fileno(), 0o600)
-        json.dump({"offer": offer, "transport": transport}, tmp, allow_nan=False)
+        tmp.write(raw)
         tmp.flush()
+        record["handoff"] = _identity(path, os.fstat(tmp.fileno()), raw)
+        _save(journal, record)
         os.link(tmp.name, path)
-        return path, tmp
-    except Exception:
-        tmp.close()
-        raise
-    finally:
-        os.unlink(tmp.name)
 
 
 def build_router(require_admin, *, origin_allowed=_mesh_origin):
     router = APIRouter(prefix="/api/v1/federation/pair")
     lock = threading.Lock()
-    revision = session_id = handoff = None
-    state = "offered"
+    observed = None
 
-    def cleanup():
-        nonlocal handoff
-        if handoff:
-            path, tmp = handoff
-            try:
-                if os.path.samestat(path.lstat(), os.fstat(tmp.fileno())):
-                    path.unlink()
-            except FileNotFoundError:
-                pass
-            tmp.close()
-            handoff = None
+    def reconcile_file(journal, record):
+        pair = _load(origin_allowed)
+        revision = pair["revision"] if pair else None
+        if revision in record["retired"]:
+            pair = revision = None
+        if record["revision"] != revision:
+            _cleanup(record)
+            if record["revision"]:
+                record["retired"].append(record["revision"])
+            record.update(revision=revision, session_id=None, ended=False)
+            _save(journal, record)
+        return pair
 
     def update(action, expected):
-        nonlocal revision, session_id, state, handoff
+        nonlocal observed
         with lock:
-            pair = _load(origin_allowed)
-            if not pair or pair["revision"] != revision:
-                cleanup()
-                if not pair:
-                    return {"available": False}
-                revision, session_id, state = pair["revision"], None, "offered"
+            config = os.getenv("OZMA_FEDERATION_PAIR_FILE")
+            if not config:
+                return {"available": False}
+            journal = Path(config + ".journal")
+            if not _private_parent(journal):
+                return {"available": False}
+            record = _read_journal(journal)
+            pair = reconcile_file(journal, record)
+            if not pair:
+                return {"available": False}
+            revision, session_id = record["revision"], record["session_id"]
+            # A durable request reservation without a confirmed ID is ambiguous.
+            # Block replay without telling the operator that teardown succeeded.
+            state = ("ended" if session_id else "unconfirmed") if record["ended"] else "offered"
+            if session_id and not record["ended"]:
+                # A new process has no trusted observation until a live GET.
+                state = (observed[2] if observed and observed[:2] == (revision, session_id)
+                         else "unknown")
             if action:
                 allowed = {"request": ("offered",), "start": ("approved",),
                            "stop": ("pending", "approved", "active")}
@@ -166,29 +261,32 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin):
             output = os.getenv("OZMA_FEDERATION_HANDOFF_FILE") if action == "start" else None
             if output:
                 path = Path(output)
-                parent = path.parent.lstat()
-                if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid()
-                        or parent.st_mode & 0o077 or os.path.lexists(path)):
+                if not _private_parent(path) or os.path.lexists(path):
                     raise HTTPException(409, "Private handoff unavailable")
             if action or (session_id and state != "ended"):
                 # A lost create response has no session ID to inspect. Retire
                 # that revision. For other mutations require GET reconciliation.
-                if action:
-                    state = "ended" if action == "request" else "unknown"
-                try:
-                    session_id, state, data = _admit(pair, action, session_id)
-                finally:
-                    if action == "stop":
-                        cleanup()
+                observed = None
+                if action == "request":
+                    record["ended"] = True
+                    _save(journal, record)
+                if action == "stop":
+                    _cleanup(record)
+                    _save(journal, record)
+                session_id, state, data = _admit(pair, action, session_id)
                 # The operator may have rotated the file during network I/O.
-                current = _load(origin_allowed)
+                current = reconcile_file(journal, record)
                 if not current or current["revision"] != revision:
-                    cleanup()
                     raise HTTPException(409, "Refresh pair status")
+                if action == "request" or state == "ended":
+                    record.update(session_id=session_id, ended=state == "ended")
+                    _save(journal, record)
                 if output:
-                    handoff = _publish(path, session_id, data)
-            if state == "ended":
-                cleanup()
+                    _publish(path, session_id, data, journal, record)
+                observed = revision, session_id, state
+            if state == "ended" and record["handoff"]:
+                _cleanup(record)
+                _save(journal, record)
             result = {k: pair[k] for k in ("target", "window", "camera", "expires_at", "revision")}
             if session_id:
                 result["session_id"] = session_id

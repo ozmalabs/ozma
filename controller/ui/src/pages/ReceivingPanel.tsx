@@ -8,7 +8,7 @@ type Pair = {
   camera: string
   expires_at: number
   revision: string
-  state: 'offered' | 'pending' | 'approved' | 'active' | 'ended'
+  state: 'offered' | 'pending' | 'approved' | 'active' | 'ended' | 'unconfirmed'
 }
 
 const status = {
@@ -17,6 +17,7 @@ const status = {
   approved: 'The target approved both sources.',
   active: 'Receiver access is active.',
   ended: 'Receiver access has ended.',
+  unconfirmed: 'The target may have received the request. Ask the target operator to revoke the pair before replacing it.',
 }
 const endpoint = '/api/v1/federation/pair'
 const button = 'rounded-lg border border-oz-border px-3 py-2 text-oz-text disabled:opacity-50'

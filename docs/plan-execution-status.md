@@ -1,5 +1,7 @@
 # Plan execution status
 
+Pair recovery: a private journal preserves known session IDs and retired revisions across controller restarts. The loopback test replaces the Python process during approval and again while streaming, reconciles by GET and stops the original session. An unconfirmed create requires target-side review.
+
 [Receiving a shared pair](matrix-lessons/pair-setup.md): Linux startup selection and private export, controller admission, Setup review and native window handoff. Verified controller-to-QUIC loopback with generated media and an Xvfb receiver; operator transfer, real hardware and deployed mesh remain separate.
 
 The [federation profile](matrix-lessons/target-grants.md) restricts each target-issued grant to one client and one isolated view. A required pair shares one local consent decision, the earliest deadline and one composite stream. Native provider support remains opt-in. Setup clears the visible canvas on terminal events and discards late paints.

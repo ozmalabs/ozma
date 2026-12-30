@@ -157,3 +157,150 @@ def test_handoff_never_replaces_or_cleans_unrelated_file(setup):
     handoff.write_text("replacement")
     assert client.post(BASE + "/stop", json=body).status_code == 200
     assert handoff.read_text() == "replacement"
+
+
+def restart():
+    app = FastAPI()
+    app.include_router(pair.build_router(lambda request: None))
+    return TestClient(app)
+
+
+def test_restart_reconciles_only_by_get(setup):
+    client, config, handoff, conn = setup
+    body = {"revision": client.get(BASE).json()["revision"]}
+    conn.getresponse.side_effect = [reply("pending_consent", 201), reply("pending_consent"),
+                                    reply("ready"), reply("streaming"), TimeoutError(),
+                                    reply("streaming"), reply("ended")]
+    assert client.post(BASE + "/request", json=body).status_code == 200
+    with restart() as recovered:
+        for action in ("request", "start", "stop"):
+            assert recovered.post(BASE + "/" + action, json=body).status_code == 409
+        assert recovered.get(BASE).json()["state"] == "pending"
+        assert recovered.get(BASE).json()["state"] == "approved"
+        assert recovered.post(BASE + "/start", json=body).json()["state"] == "active"
+    journal = config.with_name("pair.json.journal")
+    assert stat.S_IMODE(journal.stat().st_mode) == 0o600
+    raw = journal.read_text()
+    assert json.loads(raw)["revision"] == body["revision"]
+    assert all(value not in raw for value in ("Secret", "private", "viewer", "10.1.2.3", "token"))
+    handoff.unlink()  # The receiver consumed it. Recovery must not reissue it.
+    with restart() as recovered:
+        assert recovered.get(BASE).status_code == 502
+        assert recovered.post(BASE + "/start", json=body).status_code == 409
+        assert recovered.get(BASE).json()["state"] == "active"
+        assert not handoff.exists()
+        assert recovered.post(BASE + "/stop", json=body).json()["state"] == "ended"
+    with restart() as recovered:
+        assert recovered.get(BASE).json()["state"] == "ended"
+        assert recovered.post(BASE + "/request", json=body).status_code == 409
+    assert [c.args[0] for c in conn.request.call_args_list] == [
+        "POST", "GET", "GET", "POST", "GET", "GET", "POST"]
+    assert all(c.args[1] == "/api/v1/sessions/sess-1" for c in conn.request.call_args_list
+               if c.args[0] == "GET")
+
+
+@pytest.mark.parametrize("lost", [True, False])
+def test_request_reserved_before_send_and_rotation_survives_rollback(setup, lost):
+    client, config, _, conn = setup
+    original = config.read_bytes()
+    body = {"revision": client.get(BASE).json()["revision"]}
+
+    def response():
+        reserved = json.loads(config.with_name("pair.json.journal").read_text())
+        assert reserved["ended"] and reserved["session_id"] is None
+        if lost:
+            raise TimeoutError
+        return reply("pending_consent", 201)
+
+    conn.getresponse.side_effect = response
+    assert client.post(BASE + "/request", json=body).status_code == (502 if lost else 200)
+    with restart() as recovered:
+        assert recovered.post(BASE + "/request", json=body).status_code == 409
+        if lost:
+            assert recovered.get(BASE).json()["state"] == "unconfirmed"
+        config.write_bytes(original + b"\n")
+        assert recovered.get(BASE).json()["state"] == "offered"
+    config.write_bytes(original)
+    with restart() as recovered:
+        assert recovered.get(BASE).json() == {"available": False}
+        assert recovered.post(BASE + "/request", json=body).json() == {"available": False}
+    conn.request.assert_called_once()
+
+
+@pytest.mark.parametrize("replacement", ["none", "copied", "modified", "symlink"])
+def test_restart_cleanup_checks_handoff_identity(setup, replacement):
+    client, config, handoff, conn = setup
+    conn.getresponse.side_effect = [reply("pending_consent", 201), reply("ready"),
+                                    reply("streaming"), reply("ended")]
+    body = {"revision": client.get(BASE).json()["revision"]}
+    client.post(BASE + "/request", json=body)
+    client.get(BASE)
+    client.post(BASE + "/start", json=body)
+    assert handoff.exists()
+    if replacement == "copied":
+        copy = handoff.with_suffix(".new")
+        copy.write_bytes(handoff.read_bytes())
+        copy.chmod(0o600)
+        copy.replace(handoff)
+    elif replacement == "modified":
+        handoff.write_text("replacement")
+    elif replacement == "symlink":
+        handoff.unlink()
+        handoff.symlink_to(config)
+    with restart() as recovered:
+        assert recovered.get(BASE).json()["state"] == "ended"
+    assert handoff.exists() == (replacement != "none")
+
+
+@pytest.mark.parametrize("failure", ["replace", "corrupt", "public", "symlink"])
+def test_unsafe_journal_blocks_request(setup, monkeypatch, failure):
+    client, config, _, conn = setup
+    body = {"revision": client.get(BASE).json()["revision"]}
+    journal = config.with_name("pair.json.journal")
+    before = journal.read_bytes()
+    if failure == "replace":
+        monkeypatch.setattr(pair.os, "replace", Mock(side_effect=OSError()))
+    elif failure == "corrupt":
+        journal.write_text("{}")
+    elif failure == "public":
+        journal.chmod(0o640)
+    else:
+        journal.symlink_to(journal.rename(journal.with_suffix(".bak")))
+    assert client.post(BASE + "/request", json=body).status_code == 502
+    if failure == "replace":
+        assert journal.read_bytes() == before
+        assert set(config.parent.iterdir()) == {config, journal}
+    conn.request.assert_not_called()
+
+
+def test_restart_after_offer_removal_retires_and_cleans(setup):
+    client, config, handoff, conn = setup
+    conn.getresponse.side_effect = [reply("pending_consent", 201), reply("ready"), reply("streaming")]
+    body = {"revision": client.get(BASE).json()["revision"]}
+    client.post(BASE + "/request", json=body)
+    client.get(BASE)
+    client.post(BASE + "/start", json=body)
+    assert handoff.exists()
+    backup = config.rename(config.with_suffix(".bak"))
+    with restart() as recovered:
+        assert recovered.get(BASE).json() == {"available": False}
+        assert not handoff.exists()
+    backup.rename(config)
+    with restart() as recovered:
+        assert recovered.get(BASE).json() == {"available": False}
+    assert conn.request.call_count == 3
+
+
+def test_restart_after_lost_start_does_not_repeat_it(setup):
+    client, _, handoff, conn = setup
+    conn.getresponse.side_effect = [reply("pending_consent", 201), reply("ready"),
+                                    TimeoutError(), reply("streaming")]
+    body = {"revision": client.get(BASE).json()["revision"]}
+    client.post(BASE + "/request", json=body)
+    client.get(BASE)
+    assert client.post(BASE + "/start", json=body).status_code == 502
+    with restart() as recovered:
+        assert recovered.get(BASE).json()["state"] == "active"
+        assert recovered.post(BASE + "/start", json=body).status_code == 409
+    assert not handoff.exists()
+    assert [c.args[0] for c in conn.request.call_args_list] == ["POST", "GET", "POST", "GET"]

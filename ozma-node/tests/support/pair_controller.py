@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "controller"))
 from federation_pair import build_router  # noqa: E402
 
 
-def main(pair_file, handoff_file):
+def main(pair_file, handoff_file, resume=None, sid=None, revision=None):
     os.environ["OZMA_FEDERATION_PAIR_FILE"] = pair_file
     os.environ["OZMA_FEDERATION_HANDOFF_FILE"] = handoff_file
     app = FastAPI()
@@ -29,15 +29,26 @@ def main(pair_file, handoff_file):
                 raise RuntimeError
             return response.json()
 
-        body = {"revision": step("offered")["revision"]}
-        sid = step("pending", "request")["session_id"]
-        print(json.dumps({"session_id": sid}), flush=True)
-        if input() != "approved":
+        if resume is None:
+            body = {"revision": step("offered")["revision"]}
+            sid = step("pending", "request")["session_id"]
+            print(json.dumps({"session_id": sid}), flush=True)
+            if input() != "approved":
+                raise RuntimeError
+            os.execv(sys.executable, [sys.executable, __file__, pair_file, handoff_file,
+                                      "approved", sid, body["revision"]])
+        body = {"revision": revision}
+        recovered = step(resume)
+        if recovered["session_id"] != sid or recovered["revision"] != revision:
             raise RuntimeError
-        step("approved")
-        step("active", "start")
-        print("started", flush=True)
-        if input() != "stop":
+        if resume == "approved":
+            step("active", "start")
+            print("started", flush=True)
+            if input() != "stop":
+                raise RuntimeError
+            os.execv(sys.executable, [sys.executable, __file__, pair_file, handoff_file,
+                                      "active", sid, revision])
+        if resume != "active":
             raise RuntimeError
         step("ended", "stop")
         print("stopped", flush=True)
