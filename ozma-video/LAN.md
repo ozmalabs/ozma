@@ -267,6 +267,30 @@ All records are checked before writing. `cargo test -p ozma-node --example
 ov_delivery` also checks independent Y/U/V reconstructions on a 320×180
 NV12 gradient sequence using two software decoders.
 
+## Synthetic corrected colour over QUIC
+
+```sh
+cargo build --release --locked -p ozma-node --example ov_colour
+python3 -B ozma-video/colour.py target/release/examples/ov_colour trial.json \
+  --bind 192.168.40.215 --viewer 192.168.40.19
+```
+
+Omit both flags for loopback. Use only a trusted test host with a known SSH
+host key. The runner passes the ephemeral certificate pin and one-use nonce
+over stdin; launching the publisher directly prints this private offer.
+Media uses a dedicated pinned QUIC connection and its reliable control stream.
+The fixed fixture sends 72 ordered 1080p synthetic NV12 pictures with AVC
+keys every 18 pictures. Each record carries a big-endian sequence, key flag,
+AVC length, SHA-256 of corrected Y/U/V, AVC bytes and three correction packets
+with little-endian u32 lengths. AVC and corrections share a 512 KiB budget.
+The receiver independently checks the digest and synthetic target. Maximum
+Y/U/V errors are 0/0/0 for the first 36 pictures and 12/6/6 thereafter.
+
+Sender rows: `[sequence,key,avc_bytes,correction_bytes,correction_encode_us]`.
+Viewer rows: `[sequence,max_errors,apply_us,ready_us_since_grant_send]`.
+One final report returns after verification. The trial is unpaced and includes
+fixture work. No production session, loss injection, display or audio is used.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add

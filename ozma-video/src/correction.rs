@@ -192,9 +192,135 @@ pub fn apply(out: &mut [u8], width: usize, packet: &[u8]) -> Result<(), Error> {
     })
 }
 
+fn i420_widths([y, u, v]: [usize; 3], width: usize) -> Result<[usize; 3], Error> {
+    shape(y, width)?;
+    if !width.is_multiple_of(2) || !(y / width).is_multiple_of(2) || u != y / 4 || v != u {
+        return Err(Error::Shape);
+    }
+    Ok([width, width / 2, width / 2])
+}
+
+/// Encode tightly packed Y, U, V planes, each prefixed by its little-endian
+/// u32 payload length. The budget includes all three prefixes, even for empty planes.
+pub fn encode_i420(
+    target: [&[u8]; 3],
+    decoded: [&[u8]; 3],
+    width: usize,
+    limits: [u8; 3],
+    budget: usize,
+) -> Result<Option<Vec<u8>>, Error> {
+    let sizes = target.map(<[u8]>::len);
+    let widths = i420_widths(sizes, width)?;
+    if decoded.map(<[u8]>::len) != sizes {
+        return Err(Error::Shape);
+    }
+    let Some(mut remaining) = budget.checked_sub(3 * size_of::<u32>()) else {
+        return Ok(None);
+    };
+    let mut packet = Vec::new();
+    for i in 0..3 {
+        let Some(plane) = encode(target[i], decoded[i], widths[i], limits[i], remaining)? else {
+            return Ok(None);
+        };
+        remaining -= plane.len();
+        // Even one flat run per pixel at 8192 x 8192 fits in u32.
+        packet.extend_from_slice(&(plane.len() as u32).to_le_bytes());
+        packet.extend_from_slice(&plane);
+    }
+    Ok(Some(packet))
+}
+
+/// Validate the entire I420 packet before modifying any presentation plane.
+pub fn apply_i420(out: [&mut [u8]; 3], width: usize, mut packet: &[u8]) -> Result<(), Error> {
+    let widths = i420_widths(out.each_ref().map(|p| p.len()), width)?;
+    let mut planes = [&[][..]; 3];
+    for i in 0..3 {
+        let (prefix, body) = packet.split_first_chunk::<4>().ok_or(Error::Invalid)?;
+        let len = u32::from_le_bytes(*prefix) as usize;
+        (planes[i], packet) = body.split_at_checked(len).ok_or(Error::Invalid)?;
+        walk(planes[i], widths[i], out[i].len(), |_, _, _| {})?;
+    }
+    if !packet.is_empty() {
+        return Err(Error::Invalid);
+    }
+    for i in 0..3 {
+        walk(planes[i], widths[i], out[i].len(), |start, end, value| {
+            out[i][start..end].fill(value)
+        })?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn i420_roundtrip_and_budget() {
+        let target: [&[u8]; 3] = [&[7; 8], &[2; 2], &[3; 2]];
+        let base: [&[u8]; 3] = [&[0; 8], &[0; 2], &[0; 2]];
+        let limits = [0, 2, 1];
+        assert_eq!(encode_i420(target, base, 4, limits, 27), Ok(None));
+        let packet = encode_i420(target, base, 4, limits, 28).unwrap().unwrap();
+        assert_eq!(packet.len(), 28);
+        let mut out = base.map(<[u8]>::to_vec);
+        apply_i420(out.each_mut().map(Vec::as_mut_slice), 4, &packet).unwrap();
+        assert_eq!(out, [vec![7; 8], vec![0; 2], vec![3; 2]]);
+        assert_eq!(encode_i420(base, base, 4, limits, 11), Ok(None));
+        assert_eq!(
+            encode_i420(base, base, 4, limits, 12),
+            Ok(Some(vec![0; 12]))
+        );
+    }
+
+    #[test]
+    fn i420_invalid_last_plane_is_atomic() {
+        let target: [&[u8]; 3] = [&[1; 4], &[2], &[3]];
+        let base: [&[u8]; 3] = [&[0; 4], &[0], &[0]];
+        let mut packet = encode_i420(target, base, 2, [0; 3], 36).unwrap().unwrap();
+        let check = |bad: &[u8]| {
+            let mut out = base.map(<[u8]>::to_vec);
+            assert_eq!(
+                apply_i420(out.each_mut().map(Vec::as_mut_slice), 2, bad),
+                Err(Error::Invalid)
+            );
+            assert_eq!(out.each_ref().map(Vec::as_slice), base);
+        };
+        for n in 0..packet.len() {
+            check(&packet[..n]);
+        }
+        packet.push(0);
+        check(&packet);
+        packet.pop();
+        packet[33] = 0; // Zero-length V run, framing intact.
+        check(&packet);
+    }
+
+    #[test]
+    fn i420_dimensions() {
+        for (width, sizes) in [
+            (0, [4, 1, 1]),
+            (3, [12, 3, 3]),
+            (4, [12, 3, 3]),
+            (4, [8, 1, 2]),
+            (4, [8, 2, 3]),
+            (8194, [16388, 4097, 4097]),
+        ] {
+            let mut buffers = sizes.map(|n| vec![0; n]);
+            let planes = buffers.each_ref().map(Vec::as_slice);
+            assert_eq!(
+                encode_i420(planes, planes, width, [0; 3], 0),
+                Err(Error::Shape)
+            );
+            assert_eq!(
+                apply_i420(buffers.each_mut().map(Vec::as_mut_slice), width, &[0; 12]),
+                Err(Error::Shape)
+            );
+        }
+        assert_eq!(
+            encode_i420([&[0; 4], &[0], &[0]], [&[0; 4], &[0], &[]], 2, [0; 3], 0),
+            Err(Error::Shape)
+        );
+    }
     #[test]
     fn repeated_rows_and_atomic_failure() {
         let target = [0, 9, 9, 1].repeat(1080);
