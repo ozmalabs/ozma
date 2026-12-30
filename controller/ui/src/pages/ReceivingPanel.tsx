@@ -8,6 +8,7 @@ type Pair = {
   camera: string
   expires_at: number
   revision: string
+  can_launch?: boolean
   state: 'offered' | 'pending' | 'approved' | 'active' | 'ended' | 'unconfirmed'
 }
 
@@ -20,6 +21,7 @@ const status = {
   unconfirmed: 'The target may have received the request. Ask the target operator to revoke the pair before replacing it.',
 }
 const endpoint = '/api/v1/federation/pair'
+const discoveryInterval = 5000
 const button = 'rounded-lg border border-oz-border px-3 py-2 text-oz-text disabled:opacity-50'
 
 async function readPair(response: Response): Promise<Pair | null> {
@@ -33,14 +35,47 @@ export default function ReceivingPanel() {
   const [pair, setPair] = useState<Pair | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [launchRequested, setLaunchRequested] = useState(false)
   const [now, setNow] = useState(Date.now)
 
   useEffect(() => {
-    const controller = new AbortController()
-    apiFetch(endpoint, { signal: controller.signal, cache: 'no-store' })
-      .then(readPair).then(setPair).catch(() => {}) // Optional feature; keep Setup usable offline.
-    return () => controller.abort()
-  }, [])
+    if (pair) return
+    let timer: number | undefined
+    let request: AbortController | undefined
+    let nextCheck = 0
+
+    async function discover() {
+      const controller = new AbortController()
+      request = controller
+      nextCheck = Date.now() + discoveryInterval
+      try {
+        const found = await readPair(await apiFetch(endpoint, { signal: controller.signal, cache: 'no-store' }))
+        if (controller.signal.aborted) return
+        if (found) {
+          setNow(Date.now())
+          setPair(found)
+          return
+        }
+      } catch {
+        // Optional feature; retry quietly while Setup is visible.
+        if (controller.signal.aborted) return
+      }
+      timer = window.setTimeout(discover, discoveryInterval)
+    }
+
+    function onVisibilityChange() {
+      window.clearTimeout(timer)
+      request?.abort()
+      if (!document.hidden) timer = window.setTimeout(discover, Math.max(0, nextCheck - Date.now()))
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    onVisibilityChange()
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.clearTimeout(timer)
+      request?.abort()
+    }
+  }, [pair])
 
   const expiry = (pair?.expires_at ?? 0) * 1000
   const expired = now >= expiry
@@ -50,7 +85,7 @@ export default function ReceivingPanel() {
     return () => window.clearTimeout(timer)
   }, [expiry, expired, now])
 
-  async function update(action?: 'request' | 'start' | 'stop') {
+  async function update(action?: 'request' | 'start' | 'stop' | 'launch') {
     if (!pair || busy) return
     if (action && action !== 'stop' && Date.now() >= expiry) return
     setBusy(true)
@@ -60,7 +95,10 @@ export default function ReceivingPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ revision: pair.revision }),
       }) : await apiFetch(endpoint, { cache: 'no-store' })
-      setPair(await readPair(response))
+      const next = await readPair(response)
+      setLaunchRequested(next?.state === 'active' && next.revision === pair.revision &&
+        next.can_launch === false && (action === 'launch' || launchRequested))
+      setPair(next)
       setFailed(false)
     } catch {
       setFailed(true)
@@ -70,8 +108,12 @@ export default function ReceivingPanel() {
     }
   }
 
-  if (!pair) return null
-  return (
+  const notification = (
+    <div role="status" aria-live="polite" className="sr-only">
+      {pair?.state === 'offered' && !expired && `New view-only offer from ${pair.target}. Review both sources.`}
+    </div>
+  )
+  const panel = pair && (
     <section aria-labelledby="receiving-heading" className="space-y-2 rounded-2xl border border-oz-border bg-oz-surface p-5 text-sm text-oz-muted">
       <h2 id="receiving-heading" className="break-words text-lg font-medium text-oz-text">Receive from {pair.target}</h2>
       <div className="grid gap-2 break-words text-oz-text sm:grid-cols-2">
@@ -79,15 +121,18 @@ export default function ReceivingPanel() {
         <p>Camera: {pair.camera}</p>
       </div>
       <p>View only, with no remote control. Start authorizes a separate native QUIC receiver. It won’t launch a viewer or play media in this browser.</p>
+      {launchRequested && <p role="status">Native viewer launch requested. Check the viewer to confirm playback.</p>}
       <p role="status">{failed ? 'Could not confirm access. Refresh to check the latest status.' : status[pair.state]}{' '}
         {expired ? 'Expired' : 'Expires'} {new Date(expiry).toLocaleString()}.</p>
       <div className="flex flex-wrap gap-2">
         {pair.state === 'offered' && <button type="button" className={button} disabled={busy || expired || failed} onClick={() => update('request')}>Request view only for both</button>}
         {pair.state === 'approved' && <button type="button" className={button} disabled={busy || expired || failed} onClick={() => update('start')}>Start receiver access</button>}
+        {pair.state === 'active' && pair.can_launch === true && <button type="button" className={button} disabled={busy || expired || failed} onClick={() => update('launch')}>Open native viewer</button>}
         {pair.state === 'active' && <button type="button" className={button} disabled={busy} onClick={() => update('stop')}>Stop receiver access</button>}
         {(pair.state === 'pending' || pair.state === 'approved') && <button type="button" className={button} disabled={busy} onClick={() => update('stop')}>Cancel request</button>}
         <button type="button" className={button} disabled={busy} onClick={() => update()}>Refresh target consent</button>
       </div>
     </section>
   )
+  return <>{notification}{panel}</>
 }

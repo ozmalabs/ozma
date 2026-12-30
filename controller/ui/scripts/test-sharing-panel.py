@@ -86,11 +86,21 @@ def run(page):
     data = {'available': False}
     refresh.click()
     expect(panel).to_have_count(0)
+    data = dict(offer, state='delivered')
+    page.reload()
+    revoke = panel.get_by_role('button', name='Revoke both grants')
+    expect(revoke).to_be_enabled()
+    data = dict(offer, state='revoking')
+    revoke.click()
+    expect(panel).to_contain_text('Waiting for the receiver')
+    data = dict(offer, state='revoked')
+    refresh.click()
+    expect(panel).to_contain_text('target revoked both grants')
     get = ('GET', url, None)
     assert calls == [get, get, ('POST', url + '/send', {'revision': 'rev2'}),
                      get, ('POST', url + '/send', {'revision': 'rev3'}),
                      get, ('POST', url + '/withdraw', {'revision': 'rev5'}),
-                     get, get, get, get], calls
+                     get, get, get, get, get, ('POST', url + '/revoke', {'revision': 'rev1'}), get], calls
 
 
 if __name__ == '__main__':

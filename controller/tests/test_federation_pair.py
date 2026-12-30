@@ -31,6 +31,7 @@ def setup(tmp_path, monkeypatch):
     config.chmod(0o600)
     monkeypatch.setenv("OZMA_FEDERATION_PAIR_FILE", str(config))
     monkeypatch.setenv("OZMA_FEDERATION_HANDOFF_FILE", str(handoff))
+    monkeypatch.delenv("OZMA_FEDERATION_VIEWER_BIN", raising=False)
     conn = Mock()
     monkeypatch.setattr(pair.http.client, "HTTPConnection", Mock(return_value=conn))
 
@@ -44,11 +45,12 @@ def setup(tmp_path, monkeypatch):
         yield client, config, handoff, conn
 
 
-def reply(state, status=200):
+def reply(state, status=200, *, expiry=None):
     response = Mock(status=status)
     response.read.return_value = json.dumps({
         "session": {"id": "sess-1", "state": state, "resume_token": "privateResume"},
-        "offer": {"session_id": "sess-1", "token": "privateOffer"},
+        "offer": {"session_id": "sess-1", "token": "privateOffer",
+                  "expires_at": expiry if expiry is not None else int(time.time() + 60) * 1000},
         "transport": {"certificate_der_base64": "privateTransport"},
     }).encode()
     return response
@@ -163,6 +165,152 @@ def restart():
     app = FastAPI()
     app.include_router(pair.build_router(lambda request: None))
     return TestClient(app)
+
+
+@pytest.fixture
+def desktop(setup, monkeypatch):
+    client, config, handoff, conn = setup
+    binary = config.with_name("ozma-receive")
+    binary.write_text("#!/bin/sh\nexec /bin/sleep 30\n")
+    binary.chmod(0o700)
+    monkeypatch.setenv("DISPLAY", ":1")
+    monkeypatch.setenv("OZMA_FEDERATION_VIEWER_BIN", str(binary))
+    monkeypatch.setenv("CONTROLLER_SECRET", "verySecret")
+    popen = Mock(wraps=pair.subprocess.Popen)
+    monkeypatch.setattr(pair.subprocess, "Popen", popen)
+    body = {"revision": client.get(BASE).json()["revision"]}
+    conn.getresponse.side_effect = [reply("pending_consent", 201), reply("ready")]
+    assert client.post(BASE + "/request", json=body).status_code == 200
+    assert client.get(BASE).json()["state"] == "approved"
+    assert client.post(BASE + "/launch", json=body).status_code == 409
+    conn.getresponse.side_effect = None
+    conn.getresponse.return_value = reply("streaming")
+    return body, binary, popen
+
+
+def test_explicit_launch_once(setup, desktop, caplog):
+    client, config, handoff, conn = setup
+    body, binary, popen = desktop
+    assert client.post(BASE + "/start", json=body).json()["can_launch"]
+    assert client.get(BASE).json()["can_launch"]
+    assert client.post(BASE + "/launch", json=body, headers={"authorization": "user"}).status_code == 403
+    assert client.post(BASE + "/launch", json={**body, "args": []}).status_code == 400
+    assert client.post(BASE + "/launch", json={"revision": "stale"}).status_code == 409
+    journal = config.with_name("pair.json.journal")
+    legacy = json.loads(journal.read_text())
+    del legacy["launched"]
+    journal.write_text(json.dumps(legacy))
+    popen.assert_not_called()
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(lambda _: client.post(BASE + "/launch", json=body), range(2)))
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    assert next(r for r in responses if r.is_success).json()["can_launch"] is False
+    assert conn.request.call_args.args[:2] == ("GET", "/api/v1/sessions/sess-1")
+    assert json.loads(journal.read_text())["launched"] is True
+    with restart() as recovered:
+        assert recovered.get(BASE).json()["can_launch"] is False
+        assert recovered.post(BASE + "/launch", json=body).status_code == 409
+    popen.assert_called_once()
+    args, kwargs = popen.call_args
+    assert args == ([str(binary), "--handoff", str(handoff), "--window"],)
+    assert not kwargs["shell"] and kwargs["close_fds"]
+    assert kwargs["env"]["DISPLAY"] == ":1"
+    assert not {"CONTROLLER_SECRET", "OZMA_FEDERATION_PAIR_FILE"} & kwargs["env"].keys()
+    assert all(kwargs[k] == pair.subprocess.DEVNULL for k in ("stdin", "stdout", "stderr"))
+    assert all(s not in caplog.text + journal.read_text() + str(args) for s in ("Secret", "privateOffer"))
+    conn.getresponse.return_value = reply("ended")
+    assert client.post(BASE + "/stop", json=body).status_code == 200
+    assert not handoff.exists()
+
+
+@pytest.mark.parametrize("change", ["relative", "missing", "writable", "nonexec", "symlink", "headless",
+                                    "expired", "replaced", "public", "disabled", "ended", "timeout", "rotated"])
+def test_launch_fails_closed(setup, desktop, monkeypatch, change):
+    client, config, handoff, conn = setup
+    body, binary, popen = desktop
+    if change == "expired":
+        conn.getresponse.return_value = reply("streaming", expiry=1)
+    assert client.post(BASE + "/start", json=body).status_code == 200
+    if change == "relative":
+        monkeypatch.setenv("OZMA_FEDERATION_VIEWER_BIN", binary.name)
+    elif change == "missing":
+        binary.unlink()
+    elif change == "writable":
+        binary.chmod(0o777)
+    elif change == "nonexec":
+        binary.chmod(0o600)
+    elif change == "symlink":
+        binary.symlink_to(binary.rename(binary.with_suffix(".bak")))
+    elif change == "headless":
+        for key in ("DISPLAY", "WAYLAND_DISPLAY"):
+            monkeypatch.delenv(key, raising=False)
+    elif change == "disabled":
+        monkeypatch.delenv("OZMA_FEDERATION_VIEWER_BIN")
+    elif change == "public":
+        handoff.chmod(0o644)
+    elif change == "replaced":
+        def replace():
+            pair._save_bytes(handoff, handoff.read_bytes())
+            return reply("streaming")
+        conn.getresponse.side_effect = replace
+    elif change == "ended":
+        conn.getresponse.return_value = reply("ended")
+    elif change == "timeout":
+        conn.getresponse.side_effect = TimeoutError("privateOffer")
+    elif change == "rotated":
+        def rotate():
+            config.write_text(config.read_text() + "\n")
+            return reply("streaming")
+        conn.getresponse.side_effect = rotate
+    response = client.post(BASE + "/launch", json=body)
+    assert response.status_code == (502 if change == "timeout" else 409)
+    assert "privateOffer" not in response.text
+    popen.assert_not_called()
+
+
+def test_launch_reserved_before_exec_failure(setup, desktop, caplog):
+    client, config, _, _ = setup
+    body, _, popen = desktop
+    client.post(BASE + "/start", json=body)
+
+    def fail(*args, **kwargs):
+        assert pair._read_journal(config.with_name("pair.json.journal"))["launched"]
+        raise OSError("privateOffer")
+
+    popen.side_effect = fail
+    response = client.post(BASE + "/launch", json=body)
+    assert response.status_code == 502
+    assert "privateOffer" not in response.text + caplog.text
+    with restart() as recovered:
+        assert recovered.get(BASE).json()["can_launch"] is False
+        assert recovered.post(BASE + "/launch", json=body).status_code == 409
+    popen.assert_called_once()
+
+
+@pytest.mark.parametrize("action", ["shutdown", "withdraw", "stop"])
+def test_viewer_reaped(setup, desktop, action):
+    client, config, _, conn = setup
+    body, _, popen = desktop
+    children = []
+    spawn = popen._mock_wraps
+    def capture(*args, **kwargs):
+        children.append(spawn(*args, **kwargs))
+        return children[-1]
+    popen.side_effect = capture
+    client.post(BASE + "/start", json=body)
+    with restart() as recovered:
+        assert recovered.post(BASE + "/launch", json=body).status_code == 409
+        assert recovered.get(BASE).json()["can_launch"]
+        assert recovered.post(BASE + "/launch", json=body).status_code == 200
+        assert children[0].poll() is None
+        if action == "withdraw":
+            pair._cleanup(pair._read_journal(config.with_name("pair.json.journal")))
+        elif action == "stop":
+            conn.getresponse.return_value = reply("ended")
+            recovered.post(BASE + "/stop", json=body)
+        if action != "shutdown":
+            assert children[0].wait(timeout=3) < 0
+    assert children[0].returncode is not None
 
 
 def test_restart_reconciles_only_by_get(setup):

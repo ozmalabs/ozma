@@ -31,6 +31,7 @@ use serde::Deserialize;
 use tower::ServiceExt;
 
 const SESSIONS: &str = "/api/v1/sessions";
+const REVOKE_PAIR: &str = "/api/v1/required-pair/revoke";
 const PEER: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const OTHER: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
 
@@ -316,6 +317,18 @@ impl Target {
         self.local.clone().oneshot(request).await.unwrap().status()
     }
 
+    async fn retire(&self) {
+        let response = self.post(PEER, REVOKE_PAIR, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), 1024).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            serde_json::json!({
+                "state":"revoked", "target":"target", "grants":["share","camera"], "sessions_terminal":true
+            })
+        );
+    }
+
     async fn pending(&self) -> Session {
         let spec = if self.partner.is_some() {
             paired_view()
@@ -337,6 +350,71 @@ impl Target {
         assert!(created.session.spec.ttl_seconds > 0);
         assert!(created.session.created_at + created.session.spec.ttl_seconds <= self.expires_at);
         created.session
+    }
+}
+
+#[tokio::test]
+async fn retirement_authenticates_retries_and_stops_only_matching_sessions() {
+    let target = Target::paired();
+    let id = target.pending().await.id;
+    let unrelated = target.backend.create_session(view()).unwrap();
+    assert!(!unrelated.state.is_terminal());
+    assert!(!target.local_post(REVOKE_PAIR).await.is_success());
+    for attempt in 0..2 {
+        for ip in [OTHER, Ipv4Addr::new(127, 0, 0, 3)] {
+            assert_eq!(
+                target.post(ip, REVOKE_PAIR, None).await.status(),
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        for partner in [None, Some("camera.bad"), Some(target.credential.as_str())] {
+            assert!(target
+                .request(PEER, REVOKE_PAIR, None, partner)
+                .await
+                .status()
+                .is_client_error());
+        }
+        assert!(target
+            .post(PEER, REVOKE_PAIR, Some(&paired_view()))
+            .await
+            .status()
+            .is_client_error());
+        assert_eq!(
+            target.backend.get_session(&id).unwrap().state.is_terminal(),
+            attempt == 1
+        );
+        target.retire().await;
+        assert!(target.backend.get_session(&id).unwrap().state.is_terminal());
+        assert_eq!(
+            target.backend.get_session(&unrelated.id).unwrap().state,
+            unrelated.state
+        );
+        assert_eq!(
+            target
+                .post(PEER, SESSIONS, Some(&paired_view()))
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+}
+
+#[tokio::test]
+async fn retirement_withholds_receipt_on_storage_failure_even_on_retry() {
+    let target = Target::paired();
+    let id = target.pending().await.id;
+    let path = target._dir.path().join("grants.json");
+    for _ in 0..2 {
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(target
+            .post(PEER, REVOKE_PAIR, None)
+            .await
+            .status()
+            .is_server_error());
+        assert!(target.backend.get_session(&id).unwrap().state.is_terminal());
+        std::fs::remove_dir(&path).unwrap();
+        target.retire().await;
     }
 }
 
@@ -469,6 +547,11 @@ async fn camera_loss_after_decode_ends_both_tiles_without_controller_stop() {
     check_native_video(Target::paired(), paired_view(), "").await;
 }
 
+#[tokio::test]
+async fn peer_retirement_closes_native_pair_stream() {
+    check_native_video(Target::paired(), paired_view(), REVOKE_PAIR).await;
+}
+
 async fn check_native_video(target: Target, spec: SessionSpec, revoke_id: &str) {
     tokio::time::timeout(Duration::from_secs(15), async {
         let id = target.pending().await.id;
@@ -520,6 +603,10 @@ async fn check_native_video(target: Target, spec: SessionSpec, revoke_id: &str) 
         receive_picture(&mut client, &id, target.partner.is_some()).await;
         if revoke_id.is_empty() {
             target.replaced.store(true, Ordering::SeqCst);
+        } else if revoke_id == REVOKE_PAIR {
+            target.retire().await;
+            assert!(target.backend.get_session(&id).unwrap().state.is_terminal());
+            target.retire().await;
         } else {
             assert_eq!(
                 target
@@ -564,6 +651,13 @@ async fn send(client: &dyn SessionTransport, message: ControlMessage) {
 #[tokio::test]
 #[ignore = "requires Python controller dependencies"]
 async fn setup_controller_pair_to_native_quic() {
+    for (command, reply) in [("stop", "stopped"), ("revoke", "revoked")] {
+        check_controller_pair(command, reply).await;
+    }
+}
+
+#[cfg(unix)]
+async fn check_controller_pair(command: &str, reply: &str) {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::process::Stdio;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -596,7 +690,7 @@ async fn setup_controller_pair_to_native_quic() {
             .open(&offer_path)
             .unwrap();
         serde_json::to_writer(file,&serde_json::json!({
-            "origin":origin,"target":"target","client":"viewer","window":"fake0","camera":"fake1",
+            "origin":origin,"target":"target","recipient":"bob","client":"viewer","window":"fake0","camera":"fake1",
             "credentials":[target.credential,target.partner],"expires_at":target.expires_at,
         })).unwrap();
         let mut controller = tokio::process::Command::new("python3")
@@ -638,6 +732,27 @@ async fn setup_controller_pair_to_native_quic() {
             .decode(data.transport.certificate_der_base64)
             .unwrap();
         assert_eq!(pin, target.pin);
+        let setup_launch = std::env::var_os("OZMA_TEST_SETUP_LAUNCH").is_some();
+        if setup_launch {
+            input.write_all(b"launch\n").await.unwrap();
+            assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("decoded"));
+        }
+        let finish = async {
+            input.write_all(format!("{command}\n").as_bytes()).await.unwrap();
+            assert_eq!(lines.next_line().await.unwrap().as_deref(), Some(reply));
+            assert!(controller.wait().await.unwrap().success());
+            assert!(!handoff.exists());
+            assert!(target.backend.get_session(&id).unwrap().state.is_terminal());
+            if command == "revoke" {
+                assert_eq!(target.post(PEER, SESSIONS, Some(&paired_view())).await.status(), StatusCode::FORBIDDEN);
+            } else {
+                target.pending().await;
+            }
+        };
+        if setup_launch {
+            finish.await;
+            return;
+        }
         if let Some(binary) = std::env::var_os("OZMA_TEST_PAIR_WINDOW_BIN") {
             let mut viewer = tokio::process::Command::new(binary)
                 .arg("--handoff")
@@ -652,12 +767,8 @@ async fn setup_controller_pair_to_native_quic() {
                 output.next_line().await.unwrap().as_deref(),
                 Some("Decoded view-only video: 640x480")
             );
-            input.write_all(b"stop\n").await.unwrap();
-            assert!(lines.next_line().await.unwrap().as_deref() == Some("stopped"));
-            assert!(controller.wait().await.unwrap().success());
+            finish.await;
             assert!(viewer.wait().await.unwrap().success());
-            assert!(!handoff.exists());
-            assert!(target.backend.get_session(&id).unwrap().state.is_terminal());
             return;
         }
         let mut client = QuicClient::connect(
@@ -680,11 +791,7 @@ async fn setup_controller_pair_to_native_quic() {
         )
         .await;
         receive_picture(&mut client, &id, true).await;
-        input.write_all(b"stop\n").await.unwrap();
-        assert!(lines.next_line().await.unwrap().as_deref() == Some("stopped"));
-        assert!(controller.wait().await.unwrap().success());
-        assert!(!handoff.exists());
-        assert!(target.backend.get_session(&id).unwrap().state.is_terminal());
+        finish.await;
         while !matches!(client.recv().await, TransportEvent::Closed { .. }) {}
     })
     .await

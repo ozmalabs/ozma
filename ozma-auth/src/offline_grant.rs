@@ -265,6 +265,39 @@ impl OfflineGrantStore {
         Ok(true)
     }
 
+    /// Retirement alone accepts inactive credentials, so a lost receipt can
+    /// be retried. An authenticated request may still fail at the storage
+    /// boundary; the caller must stop matching sessions even in that case.
+    pub fn revoke_pair(
+        &mut self,
+        credentials: [(&str, &str); 2],
+        peer: &NodeId,
+        target: &NodeId,
+    ) -> Result<io::Result<()>, ApiError> {
+        let [(a, first), (b, second)] = credentials;
+        self.verify_credential(a, first, peer)?;
+        self.verify_credential(b, second, peer)?;
+        if a == b
+            || self.required_partner(a) != Some(b)
+            || self.required_partner(b) != Some(a)
+            || ![a, b].iter().all(|id| {
+                self.federation_binding(id)
+                    .is_some_and(|binding| &binding.target == target)
+            })
+        {
+            return Err(ApiError::new(
+                codes::FORBIDDEN,
+                "Invalid required grant pair",
+            ));
+        }
+        let mut grants = self.grants.clone();
+        for id in [a, b] {
+            grants.get_mut(id).expect("verified grant").revoked = true;
+        }
+        // Always rewrite: an earlier rename may have failed directory sync.
+        Ok(self.save(grants))
+    }
+
     /// Authenticate and scope a request. Every track must name a concrete
     /// allowed source. The caller must resolve any implicit source first.
     pub fn authorize(
@@ -344,16 +377,24 @@ impl OfflineGrantStore {
         peer: &NodeId,
         now: u64,
     ) -> Result<&OfflineGrantScope, ApiError> {
-        let grant = self
-            .grants
+        let grant = self.verify_credential(id, secret, peer)?;
+        self.check_active(id, now)?;
+        Ok(&grant.scope)
+    }
+
+    fn verify_credential(
+        &self,
+        id: &str,
+        secret: &str,
+        peer: &NodeId,
+    ) -> Result<&OfflineGrant, ApiError> {
+        self.grants
             .get(id)
             .filter(|grant| {
                 grant.scope.peer == *peer
                     && credential_mac(secret).verify_slice(&grant.verifier).is_ok()
             })
-            .ok_or_else(|| ApiError::new(codes::UNAUTHORIZED, "Unknown offline peer credential"))?;
-        self.check_active(id, now)?;
-        Ok(&grant.scope)
+            .ok_or_else(|| ApiError::new(codes::UNAUTHORIZED, "Unknown offline peer credential"))
     }
 
     /// Recheck the grant ID stored in trusted session ownership state.
@@ -494,6 +535,49 @@ mod tests {
                 .authorize_pair(credentials, &peer, &pair_spec(), 11)
                 .is_err());
         }
+    }
+
+    #[test]
+    fn retirement_requires_exact_peer_target_and_mutual_credentials_even_after_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("grants.json");
+        let mut store = OfflineGrantStore::open(&path).unwrap();
+        let [a, b] = store.issue_pair(pair(), 10).unwrap();
+        let single = store.issue("single", scope(), 10).unwrap();
+        let credentials = [("a", a.as_str()), ("b", b.as_str())];
+        let peer = scope().peer;
+        let target = binding(1).target;
+        let wrong = NodeId::new("wrong");
+        for retry in [false, true] {
+            for invalid in [
+                [("a", "bad"), credentials[1]],
+                [credentials[0], ("b", "bad")],
+                [credentials[0]; 2],
+                [credentials[0], ("single", single.as_str())],
+            ] {
+                assert!(store.revoke_pair(invalid, &peer, &target).is_err());
+            }
+            assert!(store.revoke_pair(credentials, &wrong, &target).is_err());
+            assert!(store.revoke_pair(credentials, &peer, &wrong).is_err());
+            for id in ["a", "b"] {
+                assert_eq!(store.check_active(id, 11).is_err(), retry);
+            }
+            store
+                .revoke_pair(credentials, &peer, &target)
+                .unwrap()
+                .unwrap();
+            drop(store);
+            store = OfflineGrantStore::open(&path).unwrap();
+            for id in ["a", "b"] {
+                assert_eq!(
+                    store.check_active(id, 11).unwrap_err().code,
+                    codes::FORBIDDEN
+                );
+            }
+            store.check_active("single", 11).unwrap();
+        }
+        store.grants.get_mut("b").unwrap().required_partner = None;
+        assert!(store.revoke_pair(credentials, &peer, &target).is_err());
     }
 
     #[test]

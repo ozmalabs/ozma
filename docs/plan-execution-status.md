@@ -1,6 +1,6 @@
 # Plan execution status
 
-Pair delivery: an administrator can send a reviewed offer to one configured receiver over mutually authenticated TLS. Persistent queue and inbox records cover retries and retirement. Withdrawal acknowledges removal; authoritative grant revocation remains target-local. See [configuration and limits](matrix-lessons/pair-delivery.md).
+Pair delivery: Setup supports one pinned receiver, incoming offer announcements, opt-in Linux viewer launch and a separate request to revoke both grants. The receiving controller relays the target's result. Withdrawal alone acknowledges offer removal. See [configuration and limits](matrix-lessons/pair-delivery.md).
 
 Pair recovery: a private journal preserves known session IDs and retired revisions across controller restarts. The loopback test replaces the Python process during approval and again while streaming, reconciles by GET and stops the original session. An unconfirmed create requires target-side review.
 

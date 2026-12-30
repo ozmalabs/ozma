@@ -34,6 +34,26 @@ def _check(condition):
         raise ValueError('Invalid delivery configuration or message')
 
 
+def _revoke_target(offer):
+    """Only the configured receiving mesh peer can reach this target operation."""
+    first, second = offer['credentials']
+    conn = http.client.HTTPConnection(offer['origin'].removeprefix('http://'), timeout=3)
+    try:
+        conn.request('POST', '/api/v1/required-pair/revoke', headers={
+            'Authorization': f'Bearer {first}', 'X-Ozma-Required-Grant': second,
+        })
+        response = conn.getresponse()
+        _check(response.status == 200)
+        body = response.read(8193)
+        _check(len(body) <= 8192)
+        receipt = json.loads(body, object_pairs_hook=pair._unique)
+        _check(receipt == {'state': 'revoked', 'target': offer['target'],
+                           'grants': [c.split('.')[0] for c in (first, second)],
+                           'sessions_terminal': True} and receipt['sessions_terminal'] is True)
+    finally:
+        conn.close()
+
+
 class Delivery:
     def __init__(self, config, slot, link):
         self.cfg = config
@@ -78,7 +98,7 @@ class Delivery:
         record = _state(self.state, {'peer': identity, 'items': {}})
         _check(record['peer'] == identity and isinstance(record['items'], dict))
         for key, item in record['items'].items():
-            if key != offer['revision'] and item['state'] in ('queued', 'delivered', 'withdrawing'):
+            if key != offer['revision'] and item['state'] in ('queued', 'delivered', 'withdrawing', 'revoking'):
                 _check(item['expiry'] <= time.time())
         return record
 
@@ -90,11 +110,14 @@ class Delivery:
             revision = offer['revision']
             record = self._queue(offer)
             item = record['items'].setdefault(revision, {'expiry': offer['expires_at'], 'state': 'ready'})
-            state = 'expired' if item['expiry'] <= time.time() else item['state']
+            state = item['state']
+            if item['expiry'] <= time.time() and state not in ('revoked', 'withdrawn'):
+                state = 'unconfirmed' if state == 'revoking' else 'expired'
             if action:
-                if expected != revision or state not in {'send': ('ready',), 'withdraw': ('queued', 'delivered')}[action]:
+                allowed = {'send': ('ready',), 'withdraw': ('queued', 'delivered'), 'revoke': ('delivered',)}
+                if expected != revision or state not in allowed[action]:
                     raise HTTPException(409, 'Refresh sharing status')
-                state = item['state'] = 'queued' if action == 'send' else 'withdrawing'
+                state = item['state'] = {'send':'queued', 'withdraw':'withdrawing', 'revoke':'revoking'}[action]
                 pair._save(self.state, record)
             return dict(available=True, recipient=self.cfg['recipient'], state=state,
                         **{k: offer[k] for k in ('target', 'window', 'camera', 'expires_at', 'revision')})
@@ -108,14 +131,19 @@ class Delivery:
             record = self._queue(offer)
             revision = offer['revision']
             item = record['items'].get(revision)
-            if not item or item['state'] not in ('queued', 'withdrawing'):
+            if not item or item['state'] not in ('queued', 'withdrawing', 'revoking'):
                 return
             sending = item['state'] == 'queued'
-            message = self._envelope('offer' if sending else 'withdraw', revision, item['expiry'])
+            revoking = item['state'] == 'revoking'
+            message = self._envelope('revoke' if revoking else 'offer' if sending else 'withdraw', revision, item['expiry'])
             if sending:
                 message['offer'] = raw.decode()
             ack = self.link.send(self.address, message)
-            if ack == self._envelope('withdrawn', revision, item['expiry']):
+            if revoking:
+                if ack != self._envelope('revoked', revision, item['expiry']):
+                    return
+                item['state'] = 'revoked'
+            elif ack == self._envelope('withdrawn', revision, item['expiry']):
                 item['state'] = 'withdrawn'
             elif sending and ack == self._envelope('delivered', revision, item['expiry']):
                 item['state'] = 'delivered'
@@ -125,7 +153,9 @@ class Delivery:
 
     def accepted(self, offer):
         state = _state(self.state, {})
-        return self._valid(offer) and state.get('current') == offer['revision'] and state.get('peer') == self.cfg['peer_sha256']
+        return (self._valid(offer) and state.get('current') == offer['revision']
+                and state.get('revoking') != offer['revision']
+                and state.get('peer') == self.cfg['peer_sha256'])
 
     def receive(self, msg):
         with self.lock:
@@ -138,9 +168,32 @@ class Delivery:
                 expected['offer'] = msg['offer']
                 offer = pair.parse_offer(raw, pair._mesh_origin)
                 _check(self._valid(offer) and offer['revision'] == rev and offer['expires_at'] == expiry)
-            _check(action in ('offer','withdraw') and msg == expected)
+            _check(action in ('offer', 'withdraw', 'revoke') and msg == expected)
             state = _state(self.state, {'peer': self.cfg['peer_sha256'], 'current': None, 'retired': []})
             _check(state['peer'] == self.cfg['peer_sha256'])
+            if action == 'revoke':
+                if rev not in state.get('confirmed', []):
+                    current = pair._load(pair._mesh_origin, self.slot)
+                    _check(self._valid(current) and current['revision'] == rev and current['expires_at'] == expiry)
+                    _check(state['current'] == rev)
+                    # Fence local admission before network I/O. Retain this exact
+                    # private offer for idempotent retry if the reply is lost.
+                    state['revoking'] = rev
+                    pair._save(self.state, state)
+                    journal = Path(str(self.slot) + '.journal')
+                    record = pair._read_journal(journal)
+                    if record['revision'] == rev:
+                        pair._cleanup(record)
+                        pair._save(journal, record)
+                    _revoke_target(current)
+                    state.setdefault('confirmed', []).append(rev)
+                    state['retired'].append(rev)
+                    state['current'] = None
+                    state.pop('revoking', None)
+                    pair._save(self.state, state)
+                self._retire(rev, stop=False)
+                return self._envelope('revoked', rev, expiry)
+            _check(state.get('revoking') != rev)
             if action == 'withdraw' or rev in state['retired']:
                 if rev not in state['retired']:
                     state['retired'].append(rev)
@@ -150,6 +203,11 @@ class Delivery:
                 self._retire(rev)
                 return self._envelope('withdrawn', rev, expiry)
             current = pair._load(pair._mesh_origin, self.slot, expired=True)
+            # A crash can leave a retired file between committing the inbox
+            # tombstone and unlinking the matching private slot.
+            if current and current['revision'] in state['retired']:
+                self._retire(current['revision'], stop=current['revision'] not in state.get('confirmed', []))
+                current = None
             if os.path.lexists(self.slot):
                 _check(current and current['revision'] in (state['current'], rev))
                 _check(current['revision'] == rev or current['expires_at'] <= time.time())
@@ -158,6 +216,7 @@ class Delivery:
                 state['retired'].append(state['current'])
                 old = state['current']
                 state['current'] = None
+                state.pop('revoking', None)
                 pair._save(self.state, state)
                 self._retire(old)
             if not current or current['revision'] != rev:
@@ -167,13 +226,13 @@ class Delivery:
             pair._save(self.state, state)
             return self._envelope('delivered', rev, expiry)
 
-    def _retire(self, revision):
+    def _retire(self, revision, *, stop=True):
         journal = Path(str(self.slot) + '.journal')
         record = pair._read_journal(journal)
         current = pair._load(pair._mesh_origin, self.slot, expired=True)
         if record['revision'] == revision:
             pair._cleanup(record)
-            if current and current['revision'] == revision and record['session_id'] and not record['ended']:
+            if stop and current and current['revision'] == revision and record['session_id'] and not record['ended']:
                 try:
                     pair._admit(current, 'stop', record['session_id'])
                 except (OSError, ValueError, TypeError, KeyError, http.client.HTTPException):
@@ -231,6 +290,10 @@ def install(app, require_admin):
     @router.post('/withdraw')
     async def withdraw(request: Request):
         return await handle(request, 'withdraw')
+
+    @router.post('/revoke')
+    async def revoke(request: Request):
+        return await handle(request, 'revoke')
 
     async def pump():
         while True:

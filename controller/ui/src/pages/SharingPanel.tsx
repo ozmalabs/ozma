@@ -9,6 +9,9 @@ const status = {
   delivered: 'Offer delivered to the recipient.',
   withdrawing: 'Withdrawing the offer.',
   withdrawn: 'Offer withdrawn.',
+  revoking: 'Waiting for the receiver to confirm target revocation. Revoke locally if the peer is offline.',
+  revoked: 'Receiver reports that the target revoked both grants and ended associated sessions.',
+  unconfirmed: 'The offer expired before revocation was confirmed. Check the target locally.',
   expired: 'Offer expired.',
 }
 
@@ -53,10 +56,11 @@ export default function SharingPanel() {
   }, [expiry, expired, now])
 
   const canWithdraw = share?.state === 'queued' || share?.state === 'delivered'
-  async function update(action?: 'send' | 'withdraw') {
+  async function update(action?: 'send' | 'withdraw' | 'revoke') {
     if (!share || busy || (action && failed)) return
     if (action === 'send' && (share.state !== 'ready' || !reviewed || Date.now() >= expiry)) return
     if (action === 'withdraw' && !canWithdraw) return
+    if (action === 'revoke' && (share.state !== 'delivered' || Date.now() >= expiry)) return
     setBusy(true)
     setReviewed(false)
     try {
@@ -84,7 +88,7 @@ export default function SharingPanel() {
         <p>Window: {share.window}</p>
         <p>Camera: {share.camera}</p>
       </div>
-      <p>View only, with no remote control. Withdrawing removes the recipient’s offer. It does not revoke grants or guarantee that live streams stop. The operator must revoke access on the target.</p>
+      <p>View only, with no remote control. Withdrawing removes the recipient’s offer. It does not revoke grants or guarantee that live streams stop. Choose Revoke both grants while the offer is delivered, or revoke access on the target.</p>
       <p role="status">{failed ? 'Could not confirm the offer status. Refresh to check again.' : status[share.state]}{' '}
         {expired ? 'Expired' : 'Expires'} {new Date(expiry).toLocaleString()}.</p>
       {share.state === 'ready' && !expired && (
@@ -96,6 +100,7 @@ export default function SharingPanel() {
       <div className="flex flex-wrap gap-2">
         {share.state === 'ready' && <button type="button" className={button} disabled={busy || failed || expired || !reviewed} onClick={() => update('send')}>Send view-only offer</button>}
         {canWithdraw && <button type="button" className={button} disabled={busy || failed} onClick={() => update('withdraw')}>Withdraw offer</button>}
+        {share.state === 'delivered' && <button type="button" className={button} disabled={busy || failed || expired} onClick={() => update('revoke')}>Revoke both grants</button>}
         <button type="button" className={button} disabled={busy} onClick={() => update()}>Refresh offer</button>
       </div>
     </section>

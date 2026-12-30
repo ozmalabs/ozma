@@ -147,6 +147,7 @@ pub fn router(backend: Arc<SessionBackend>, peers: BTreeMap<IpAddr, NodeId>) -> 
         .route("/api/v1/sessions/:id/start", post(start))
         .route("/api/v1/sessions/:id/resume", post(resume))
         .route("/api/v1/sessions/:id/stop", post(stop))
+        .route("/api/v1/required-pair/revoke", post(revoke_pair))
         .with_state(OfflineApi {
             backend,
             peers: Arc::new(peers),
@@ -210,6 +211,45 @@ fn partner(headers: &HeaderMap) -> Result<Option<(&str, &str)>, ApiFailure> {
         .and_then(|v| v.split_once('.'))
         .map(Some)
         .ok_or_else(invalid)
+}
+
+#[derive(Serialize)]
+struct RevocationReceipt {
+    state: &'static str,
+    target: NodeId,
+    grants: [String; 2],
+    sessions_terminal: bool,
+}
+
+async fn revoke_pair(
+    State(api): State<OfflineApi>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Result<Json<RevocationReceipt>, ApiFailure> {
+    let (parts, body) = request.into_parts();
+    axum::body::to_bytes(body, 0)
+        .await
+        .map_err(|_| ApiError::invalid("Pair revocation requires an empty body"))?;
+    tokio::task::spawn_blocking(move || {
+        let headers = &parts.headers;
+        if headers.get_all(header::AUTHORIZATION).iter().count() > 1 {
+            return Err(ApiError::invalid("Duplicate authorization header").into());
+        }
+        let (id, secret, node) = credentials(&api, headers, peer.ip())?;
+        let second = partner(headers)?
+            .ok_or_else(|| ApiError::new(codes::UNAUTHORIZED, "Both grants required"))?;
+        let target = api
+            .backend
+            .revoke_required_pair([(id, secret), second], node)?;
+        Ok(Json(RevocationReceipt {
+            state: "revoked",
+            target,
+            grants: [id.to_owned(), second.0.to_owned()],
+            sessions_terminal: true,
+        }))
+    })
+    .await
+    .map_err(|_| ApiError::internal("Pair revocation task failed"))?
 }
 
 async fn create(

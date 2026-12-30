@@ -13,7 +13,14 @@ import { createRoot } from 'react-dom/client'
 import { setToken } from './src/auth/tokenStorage'
 import ReceivingPanel from './src/pages/ReceivingPanel'
 setToken('test-only')
-createRoot(document.querySelector('main')).render(<ReceivingPanel />)
+const root = createRoot(document.querySelector('main'))
+root.render(<ReceivingPanel />)
+window.unmount = () => root.unmount()
+window.hide = hidden => {
+  Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+Notification.requestPermission = () => { throw Error('Unexpected notification permission request') }
 '''
 
 
@@ -31,13 +38,29 @@ def run(page):
 
     page.route(url + '**', respond)
     panel = page.get_by_role('region')
-    for code, data in [(404, {}), (200, {'available': False}), (200, offer)]:
+    page.clock.install()
+    code, data = 404, {}
+    with page.expect_response(url):
+        page.goto('http://receiver.test/')
+    live = page.locator('[aria-live="polite"]')
+    expect(live).to_be_empty()
+    original_live = live.element_handle()
+    page.evaluate('hide(true)')
+    page.clock.run_for(15000)
+    assert calls == [('GET', url, None)]
+    for code, data in [(200, {'available': False}), (503, {}), (200, offer)]:
         with page.expect_response(url):
-            page.goto('http://receiver.test/')
+            if len(calls) == 1:
+                page.evaluate('hide(false)')
+            else:
+                page.clock.fast_forward(5100)
         page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         if data != offer:
             expect(panel).to_have_count(0)
-    assert calls == [('GET', url, None)] * 3
+    expect(live).to_contain_text('New view-only offer from Studio')
+    assert original_live.evaluate('node => node.isConnected')
+    page.clock.run_for(10000)
+    assert calls == [('GET', url, None)] * 4
     calls.clear()
     for text in ['Studio', 'Window: Slides', 'Camera: Desk', 'native QUIC']:
         expect(panel).to_contain_text(text)
@@ -47,10 +70,15 @@ def run(page):
 
     refresh = button('Refresh target consent')
     start = button('Start receiver access')
-    data = dict(offer, state='pending', revision='rev2')
+    launch = button('Open native viewer')
+    data = dict(offer, state='pending', revision='rev2', can_launch=True)
     button('Request view only for both').click()
     expect(panel).to_contain_text('Waiting')
     expect(start).to_have_count(0)
+    expect(launch).to_have_count(0)
+    expect(live).to_be_empty()
+    page.clock.run_for(10000)
+    expect(button('Cancel request')).to_be_enabled()
     data = dict(offer, state='approved', revision='rev3')
     refresh.click()
     expect(start).to_be_enabled()
@@ -66,9 +94,21 @@ def run(page):
     start.click()
     expect(panel).to_contain_text('access is active')
     expect(panel).not_to_contain_text('private-id')
+    expect(launch).to_have_count(0)
+    data = dict(data, can_launch=True)
+    refresh.click()
+    expect(launch).to_be_enabled()
+    page.clock.run_for(10000)
+    assert all(path != url + '/launch' for _, path, _ in calls)
+    data = dict(data, can_launch=False)
+    launch.click()
+    expect(panel).to_contain_text('launch requested')
+    expect(panel).to_contain_text('confirm playback')
+    expect(launch).to_have_count(0)
     data = dict(offer, state='ended')
     button('Stop receiver access').click()
     expect(panel).to_contain_text('has ended')
+    expect(panel).not_to_contain_text('launch requested')
     expect(panel.get_by_role('button')).to_have_count(1)
     data = dict(offer, expires_at=int(time.time()) - 1)
     refresh.click()
@@ -76,9 +116,20 @@ def run(page):
     assert calls == [
         ('POST', url + '/request', {'revision': 'rev1'}), ('GET', url, None),
         ('POST', url + '/start', {'revision': 'rev3'}), ('GET', url, None),
-        ('POST', url + '/start', {'revision': 'rev4'}),
+        ('POST', url + '/start', {'revision': 'rev4'}), ('GET', url, None),
+        ('POST', url + '/launch', {'revision': 'rev5'}),
         ('POST', url + '/stop', {'revision': 'rev5'}), ('GET', url, None),
     ]
+    data = {'available': False}
+    refresh.click()
+    expect(panel).to_have_count(0)
+    with page.expect_response(url):
+        page.clock.fast_forward(5100)
+    page.evaluate('unmount()')
+    calls.clear()
+    page.evaluate('hide(true); hide(false)')
+    page.clock.run_for(15000)
+    assert not calls
 
 
 if __name__ == '__main__':

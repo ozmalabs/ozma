@@ -41,7 +41,8 @@ on authenticated mesh routing.
 In Setup, review both sources and recipient, check the view-only confirmation
 and choose **Send view-only offer**. Pending work retries every five seconds
 until acknowledgement or expiry. Choose **Refresh offer** to check progress.
-Open or reload Setup on the receiving controller and follow the [receiving
+While visible and waiting for an offer, receiving Setup checks every five
+seconds and announces incoming offers. Follow the [receiving
 instructions](pair-setup.md#receiving-operator). Delivery never requests access
 or starts a viewer. Target-local approval is still required.
 
@@ -49,6 +50,48 @@ or starts a viewer. Target-local approval is still required.
 retirement before acknowledging, removes its matching handoff and attempts to
 stop any known session. **Withdrawn** confirms inbox removal only. Revoke the
 grant on the target for authoritative termination, especially during partitions.
+
+**Revoke both grants** is a separate action available on a delivered offer.
+The receiver blocks new requests, removes the handoff and asks the target to
+revoke the exact pair through `POST /api/v1/required-pair/revoke`. The target
+checks both credentials and their mapped peer, saves both revocations, and
+checks that associated sessions are terminal before replying. A credentialed
+receiving peer can also relinquish its own pair directly. Lost replies can be
+retried. The receiver records success before acknowledging the sender.
+
+The sender trusts the pinned receiver's report; there is no independently
+signed target receipt. If either link is down, use local target revocation.
+Expiry without confirmation is reported separately. Keep the original outbox
+until confirmation or expiry. Withdrawal removes the receiver's credentials
+and therefore precludes later remote revocation through this flow.
+
+## Launch on the receiving Linux desktop
+
+Build `cargo build --locked -p ozma-client --features window --bin ozma-receive`.
+Install the binary as `ozma-receive` in a trusted directory. Set
+`OZMA_FEDERATION_VIEWER_BIN` to its absolute path on the receiving controller.
+Run that controller as the desktop user with a working `DISPLAY` or
+`WAYLAND_DISPLAY`. The executable and its parent directories must be owned by
+root or that user and protected from other writers. Avoid symlinks.
+
+After approval and Start, **Open native viewer** launches on the controller's
+desktop, even if the admin browser is remote. Enable this only where admins
+are trusted to open a window there. Setup checks the active session and exact
+handoff again and reserves one launch before starting the process. A failed
+spawn consumes that reservation. Launch status does not prove playback.
+The manual handoff workflow remains available without this configuration.
+
+To exercise the real viewer against synthetic sources on a private display,
+set `OZMA_FEDERATION_VIEWER_BIN` as above and use the controller Python environment:
+
+```sh
+OZMA_TEST_SETUP_LAUNCH=1 xvfb-run -a cargo test --locked --offline -p ozma-node \
+  --test federated_peer setup_controller_pair_to_native_quic -- --ignored --exact
+```
+
+This uses two TLS identities on loopback, FastAPI's test client and a real
+QUIC node. The test captures the first decode message and exercises Stop and
+Revoke separately. The production launcher discards receiver output.
 
 Keep `.delivery`, `.inbox` and `.journal` alongside their slots. Deleting or
 rolling back state loses replay history. Reprovision deliberately on pin changes.

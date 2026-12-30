@@ -523,6 +523,38 @@ impl SessionBackend {
         Ok((session, offer))
     }
 
+    pub(crate) fn revoke_required_pair(
+        &self,
+        credentials: [(&str, &str); 2],
+        peer: &NodeId,
+    ) -> Result<NodeId, ApiError> {
+        let mut offline = self.offline.lock().expect("offline admission lock");
+        let offline = offline.as_mut().ok_or_else(offline_disabled)?;
+        let target = &self.capabilities.node_id;
+        let persisted = offline.grants.revoke_pair(credentials, peer, target)?;
+        // Each pair session records its primary grant. Either member can be
+        // primary, depending on the order of the requested capture tracks.
+        let mut terminal = true;
+        for (id, owner) in &offline.sessions {
+            if !credentials.iter().any(|(grant, _)| owner.grant == *grant) {
+                continue;
+            }
+            if let Some(binding) = &owner.federation {
+                binding.cancelled.cancel();
+            }
+            // A concurrent disconnect or an earlier attempt can have ended it.
+            let _ = self.manager.stop(id, EndReason::AdminTerminated);
+            terminal &= self.manager.get(id).is_ok_and(|s| s.state.is_terminal());
+        }
+        persisted.map_err(|_| ApiError::internal("Failed to persist pair revocation"))?;
+        if !terminal {
+            return Err(ApiError::internal(
+                "Could not confirm pair session termination",
+            ));
+        }
+        Ok(target.clone())
+    }
+
     pub fn revoke_offline_grant(&self, id: &str) -> Result<bool, ApiError> {
         let mut offline = self.offline.lock().expect("offline admission lock");
         let offline = offline.as_mut().ok_or_else(offline_disabled)?;

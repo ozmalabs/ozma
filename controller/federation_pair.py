@@ -1,5 +1,6 @@
 """One operator-provisioned, view-only offline pair per controller process."""
 
+from contextlib import asynccontextmanager
 import hashlib
 import http.client
 import ipaddress
@@ -8,6 +9,8 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -146,10 +149,13 @@ def _read_journal(path):
         raw = _private_bytes(path, _JOURNAL_LIMIT)
     except FileNotFoundError:
         return {"revision": None, "session_id": None, "ended": False,
-                "retired": [], "handoff": None}
+                "retired": [], "handoff": None, "launched": False}
     record = json.loads(raw.decode(), object_pairs_hook=_unique)
+    if isinstance(record, dict):
+        record.setdefault("launched", False)  # Pre-launch journals.
     if (not isinstance(record, dict) or record.keys() != {
-            "revision", "session_id", "ended", "retired", "handoff"}):
+            "revision", "session_id", "ended", "retired", "handoff", "launched"}
+            or type(record["launched"]) is not bool):
         raise ValueError
     revision, sid = record["revision"], record["session_id"]
     retired, handoff = record["retired"], record["handoff"]
@@ -194,20 +200,100 @@ def _identity(path, info, raw):
     return hashlib.sha256(json.dumps(key).encode() + raw).hexdigest()
 
 
-def _cleanup(record):
+def _verified_handoff(record):
     output = os.getenv("OZMA_FEDERATION_HANDOFF_FILE")
     if output and record["handoff"]:
-        path = Path(output)
+        path = Path(output).absolute()
+        if _private_parent(path) and stat.S_ISREG(path.lstat().st_mode):
+            with _open_private(path) as source:
+                info = os.fstat(source.fileno())
+                raw = source.read(_JOURNAL_LIMIT + 1)
+                if (_identity(path, info, raw) == record["handoff"]
+                        and os.path.samestat(path.lstat(), info)):
+                    return path, raw
+    raise ValueError
+
+
+def _viewer(record, pair):
+    binary = Path(os.getenv("OZMA_FEDERATION_VIEWER_BIN", ""))
+    if (sys.platform != "linux" or not binary.is_absolute()
+            or binary.name != "ozma-receive" or not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))):
+        return None
+    try:
+        info = binary.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, os.geteuid())
+                or info.st_mode & 0o6022 or not os.access(binary, os.X_OK)):
+            return None
+        for parent in binary.parents:
+            directory = parent.lstat()
+            if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid not in (0, os.geteuid())
+                    or (directory.st_mode & 0o022 and not directory.st_mode & stat.S_ISVTX)):
+                return None
+        path, raw = _verified_handoff(record)
+        offer = json.loads(raw)["offer"]
+        expiry = offer["expires_at"]  # Receiver deadlines are Unix milliseconds.
+        if (offer["session_id"] != record["session_id"] or type(expiry) is not int
+                or not 0 < expiry < 2**64):
+            return None
+        deadline = min(pair["expires_at"], expiry / 1000)
+        if deadline > time.time():
+            return [str(binary), "--handoff", str(path), "--window"], deadline
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        pass
+    return None
+
+
+# Inbox withdrawal also calls _cleanup, even without a subsequent Setup poll.
+_children = {}
+_children_lock = threading.Lock()
+
+
+def _spawn(identity, argv, deadline):
+    env = {key: os.environ[key] for key in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR",
+                                          "XAUTHORITY", "HOME", "LANG") if key in os.environ}
+    child = subprocess.Popen(argv, shell=False, env=env, close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    stop = threading.Event()
+
+    def reap():
         try:
-            if _private_parent(path) and stat.S_ISREG(path.lstat().st_mode):
-                with _open_private(path) as source:
-                    info = os.fstat(source.fileno())
-                    raw = source.read(_JOURNAL_LIMIT + 1)
-                    if (_identity(path, info, raw) == record["handoff"]
-                            and os.path.samestat(path.lstat(), info)):
-                        path.unlink()
-        except (FileNotFoundError, ValueError):
-            pass
+            while child.poll() is None:
+                remaining = deadline - time.time()
+                if remaining <= 0 or stop.wait(min(remaining, 0.5)):
+                    child.terminate()
+                    try:
+                        child.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait()
+                    break
+        finally:
+            with _children_lock:
+                _children.pop(identity, None)
+
+    worker = threading.Thread(target=reap, daemon=True, name="pair-viewer")
+    with _children_lock:
+        _children[identity] = stop
+        try:
+            worker.start()
+        except RuntimeError:
+            _children.pop(identity)
+            child.kill()
+            child.wait()
+            raise ValueError from None
+    return stop, worker
+
+
+def _cleanup(record):
+    with _children_lock:
+        stop = _children.get(record["handoff"])
+        if stop:
+            stop.set()
+    try:
+        path, _ = _verified_handoff(record)
+        path.unlink()
+    except (FileNotFoundError, ValueError):
+        pass
     record["handoff"] = None
 
 
@@ -229,9 +315,21 @@ def _publish(path, sid, data, journal, record):
 
 
 def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
-    router = APIRouter(prefix="/api/v1/federation/pair")
     lock = inbox.lock if inbox else threading.Lock()
     observed = None
+    viewer = None
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            if viewer:
+                stop, worker = viewer
+                stop.set()
+                await run_in_threadpool(worker.join, 3)
+
+    router = APIRouter(prefix="/api/v1/federation/pair", lifespan=lifespan)
 
     def reconcile_file(journal, record):
         pair = _load(origin_allowed)
@@ -244,12 +342,12 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
             _cleanup(record)
             if record["revision"]:
                 record["retired"].append(record["revision"])
-            record.update(revision=revision, session_id=None, ended=False)
+            record.update(revision=revision, session_id=None, ended=False, launched=False)
             _save(journal, record)
         return pair
 
     def update(action, expected):
-        nonlocal observed
+        nonlocal observed, viewer
         with lock:
             config = os.getenv("OZMA_FEDERATION_PAIR_FILE")
             if not config:
@@ -271,9 +369,11 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
                          else "unknown")
             if action:
                 allowed = {"request": ("offered",), "start": ("approved",),
-                           "stop": ("pending", "approved", "active")}
+                           "stop": ("pending", "approved", "active"), "launch": ("active",)}
                 if expected != revision or state not in allowed[action]:
                     raise HTTPException(409, "Refresh pair status")
+                if action == "launch" and (record["launched"] or not _viewer(record, pair)):
+                    raise HTTPException(409, "Viewer unavailable")
             output = os.getenv("OZMA_FEDERATION_HANDOFF_FILE") if action == "start" else None
             if output:
                 path = Path(output)
@@ -289,7 +389,7 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
                 if action == "stop":
                     _cleanup(record)
                     _save(journal, record)
-                session_id, state, data = _admit(pair, action, session_id)
+                session_id, state, data = _admit(pair, None if action == "launch" else action, session_id)
                 # The operator may have rotated the file during network I/O.
                 current = reconcile_file(journal, record)
                 if not current or current["revision"] != revision:
@@ -304,6 +404,18 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
                 _cleanup(record)
                 _save(journal, record)
             result = {k: pair[k] for k in ("target", "window", "camera", "expires_at", "revision")}
+            launch = _viewer(record, pair) if state == "active" and not record["launched"] else None
+            if action == "launch":
+                if not launch:
+                    raise HTTPException(409, "Viewer unavailable")
+                # Reserve durably before exec: even a crash cannot replay a launch.
+                record["launched"] = True
+                _save(journal, record)
+                if _viewer(record, pair) != launch:
+                    raise HTTPException(409, "Viewer unavailable")
+                viewer = _spawn(record["handoff"], *launch)
+            if state == "active" and (launch or record["launched"]):
+                result["can_launch"] = not record["launched"]
             if session_id:
                 result["session_id"] = session_id
             return {"available": True, "state": state, **result}
@@ -342,5 +454,9 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
     @router.post("/stop")
     async def stop(request: Request):
         return await handle(request, "stop")
+
+    @router.post("/launch")
+    async def launch(request: Request):
+        return await handle(request, "launch")
 
     return router

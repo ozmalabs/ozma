@@ -206,6 +206,73 @@ def test_receiver_lifespan_handles_pinned_tls(peers,monkeypatch):
     assert not bob.thread.is_alive()
 
 
+def test_revoke_requires_target_receipt_and_survives_lost_ack(peers, monkeypatch):
+    alice, bob = peers
+    rev = alice.status()['revision']
+    alice.status('send', rev)
+    conn = Mock()
+    monkeypatch.setattr(delivery.http.client, 'HTTPConnection', Mock(return_value=conn))
+    receipt = dict(state='revoked', target='lab', grants=['first', 'second'], sessions_terminal=True)
+
+    def reply(body):
+        response = Mock(status=200)
+        response.read.return_value = json.dumps(body).encode()
+        return response
+
+    conn.getresponse.side_effect = [TimeoutError(), reply(dict(receipt, target='other')),
+                                    reply(dict(receipt, grants=['second','first'])),
+                                    reply(dict(receipt, sessions_terminal=False)), reply(receipt)]
+    with running(bob.link, bob.receive) as address:
+        alice.address = address
+        alice.dispatch()
+        alice.status('revoke', rev)
+        for _ in range(4):
+            with pytest.raises(OSError):
+                alice.dispatch()
+            assert alice.status()['state'] == 'revoking'
+            assert not bob.accepted(delivery.pair._load(delivery.pair._mesh_origin, bob.slot))
+        msg = alice._envelope('revoke', rev, alice.status()['expires_at'])
+        alice.link.send(address, msg)  # receipt lost before sender recorded it
+        assert not bob.slot.exists()
+    receiver = delivery.Delivery(bob.cfg, bob.slot, bob.link)
+    with running(receiver.link, receiver.receive) as address:
+        alice.address = address
+        alice.dispatch()
+        assert alice.status()['state'] == 'revoked'
+        assert conn.getresponse.call_count == 5
+        assert conn.request.call_args.args == ('POST', '/api/v1/required-pair/revoke')
+        assert 'testOnly' not in bob.state.read_text()
+
+
+def test_pending_revoke_expires_without_false_confirmation(peers, monkeypatch):
+    alice, bob = peers
+    info = alice.status()
+    with running(bob.link, bob.receive) as address:
+        alice.address = address
+        alice.status('send', info['revision'])
+        alice.dispatch()
+        alice.status('revoke', info['revision'])
+        monkeypatch.setattr(time, 'time', lambda: info['expires_at'])
+        alice.dispatch()
+        assert alice.status()['state'] == 'unconfirmed'
+
+
+def test_retired_slot_cleanup_after_crash(peers):
+    alice, bob = peers
+    info = alice.status()
+    def deliver():
+        review = alice.status()
+        msg = alice._envelope('offer', review['revision'], review['expires_at'])
+        return bob.receive(dict(msg, offer=alice.slot.read_text()))
+    deliver()
+    old = bob.slot.read_bytes()
+    bob.receive(alice._envelope('withdraw', info['revision'], info['expires_at']))
+    delivery.pair._save_bytes(bob.slot, old)
+    delivery.pair._save(alice.slot, dict(json.loads(old), camera='replacement'))
+    assert deliver()['action'] == 'delivered'
+    assert bob.slot.read_bytes() == alice.slot.read_bytes()
+
+
 def test_round_trip(identities):
     alice = identities('alice', 'bob')
     bob = identities('bob', 'alice')
