@@ -25,7 +25,7 @@ const HELPER: &str = r#"
 import sys, struct
 out = sys.stdout.buffer
 sys.stdout = sys.stderr
-from Xlib import display, X
+from Xlib import display, X, Xatom, error
 from Xlib.ext import composite
 
 def require(ok):
@@ -40,6 +40,43 @@ require((v.major_version, v.minor_version) >= (0, 2))
 info = d.display.info
 require(info.image_byte_order == X.LSBFirst and any(
     f.depth == 24 and f.bits_per_pixel == 32 for f in info.pixmap_formats))
+root = d.screen().root
+
+def clients():
+    for name in ('_NET_CLIENT_LIST_STACKING', '_NET_CLIENT_LIST'):
+        prop = root.get_property(d.intern_atom(name), Xatom.WINDOW, 0, 4096)
+        if prop and prop.format == 32 and prop.property_type == Xatom.WINDOW:
+            return prop.value
+    return [child.id for child in root.query_tree().children]
+
+if sys.argv[2] == 'list' or len(sys.argv) > 3:
+    window_type = d.intern_atom('_NET_WM_WINDOW_TYPE')
+    excluded = {d.intern_atom('_NET_WM_WINDOW_TYPE_' + kind) for kind in
+                ('DESKTOP', 'DOCK', 'TOOLTIP', 'NOTIFICATION', 'DND', 'POPUP_MENU', 'DROPDOWN_MENU')}
+
+def suitable(window, a):
+    if a.win_class != X.InputOutput or a.map_state != X.IsViewable or a.override_redirect:
+        return False
+    prop = window.get_property(window_type, Xatom.ATOM, 0, 32)
+    return not (prop and prop.format == 32 and excluded.intersection(prop.value))
+
+if sys.argv[2] == 'list':
+    ids = []
+    for xid in reversed(list(dict.fromkeys(clients()))[-4096:]):
+        if not xid or xid == root.id:
+            continue
+        try:
+            window = d.create_resource_object('window', xid)
+            if suitable(window, window.get_attributes()):
+                ids.append(xid)
+                if len(ids) == 64:
+                    break
+        except error.XError:
+            continue # disappeared during discovery
+    out.write(struct.pack('>B%dI' % len(ids), len(ids), *ids))
+    out.flush()
+    raise SystemExit(0)
+
 w = d.create_resource_object('window', int(sys.argv[2]))
 require(all(w.id != screen.root.id for screen in info.roots))
 
@@ -47,6 +84,8 @@ require(all(w.id != screen.root.id for screen in info.roots))
 # after it on this connection. A round trip drains prior lifecycle events.
 w.change_attributes(event_mask=X.StructureNotifyMask)
 a = w.get_attributes()
+if len(sys.argv) > 3:
+    require(suitable(w, a) and w.id in clients())
 g = w.get_geometry()
 width, height, border = g.width, g.height, g.border_width
 require(g.root.id == d.screen().root.id and g.depth == 24 and
@@ -71,10 +110,20 @@ out.write(struct.pack('>HH', width, height))
 out.flush()
 while True:
     cmd = sys.stdin.buffer.read(1)
-    require(cmd in (b'?', b'F'))
+    require(cmd in (b'?', b'F', b'T'))
     check()
     if cmd == b'?':
         out.write(b'Y')
+    elif cmd == b'T':
+        title = b''
+        for name, kind, encoding in (('_NET_WM_NAME', d.intern_atom('UTF8_STRING'), 'utf8'),
+                                     ('WM_NAME', Xatom.STRING, 'latin1')):
+            prop = w.get_property(d.intern_atom(name), kind, 0, 128)
+            if prop and prop.format == 8 and prop.value:
+                title = prop.value.decode(encoding, 'replace').encode('utf8')
+                break
+        check()
+        out.write(struct.pack('>H', len(title)) + title)
     else:
         image = p.get_image(border, border, width, height, X.ZPixmap, 0xffffff)
         require(image.depth == 24 and len(image.data) == width * height * 4)
@@ -99,7 +148,7 @@ impl Drop for Helper {
 }
 
 impl Helper {
-    fn start(command: &mut Command) -> io::Result<(Self, FrameFormat)> {
+    fn spawn(command: &mut Command) -> io::Result<Self> {
         let (socket, peer) = UnixStream::pair()?;
         let timeout = Some(Duration::from_secs(5));
         socket.set_read_timeout(timeout)?;
@@ -111,7 +160,11 @@ impl Helper {
             .spawn()?;
         // Release Command's copies of the peer so EOF is observable.
         command.stdin(Stdio::null()).stdout(Stdio::null());
-        let mut helper = Self { child, socket };
+        Ok(Self { child, socket })
+    }
+
+    fn start(command: &mut Command) -> io::Result<(Self, FrameFormat)> {
+        let mut helper = Self::spawn(command)?;
         let mut header = [0; 4];
         helper.socket.read_exact(&mut header)?;
         let [a, b, c, d] = header;
@@ -161,20 +214,102 @@ pub struct IsolatedWindowProvider {
 }
 
 impl IsolatedWindowProvider {
+    /// Synchronously review up to 64 viewable top-level windows on local `:N`.
+    /// Each label is untrusted metadata from the pinned window. Keep the chosen
+    /// `selected-window` provider, drop the others, and never reselect by XID.
+    /// Each pin owns a helper process and X connection. No pixels are read.
+    pub fn candidates(display: &str) -> Result<Vec<(String, Self)>, ApiError> {
+        Self::discover(display, || Command::new("/usr/bin/python3"))
+    }
+
+    fn discover(
+        display: &str,
+        command: impl Fn() -> Command,
+    ) -> Result<Vec<(String, Self)>, ApiError> {
+        if !Self::local(display) {
+            return Err(ApiError::new(
+                codes::INVALID_REQUEST,
+                "Specify a local :N display.",
+            ));
+        }
+        let list = || -> io::Result<Vec<u32>> {
+            let mut helper = Helper::spawn(
+                command()
+                    .env_remove("DISPLAY")
+                    .args(["-I", "-B", "-c", HELPER, display, "list"]),
+            )?;
+            let mut count = [0];
+            helper.socket.read_exact(&mut count)?;
+            (0..count[0].min(64))
+                .map(|_| {
+                    let mut xid = [0; 4];
+                    helper.socket.read_exact(&mut xid)?;
+                    Ok(u32::from_be_bytes(xid))
+                })
+                .collect()
+        };
+        let mut result = Vec::new();
+        for xid in list().map_err(|_| {
+            ApiError::new(
+                codes::UNSUPPORTED,
+                "Cannot list local X11 windows. Requires python3-xlib and XComposite.",
+            )
+        })? {
+            let provider = match Self::bind("selected-window", display, xid, command(), true) {
+                Ok(p) => p,
+                Err(e) if e.code == codes::UNSUPPORTED => continue,
+                Err(e) => return Err(e),
+            };
+            let Some(bytes) = provider.pin.exchange(|helper| {
+                helper.socket.write_all(b"T")?;
+                let mut len = [0; 2];
+                helper.socket.read_exact(&mut len)?;
+                let mut bytes = vec![0; u16::from_be_bytes(len) as usize];
+                helper.socket.read_exact(&mut bytes)?;
+                Ok(bytes)
+            }) else {
+                continue;
+            };
+            let title: String = String::from_utf8_lossy(&bytes)
+                .chars()
+                .filter(|c| {
+                    !c.is_control()
+                        && !matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                })
+                .take(96)
+                .collect();
+            let title = if title.trim().is_empty() {
+                "Untitled"
+            } else {
+                title.trim()
+            };
+            result.push((format!("{title} (0x{xid:08x})"), provider));
+        }
+        result.retain(|(_, p)| p.pin.live());
+        Ok(result)
+    }
+
+    fn local(display: &str) -> bool {
+        display
+            .strip_prefix(':')
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u16>().is_ok())
+    }
+
     /// Bind the window currently at `xid` on local display `:N` (screen 0).
     /// Obtain consent against the returned selection, never a cached XID.
     /// Selection and discovery perform synchronous server round trips.
     pub fn select(id: &str, display: &str, xid: u32) -> Result<Self, ApiError> {
-        Self::bind(id, display, xid, Command::new("/usr/bin/python3"))
+        Self::bind(id, display, xid, Command::new("/usr/bin/python3"), false)
     }
 
-    fn bind(id: &str, display: &str, xid: u32, mut command: Command) -> Result<Self, ApiError> {
-        if id.trim().is_empty()
-            || xid == 0
-            || !display
-                .strip_prefix(':')
-                .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u16>().is_ok())
-        {
+    fn bind(
+        id: &str,
+        display: &str,
+        xid: u32,
+        mut command: Command,
+        candidate: bool,
+    ) -> Result<Self, ApiError> {
+        if id.trim().is_empty() || xid == 0 || !Self::local(display) {
             return Err(ApiError::new(
                 codes::INVALID_REQUEST,
                 "Specify a source ID, local :N display and nonzero window XID.",
@@ -186,6 +321,9 @@ impl IsolatedWindowProvider {
             .env_remove("DISPLAY")
             .args(["-I", "-B", "-c", HELPER, display])
             .arg(xid.to_string());
+        if candidate {
+            command.arg("candidate");
+        }
         let (helper, format) = Helper::start(&mut command).map_err(|_| ApiError::new(
             codes::UNSUPPORTED, "Cannot pin X11 window. Requires python3-xlib and a viewable, composited 24-bit TrueColor window."))?;
         Ok(Self {
@@ -316,6 +454,9 @@ mod tests {
 
     #[test]
     fn no_implicit_or_remote_selection() {
+        for display in ["", "host:1", ":1.0", ":65536"] {
+            assert!(IsolatedWindowProvider::candidates(display).is_err());
+        }
         for (id, display, xid) in [
             ("", ":1", 1),
             ("w", "", 1),
@@ -328,21 +469,31 @@ mod tests {
 
     const PRODUCER: &str = r#"
 import os, sys
-from Xlib import display, X
+from Xlib import display, X, Xatom
 from Xlib.ext import composite
 from Xlib.protocol import request
 d = display.Display(os.environ['DISPLAY'])
 d.composite_query_version()
 root = d.screen().root
 w = root.create_window(5,5,32,16,0,24,background_pixel=0xff0000)
+w.set_wm_name('Private\nTest')
 w.composite_redirect_window(composite.RedirectAutomatic)
 w.map()
 cover = root.create_window(5,5,32,16,0,24,background_pixel=0x0000ff)
 cover.map()
+dock = root.create_window(50,50,8,8,0,24)
+dock.change_property(d.intern_atom('_NET_WM_WINDOW_TYPE'), Xatom.ATOM, 32,
+                     [d.intern_atom('_NET_WM_WINDOW_TYPE_DOCK')])
+dock.composite_redirect_window(composite.RedirectAutomatic)
+dock.map()
 d.sync()
 print(os.environ['DISPLAY'], os.environ['XAUTHORITY'], w.id, root.id, cover.id)
 for cmd in sys.stdin:
-    if cmd == 'paint\n':
+    if cmd == 'ewmh\n':
+        root.change_property(d.intern_atom('_NET_CLIENT_LIST'), Xatom.WINDOW, 32, [root.id, w.id, w.id])
+        w.change_property(d.intern_atom('_NET_WM_NAME'), d.intern_atom('UTF8_STRING'), 8,
+                          ('Review\t' + 'é' * 200).encode())
+    elif cmd == 'paint\n':
         w.change_attributes(background_pixel=0x00ff00)
         w.clear_area()
     elif cmd == 'remap\n':
@@ -398,7 +549,13 @@ for cmd in sys.stdin:
         let select = |index: usize| {
             let mut command = Command::new("/usr/bin/python3");
             command.env("XAUTHORITY", parts[1]);
-            IsolatedWindowProvider::bind("test", parts[0], parts[index].parse().unwrap(), command)
+            IsolatedWindowProvider::bind(
+                "test",
+                parts[0],
+                parts[index].parse().unwrap(),
+                command,
+                false,
+            )
         };
         let mut send = |cmd: &str| {
             writeln!(server.0.stdin.as_mut().unwrap(), "{cmd}").unwrap();
@@ -406,6 +563,26 @@ for cmd in sys.stdin:
         };
         assert!(select(3).is_err()); // root
         assert!(select(4).is_err()); // no existing backing pixmap
+        let discover = || {
+            let mut items = IsolatedWindowProvider::discover(parts[0], || {
+                let mut cmd = Command::new("/usr/bin/python3");
+                cmd.env("XAUTHORITY", parts[1]);
+                cmd
+            })
+            .unwrap();
+            assert_eq!(items.len(), 1);
+            items.pop().unwrap()
+        };
+        let xid = parts[2].parse::<u32>().unwrap();
+        let (label, reviewed) = discover();
+        assert_eq!(label, format!("PrivateTest (0x{xid:08x})"));
+        let reviewed_token = reviewed.isolated_incarnation("selected-window").unwrap();
+        send("ewmh");
+        let (label, second) = discover();
+        assert_eq!(label, format!("Review{} (0x{xid:08x})", "é".repeat(90)));
+        assert!(second
+            .open_isolated("selected-window", &reviewed_token)
+            .is_err());
         let provider = select(2).unwrap();
         assert!(provider.open(&provider.enumerate().unwrap()[0]).is_err());
         let token = provider.isolated_incarnation("test").unwrap();
@@ -427,6 +604,7 @@ for cmd in sys.stdin:
             let before = old.isolated_incarnation("test").unwrap();
             let mut stream = old.open_isolated("test", &before).unwrap();
             send(action);
+            assert!(reviewed.isolated_incarnation("selected-window").is_none());
             assert!(matches!(
                 stream.next_frame().await,
                 Err(MediaError::EndOfStream)

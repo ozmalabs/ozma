@@ -61,6 +61,7 @@ def running(link, handler):
 
 @pytest.fixture
 def peers(tmp_path, identities, monkeypatch):
+    monkeypatch.delenv('OZMA_PAIR_PICKER_SOCKET', raising=False)
     tmp_path.chmod(0o700)
     origin = 'http://10.1.2.3:17385'
     cfg = dict(target='lab', client='viewer', origin=origin, sender='alice', recipient='bob',
@@ -186,9 +187,72 @@ def test_sender_api_requires_review_and_admin(peers,monkeypatch):
         client.headers['authorization'] = 'test'
         info = client.get(base).json()
         assert 'credentials' not in info
+        assert 'can_clear' not in info
+        assert client.post(base+'/clear',json={'revision':info['revision']}).status_code == 404
         assert client.post(base+'/send',json={'revision':'old'}).status_code == 409
         assert client.post(base+'/send',json={'revision':info['revision']}).json()['state'] == 'queued'
         assert client.post(base+'/withdraw',json={'revision':info['revision']}).json()['state'] == 'withdrawing'
+
+
+def test_picker_clear_withdrawn_only_after_expiry(peers, monkeypatch):
+    sender, bob = peers
+    monkeypatch.setenv('OZMA_PAIR_PICKER_SOCKET', '/picker.sock')
+    alice = delivery.Delivery(sender.cfg, sender.slot, sender.link)
+    monkeypatch.setattr(delivery.Delivery, 'configured', lambda: alice)
+    def admin(req):
+        if 'authorization' not in req.headers:
+            raise HTTPException(403)
+    app = FastAPI()
+    delivery.install(app, admin)
+    base = '/api/v1/federation/share'
+    info = alice.status()
+    body = {'revision': info['revision']}
+    with TestClient(app) as client, running(bob.link, bob.receive) as address:
+        alice.address = address
+        assert client.post(base+'/clear', json=body).status_code == 403
+        client.headers['authorization'] = 'test'
+        assert client.post(base+'/clear', json=body).status_code == 409
+        alice.status('send', info['revision'])
+        alice.status('withdraw', info['revision'])
+        alice.dispatch()
+        assert alice.status()['state'] == 'withdrawn'
+        history = alice.state.read_bytes()
+        assert not client.get(base).json().get('can_clear')
+        assert client.post(base+'/clear', json=body).status_code == 409
+        monkeypatch.setattr(time, 'time', lambda: info['expires_at'])
+        assert client.get(base).json()['can_clear'] is True
+        assert client.post(base+'/clear', json={'revision': 'old'}).status_code == 409
+        assert client.post(base+'/clear', json=dict(body, extra=True)).status_code == 409
+        alice.slot.chmod(0o644)
+        assert client.post(base+'/clear', json=body).status_code == 409
+        alice.slot.chmod(0o600)
+        sync = Mock(wraps=delivery.os.fsync)
+        monkeypatch.setattr(delivery.os, 'fsync', sync)
+        empty = {'available': False, 'picker': True}
+        assert client.post(base+'/clear', json=body).json() == empty
+        sync.assert_called_once()
+        assert not alice.slot.exists() and alice.state.read_bytes() == history
+        assert client.get(base).json() == empty
+        assert client.post(base+'/clear', json=body).status_code == 409
+        assert sender.status() == {'available': False}
+
+
+def test_picker_rechecks_current_file_before_clear(peers, monkeypatch):
+    sender, _ = peers
+    monkeypatch.setenv('OZMA_PAIR_PICKER_SOCKET', '/picker.sock')
+    alice = delivery.Delivery(sender.cfg, sender.slot, sender.link)
+    info = alice.status()
+    monkeypatch.setattr(time, 'time', lambda: info['expires_at'])
+    replacement = alice.slot.read_bytes() + b'\n'
+    queue = alice._queue
+    def rotate(offer):
+        assert alice.lock.locked()
+        delivery.pair._save_bytes(alice.slot, replacement)
+        return queue(offer)
+    monkeypatch.setattr(alice, '_queue', rotate)
+    with pytest.raises(ValueError):
+        alice.status('clear', info['revision'])
+    assert alice.slot.read_bytes() == replacement
 
 
 def test_receiver_lifespan_handles_pinned_tls(peers,monkeypatch):
@@ -242,6 +306,13 @@ def test_revoke_requires_target_receipt_and_survives_lost_ack(peers, monkeypatch
         assert conn.getresponse.call_count == 5
         assert conn.request.call_args.args == ('POST', '/api/v1/required-pair/revoke')
         assert 'testOnly' not in bob.state.read_text()
+        assert 'can_clear' not in alice.status()
+        monkeypatch.setenv('OZMA_PAIR_PICKER_SOCKET', '/picker.sock')
+        picker = delivery.Delivery(alice.cfg, alice.slot, alice.link)
+        assert picker.status()['can_clear'] is True
+        history = alice.state.read_bytes()
+        picker.status('clear', rev)
+        assert not alice.slot.exists() and alice.state.read_bytes() == history
 
 
 def test_pending_revoke_expires_without_false_confirmation(peers, monkeypatch):

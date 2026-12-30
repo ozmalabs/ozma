@@ -63,6 +63,7 @@ class Delivery:
         self.link = link
         self.address = (config['address'], config['port'])
         self.incoming = config['role'] == 'receive'
+        self.picker = not self.incoming and bool(os.getenv('OZMA_PAIR_PICKER_SOCKET'))
         self.state = Path(str(self.slot) + ('.inbox' if self.incoming else '.delivery'))
 
     @classmethod
@@ -102,15 +103,37 @@ class Delivery:
                 _check(item['expiry'] <= time.time())
         return record
 
+    def _clear(self, offer):
+        # Called under the sender lock. Keep the checked file open through unlink.
+        _check(pair._private_parent(self.slot))
+        directory = os.open(self.slot.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            with pair._open_private(self.slot) as source:
+                _check(pair.parse_offer(source.read(65537), pair._mesh_origin, expired=True) == offer)
+                current = os.stat(self.slot.name, dir_fd=directory, follow_symlinks=False)
+                _check(os.path.samestat(current, os.fstat(source.fileno())))
+                os.unlink(self.slot.name, dir_fd=directory)
+                os.fsync(directory)
+        finally:
+            os.close(directory)
+
     def status(self, action=None, expected=None):
         with self.lock:
             offer = pair._load(pair._mesh_origin, self.slot, expired=True)
             if self.incoming or not self._valid(offer):
-                return {'available': False}
+                if action == 'clear':
+                    raise HTTPException(409, 'Refresh sharing status')
+                return {'available': False, 'picker': True} if self.picker else {'available': False}
             revision = offer['revision']
             record = self._queue(offer)
             item = record['items'].setdefault(revision, {'expiry': offer['expires_at'], 'state': 'ready'})
             state = item['state']
+            can_clear = self.picker and (state == 'revoked' or offer['expires_at'] <= time.time())
+            if action == 'clear':
+                if expected != revision or not can_clear:
+                    raise HTTPException(409, 'Refresh sharing status')
+                self._clear(offer)
+                return {'available': False, 'picker': True}
             if item['expiry'] <= time.time() and state not in ('revoked', 'withdrawn'):
                 state = 'unconfirmed' if state == 'revoking' else 'expired'
             if action:
@@ -120,6 +143,7 @@ class Delivery:
                 state = item['state'] = {'send':'queued', 'withdraw':'withdrawing', 'revoke':'revoking'}[action]
                 pair._save(self.state, record)
             return dict(available=True, recipient=self.cfg['recipient'], state=state,
+                        **({'can_clear': True} if can_clear else {}),
                         **{k: offer[k] for k in ('target', 'window', 'camera', 'expires_at', 'revision')})
 
     def dispatch(self):
@@ -294,6 +318,11 @@ def install(app, require_admin):
     @router.post('/revoke')
     async def revoke(request: Request):
         return await handle(request, 'revoke')
+
+    if service.picker:
+        @router.post('/clear')
+        async def clear(request: Request):
+            return await handle(request, 'clear')
 
     async def pump():
         while True:

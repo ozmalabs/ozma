@@ -13,7 +13,9 @@ import { createRoot } from 'react-dom/client'
 import { setToken } from './src/auth/tokenStorage'
 import SharingPanel from './src/pages/SharingPanel'
 setToken('test-only')
-createRoot(document.querySelector('main')).render(<SharingPanel />)
+const root = createRoot(document.querySelector('main'))
+root.render(<SharingPanel />)
+window.unmountPanel = () => root.unmount()
 '''
 
 
@@ -101,6 +103,33 @@ def run(page):
                      get, ('POST', url + '/send', {'revision': 'rev3'}),
                      get, ('POST', url + '/withdraw', {'revision': 'rev5'}),
                      get, get, get, get, get, ('POST', url + '/revoke', {'revision': 'rev1'}), get], calls
+
+    clear = panel.get_by_role('button', name='Clear completed offer')
+    expect(clear).to_have_count(0)
+    page.clock.install()
+    data = dict(offer, state='revoked', can_clear=True, revision='completed')
+    refresh.click()
+    expect(clear).to_be_enabled()
+    data = {'available': False, 'picker': True}
+    clear.click()
+    expect(panel).to_have_count(0)
+    assert calls[-1] == ('POST', url + '/clear', {'revision': 'completed'})
+    count = len(calls)
+    page.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true})")
+    page.clock.fast_forward(6000)
+    assert len(calls) == count
+    page.evaluate('delete document.hidden')
+    data = dict(offer, recipient='New recipient')
+    page.clock.fast_forward(6000)
+    expect(panel).to_contain_text('Share with New recipient')
+    expect(review).not_to_be_checked()
+    assert calls[count:] == [get]
+    data = {'available': False, 'picker': True}
+    refresh.click()
+    expect(panel).to_have_count(0)
+    page.evaluate('window.unmountPanel()')
+    page.clock.fast_forward(12000)
+    assert calls[count:] == [get, get]
 
 
 if __name__ == '__main__':

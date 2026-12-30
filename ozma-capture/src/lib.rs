@@ -24,12 +24,15 @@
 //! capture without replacing V4L2. [`CaptureRegistry::system`] remains
 //! V4L2-only; [`CaptureRegistry::system_with_pipewire`] registers both.
 //!
-//! Desktop capture has two opt-in paths, neither in a `system*` default:
+//! Desktop capture has three opt-in paths, all excluded from `system*` defaults:
 //!
 //! * [`x11`] runs ffmpeg's `x11grab` input against an explicitly configured X
 //!   display and returns packed RGB24 frames ([`X11CaptureSource`]). Register
 //!   it with [`CaptureRegistry::with_x11_display`]. Enumeration never probes
 //!   the X server or spawns ffmpeg.
+//! * [`IsolatedWindowProvider::candidates`] (Linux) lists local X11 windows
+//!   with live pins for review, without reading pixels. Keep only the chosen
+//!   provider and register it for isolated capture after consent.
 //! * [`portal`] (Linux, `portal` feature) performs the bounded
 //!   `org.freedesktop.portal.ScreenCast` consent/selection handshake. The
 //!   selected monitor/window is a PipeWire node; [`PortalCaptureProvider`]

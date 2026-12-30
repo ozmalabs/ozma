@@ -87,7 +87,17 @@ impl Selection {
                 IsolatedCameraProvider::pin(&self.camera)
                     .map_err(|_| anyhow::anyhow!("Could not pin selected camera"))?,
             );
-        let mut backend = backend.with_selected_pair(registry);
+        let backend = backend.with_selected_pair(registry);
+        self.issue(&backend, origin, None)?;
+        Ok(backend)
+    }
+
+    fn issue(
+        &self,
+        backend: &SessionBackend,
+        origin: std::net::SocketAddr,
+        registry: Option<CaptureRegistry>,
+    ) -> Result<()> {
         let camera = format!("isolated:{}", self.camera.display());
         let scope = |source: &str| OfflineGrantScope {
             peer: self.peer.clone(),
@@ -100,10 +110,13 @@ impl Selection {
         let left = format!("window-{tag:x}");
         let right = format!("camera-{tag:x}");
         let [a, b] = backend
-            .provision_required_pair([
-                (&left, scope("selected-window"), self.generation),
-                (&right, scope(&camera), self.generation),
-            ])
+            .issue_selected_pair(
+                [
+                    (&left, scope("selected-window"), self.generation),
+                    (&right, scope(&camera), self.generation),
+                ],
+                registry,
+            )
             .map_err(|e| anyhow::anyhow!("Pair provisioning failed: {}", e.message))?;
         let offer = serde_json::json!({
             "target": backend.capabilities().node_id, "origin":format!("http://{origin}"),
@@ -116,7 +129,7 @@ impl Selection {
                 .map_err(|_| anyhow::anyhow!("Offer publication and rollback failed"))?;
             return Err(error);
         }
-        Ok(backend)
+        Ok(())
     }
 }
 
@@ -148,8 +161,13 @@ fn publish(path: &Path, offer: &serde_json::Value) -> Result<()> {
         Ok(())
     })();
     fs::remove_file(scratch)?;
-    result
+    result?;
+    fs::File::open(dir)?.sync_all()?;
+    Ok(())
 }
+
+mod picker;
+pub(crate) use picker::Picker;
 
 #[cfg(test)]
 mod tests {

@@ -24,28 +24,53 @@ type Share = {
   expires_at: number
   revision: string
   state: keyof typeof status
+  can_clear?: boolean
 }
 
-async function readShare(response: Response): Promise<Share | null> {
+type Result = Share | { available: false; picker?: boolean } | null
+
+async function readShare(response: Response): Promise<Result> {
   if (response.status === 404) return null
   if (!response.ok) throw new Error('Offer status unavailable')
-  const data: Share | { available: false } = await response.json()
-  return data.available ? data : null
+  return response.json()
 }
 
 export default function SharingPanel() {
-  const [share, setShare] = useState<Share | null>(null)
+  const [result, setResult] = useState<Result>()
+  const share = result?.available ? result : null
+  const polling = result?.available === false && result.picker === true
+  const initial = result === undefined
   const [reviewed, setReviewed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [now, setNow] = useState(Date.now)
 
   useEffect(() => {
+    if (!initial && !polling) return
     const controller = new AbortController()
-    apiFetch(endpoint, { signal: controller.signal, cache: 'no-store' })
-      .then(readShare).then(setShare).catch(() => {}) // Sharing is optional.
-    return () => controller.abort()
-  }, [])
+    let pending = false
+    async function check() {
+      if (pending || (polling && document.hidden)) return
+      pending = true
+      try {
+        const next = await readShare(await apiFetch(endpoint, { signal: controller.signal, cache: 'no-store' }))
+        if (!controller.signal.aborted) {
+          setNow(Date.now())
+          setResult(next)
+        }
+      } catch {
+        // Sharing is optional. An empty picker will retry on the next tick.
+      } finally {
+        pending = false
+      }
+    }
+    if (initial) void check()
+    const timer = polling ? window.setInterval(check, 5000) : undefined
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [initial, polling])
 
   const expiry = (share?.expires_at ?? 0) * 1000
   const expired = share?.state === 'expired' || now >= expiry
@@ -56,11 +81,12 @@ export default function SharingPanel() {
   }, [expiry, expired, now])
 
   const canWithdraw = share?.state === 'queued' || share?.state === 'delivered'
-  async function update(action?: 'send' | 'withdraw' | 'revoke') {
+  async function update(action?: 'send' | 'withdraw' | 'revoke' | 'clear') {
     if (!share || busy || (action && failed)) return
     if (action === 'send' && (share.state !== 'ready' || !reviewed || Date.now() >= expiry)) return
     if (action === 'withdraw' && !canWithdraw) return
     if (action === 'revoke' && (share.state !== 'delivered' || Date.now() >= expiry)) return
+    if (action === 'clear' && !share.can_clear) return
     setBusy(true)
     setReviewed(false)
     try {
@@ -69,7 +95,7 @@ export default function SharingPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ revision: share.revision }),
       }) : await apiFetch(endpoint, { cache: 'no-store' })
-      setShare(await readShare(response))
+      setResult(await readShare(response))
       setFailed(false)
     } catch {
       setFailed(true)
@@ -101,6 +127,7 @@ export default function SharingPanel() {
         {share.state === 'ready' && <button type="button" className={button} disabled={busy || failed || expired || !reviewed} onClick={() => update('send')}>Send view-only offer</button>}
         {canWithdraw && <button type="button" className={button} disabled={busy || failed} onClick={() => update('withdraw')}>Withdraw offer</button>}
         {share.state === 'delivered' && <button type="button" className={button} disabled={busy || failed || expired} onClick={() => update('revoke')}>Revoke both grants</button>}
+        {share.can_clear && <button type="button" className={button} disabled={busy || failed} onClick={() => update('clear')}>Clear completed offer</button>}
         <button type="button" className={button} disabled={busy} onClick={() => update()}>Refresh offer</button>
       </div>
     </section>

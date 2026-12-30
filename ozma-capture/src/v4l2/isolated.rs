@@ -11,8 +11,8 @@ type Start = Box<dyn FnOnce() -> Result<Box<dyn CaptureSource>, ApiError> + Send
 
 /// One explicitly provisioned Linux video endpoint, for isolated opens only.
 ///
-/// `pin` opens the camera immediately. Enumeration and grant checks do not open
-/// it. The single authorized open consumes that descriptor; after stop, failure
+/// `pin` and `candidates` open cameras immediately. Subsequent provider enumeration
+/// and grant checks reuse the pin. The single authorized open consumes that descriptor; after stop, failure
 /// or loss, provision a new provider and issue a fresh grant. Register separately
 /// from normal discovery. The ID is `isolated:/dev/videoN`.
 ///
@@ -65,6 +65,50 @@ fn lost() -> ApiError {
 }
 
 impl IsolatedCameraProvider {
+    /// Pin up to 32 local cameras in numeric order for review. Each tuple holds
+    /// a display label, canonical device path and the corresponding live pin.
+    /// Skip inaccessible or unsupported nodes. Drop unselected pins promptly.
+    /// This synchronous probe never sets a format, streams or reads frames.
+    pub fn candidates() -> Result<Vec<(String, PathBuf, Self)>, ApiError> {
+        Self::candidates_in(Path::new("/dev"), |path| Self::pin(path))
+    }
+
+    fn candidates_in(
+        root: &Path,
+        mut pin: impl FnMut(&Path) -> Result<Self, ApiError>,
+    ) -> Result<Vec<(String, PathBuf, Self)>, ApiError> {
+        let mut indices = Vec::new();
+        for entry in fs::read_dir(root).map_err(|e| api_io_error(root, e))? {
+            let name = entry.map_err(|e| api_io_error(root, e))?.file_name();
+            if let Some(index) = name.to_str().and_then(parse_video_index) {
+                if name == format!("video{index}").as_str() {
+                    indices.push(index);
+                }
+            }
+        }
+        indices.sort_unstable();
+        Ok(indices
+            .into_iter()
+            .filter_map(|index| {
+                let path = PathBuf::from(format!("/dev/video{index}"));
+                let provider = pin(&path).ok()?;
+                // Use the pinned registration's name. Keep the path visible even
+                // for long names and exclude control and bidi formatting codes.
+                let name: String = provider
+                    .capability
+                    .name
+                    .chars()
+                    .take(96)
+                    .map(|c| if c.is_ascii_graphic() { c } else { ' ' })
+                    .collect();
+                let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+                let name = if name.is_empty() { "Camera" } else { &name };
+                Some((format!("{name} ({})", path.display()), path, provider))
+            })
+            .take(32)
+            .collect())
+    }
+
     /// Synchronous provisioning. Accept only a literal canonical `/dev/videoN`.
     /// Requires devtmpfs, sysfs and procfs. Does not negotiate or start streaming.
     pub fn pin(path: impl AsRef<Path>) -> Result<Self, ApiError> {
@@ -110,6 +154,7 @@ impl IsolatedCameraProvider {
             return Err(lost());
         }
         verify_capture(&node, &device)?;
+        select_fourcc(&device, &node)?;
         let identity = Identity {
             paths: [(path.to_owned(), entry), (sys, registration)],
             retired: AtomicBool::new(false),
@@ -291,6 +336,64 @@ mod tests {
             Box::new(move || fake.open(&cap)),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn candidates_skip_failed_pins_and_preserve_reviewed_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "video10", "video2", "video0", "video1", "video02", "video", "other",
+        ] {
+            fs::write(dir.path().join(name), []).unwrap();
+        }
+        let pins = tempfile::tempdir().unwrap();
+        let mut attempts = Vec::new();
+        let results = IsolatedCameraProvider::candidates_in(dir.path(), |path| {
+            attempts.push(path.to_owned());
+            match path.to_str().unwrap() {
+                "/dev/video0" | "/dev/video1" => Err(lost()), // rejected capabilities or format
+                _ => {
+                    let mut provider = fixture(pins.path());
+                    provider.capability.id = format!("isolated:{}", path.display());
+                    provider.capability.name = if path.ends_with("video2") {
+                        "Desk\n\u{202e}Cam\0".into()
+                    } else {
+                        "X".repeat(4096)
+                    };
+                    Ok(provider)
+                }
+            }
+        })
+        .unwrap();
+        assert_eq!(
+            attempts,
+            [0, 1, 2, 10].map(|i| PathBuf::from(format!("/dev/video{i}")))
+        );
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].0, "Desk Cam (/dev/video2)");
+        assert_eq!(results[1].0, format!("{} (/dev/video10)", "X".repeat(96)));
+        for (_, path, provider) in results {
+            assert!(provider
+                .isolated_incarnation(&format!("isolated:{}", path.display()))
+                .is_some());
+            assert!(provider.start.lock().unwrap().is_some());
+        }
+    }
+
+    #[test]
+    fn candidates_stop_after_32_successful_pins() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..40 {
+            fs::write(dir.path().join(format!("video{i}")), []).unwrap();
+        }
+        let mut count = 0;
+        let results = IsolatedCameraProvider::candidates_in(dir.path(), |_| {
+            count += 1;
+            Ok(fixture(dir.path()))
+        })
+        .unwrap();
+        assert_eq!(count, 32);
+        assert_eq!(results.len(), 32);
     }
 
     #[test]

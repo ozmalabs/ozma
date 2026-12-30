@@ -1,5 +1,7 @@
 # Plan execution status
 
+Linux targets can [choose sources at runtime](matrix-lessons/pair-picker.md) for one configured receiving peer. The native chooser and node socket were exercised under Xvfb with synthetic providers. Physical camera qualification remains open.
+
 Pair delivery: Setup supports one pinned receiver, incoming offer announcements, opt-in Linux viewer launch and a separate request to revoke both grants. The receiving controller relays the target's result. Withdrawal alone acknowledges offer removal. See [configuration and limits](matrix-lessons/pair-delivery.md).
 
 Pair recovery: a private journal preserves known session IDs and retired revisions across controller restarts. The loopback test replaces the Python process during approval and again while streaming, reconciles by GET and stops the original session. An unconfirmed create requires target-side review.

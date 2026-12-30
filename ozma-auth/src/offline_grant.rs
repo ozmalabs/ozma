@@ -150,6 +150,16 @@ impl OfflineGrantStore {
         Ok(())
     }
 
+    /// Local picker generations must advance across restarts and source changes.
+    pub fn next_federation_generation(&self) -> Option<u64> {
+        self.grants
+            .values()
+            .filter_map(|g| g.federation.as_ref().map(|b| b.generation))
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+    }
+
     /// Read metadata only after authorization succeeds for this ID. This lookup
     /// does not authenticate the caller or check grant activity.
     pub fn federation_binding(&self, id: &str) -> Option<&FederationBinding> {

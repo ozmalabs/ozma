@@ -195,7 +195,13 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     #[cfg(target_os = "linux")]
     let selection = crate::pair_selection::Selection::load(offline.as_ref())?;
     #[cfg(target_os = "linux")]
-    if selection.is_some() {
+    let picker = crate::pair_selection::Picker::load(offline.as_ref())?;
+    #[cfg(target_os = "linux")]
+    if selection.is_some() || picker.is_some() {
+        anyhow::ensure!(
+            selection.is_none() || picker.is_none(),
+            "Choose static or interactive pair provisioning"
+        );
         anyhow::ensure!(
             !capabilities.capture.is_empty() && capabilities.budget.max_tracks > 0,
             "Required pair needs a capture-capable target"
@@ -278,6 +284,8 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
             .0
             .local_addr()?;
         tokio::task::spawn_blocking(move || selection.install(backend, origin)).await??
+    } else if picker.is_some() {
+        backend.with_selected_pair(ozma_capture::CaptureRegistry::new())
     } else {
         backend
     };
@@ -291,6 +299,13 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         backend.configure_relay_candidate(candidate);
     }
     let mut listeners: Vec<(&'static str, tokio::task::JoinHandle<()>)> = Vec::new();
+    #[cfg(target_os = "linux")]
+    if let Some(picker) = picker {
+        listeners.push((
+            "pair-picker",
+            picker.start(backend.clone(), shutdown.clone())?,
+        ));
+    }
     let revoke_router = if let Some((listener, peers, offline_quic)) = offline_listener {
         let quic_backend = backend.clone();
         let quic_shutdown = shutdown.clone();

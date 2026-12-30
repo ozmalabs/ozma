@@ -142,7 +142,7 @@ pub struct SessionBackend {
     capabilities: NodeCapabilities,
     displays: FakeVirtualDisplayProvider,
     captures: CaptureRegistry,
-    isolated: Option<CaptureRegistry>,
+    isolated: Mutex<Option<CaptureRegistry>>,
     isolated_input_budget: u16,
     encoders: EncoderRegistry,
     token_issuer: TokenIssuer,
@@ -161,6 +161,7 @@ pub struct SessionBackend {
 
 struct OfflineAdmission {
     grants: OfflineGrantStore,
+    picker_grant: Option<String>,
     sessions: HashMap<SessionId, OfflineOwner>,
     transport: ozma_protocol::transport::TransportInfo,
 }
@@ -278,7 +279,7 @@ impl SessionBackend {
             capabilities,
             displays,
             captures: CaptureRegistry::system_with_pipewire(),
-            isolated: None,
+            isolated: Mutex::new(None),
             isolated_input_budget: 0,
             encoders: EncoderRegistry::with_software_h264(),
             token_issuer: TokenIssuer::new(secret),
@@ -306,6 +307,7 @@ impl SessionBackend {
     ) -> Self {
         self.offline = Mutex::new(Some(OfflineAdmission {
             grants,
+            picker_grant: None,
             sessions: HashMap::new(),
             transport: ozma_protocol::transport::TransportInfo {
                 endpoint: runtime.endpoint(),
@@ -546,6 +548,7 @@ impl SessionBackend {
             let _ = self.manager.stop(id, EndReason::AdminTerminated);
             terminal &= self.manager.get(id).is_ok_and(|s| s.state.is_terminal());
         }
+        self.release_retired_picker(offline);
         persisted.map_err(|_| ApiError::internal("Failed to persist pair revocation"))?;
         if !terminal {
             return Err(ApiError::internal(
@@ -639,9 +642,9 @@ impl SessionBackend {
                 "Retired capture",
             ));
         }
-        let open = |(source, incarnation): &(String, String)| {
-            self.isolated_registry().open_isolated(source, incarnation)
-        };
+        let registry = self.isolated_registry();
+        let open =
+            |(source, incarnation): &(String, String)| registry.open_isolated(source, incarnation);
         match binding.sources.as_slice() {
             [one] => open(one),
             [left, right] => crate::required_pair::open(open(left)?, open(right)?),
@@ -707,7 +710,21 @@ impl SessionBackend {
             .build()
     }
 
+    fn release_retired_picker(&self, offline: &mut OfflineAdmission) {
+        if offline
+            .picker_grant
+            .as_ref()
+            .is_some_and(|id| offline.grants.check_active(id, now()).is_err())
+        {
+            // Drop the X helper and camera identity pins even if no new offer
+            // is prepared. Keep an empty dedicated slot for the next review.
+            *self.isolated.lock().expect("isolated registry") = Some(CaptureRegistry::new());
+            offline.picker_grant = None;
+        }
+    }
+
     fn expire_offline_locked(&self, offline: &mut OfflineAdmission) -> usize {
+        self.release_retired_picker(offline);
         let mut focus = self.native_focus.lock().expect("native focus lock");
         let mut ended = 0;
         offline.sessions.retain(|id, owner| {
@@ -1159,7 +1176,7 @@ impl SessionBackend {
     /// Install explicitly selected providers separately from normal desktop discovery.
     /// Never fall back to system capture when this registry lacks a grant's source.
     pub fn with_isolated_registry(mut self, registry: CaptureRegistry) -> Self {
-        self.isolated = Some(registry);
+        self.isolated = Mutex::new(Some(registry));
         self
     }
 
@@ -1171,8 +1188,13 @@ impl SessionBackend {
         self.with_isolated_registry(registry)
     }
 
-    fn isolated_registry(&self) -> &CaptureRegistry {
-        self.isolated.as_ref().unwrap_or(&self.captures)
+    fn isolated_registry(&self) -> CaptureRegistry {
+        self.isolated
+            .lock()
+            .expect("isolated registry")
+            .as_ref()
+            .unwrap_or(&self.captures)
+            .clone()
     }
 
     /// Local provisioning only. Issue against the exact live provider instances
@@ -1182,17 +1204,43 @@ impl SessionBackend {
         &mut self,
         members: [(&str, ozma_auth::offline_grant::OfflineGrantScope, u64); 2],
     ) -> Result<[String; 2], ApiError> {
+        self.issue_selected_pair(members, None)
+    }
+
+    /// A replacement is installed only after both bindings persist. Admission
+    /// takes the same offline lock before inspecting the isolated registry.
+    pub(crate) fn issue_selected_pair(
+        &self,
+        members: [(&str, ozma_auth::offline_grant::OfflineGrantScope, u64); 2],
+        replacement: Option<CaptureRegistry>,
+    ) -> Result<[String; 2], ApiError> {
+        let mut offline = self.offline.lock().expect("offline admission lock");
+        let offline = offline.as_mut().ok_or_else(offline_disabled)?;
+        let mut slot = self.isolated.lock().expect("isolated registry");
         if self
             .isolated_input_budget
             .max(self.capabilities.budget.max_tracks)
             < 2
-            || self.isolated.is_none()
+            || slot.is_none()
         {
             return Err(ApiError::invalid(
                 "Required pair needs a dedicated two-source registry and budget",
             ));
         }
         let [(a, first, ga), (b, second, gb)] = members;
+        let registry = replacement
+            .as_ref()
+            .or(slot.as_ref())
+            .expect("isolated registry");
+        let (ga, gb) = if replacement.is_some() {
+            let generation = offline
+                .grants
+                .next_federation_generation()
+                .ok_or_else(|| ApiError::invalid("Federation generation exhausted"))?;
+            (generation, generation)
+        } else {
+            (ga, gb)
+        };
         let bind = |scope: &ozma_auth::offline_grant::OfflineGrantScope, generation| {
             let source = scope
                 .sources
@@ -1201,20 +1249,21 @@ impl SessionBackend {
                 .ok_or_else(|| ApiError::invalid("One isolated source required per grant"))?;
             Ok::<_, ApiError>(ozma_auth::offline_grant::FederationBinding {
                 target: self.capabilities.node_id.clone(),
-                incarnation: self.isolated_registry().isolated_incarnation(source)?,
+                incarnation: registry.isolated_incarnation(source)?,
                 generation,
             })
         };
         let left = bind(&first, ga)?;
         let right = bind(&second, gb)?;
-        self.offline
-            .get_mut()
-            .expect("offline admission lock")
-            .as_mut()
-            .ok_or_else(offline_disabled)?
+        let secrets = offline
             .grants
             .issue_pair([(a, first, left), (b, second, right)], now())
-            .map_err(|error| ApiError::internal(error.to_string()))
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        if let Some(registry) = replacement {
+            offline.picker_grant = Some(a.to_owned());
+            *slot = Some(registry);
+        }
+        Ok(secrets)
     }
 
     /// Install an optional scene producer. The default node remains video-only

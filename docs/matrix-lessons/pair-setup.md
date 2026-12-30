@@ -7,6 +7,9 @@ client receives the QUIC media. This path does not use Matrix messages.
 
 ## Target operator
 
+For selection while the node runs, use the [Linux source chooser](pair-picker.md).
+The following static configuration remains available for startup provisioning.
+
 Use a video-capable target with a composited local 24-bit TrueColor X11 window,
 `/usr/bin/python3`, `python3-xlib`, and a dedicated V4L2 camera. Confirm that
 the selected window and camera may be disclosed together. Do not select a
