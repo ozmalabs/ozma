@@ -3,6 +3,7 @@
 import json
 import os
 import queue
+import re
 import socket
 import stat
 import struct
@@ -64,12 +65,32 @@ def _read(stream):
 
 
 def _inventory(data):
-    fields = {'recipient', 'client', 'target'}
-    if not isinstance(data, dict) or data.keys() != fields | {'windows', 'cameras', 'minutes'}:
+    fields = {'target', 'windows', 'cameras', 'minutes'}
+    if not isinstance(data, dict):
+        raise ValueError
+    if data.keys() == fields | {'recipient', 'client'}:
+        labels = [data['recipient'], data['client']]
+    elif data.keys() == fields | {'recipients'}:
+        recipients = data['recipients']
+        if not isinstance(recipients, list) or not 1 <= len(recipients) <= 32:
+            raise ValueError
+        labels = []
+        names, pins = set(), set()
+        for entry in recipients:
+            if not isinstance(entry, dict) or entry.keys() != {'recipient', 'client', 'peer_sha256'}:
+                raise ValueError
+            name, pin = entry['recipient'], entry['peer_sha256']
+            if (not isinstance(name, str) or name in names or not isinstance(pin, str)
+                    or not re.fullmatch('[0-9a-f]{64}', pin) or pin in pins):
+                raise ValueError
+            names.add(name)
+            pins.add(pin)
+            labels.extend((name, entry['client']))
+    else:
         raise ValueError
     if type(data['minutes']) is not int or not 1 <= data['minutes'] <= 30:
         raise ValueError
-    labels = [data[key] for key in fields]
+    labels.append(data['target'])
     for key in ('windows', 'cameras'):
         if not isinstance(data[key], list):
             raise ValueError
@@ -118,8 +139,15 @@ class Selection:
                     return
                 if time.monotonic() >= expires:
                     raise queue.Empty
-                window, camera = selection
+                if 'recipients' in data:
+                    window, camera, recipient = selection
+                    if not any(entry['recipient'] == recipient for entry in data['recipients']):
+                        raise ValueError
+                else:
+                    window, camera = selection
                 request = {'window': window, 'camera': camera}
+                if 'recipients' in data:
+                    request['recipient'] = recipient
                 stream.settimeout(TIMEOUT)
                 stream.sendall(json.dumps(request).encode('ascii') + b'\n')
                 reply = _read(stream)
@@ -147,6 +175,11 @@ class Picker:
         ttk.Label(panel, text='Choose a window and camera. Review and send separately in Setup.').pack(anchor='w')
         self.discover = ttk.Button(panel, text='Discover sources', command=self.start)
         self.discover.pack(anchor='w', pady=10)
+        self.recipient_row = ttk.Frame(panel)
+        ttk.Label(self.recipient_row, text='Recipient').pack(anchor='w')
+        self.recipient = ttk.Combobox(self.recipient_row, state='disabled', exportselection=False)
+        self.recipient.pack(fill='x', pady=(2, 10))
+        self.recipient.bind('<<ComboboxSelected>>', self.review)
         self.boxes = []
         for title in ('Window', 'Camera'):
             ttk.Label(panel, text=title).pack(anchor='w')
@@ -174,7 +207,8 @@ class Picker:
         if self.session:
             self.session.cancel()
         self.session = self.data = self.reviewed = None
-        for box in self.boxes:
+        self.recipient_row.pack_forget()
+        for box in (*self.boxes, self.recipient):
             box.set('')
             box.configure(values=(), state='disabled')
         self.discover.configure(state='normal')
@@ -205,6 +239,10 @@ class Picker:
                 self.reset(result)
                 return
             self.data, self.expires = result
+            if 'recipients' in self.data:
+                self.recipient.configure(values=[r['recipient'] for r in self.data['recipients']],
+                                         state='readonly')
+                self.recipient_row.pack(after=self.discover, fill='x')
             for box, key in zip(self.boxes, ('windows', 'cameras')):
                 values = [f'{i}. {s}' for i, s in enumerate(self.data[key], 1)]
                 box.configure(values=values, state='readonly')
@@ -214,29 +252,49 @@ class Picker:
             return
         self.root.after(50, self.poll, session)
 
+    def selection(self):
+        sources = tuple(box.current() for box in self.boxes)
+        if min(sources) < 0:
+            return None
+        if 'recipients' in self.data:
+            index = self.recipient.current()
+            if index < 0:
+                return None
+            return (*sources, self.data['recipients'][index]['recipient'])
+        return sources
+
     def review(self, event=None):
         if not self.data:
             return
         d = self.data
-        w, c = (box.current() for box in self.boxes)
-        self.reviewed = (w, c) if min(w, c) >= 0 else None
+        self.reviewed = self.selection()
         self.prepare.configure(state='normal' if self.reviewed else 'disabled')
         sources = ('Choose both sources within 90 seconds.' if d['windows'] and d['cameras']
                    else 'A window and camera are required. Refresh to try again.')
         if self.reviewed:
+            w, c = self.reviewed[:2]
             sources = f"Window: {w + 1}. {d['windows'][w]}\nCamera: {c + 1}. {d['cameras'][c]}"
+        entry = d
+        if 'recipients' in d:
+            index = self.recipient.current()
+            entry = d['recipients'][index] if index >= 0 else None
+        identity = 'Choose a recipient.'
+        if entry:
+            identity = f"Recipient: {entry['recipient']}\nClient: {entry['client']}"
+            if 'peer_sha256' in entry:
+                identity += f"\nFingerprint (SHA-256): {entry['peer_sha256']}"
         self.display(f"View only • Expires in {d['minutes']} min\n"
-                     f"Recipient: {d['recipient']}\nClient: {d['client']}\nTarget: {d['target']}\n\n{sources}")
+                     f"{identity}\nTarget: {d['target']}\n\n{sources}")
 
     def submit(self):
-        if not self.reviewed or self.reviewed != tuple(box.current() for box in self.boxes):
+        if not self.reviewed or self.reviewed != self.selection():
             return
         if time.monotonic() >= self.expires:
             self.reset(EXPIRED)
             return
         self.session.choice.put(self.reviewed)
         self.reviewed = self.data = None
-        for widget in (*self.boxes, self.prepare, self.discover):
+        for widget in (*self.boxes, self.recipient, self.prepare, self.discover):
             widget.configure(state='disabled')
         self.display('Preparing offer…')
 

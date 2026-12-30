@@ -88,7 +88,7 @@ impl Selection {
                     .map_err(|_| anyhow::anyhow!("Could not pin selected camera"))?,
             );
         let backend = backend.with_selected_pair(registry);
-        self.issue(&backend, origin, None)?;
+        self.issue(&backend, origin, None, None)?;
         Ok(backend)
     }
 
@@ -97,6 +97,7 @@ impl Selection {
         backend: &SessionBackend,
         origin: std::net::SocketAddr,
         registry: Option<CaptureRegistry>,
+        recipient_sha256: Option<&str>,
     ) -> Result<()> {
         let camera = format!("isolated:{}", self.camera.display());
         let scope = |source: &str| OfflineGrantScope {
@@ -118,11 +119,14 @@ impl Selection {
                 registry,
             )
             .map_err(|e| anyhow::anyhow!("Pair provisioning failed: {}", e.message))?;
-        let offer = serde_json::json!({
+        let mut offer = serde_json::json!({
             "target": backend.capabilities().node_id, "origin":format!("http://{origin}"),
             "client": self.client,"window":"selected-window", "camera":camera,"recipient":self.peer,
             "expires_at": self.expires_at,"credentials":[format!("{left}.{a}"),format!("{right}.{b}")]
         });
+        if let Some(pin) = recipient_sha256 {
+            offer["recipient_sha256"] = pin.into();
+        }
         if let Err(error) = publish(&self.output, &offer) {
             backend
                 .revoke_offline_grant(&left)

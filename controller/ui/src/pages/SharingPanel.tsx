@@ -18,6 +18,8 @@ const status = {
 type Share = {
   available: true
   recipient: string
+  peer_sha256?: string
+  client?: string
   target: string
   window: string
   camera: string
@@ -27,7 +29,7 @@ type Share = {
   can_clear?: boolean
 }
 
-type Result = Share | { available: false; picker?: boolean } | null
+type Result = Share | { available: false; picker?: boolean; blocked?: boolean; expired_revision?: string } | null
 
 async function readShare(response: Response): Promise<Result> {
   if (response.status === 404) return null
@@ -41,6 +43,7 @@ export default function SharingPanel() {
   const polling = result?.available === false && result.picker === true
   const initial = result === undefined
   const [reviewed, setReviewed] = useState(false)
+  const [pinVerified, setPinVerified] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [now, setNow] = useState(Date.now)
@@ -81,14 +84,19 @@ export default function SharingPanel() {
   }, [expiry, expired, now])
 
   const canWithdraw = share?.state === 'queued' || share?.state === 'delivered'
+  const hasIdentity = share && (share.peer_sha256 !== undefined || share.client !== undefined)
+  const validIdentity = typeof share?.peer_sha256 === 'string' && /^[0-9a-f]{64}$/.test(share.peer_sha256)
+    && typeof share.client === 'string' && share.client.trim() !== ''
+  const canSend = reviewed && (!hasIdentity || (validIdentity && pinVerified))
   async function update(action?: 'send' | 'withdraw' | 'revoke' | 'clear') {
     if (!share || busy || (action && failed)) return
-    if (action === 'send' && (share.state !== 'ready' || !reviewed || Date.now() >= expiry)) return
+    if (action === 'send' && (share.state !== 'ready' || !canSend || Date.now() >= expiry)) return
     if (action === 'withdraw' && !canWithdraw) return
     if (action === 'revoke' && (share.state !== 'delivered' || Date.now() >= expiry)) return
     if (action === 'clear' && !share.can_clear) return
     setBusy(true)
     setReviewed(false)
+    setPinVerified(false)
     try {
       const response = action ? await apiFetch(`${endpoint}/${action}`, {
         method: 'POST',
@@ -105,10 +113,39 @@ export default function SharingPanel() {
     }
   }
 
+  if (result?.available === false && result.blocked) {
+    const expiredRevision = result.expired_revision
+    return <section role="alert" className="space-y-2 rounded-2xl border border-oz-border p-5 text-sm">
+      <h2>Offer delivery blocked</h2>
+      <p>Check the trusted recipient registry and private outbox. Revoke outstanding access on the target before removing a peer.</p>
+      {expiredRevision && <button type="button" className={button} disabled={busy} onClick={async () => {
+        setBusy(true)
+        try {
+          await readShare(await apiFetch(`${endpoint}/clear`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: expiredRevision }),
+          }))
+          setFailed(false)
+        } catch { setFailed(true) } finally { setBusy(false) }
+      }}>Clear expired offer</button>}
+      {failed && <p>Could not clear this offer. Check the target locally.</p>}
+    </section>
+  }
   if (!share) return null
   return (
-    <section aria-labelledby="sharing-heading" className="space-y-2 rounded-2xl border border-oz-border bg-oz-surface p-5 text-sm text-oz-muted">
+    <section aria-labelledby="sharing-heading" className="min-w-0 space-y-2 rounded-2xl border border-oz-border bg-oz-surface p-5 text-sm text-oz-muted">
       <h2 id="sharing-heading" className="break-words text-lg font-medium text-oz-text">Share with {share.recipient}</h2>
+      {hasIdentity && (validIdentity ? (
+        <div className="space-y-1 text-oz-text" style={{ overflowWrap: 'anywhere' }}>
+          <p>Client: <code>{share.client}</code></p>
+          <p>Pinned recipient fingerprint (SHA-256): <code className="block">{share.peer_sha256}</code></p>
+          {share.state === 'ready' && !expired && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={pinVerified} disabled={busy || failed} onChange={event => setPinVerified(event.target.checked)} />
+              I’ve matched the full pinned fingerprint to the recipient’s identity through an independent, trusted channel.
+            </label>
+          )}
+        </div>
+      ) : <p role="alert">Recipient identity is incomplete or invalid. Refresh to check again.</p>)}
       <p className="break-words">Target: {share.target}</p>
       <div className="grid gap-2 break-words text-oz-text sm:grid-cols-2">
         <p>Window: {share.window}</p>
@@ -124,7 +161,7 @@ export default function SharingPanel() {
         </label>
       )}
       <div className="flex flex-wrap gap-2">
-        {share.state === 'ready' && <button type="button" className={button} disabled={busy || failed || expired || !reviewed} onClick={() => update('send')}>Send view-only offer</button>}
+        {share.state === 'ready' && <button type="button" className={button} disabled={busy || failed || expired || !canSend} onClick={() => update('send')}>Send view-only offer</button>}
         {canWithdraw && <button type="button" className={button} disabled={busy || failed} onClick={() => update('withdraw')}>Withdraw offer</button>}
         {share.state === 'delivered' && <button type="button" className={button} disabled={busy || failed || expired} onClick={() => update('revoke')}>Revoke both grants</button>}
         {share.can_clear && <button type="button" className={button} disabled={busy || failed} onClick={() => update('clear')}>Clear completed offer</button>}

@@ -45,6 +45,8 @@ def run(page):
     send = panel.get_by_role('button', name='Send view-only offer')
     withdraw = panel.get_by_role('button', name='Withdraw offer')
     review = panel.get_by_role('checkbox', name='I’ve reviewed')
+    verify = panel.get_by_role('checkbox', name='I’ve matched the full pinned fingerprint')
+    expect(verify).to_have_count(0)
     expect(withdraw).to_have_count(0)
     expect(send).to_be_disabled()
     review.check()
@@ -130,6 +132,62 @@ def run(page):
     page.evaluate('window.unmountPanel()')
     page.clock.fast_forward(12000)
     assert calls[count:] == [get, get]
+
+    page.set_viewport_size({'width': 320, 'height': 720})
+    pin = '0123456789abcdef' * 4
+    client = 'client-' + 'x' * 100
+    data = dict(offer, peer_sha256=pin, client=client)
+    page.reload()
+    expect(panel).to_contain_text('Pinned recipient fingerprint (SHA-256)')
+    expect(panel).to_contain_text('independent, trusted channel')
+    expect(panel).to_contain_text('Client: ' + client)
+    expect(panel.locator('code')).to_have_text([client, pin])
+    assert panel.evaluate('(el) => el.scrollWidth <= el.clientWidth')
+    review.check()
+    expect(send).to_be_disabled()
+    verify.check()
+    expect(send).to_be_enabled()
+    for change in [dict(peer_sha256='f' * 64), dict(client='new-client')]:
+        data = dict(data, **change)
+        refresh.click()
+        expect(panel.locator('code')).to_have_text([data['client'], data['peer_sha256']])
+        expect(verify).not_to_be_checked()
+        expect(review).not_to_be_checked()
+        verify.check()
+        expect(send).to_be_disabled()
+        review.check()
+        expect(send).to_be_enabled()
+
+    code, data = 409, {'detail': 'stale revision'}
+    send.click()
+    expect(panel).to_contain_text('Could not confirm')
+    expect(verify).not_to_be_checked()
+    expect(review).not_to_be_checked()
+    code = 200
+    for partial in [dict(client=client), dict(peer_sha256=pin), dict(client=client, peer_sha256=pin[:-1])]:
+        data = dict(offer, **partial)
+        refresh.click()
+        expect(panel.get_by_role('alert')).to_contain_text('identity is incomplete or invalid')
+        review.check()
+        expect(send).to_be_disabled()
+
+    data = dict(offer, client=client, peer_sha256=pin, revision='current')
+    refresh.click()
+    expect(verify).not_to_be_checked()
+    review.check()
+    verify.check()
+    data = dict(data, state='queued')
+    send.click()
+    expect(panel).to_contain_text('Offer queued')
+    expect(panel.locator('code')).to_have_text([client, pin])
+    expect(verify).to_have_count(0)
+    assert calls[-1] == ('POST', url + '/send', {'revision': 'current'})
+    data = {'available': False, 'picker': True, 'blocked': True, 'expired_revision': 'expired'}
+    refresh.click()
+    expect(page.get_by_role('alert')).to_contain_text('Offer delivery blocked')
+    expect(send).to_have_count(0)
+    page.get_by_role('button', name='Clear expired offer').click()
+    assert calls[-1] == ('POST', url + '/clear', {'revision': 'expired'})
 
 
 if __name__ == '__main__':

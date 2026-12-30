@@ -80,6 +80,9 @@ class Link:
         if not re.fullmatch(r'[a-fA-F0-9]{64}', peer_sha256):
             raise ValueError('expected a SHA-256 certificate fingerprint')
         self._pin = bytes.fromhex(peer_sha256)
+        with open(cert, encoding='ascii') as pem:
+            leaf = pem.read().split('-----END CERTIFICATE-----', 1)[0] + '-----END CERTIFICATE-----'
+        self.local_sha256 = hashlib.sha256(ssl.PEM_cert_to_DER_cert(leaf)).hexdigest()
         self._client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         # The configured leaf pin identifies the peer independently of its IP.
         self._client.check_hostname = False

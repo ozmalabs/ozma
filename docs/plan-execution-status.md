@@ -1,5 +1,7 @@
 # Plan execution status
 
+The Linux picker and sender now support a [trusted recipient registry](matrix-lessons/pair-recipients.md), with explicit certificate review and one active pair per picker target. Recipients are provisioned by operators. Three-identity TLS tests ran on loopback.
+
 Linux targets can [choose sources at runtime](matrix-lessons/pair-picker.md) for one configured receiving peer. The native chooser and node socket were exercised under Xvfb with synthetic providers. Physical camera qualification remains open.
 
 Pair delivery: Setup supports one pinned receiver, incoming offer announcements, opt-in Linux viewer launch and a separate request to revoke both grants. The receiving controller relays the target's result. Withdrawal alone acknowledges offer removal. See [configuration and limits](matrix-lessons/pair-delivery.md).

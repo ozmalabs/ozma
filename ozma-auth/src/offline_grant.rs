@@ -91,6 +91,25 @@ impl OfflineGrantStore {
         members: [(&str, OfflineGrantScope, FederationBinding); 2],
         now: u64,
     ) -> io::Result<[String; 2]> {
+        self.issue_pair_inner(members, now, false)
+    }
+
+    /// One interactive slot per target. Check persistent history even after a
+    /// restart, when the previous process's pinned providers are gone.
+    pub fn issue_picker_pair(
+        &mut self,
+        members: [(&str, OfflineGrantScope, FederationBinding); 2],
+        now: u64,
+    ) -> io::Result<[String; 2]> {
+        self.issue_pair_inner(members, now, true)
+    }
+
+    fn issue_pair_inner(
+        &mut self,
+        members: [(&str, OfflineGrantScope, FederationBinding); 2],
+        now: u64,
+        exclusive: bool,
+    ) -> io::Result<[String; 2]> {
         let [(a, left, first), (b, right, second)] = members;
         if a == b
             || first.target != second.target
@@ -106,6 +125,24 @@ impl OfflineGrantStore {
         self.validate_federation(&left, &first, now)?;
         self.validate_federation(&right, &second, now)?;
         let mut grants = self.grants.clone();
+        if exclusive {
+            for grant in grants.values_mut().filter(|g| {
+                !g.revoked
+                    && g.required_partner.is_some()
+                    && g.federation
+                        .as_ref()
+                        .is_some_and(|b| b.target == first.target)
+            }) {
+                if now < grant.scope.expires_at {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "Active target pair",
+                    ));
+                }
+                // Prevent rollback from reviving a different recipient's expired pair.
+                grant.revoked = true;
+            }
+        }
         let left_secret = Self::stage(&mut grants, a, left, Some(first), Some(b), now)?;
         let right_secret = Self::stage(&mut grants, b, right, Some(second), Some(a), now)?;
         self.save(grants)?;
@@ -503,6 +540,34 @@ mod tests {
         second.source_id = Some("other".into());
         request.tracks.push(second);
         request
+    }
+
+    #[test]
+    fn picker_slot_survives_peer_change_restart_and_clock_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("grants.json");
+        let mut store = OfflineGrantStore::open(&path).unwrap();
+        store.issue_picker_pair(pair(), 10).unwrap();
+        drop(store);
+        let mut store = OfflineGrantStore::open(&path).unwrap();
+        let mut replacement = pair();
+        for ((id, scope, binding), name) in replacement.iter_mut().zip(["c", "d"]) {
+            *id = name;
+            scope.peer = NodeId::new("carol");
+            scope.clients = [ClientId::new("carol-client")].into();
+            scope.expires_at = 40;
+            binding.generation = 3;
+        }
+        assert!(store.issue_picker_pair(replacement.clone(), 19).is_err());
+        store.check_active("a", 19).unwrap();
+        assert!(store.federation_binding("c").is_none());
+        store.issue_picker_pair(replacement, 20).unwrap();
+        drop(store);
+        let store = OfflineGrantStore::open(&path).unwrap();
+        for old in ["a", "b"] {
+            assert!(store.check_active(old, 19).is_err());
+        }
+        store.check_active("d", 21).unwrap();
     }
 
     #[test]

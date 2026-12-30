@@ -1255,10 +1255,13 @@ impl SessionBackend {
         };
         let left = bind(&first, ga)?;
         let right = bind(&second, gb)?;
-        let secrets = offline
-            .grants
-            .issue_pair([(a, first, left), (b, second, right)], now())
-            .map_err(|error| ApiError::internal(error.to_string()))?;
+        let members = [(a, first, left), (b, second, right)];
+        let secrets = if replacement.is_some() {
+            offline.grants.issue_picker_pair(members, now())
+        } else {
+            offline.grants.issue_pair(members, now())
+        }
+        .map_err(|error| ApiError::internal(error.to_string()))?;
         if let Some(registry) = replacement {
             offline.picker_grant = Some(a.to_owned());
             *slot = Some(registry);

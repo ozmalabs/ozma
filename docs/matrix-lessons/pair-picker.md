@@ -1,8 +1,9 @@
 # Choose a window and camera on a running Linux target
 
 Use this optional workflow with [controller delivery](pair-delivery.md) and
-the [dedicated mesh listener](pair-setup.md). It supports one configured peer,
-one outbox and one pair at a time. The chooser runs on the target's desktop.
+the [dedicated mesh listener](pair-setup.md). Use a fixed peer as shown below
+or [choose from a trusted registry](pair-recipients.md). Both modes have one
+outbox and one pair at a time. The chooser runs on the target's desktop.
 Window titles and the full camera list stay there. The transmitted offer
 contains the `selected-window` alias and the selected camera's device path.
 

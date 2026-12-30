@@ -3,7 +3,8 @@
 The sender needs local access to the [target's private offer](pair-setup.md).
 The [Linux source chooser](pair-picker.md) can prepare it on demand.
 Use one Linux process per controller with JWT admin authentication. This opt-in
-profile supports one named recipient. Neither browser receives grant credentials.
+profile supports one named recipient or a [sender registry](pair-recipients.md)
+with one selected recipient per offer. Neither browser receives grant credentials.
 
 ## Configure the link
 

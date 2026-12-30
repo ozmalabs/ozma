@@ -32,7 +32,7 @@ def identities(tmp_path_factory):
     openssl('req', '-x509', *options, '-subj', '/CN=Pair CA', '-days', '1',
             '-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', 'ca.key', '-out', 'ca.pem')
     pins = {}
-    for name in ('alice', 'bob', 'other'):
+    for name in ('alice', 'bob', 'carol', 'other'):
         openssl('req', '-new', *options, '-subj', f'/CN={name}', '-keyout', f'{name}.key',
                 '-out', 'leaf.csr')
         openssl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key',
@@ -44,6 +44,8 @@ def identities(tmp_path_factory):
         return transport.Link(str(root / 'ca.pem'), str(root / f'{name}.pem'),
                               str(root / f'{name}.key'), pins[peer])
 
+    make.root = root
+    make.pins = pins
     return make
 
 
@@ -342,6 +344,137 @@ def test_retired_slot_cleanup_after_crash(peers):
     delivery.pair._save(alice.slot, dict(json.loads(old), camera='replacement'))
     assert deliver()['action'] == 'delivered'
     assert bob.slot.read_bytes() == alice.slot.read_bytes()
+
+
+@pytest.fixture
+def directory(tmp_path, identities, monkeypatch):
+    tmp_path.chmod(0o700)
+    root = identities.root
+    config = dict(role='send', sender='alice', target='lab', origin='http://10.0.0.1:17385',
+                  ca=str(root/'ca.pem'), cert=str(root/'alice.pem'), key=str(root/'alice.key'))
+    entries = [dict(recipient=name, client=name+'-client', peer_sha256=identities.pins[name],
+                    address=f'10.0.0.{i}', port=17400) for i, name in enumerate(('bob', 'carol'), 2)]
+    delivery.pair._save(tmp_path/'config', config)
+    delivery.pair._save(tmp_path/'registry', entries)
+    for key, filename in [('OZMA_PAIR_DELIVERY_CONFIG', 'config'), ('OZMA_PAIR_RECIPIENTS', 'registry'),
+                          ('OZMA_PAIR_PICKER_SOCKET', 'picker.sock'), ('OZMA_PAIR_OUTBOX', 'out')]:
+        monkeypatch.setenv(key, str(tmp_path/filename))
+    return entries
+
+
+def registry_offer(entry):
+    return dict(target='lab', origin='http://10.0.0.1:17385', client=entry['client'],
+                recipient=entry['recipient'], recipient_sha256=entry['peer_sha256'],
+                window='selected-window', camera='isolated:/dev/video5',
+                expires_at=int(time.time())+300, credentials=['first.testOnly', 'second.testOnly'])
+
+
+def test_three_installations_retry_and_switch(directory, tmp_path, identities, monkeypatch):
+    alice = delivery.Delivery.configured()
+    receivers = {}
+    for name, route in alice.routes.items():
+        cfg = dict(route.cfg, role='receive', peer_sha256=identities.pins['alice'])
+        receivers[name] = delivery.Delivery(cfg, tmp_path/name, identities(name, 'alice'))
+    bob, carol = receivers.values()
+    with running(bob.link, bob.receive) as b, running(carol.link, carol.receive) as c:
+        delivery.pair._save(alice.slot, registry_offer(directory[0]))
+        review = alice.status()
+        assert review['peer_sha256'] == identities.pins['bob']
+        assert review['client'] == 'bob-client' and 'testOnly' not in json.dumps(review)
+        rev = review['revision']
+        alice.status('send', rev)
+        alice.routes['bob'].address = c  # incorrect routing must fail before offer upload
+        with pytest.raises(ssl.SSLError):
+            alice.dispatch()
+        assert not bob.slot.exists() and not carol.slot.exists()
+        # Reload after reordering the registry. No positional fallback.
+        delivery.pair._save(tmp_path/'registry', directory[::-1])
+        alice = delivery.Delivery.configured()
+        alice.routes['bob'].address = b
+        alice.routes['carol'].address = c
+        alice.dispatch()
+        assert alice.status()['state'] == 'delivered'
+        assert bob.slot.exists() and not carol.slot.exists()
+        monkeypatch.setattr(delivery, '_revoke_target', Mock())
+        alice.status('revoke', rev)
+        alice.dispatch()
+        assert alice.status()['state'] == 'revoked'
+        alice.status('clear', rev)
+        delivery.pair._save(alice.slot, registry_offer(directory[1]))
+        with pytest.raises(HTTPException):
+            alice.status('send', rev)
+        alice.status('send', alice.status()['revision'])
+        alice.dispatch()
+        assert carol.slot.exists() and not bob.slot.exists()
+        ledger = alice.routes['bob'].state.read_text()
+        assert 'testOnly' not in ledger and len(json.loads(ledger)['items']) == 2
+
+
+@pytest.mark.parametrize('change', ['removed', 'address', 'client', 'pin', 'port'])
+def test_registry_edit_never_reassigns_pending_work(directory, tmp_path, identities, change, monkeypatch):
+    alice = delivery.Delivery.configured()
+    delivery.pair._save(alice.slot, registry_offer(directory[0]))
+    alice.status('send', alice.status()['revision'])
+    if change == 'removed':
+        directory.pop(0)
+    else:
+        key, value = {'address': ('address', '10.0.0.9'), 'client': ('client', 'new-client'),
+                      'pin': ('peer_sha256', identities.pins['other']), 'port': ('port', 17401)}[change]
+        directory[0][key] = value
+    delivery.pair._save(tmp_path/'registry', directory)
+    resumed = delivery.Delivery.configured()
+    for route in resumed.routes.values():
+        route.link.send = Mock()
+    with pytest.raises(ValueError):
+        resumed.dispatch()
+    assert all(not route.link.send.called for route in resumed.routes.values())
+    assert resumed.status() == {'available': False, 'blocked': True, 'picker': True}
+    raw = resumed.slot.read_bytes()
+    revision = hashlib.sha256(raw).hexdigest()
+    with pytest.raises(HTTPException):
+        resumed.status('clear', revision)
+    monkeypatch.setattr(time, 'time', lambda: json.loads(raw)['expires_at'])
+    assert resumed.status()['expired_revision'] == revision
+    with pytest.raises(HTTPException):
+        resumed.status('clear', 'stale')
+    resumed.status('clear', revision)
+    assert not resumed.slot.exists()
+
+
+@pytest.mark.parametrize('key', ['address', 'recipient', 'peer_sha256'])
+def test_registry_duplicate(directory, tmp_path, key):
+    directory[1][key] = directory[0][key]
+    delivery.pair._save(tmp_path/'registry', directory)
+    with pytest.raises(ValueError):
+        delivery.Delivery.configured()
+
+
+def test_registry_migrates_only_retired_history(directory, tmp_path):
+    sender = delivery.Delivery.configured()
+    delivery.pair._save(sender.slot, registry_offer(directory[1]))
+    path = tmp_path/'out.delivery'
+    history = dict(peer=['alice', 'bob', 'a'*64, 'lab', 'http://10.0.0.1:17385', 'viewer'],
+                   items={'old': dict(state='delivered', expiry=int(time.time())+60)})
+    delivery.pair._save(path, history)
+    assert sender.status()['blocked']
+    history['items']['old']['state'] = 'revoked'
+    delivery.pair._save(path, history)
+    sender.status('send', sender.status()['revision'])
+    saved = json.loads(path.read_bytes())
+    assert saved['version'] == 2 and saved['items']['old']['peer'] == history['peer']
+
+
+def test_receiver_checks_own_pin(directory, identities, tmp_path):
+    alice = delivery.Delivery.configured()
+    bob = delivery.Delivery(dict(alice.routes['bob'].cfg, role='receive', peer_sha256=identities.pins['alice']),
+                            tmp_path/'bob', identities('bob', 'alice'))
+    offer = dict(registry_offer(directory[0]), recipient_sha256=identities.pins['carol'])
+    raw = json.dumps(offer)
+    revision = hashlib.sha256(raw.encode()).hexdigest()
+    message = dict(bob._envelope('offer', revision, offer['expires_at']), offer=raw)
+    with pytest.raises(ValueError):
+        bob.receive(message)
+    assert not bob.slot.exists()
 
 
 def test_round_trip(identities):

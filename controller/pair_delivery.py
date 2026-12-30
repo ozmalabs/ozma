@@ -64,6 +64,7 @@ class Delivery:
         self.address = (config['address'], config['port'])
         self.incoming = config['role'] == 'receive'
         self.picker = not self.incoming and bool(os.getenv('OZMA_PAIR_PICKER_SOCKET'))
+        self.registered = False
         self.state = Path(str(self.slot) + ('.inbox' if self.incoming else '.delivery'))
 
     @classmethod
@@ -72,6 +73,13 @@ class Delivery:
         if not path:
             return None
         cfg = json.loads(pair._private_bytes(path, 16384), object_pairs_hook=pair._unique)
+        registry = os.getenv('OZMA_PAIR_RECIPIENTS')
+        if registry:
+            return SenderRegistry.load(cfg, Path(registry))
+        return cls._from_config(cfg)
+
+    @classmethod
+    def _from_config(cls, cfg):
         _check(set(cfg) == {'role', 'sender', 'recipient', 'target', 'origin', 'client',
                            'address', 'port', 'ca', 'cert', 'key', 'peer_sha256'})
         _check(cfg['role'] in ('send', 'receive') and cfg['sender'] != cfg['recipient'])
@@ -87,7 +95,12 @@ class Delivery:
         return cls(cfg, slot, Link(cfg['ca'], cfg['cert'], cfg['key'], cfg['peer_sha256']))
 
     def _valid(self, offer):
-        return offer and all(offer.get(k) == self.cfg[k] for k in ('target', 'origin', 'client', 'recipient'))
+        if not offer or not all(offer.get(k) == self.cfg[k] for k in ('target', 'origin', 'client', 'recipient')):
+            return False
+        pin = offer.get('recipient_sha256')
+        if self.incoming:
+            return pin is None or pin == self.link.local_sha256
+        return pin == (self.cfg['peer_sha256'] if self.registered else None)
 
     def _envelope(self, action, revision, expiry):
         return dict(version=1, action=action, revision=revision, expires_at=expiry,
@@ -96,6 +109,31 @@ class Delivery:
     def _queue(self, offer):
         # Bind queued work to the reviewed peer as well as to the precise file.
         identity = [self.cfg[k] for k in ('sender', 'recipient', 'peer_sha256', 'target', 'origin', 'client')]
+        if self.registered:
+            # Keep one ledger across registry edits. A removed recipient cannot
+            # have its pending work silently reassigned to a different link.
+            identity.extend([self.cfg['address'], self.cfg['port'], self.link.local_sha256])
+            record = _state(self.state, {'version': 2, 'items': {}})
+            if set(record) == {'peer', 'items'}:
+                # Upgrade the existing single-peer ledger only after retirement.
+                # Preserve every old revision and never resume old work on a new route.
+                _check(isinstance(record['peer'], list) and len(record['peer']) == 6
+                       and isinstance(record['items'], dict))
+                for previous in record['items'].values():
+                    _check(previous['state'] == 'revoked' or previous['expiry'] <= time.time())
+                    previous['peer'] = record['peer']
+                record.pop('peer')
+                record['version'] = 2
+            _check(record.get('version') == 2 and isinstance(record['items'], dict))
+            for key, item in record['items'].items():
+                if key == offer['revision']:
+                    _check(item['peer'] == identity and item['expiry'] == offer['expires_at'])
+                elif item['state'] != 'revoked':
+                    _check(item['expiry'] <= time.time())
+            record['items'].setdefault(offer['revision'], {
+                'peer': identity, 'expiry': offer['expires_at'], 'state': 'ready',
+            })
+            return record
         record = _state(self.state, {'peer': identity, 'items': {}})
         _check(record['peer'] == identity and isinstance(record['items'], dict))
         for key, item in record['items'].items():
@@ -103,16 +141,17 @@ class Delivery:
                 _check(item['expiry'] <= time.time())
         return record
 
-    def _clear(self, offer):
+    @staticmethod
+    def _clear(slot, offer):
         # Called under the sender lock. Keep the checked file open through unlink.
-        _check(pair._private_parent(self.slot))
-        directory = os.open(self.slot.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+        _check(pair._private_parent(slot))
+        directory = os.open(slot.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            with pair._open_private(self.slot) as source:
+            with pair._open_private(slot) as source:
                 _check(pair.parse_offer(source.read(65537), pair._mesh_origin, expired=True) == offer)
-                current = os.stat(self.slot.name, dir_fd=directory, follow_symlinks=False)
+                current = os.stat(slot.name, dir_fd=directory, follow_symlinks=False)
                 _check(os.path.samestat(current, os.fstat(source.fileno())))
-                os.unlink(self.slot.name, dir_fd=directory)
+                os.unlink(slot.name, dir_fd=directory)
                 os.fsync(directory)
         finally:
             os.close(directory)
@@ -132,7 +171,7 @@ class Delivery:
             if action == 'clear':
                 if expected != revision or not can_clear:
                     raise HTTPException(409, 'Refresh sharing status')
-                self._clear(offer)
+                self._clear(self.slot, offer)
                 return {'available': False, 'picker': True}
             if item['expiry'] <= time.time() and state not in ('revoked', 'withdrawn'):
                 state = 'unconfirmed' if state == 'revoking' else 'expired'
@@ -143,6 +182,8 @@ class Delivery:
                 state = item['state'] = {'send':'queued', 'withdraw':'withdrawing', 'revoke':'revoking'}[action]
                 pair._save(self.state, record)
             return dict(available=True, recipient=self.cfg['recipient'], state=state,
+                        **({'peer_sha256': self.cfg['peer_sha256'], 'client': self.cfg['client']}
+                           if self.registered else {}),
                         **({'can_clear': True} if can_clear else {}),
                         **{k: offer[k] for k in ('target', 'window', 'camera', 'expires_at', 'revision')})
 
@@ -266,6 +307,79 @@ class Delivery:
             pair._save(journal, record)
         if current and current['revision'] == revision:
             self.slot.unlink()
+
+
+class SenderRegistry:
+    """One reviewed slot, routed by the target's pinned recipient, never by the browser."""
+
+    incoming = False
+    picker = True
+
+    def __init__(self, routes):
+        self.routes = routes
+        self.slot = next(iter(routes.values())).slot
+        self.lock = threading.Lock()
+
+    @classmethod
+    def load(cls, common, path):
+        _check(path.is_absolute() and os.getenv('OZMA_PAIR_PICKER_SOCKET'))
+        _check(set(common) == {'role', 'sender', 'target', 'origin', 'ca', 'cert', 'key'}
+               and common['role'] == 'send')
+        entries = json.loads(pair._private_bytes(path, 32768), object_pairs_hook=pair._unique)
+        _check(isinstance(entries, list) and 1 <= len(entries) <= 32)
+        routes, pins, addresses = {}, set(), set()
+        for entry in entries:
+            _check(isinstance(entry, dict) and set(entry) == {
+                'recipient', 'client', 'address', 'port', 'peer_sha256'})
+            for key in ('recipient', 'client'):
+                _check(isinstance(entry[key], str) and re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}', entry[key]))
+            name, pin, address = entry['recipient'], entry['peer_sha256'], entry['address']
+            _check(isinstance(pin, str) and re.fullmatch('[0-9a-f]{64}', pin))
+            _check(name not in routes and pin not in pins and address not in addresses)
+            route = Delivery._from_config({**common, **entry})
+            _check(pin != route.link.local_sha256)
+            route.registered = True
+            routes[name] = route
+            pins.add(pin)
+            addresses.add(address)
+        return cls(routes)
+
+    def _route(self):
+        offer = pair._load(pair._mesh_origin, self.slot, expired=True)
+        if not offer:
+            _check(not os.path.lexists(self.slot))
+            return None
+        route = self.routes.get(offer.get('recipient'))
+        _check(route and route._valid(offer))
+        return route
+
+    def status(self, action=None, expected=None):
+        with self.lock:
+            try:
+                route = self._route()
+                if route:
+                    return route.status(action, expected)
+            except (ValueError, OSError, TypeError, KeyError):
+                # Never choose another peer. An expired orphan can still be
+                # cleared by exact revision without contacting any endpoint.
+                offer = pair._load(pair._mesh_origin, self.slot, expired=True)
+                expired = offer and offer['expires_at'] <= time.time()
+                if action == 'clear' and expired and expected == offer['revision']:
+                    Delivery._clear(self.slot, offer)
+                    return {'available': False, 'picker': True}
+                if action:
+                    raise HTTPException(409, 'Delivery blocked') from None
+                return {'available': False, 'picker': True, 'blocked': True,
+                        **({'expired_revision': offer['revision']} if expired else {})}
+            if action:
+                raise HTTPException(409, 'Refresh sharing status')
+            return {'available': False, 'picker': True}
+
+    def dispatch(self):
+        with self.lock:
+            route = self._route()
+            if route:
+                route.dispatch()
 
 
 def install(app, require_admin):

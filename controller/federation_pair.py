@@ -75,6 +75,10 @@ def parse_offer(raw, origin_allowed, *, expired=False):
         ids = {"target", "client", "window", "camera"}
         if isinstance(pair, dict) and 'recipient' in pair:
             ids.add('recipient')
+            if 'recipient_sha256' in pair:
+                if not re.fullmatch('[0-9a-f]{64}', pair['recipient_sha256']):
+                    return None
+                ids.add('recipient_sha256')
         if not isinstance(pair, dict) or pair.keys() != ids | {"origin", "credentials", "expires_at"}:
             return None
         if not all(isinstance(pair[k], str) and pair[k].isprintable()

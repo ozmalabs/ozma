@@ -16,8 +16,14 @@ def exercise():
         for box, index in zip(ui.boxes, (0, 1)):
             box.current(index)
             box.event_generate('<<ComboboxSelected>>')
+        identity = ('bob', 'viewer')
+        if 'recipients' in ui.data:
+            assert ui.recipient.current() == -1 and ui.prepare.instate(['disabled'])
+            ui.recipient.current(1)
+            ui.recipient.event_generate('<<ComboboxSelected>>')
+            identity = ('eve', 'tablet', 'b' * 64)
         summary = ui.summary.get('1.0', 'end')
-        assert all(label in summary for label in ('private title', 'live', 'bob', 'viewer'))
+        assert all(label in summary for label in ('private title', 'live', *identity))
         ui.prepare.invoke()
     root.after(50, exercise)
 
