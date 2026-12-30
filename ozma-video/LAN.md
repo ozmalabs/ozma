@@ -237,6 +237,25 @@ including repeated rows copied within a picture. First-picture timing can
 include concurrent initialization and encoding. An unchanged root can still
 require cursor conversion. One final conversion may complete during teardown.
 
+## Offline receiver delivery comparison
+
+Run `cargo run --release --locked -p ozma-node --example ov_delivery` on
+each host independently. This synthetic monochrome probe opens no transport
+or display. It tests 72 pictures with held content, moving edges, a small
+mark, skipped deliveries at 18 and 49 and a new history at 37. `exact` and
+`bounded` minimize eligible payload; `continuous` prefers an eligible active
+AVC stream. `corrected` and `lossless` additionally consider AVC with
+presentation-only luma corrections at error limits 12 and 0 respectively.
+Each correction run contains a little-endian u32 offset, u16 length and
+replacement byte. The decoder retains its original prediction state.
+
+Candidate ceilings are 65,536 payload bytes and 150 ms at 10 Mbit/s. The
+probe evaluates alternatives offline using local decode measurements. These
+ceilings exclude search, framing, transport, feedback and presentation.
+The fixture assumes identical AVC decoding and checks the selected maximum
+error independently. Production use requires a scoped authenticated envelope,
+verified decoder compatibility and feedback. No live session uses this format.
+
 ## Overlapping session handoff
 
 `--rotate --fps 60 --seconds 25` runs a single 75-second window. Add
