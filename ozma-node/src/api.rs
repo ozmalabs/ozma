@@ -192,6 +192,15 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     if let Some(config) = &offline {
         config.verify_mesh(mesh_service.as_ref()).await?;
     }
+    #[cfg(target_os = "linux")]
+    let selection = crate::pair_selection::Selection::load(offline.as_ref())?;
+    #[cfg(target_os = "linux")]
+    if selection.is_some() {
+        anyhow::ensure!(
+            !capabilities.capture.is_empty() && capabilities.budget.max_tracks > 0,
+            "Required pair needs a capture-capable target"
+        );
+    }
     let backend = backend_with_encoders(
         SessionBackend::new(capabilities, consent_policy)
             .with_turn_credentials(turn_credentials.as_ref()),
@@ -248,8 +257,6 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
         ),
         None => (backend, None),
     };
-    let backend = Arc::new(backend);
-
     // Bind the HTTP listener first: a node that cannot serve its API must not
     // leave a QUIC listener behind on a half-started process.
     let listener = TcpListener::bind(("0.0.0.0", port))
@@ -263,6 +270,18 @@ pub async fn serve_with_scene_replay_and_sink_and_browser_scene(
     )
     .await
     .context("binding native QUIC service")?;
+    #[cfg(target_os = "linux")]
+    let backend = if let Some(selection) = selection {
+        let origin = offline_listener
+            .as_ref()
+            .context("Missing mesh listener")?
+            .0
+            .local_addr()?;
+        tokio::task::spawn_blocking(move || selection.install(backend, origin)).await??
+    } else {
+        backend
+    };
+    let backend = Arc::new(backend);
     backend.configure_transport_with_certificate(
         quic.endpoint(),
         quic.fingerprint(),

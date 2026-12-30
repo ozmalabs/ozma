@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use hmac::{Hmac, Mac};
-use ozma_protocol::{codes, ApiError, ClientId, NodeId, Permission, PermissionSet, SessionSpec};
+use ozma_protocol::{
+    codes, ApiError, ClientId, NodeId, Permission, PermissionSet, SessionSpec, TrackKind,
+};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
@@ -25,12 +27,24 @@ pub struct OfflineGrantScope {
     pub expires_at: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FederationBinding {
+    pub target: NodeId,
+    pub incarnation: String,
+    pub generation: u64,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OfflineGrant {
     scope: OfflineGrantScope,
     verifier: [u8; 32],
     revoked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    federation: Option<FederationBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    required_partner: Option<String>,
 }
 
 /// One store per target. Keep a single live instance per path; the owning
@@ -54,12 +68,126 @@ impl OfflineGrantStore {
     /// Create a new grant and return its bearer secret once. IDs are never
     /// reused, including IDs reserved by revoked grants.
     pub fn issue(&mut self, id: &str, scope: OfflineGrantScope, now: u64) -> io::Result<String> {
+        self.issue_inner(id, scope, None, now)
+    }
+
+    /// A live binding must be explicitly withdrawn before reissue. Generation
+    /// history survives revocation, expiry and changes of incarnation.
+    pub fn issue_federated(
+        &mut self,
+        id: &str,
+        scope: OfflineGrantScope,
+        binding: FederationBinding,
+        now: u64,
+    ) -> io::Result<String> {
+        self.validate_federation(&scope, &binding, now)?;
+        self.issue_inner(id, scope, Some(binding), now)
+    }
+
+    /// Provision two mutually required credentials in one store update.
+    /// Returned secrets follow the supplied member order.
+    pub fn issue_pair(
+        &mut self,
+        members: [(&str, OfflineGrantScope, FederationBinding); 2],
+        now: u64,
+    ) -> io::Result<[String; 2]> {
+        let [(a, left, first), (b, right, second)] = members;
+        if a == b
+            || first.target != second.target
+            || left.peer != right.peer
+            || left.clients != right.clients
+            || left.sources == right.sources
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid federation pair",
+            ));
+        }
+        self.validate_federation(&left, &first, now)?;
+        self.validate_federation(&right, &second, now)?;
+        let mut grants = self.grants.clone();
+        let left_secret = Self::stage(&mut grants, a, left, Some(first), Some(b), now)?;
+        let right_secret = Self::stage(&mut grants, b, right, Some(second), Some(a), now)?;
+        self.save(grants)?;
+        Ok([left_secret, right_secret])
+    }
+
+    fn validate_federation(
+        &self,
+        scope: &OfflineGrantScope,
+        binding: &FederationBinding,
+        now: u64,
+    ) -> io::Result<()> {
+        if scope.sources.len() != 1
+            || scope.clients.len() != 1
+            || scope.permissions != PermissionSet::from_iter([Permission::View])
+            || binding.target.as_str().trim().is_empty()
+            || binding.incarnation.trim().is_empty()
+            || binding.generation == 0
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid federation binding or scope",
+            ));
+        }
+        for grant in self.grants.values() {
+            let Some(previous) = &grant.federation else {
+                continue;
+            };
+            if previous.target == binding.target
+                && grant.scope.peer == scope.peer
+                && grant.scope.sources == scope.sources
+                && grant.scope.clients == scope.clients
+                && (binding.generation <= previous.generation
+                    || (!grant.revoked && now < grant.scope.expires_at))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "stale federation generation or active grant",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Read metadata only after authorization succeeds for this ID. This lookup
+    /// does not authenticate the caller or check grant activity.
+    pub fn federation_binding(&self, id: &str) -> Option<&FederationBinding> {
+        self.grants.get(id)?.federation.as_ref()
+    }
+
+    /// Partnership metadata alone does not establish grant activity.
+    pub fn required_partner(&self, id: &str) -> Option<&str> {
+        self.grants.get(id)?.required_partner.as_deref()
+    }
+
+    fn issue_inner(
+        &mut self,
+        id: &str,
+        scope: OfflineGrantScope,
+        federation: Option<FederationBinding>,
+        now: u64,
+    ) -> io::Result<String> {
+        let mut grants = self.grants.clone();
+        let secret = Self::stage(&mut grants, id, scope, federation, None, now)?;
+        self.save(grants)?;
+        Ok(secret)
+    }
+
+    fn stage(
+        grants: &mut BTreeMap<String, OfflineGrant>,
+        id: &str,
+        scope: OfflineGrantScope,
+        federation: Option<FederationBinding>,
+        required_partner: Option<&str>,
+        now: u64,
+    ) -> io::Result<String> {
         let allowed = PermissionSet::from_iter([Permission::View, Permission::Control]);
         if id.is_empty()
             || !id
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-            || self.grants.contains_key(id)
+            || grants.contains_key(id)
             || scope.peer.is_empty()
             || scope.clients.is_empty()
             || scope.clients.iter().any(ClientId::is_empty)
@@ -80,16 +208,40 @@ impl OfflineGrantStore {
             .try_fill_bytes(&mut random)
             .map_err(io::Error::other)?;
         let secret = URL_SAFE_NO_PAD.encode(random);
-        let mut grants = self.grants.clone();
+        // Persist retirement in the same write as the successor. An expired
+        // generation must stay retired even if the wall clock moves back.
+        if let Some(binding) = &federation {
+            let mut partners = Vec::new();
+            for previous in grants.values_mut() {
+                if !previous.revoked
+                    && previous
+                        .federation
+                        .as_ref()
+                        .is_some_and(|old| old.target == binding.target)
+                    && previous.scope.peer == scope.peer
+                    && previous.scope.sources == scope.sources
+                    && previous.scope.clients == scope.clients
+                {
+                    previous.revoked = true;
+                    partners.extend(previous.required_partner.clone());
+                }
+            }
+            for partner in partners {
+                if let Some(other) = grants.get_mut(&partner) {
+                    other.revoked = true;
+                }
+            }
+        }
         grants.insert(
             id.to_owned(),
             OfflineGrant {
                 scope,
                 verifier: credential_mac(&secret).finalize().into_bytes().into(),
                 revoked: false,
+                federation,
+                required_partner: required_partner.map(str::to_owned),
             },
         );
-        self.save(grants)?;
         Ok(secret)
     }
 
@@ -98,8 +250,16 @@ impl OfflineGrantStore {
         let Some(grant) = grants.get_mut(id) else {
             return Ok(false);
         };
-        if !grant.revoked {
-            grant.revoked = true;
+        let mut changed = !grant.revoked;
+        grant.revoked = true;
+        if let Some(partner) = self
+            .required_partner(id)
+            .and_then(|other| grants.get_mut(other))
+        {
+            changed |= !partner.revoked;
+            partner.revoked = true;
+        }
+        if changed {
             self.save(grants)?;
         }
         Ok(true)
@@ -116,7 +276,8 @@ impl OfflineGrantStore {
         now: u64,
     ) -> Result<&OfflineGrantScope, ApiError> {
         let scope = self.authenticate(id, secret, peer, now)?;
-        if !scope.clients.contains(&spec.client_id)
+        if self.required_partner(id).is_some()
+            || !scope.clients.contains(&spec.client_id)
             || !spec.required_permissions().is_subset_of(&scope.permissions)
             || spec.tracks.is_empty()
             || !spec.tracks.iter().all(|track| {
@@ -132,6 +293,48 @@ impl OfflineGrantStore {
             ));
         }
         Ok(scope)
+    }
+
+    /// Each credential must cover the capture track at the same index.
+    pub fn authorize_pair(
+        &self,
+        credentials: [(&str, &str); 2],
+        peer: &NodeId,
+        spec: &SessionSpec,
+        now: u64,
+    ) -> Result<[&OfflineGrantScope; 2], ApiError> {
+        let [(a, first), (b, second)] = credentials;
+        let scopes = [
+            self.authenticate(a, first, peer, now)?,
+            self.authenticate(b, second, peer, now)?,
+        ];
+        let view = PermissionSet::from_iter([Permission::View]);
+        if a == b
+            || self.required_partner(a) != Some(b)
+            || self.required_partner(b) != Some(a)
+            || !matches!((self.federation_binding(a), self.federation_binding(b)),
+                (Some(left), Some(right)) if left.target == right.target)
+            || scopes[0].sources == scopes[1].sources
+            || spec.required_permissions() != view
+            || spec.tracks.len() != 2
+            || !spec.tracks.iter().zip(scopes).all(|(track, scope)| {
+                track.kind == TrackKind::Capture
+                    && scope.permissions == view
+                    && scope.clients.len() == 1
+                    && scope.clients.contains(&spec.client_id)
+                    && scope.sources.len() == 1
+                    && track
+                        .source_id
+                        .as_ref()
+                        .is_some_and(|source| scope.sources.contains(source))
+            })
+        {
+            return Err(ApiError::new(
+                codes::FORBIDDEN,
+                "Session exceeds offline grant pair scope",
+            ));
+        }
+        Ok(scopes)
     }
 
     pub fn authenticate(
@@ -228,19 +431,285 @@ mod tests {
         .unwrap()
     }
 
+    fn binding(generation: u64) -> FederationBinding {
+        FederationBinding {
+            target: NodeId::new("target"),
+            incarnation: "instance".into(),
+            generation,
+        }
+    }
+
+    fn pair() -> [(&'static str, OfflineGrantScope, FederationBinding); 2] {
+        let mut second = scope();
+        second.sources = BTreeSet::from(["other".into()]);
+        [("a", scope(), binding(1)), ("b", second, binding(2))]
+    }
+
+    fn pair_spec() -> SessionSpec {
+        let mut request = spec();
+        let mut second = request.tracks[0].clone();
+        second.track_id = ozma_protocol::TrackId::new("second");
+        second.source_id = Some("other".into());
+        request.tracks.push(second);
+        request
+    }
+
+    #[test]
+    fn pair_persists_and_revoking_either_retires_both() {
+        for id in ["a", "b"] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("grants.json");
+            let mut store = OfflineGrantStore::open(&path).unwrap();
+            let [a, b] = store.issue_pair(pair(), 10).unwrap();
+            drop(store);
+            let data = std::fs::read_to_string(&path).unwrap();
+            assert!(!data.contains(&a) && !data.contains(&b));
+            let mut store = OfflineGrantStore::open(&path).unwrap();
+            assert_eq!(store.required_partner("a"), Some("b"));
+            assert_eq!(store.required_partner("b"), Some("a"));
+            let credentials = [("a", a.as_str()), ("b", b.as_str())];
+            let peer = scope().peer;
+            let scopes = store
+                .authorize_pair(credentials, &peer, &pair_spec(), 11)
+                .unwrap();
+            assert!(scopes[0].sources.contains("capture"));
+            assert!(scopes[1].sources.contains("other"));
+            assert_eq!(
+                store
+                    .authorize("a", &a, &peer, &spec(), 11)
+                    .unwrap_err()
+                    .code,
+                codes::FORBIDDEN
+            );
+            assert!(store.revoke(id).unwrap());
+            drop(store);
+            let store = OfflineGrantStore::open(path).unwrap();
+            for member in ["a", "b"] {
+                assert_eq!(
+                    store.check_active(member, 11).unwrap_err().code,
+                    codes::FORBIDDEN
+                );
+            }
+            assert!(store
+                .authorize_pair(credentials, &peer, &pair_spec(), 11)
+                .is_err());
+        }
+    }
+
+    #[test]
+    fn pair_requires_both_credentials_and_exact_ordered_capture_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = OfflineGrantStore::open(dir.path().join("grants.json")).unwrap();
+        let mut members = pair();
+        members[1].1.expires_at = 15;
+        let [a, b] = store.issue_pair(members, 10).unwrap();
+        let single = store.issue("single", pair()[1].1.clone(), 10).unwrap();
+        let credentials = [("a", a.as_str()), ("b", b.as_str())];
+        let peer = scope().peer;
+        let request = pair_spec();
+        for invalid in [
+            [credentials[1], credentials[0]],
+            [credentials[0]; 2],
+            [credentials[0], ("single", single.as_str())],
+            [credentials[0], ("b", "bad")],
+        ] {
+            assert!(store.authorize_pair(invalid, &peer, &request, 11).is_err());
+        }
+        assert!(store
+            .authorize_pair(credentials, &NodeId::new("wrong"), &request, 11)
+            .is_err());
+        assert_eq!(
+            store
+                .authorize_pair(credentials, &peer, &request, 15)
+                .unwrap_err()
+                .code,
+            codes::TOKEN_EXPIRED
+        );
+        let mut invalid = request.clone();
+        invalid.input.keyboard = true;
+        let mut client = request.clone();
+        client.client_id = ClientId::new("wrong");
+        let mut kind = request.clone();
+        kind.tracks[1].kind = TrackKind::VirtualDisplay;
+        let mut missing = request.clone();
+        missing.tracks[1].source_id = None;
+        let mut extra = request.clone();
+        extra.tracks.push(request.tracks[0].clone());
+        for bad in [spec(), invalid, client, kind, missing, extra] {
+            assert_eq!(
+                store
+                    .authorize_pair(credentials, &peer, &bad, 11)
+                    .unwrap_err()
+                    .code,
+                codes::FORBIDDEN
+            );
+        }
+        store.grants.get_mut("b").unwrap().required_partner = None;
+        assert!(store
+            .authorize_pair(credentials, &peer, &request, 11)
+            .is_err());
+    }
+
+    #[test]
+    fn pair_validation_and_save_failures_publish_neither_member() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("grants.json");
+        let mut store = OfflineGrantStore::open(&path).unwrap();
+        let [first, second] = pair();
+        let mut peer = second.clone();
+        peer.1.peer = NodeId::new("wrong");
+        let mut target = second.clone();
+        target.2.target = NodeId::new("wrong");
+        let mut client = second.clone();
+        client.1.clients = BTreeSet::from([ClientId::new("wrong")]);
+        let mut control = second.clone();
+        control.1.permissions.insert(Permission::Control);
+        let mut duplicate = second.clone();
+        duplicate.0 = "a";
+        for bad in [
+            peer,
+            target,
+            client,
+            control,
+            duplicate,
+            ("b", scope(), binding(2)),
+            ("!", second.1.clone(), binding(2)),
+        ] {
+            assert!(store.issue_pair([first.clone(), bad], 10).is_err());
+            assert!(store.grants.is_empty());
+            assert!(!path.exists());
+        }
+        std::fs::create_dir(&path).unwrap();
+        assert!(store.issue_pair(pair(), 10).is_err());
+        assert!(store.grants.is_empty());
+        std::fs::remove_dir(&path).unwrap();
+        store
+            .issue_federated("old", second.1, binding(1), 10)
+            .unwrap();
+        assert!(store.issue_pair(pair(), 11).is_err());
+        store.revoke("old").unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let mut stale = pair();
+        stale[1].2.generation = 1;
+        assert!(store.issue_pair(stale, 11).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        store.issue_pair(pair(), 11).unwrap();
+    }
+
+    #[test]
+    fn federation_requires_withdrawal_and_retains_generation_across_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("grants.json");
+        let mut store = OfflineGrantStore::open(&path).unwrap();
+        let secret = store
+            .issue_federated("first", scope(), binding(2), 10)
+            .unwrap();
+        drop(store);
+
+        let mut store = OfflineGrantStore::open(&path).unwrap();
+        assert!(store
+            .issue_federated("next", scope(), binding(3), 11)
+            .is_err());
+        store
+            .authorize("first", &secret, &scope().peer, &spec(), 11)
+            .unwrap();
+        assert_eq!(store.federation_binding("first"), Some(&binding(2)));
+        assert!(store.revoke("first").unwrap());
+        drop(store);
+
+        let mut store = OfflineGrantStore::open(path).unwrap();
+        assert!(store
+            .authorize("first", &secret, &scope().peer, &spec(), 12)
+            .is_err());
+        let mut next = binding(1);
+        next.incarnation = "replacement".into();
+        for generation in [1, 2] {
+            next.generation = generation;
+            assert!(store
+                .issue_federated("next", scope(), next.clone(), 12)
+                .is_err());
+        }
+        next.generation = 3;
+        store.issue_federated("next", scope(), next, 12).unwrap();
+    }
+
+    #[test]
+    fn federation_requires_single_view_only_scope_and_valid_binding() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = OfflineGrantStore::open(dir.path().join("grants.json")).unwrap();
+        let mut control = scope();
+        control.permissions = PermissionSet::from_iter([Permission::View, Permission::Control]);
+        let mut clients = scope();
+        clients.clients.insert(ClientId::new("other"));
+        let mut sources = scope();
+        sources.sources.insert("other".into());
+        for invalid in [control.clone(), clients, sources] {
+            assert!(store
+                .issue_federated("grant", invalid, binding(1), 10)
+                .is_err());
+        }
+        let mut blank_target = binding(1);
+        blank_target.target = NodeId::new(" ");
+        let mut blank_instance = binding(1);
+        blank_instance.incarnation = " ".into();
+        for invalid in [binding(0), blank_target, blank_instance] {
+            assert!(store
+                .issue_federated("grant", scope(), invalid, 10)
+                .is_err());
+        }
+        store.issue("grant", control, 10).unwrap();
+    }
+
+    #[test]
+    fn federation_expiry_allows_only_a_newer_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = OfflineGrantStore::open(dir.path().join("grants.json")).unwrap();
+        let secret = store
+            .issue_federated("first", scope(), binding(1), 10)
+            .unwrap();
+        assert_eq!(
+            store
+                .authorize("first", &secret, &scope().peer, &spec(), 20)
+                .unwrap_err()
+                .code,
+            codes::TOKEN_EXPIRED
+        );
+        assert!(store
+            .issue_federated("next", scope(), binding(2), 20)
+            .is_err());
+        let mut renewed = scope();
+        renewed.expires_at = 30;
+        assert!(store
+            .issue_federated("next", renewed.clone(), binding(1), 20)
+            .is_err());
+        store
+            .issue_federated("next", renewed, binding(2), 20)
+            .unwrap();
+        drop(store);
+        let store = OfflineGrantStore::open(dir.path().join("grants.json")).unwrap();
+        assert_eq!(
+            store.check_active("first", 19).unwrap_err().code,
+            codes::FORBIDDEN
+        );
+    }
+
     #[test]
     fn persists_only_verifier_and_retains_revocations() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("grants.json");
         let mut store = OfflineGrantStore::open(&path).unwrap();
         let secret = store.issue("grant", scope(), 10).unwrap();
-        assert!(!std::fs::read_to_string(&path).unwrap().contains(&secret));
+        let legacy = std::fs::read_to_string(&path).unwrap();
+        assert!(!legacy.contains(&secret));
+        assert!(!legacy.contains("\"federation\""));
+        assert!(!legacy.contains("\"required_partner\""));
         drop(store);
 
         let mut store = OfflineGrantStore::open(&path).unwrap();
         assert!(store
             .authorize("grant", &secret, &scope().peer, &spec(), 19)
             .is_ok());
+        assert_eq!(store.federation_binding("grant"), None);
         assert_eq!(
             store.check_active("grant", 20).unwrap_err().code,
             codes::TOKEN_EXPIRED

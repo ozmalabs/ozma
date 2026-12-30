@@ -1,5 +1,11 @@
 # Plan execution status
 
+[Receiving a shared pair](matrix-lessons/pair-setup.md): Linux startup selection and private export, controller admission, Setup review and native window handoff. Verified controller-to-QUIC loopback with generated media and an Xvfb receiver; operator transfer, real hardware and deployed mesh remain separate.
+
+The [federation profile](matrix-lessons/target-grants.md) restricts each target-issued grant to one client and one isolated view. A required pair shares one local consent decision, the earliest deadline and one composite stream. Native provider support remains opt-in. Setup clears the visible canvas on terminal events and discards late paints.
+
+Setup media uses the earlier of the absolute session expiry and an admission-relative monotonic deadline. The [controller-loss exercise](../examples/matrix-federation/README.md#view-only-stream-cutoff) tests node enforcement with a synthetic source; the federation binding remains test-only.
+
 2026-12-29 · Added opt-in Linux desktop executable evidence for activity
 selection. The Rust node, controller and Setup use explicit application lists
 and keep unknown results distinct from personal declarations. Physical desktop

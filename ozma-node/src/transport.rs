@@ -560,6 +560,7 @@ async fn handle_connection_on(
         return Ok(());
     }
     let setup = backend.manager().setup_admission(&session.id);
+    let federation = backend.federated_capture(&session.id);
     let expected_listener = setup.as_ref().map(|setup| {
         if setup.uses_browser() {
             #[cfg(feature = "webtransport")]
@@ -610,7 +611,7 @@ async fn handle_connection_on(
     let replacement = setup
         .as_ref()
         .is_some_and(|setup| setup.expected_input_owner.is_some());
-    let _setup_connection = if setup.is_some() {
+    let _setup_connection = if setup.is_some() || federation.is_some() {
         match backend.attach_setup(&session, replacement) {
             Ok(connection) => Some(connection),
             Err(error) => {
@@ -682,7 +683,7 @@ async fn handle_connection_on(
                 .manager()
                 .on_client_disconnect(&session_id, &client_id);
         }
-        if setup.is_some() {
+        if setup.is_some() || federation.is_some() {
             let _ = backend
                 .manager()
                 .stop(&session_id, EndReason::TransportLost);
@@ -706,7 +707,7 @@ async fn handle_connection_on(
                     .manager()
                     .on_client_disconnect(&session_id, &client_id);
             }
-            if setup.is_some() {
+            if setup.is_some() || federation.is_some() {
                 let _ = backend.manager().stop(&session_id, EndReason::Failed);
             }
             let _ = send_control(&transport, wire_format, &ControlMessage::Error { error }).await;
@@ -738,7 +739,36 @@ async fn handle_connection_on(
     // recent encoded frame without blocking the media loop. This tracks the
     // encoded frame sequence sent to the client, not display scanout.
     let latest_frame_sequence = AtomicU64::new(0);
-    let result = session_loop(
+    // The supervisor sweep can be 30 seconds away. Bound the entire media
+    // future (including a blocked send), then use the normal pipeline cleanup.
+    let cutoff = async {
+        if setup.is_none() && federation.is_none() {
+            return std::future::pending::<()>().await;
+        }
+        let Some(bound) = federation
+            .as_ref()
+            .map(|f| f.deadline)
+            .or_else(|| backend.manager().setup_media_deadline(&session_id))
+        else {
+            return; // A missing admission cannot authorize a media loop.
+        };
+        let expires =
+            Duration::from_secs(session.created_at.saturating_add(session.spec.ttl_seconds));
+        loop {
+            let Ok(wall) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+                return;
+            };
+            let left = expires
+                .saturating_sub(wall)
+                .min(bound.saturating_duration_since(Instant::now()));
+            if left.is_zero() {
+                return;
+            }
+            // Re-evaluate forward wall-clock changes without extending the monotonic bound.
+            tokio::time::sleep(left.min(Duration::from_secs(1))).await;
+        }
+    };
+    let media = session_loop(
         &mut transport,
         &backend,
         &session_id,
@@ -761,8 +791,24 @@ async fn handle_connection_on(
             initialized: false,
             poll: interval(Duration::from_millis(50)),
         }),
-    )
-    .await;
+    );
+    let result = tokio::select! {
+        biased;
+        _ = async {
+            match &federation {
+                Some(binding) => binding.cancelled.cancelled().await,
+                None => std::future::pending::<()>().await,
+            }
+        } => {
+            let _ = backend.manager().stop(&session_id, EndReason::AdminTerminated);
+            Ok(())
+        }
+        _ = cutoff => {
+            let _ = backend.manager().stop(&session_id, EndReason::IdleTimeout);
+            Ok(())
+        }
+        result = media => result,
+    };
 
     if camera_channel.is_some() || mic_channel.is_some() {
         capture.stop(camera_channel.is_some(), mic_channel.is_some());
@@ -777,7 +823,7 @@ async fn handle_connection_on(
         audio.stop();
     }
     pipeline.stop().await;
-    if setup.is_some() {
+    if setup.is_some() || federation.is_some() {
         let _ = backend
             .manager()
             .stop(&session_id, EndReason::ClientDisconnected);
@@ -801,7 +847,12 @@ async fn start_media(
         .and_then(|track| track.source_id.as_deref());
     let setup = backend.manager().setup_admission(&session.id);
     let shared = shared_source.is_some();
-    let opened = if let Some(admission) = &setup {
+    let opened = if let Some(binding) = backend.federated_capture(&session.id) {
+        let backend = backend.clone();
+        tokio::task::spawn_blocking(move || backend.open_federated_capture(&binding))
+            .await
+            .map_err(|error| ozma_protocol::ApiError::internal(error.to_string()))?
+    } else if let Some(admission) = &setup {
         let backend = backend.clone();
         let admission = admission.clone();
         let source_id = source_id.map(str::to_owned);
@@ -1326,7 +1377,7 @@ async fn session_loop(
                         }
                     }
                     None => {
-                        if planned {
+                        if planned || backend.federated_capture(session_id).is_some() {
                             let _ = backend.manager().stop(session_id, EndReason::CaptureLost);
                         }
                         break;
@@ -1349,7 +1400,7 @@ async fn session_loop(
             event = events.recv() => {
                 match event {
                     Ok(event) => {
-                        if offline && event.session_id() != session_id {
+                        if (offline || planned) && event.session_id() != session_id {
                             continue;
                         }
                         let ended = matches!(&event, SessionEvent::Ended { session_id: ended, .. } if ended == session_id);

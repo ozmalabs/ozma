@@ -18,6 +18,7 @@ import { emptyHistory, pictureEvent, viewingContext } from '../intent/viewHistor
 declare const __OZMA_GRAPH_PREVIEW__: boolean
 import SetupViewer from './SetupViewer'
 import { readRecovery, recoveryKey, SetupRecovery } from './SetupRecovery'
+import ReceivingPanel from './ReceivingPanel'
 
 type GraphDevice = {
   id: string
@@ -1107,6 +1108,8 @@ function SetupWorkspace({ userId }: { userId: string }) {
           Choose an outcome first. Ozma will check the available connection paths; you do not need to choose a transport or codec.
         </p>
       </header>
+
+      <ReceivingPanel />
 
       <section aria-label="Saved setups" className="rounded-2xl border border-oz-border bg-oz-surface p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">

@@ -36,6 +36,9 @@ use v4l::Device;
 
 use crate::provider::CaptureProvider;
 
+mod isolated;
+pub use isolated::IsolatedCameraProvider;
+
 /// Largest resolution this source asks for by default.
 ///
 /// The M1 target is 1080p30. A larger sensor mode is not useful to a client
@@ -453,6 +456,10 @@ impl V4l2Capture {
     /// started lazily by the first [`CaptureSource::next_frame`] call, after
     /// this method has confirmed that buffers and a stream are usable.
     pub fn open(node: V4l2Node) -> Result<Self, ApiError> {
+        Self::start(node, None)
+    }
+
+    fn start(node: V4l2Node, pinned: Option<Device>) -> Result<Self, ApiError> {
         let id = node.id.clone();
 
         let (ready_tx, ready_rx) = std_mpsc::sync_channel(1);
@@ -462,7 +469,7 @@ impl V4l2Capture {
         let worker_node = node.clone();
         let worker = std::thread::Builder::new()
             .name(format!("ozma-v4l2-{}", node.index))
-            .spawn(move || capture_worker(worker_node, ready_tx, request_rx, frame_tx))
+            .spawn(move || capture_worker(worker_node, pinned, ready_tx, request_rx, frame_tx))
             .map_err(|error| {
                 ApiError::new(
                     codes::CAPTURE_UNAVAILABLE,
@@ -635,11 +642,16 @@ impl CaptureSource for V4l2Capture {
 /// Owns the blocking V4L2 device and stream for the lifetime of a source.
 fn capture_worker(
     node: V4l2Node,
+    pinned: Option<Device>,
     ready: std_mpsc::SyncSender<Result<(FrameFormat, FourCC), ApiError>>,
     mut commands: tokio::sync::mpsc::Receiver<Command>,
     responses: tokio::sync::mpsc::Sender<Result<Frame, MediaError>>,
 ) {
-    let (device, negotiated, pixel_format) = match open_device(&node) {
+    let device = match pinned {
+        Some(device) => Ok(device),
+        None => open_device(&node),
+    };
+    let (device, negotiated, pixel_format) = match device.and_then(|d| negotiate(&node, d)) {
         Ok(opened) => opened,
         Err(error) => {
             let _ = ready.send(Err(error));
@@ -710,8 +722,7 @@ fn capture_worker(
     drop(device);
 }
 
-/// Open a node, verify its capabilities, and negotiate an exact format.
-fn open_device(node: &V4l2Node) -> Result<(Device, Format, PixelFormat), ApiError> {
+fn open_device(node: &V4l2Node) -> Result<Device, ApiError> {
     let metadata = fs::metadata(&node.device_path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             missing_node_error(node)
@@ -732,9 +743,10 @@ fn open_device(node: &V4l2Node) -> Result<(Device, Format, PixelFormat), ApiErro
         .retryable());
     }
 
-    let device = Device::with_path(&node.device_path)
-        .map_err(|error| worker_io_error(node, "open", error))?;
+    Device::with_path(&node.device_path).map_err(|error| worker_io_error(node, "open", error))
+}
 
+fn verify_capture(node: &V4l2Node, device: &Device) -> Result<(), ApiError> {
     let capabilities = device
         .query_caps()
         .map_err(|error| worker_io_error(node, "query capabilities for", error))?;
@@ -776,6 +788,11 @@ fn open_device(node: &V4l2Node) -> Result<(Device, Format, PixelFormat), ApiErro
         .with_remediation("This source requires a driver with MMAP streaming support."));
     }
 
+    Ok(())
+}
+
+fn negotiate(node: &V4l2Node, device: Device) -> Result<(Device, Format, PixelFormat), ApiError> {
+    verify_capture(node, &device)?;
     let fourcc = select_fourcc(&device, node)?;
     let sizes = frame_size_candidates(&device, fourcc);
     let (width, height) = choose_resolution(&sizes).unwrap_or((FALLBACK_WIDTH, FALLBACK_HEIGHT));

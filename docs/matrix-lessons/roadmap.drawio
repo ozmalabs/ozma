@@ -1,0 +1,96 @@
+<mxGraphModel page="0" defaultFontFamily="Inter">
+  <root>
+    <mxCell id="0" />
+    <mxCell id="1" parent="0" />
+    <mxCell id="title" value="Ozma  /  Matrix lessons     •     Arrows show prerequisites for local verification" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="0" y="0" width="1076" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="RU" parent="1" edge="1" source="R" target="U" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="AG" parent="1" edge="1" source="A" target="G" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="AW" parent="1" edge="1" source="A" target="W" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="GF" parent="1" edge="1" source="G" target="F" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="WF" parent="1" edge="1" source="W" target="F" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="FC" parent="1" edge="1" source="F" target="C" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="MC" parent="1" edge="1" source="M" target="C" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="BC" parent="1" edge="1" source="B" target="C" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="SP" parent="1" edge="1" source="S" target="P" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="PD" parent="1" edge="1" source="P" target="D" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="PI" parent="1" edge="1" source="P" target="I" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="UQ" parent="1" edge="1" source="U" target="Q" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="CQ" parent="1" edge="1" source="C" target="Q" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="DQ" parent="1" edge="1" source="D" target="Q" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="IQ" parent="1" edge="1" source="I" target="Q" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#2a9e72;strokeWidth=2;endArrow=block;">
+      <mxGeometry relative="1" as="geometry" />
+    </mxCell>
+    <mxCell id="R" value="R   Setup recovery" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="0" y="90" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="U" value="U   First session" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="675" y="90" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="A" value="A   Authority" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="0" y="180" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="G" value="G   Graph sync" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="225" y="150" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="W" value="W   Workspace" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="225" y="214" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="F" value="F   Federation" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="450" y="182" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="M" value="M   Matrix notices" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="0" y="290" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="B" value="B   Room widget" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="0" y="360" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="C" value="C   Room demo" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="675" y="290" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="S" value="S   Maturity rules" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="0" y="465" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="P" value="P   Provider profile" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="225" y="465" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="D" value="D   Directory" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="675" y="430" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="I" value="I   Interoperability" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="675" y="504" width="176" height="48" as="geometry" />
+    </mxCell>
+    <mxCell id="Q" value="Q   Local checks" parent="1" vertex="1" style="rounded=1;whiteSpace=wrap;fillColor=#0d2e1f;strokeColor=#4ae0a4;strokeWidth=2;fontColor=#4ae0a4;fontFamily=Inter;fontSize=15;fontStyle=1;">
+      <mxGeometry x="900" y="290" width="176" height="48" as="geometry" />
+    </mxCell>
+  </root>
+</mxGraphModel>

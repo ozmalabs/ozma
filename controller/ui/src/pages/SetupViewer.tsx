@@ -1,7 +1,19 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
+type ClientEvent = { type: string; detail?: string }
+
+// ozma-web currently sends Rust Debug strings for SessionState and SessionEvent.
+function ended({ type, detail = '' }: ClientEvent) {
+  if (type === 'closed' || type === 'bye') return true
+  if (type === 'session') return /^(Ended|Rejected|TimedOut|Failed)$/.test(detail)
+  return type === 'event' && (/^Ended \{/.test(detail) ||
+    /^StateChanged \{ .*state: (Ended|Rejected|TimedOut|Failed) \}$/.test(detail))
+}
+
 type BrowserClient = {
-  set_listener(listener: (event: { type: string; detail?: string }) => void): void
+  set_listener(listener: (event: ClientEvent) => void): void
+  status(): string
+  last_error(): string | undefined
   stats(): { videoFrames: number }
   send_key(usage: number, down: boolean, modifiers: number): void
   send_pointer(x: number, y: number): void
@@ -69,32 +81,37 @@ export default function SetupViewer({ offer, certificate, control, label = 'Remo
   picture.current = onPicture
   const [status, setStatus] = useState('Connecting to the selected target…')
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current!
+    // WebCodecs may deliver output after close, even while another offer is
+    // using the same visible canvas. Only this effect can publish those pixels.
+    const decoded = document.createElement('canvas')
     const listeners = new AbortController()
     const { signal } = listeners
     let client: BrowserClient | undefined
-    let statsTimer: number | undefined
+    let animation: number | undefined
+    setStatus('Connecting to the selected target…')
     const deadline = window.setTimeout(() => fail('No picture arrived from the target.'), 10000)
 
-    function fail(reason: string) {
+    function stop(reason?: string, failed = false) {
       if (signal.aborted) return
-      setStatus(reason)
-      picture.current?.(false)
       listeners.abort()
+      releaseControl.current = null
+      sendF8.current = null
       window.clearTimeout(deadline)
-      window.clearInterval(statsTimer)
-      client?.close()
-      failure.current(reason)
+      if (animation !== undefined) window.cancelAnimationFrame(animation)
+      canvas.width = canvas.width // Reset the backing store, retaining its aspect ratio.
+      decoded.width = 0
+      if (reason) setStatus(reason)
+      picture.current?.(false)
+      if (!reason && inputEnabled.current) {
+        try { client?.release_all() } catch { /* Node releases on disconnect. */ }
+      }
+      try { client?.close() } finally { if (failed && reason) failure.current(reason) }
     }
 
-    function closed(reason: string) {
-      if (signal.aborted) return
-      setStatus(reason)
-      picture.current?.(false)
-      listeners.abort()
-      window.clearTimeout(deadline)
-      window.clearInterval(statsTimer)
+    function fail(reason: string) {
+      stop(reason, true)
     }
 
     async function connect() {
@@ -103,27 +120,49 @@ export default function SetupViewer({ offer, certificate, control, label = 'Remo
         const module: BrowserModule = await import(/* @vite-ignore */ url)
         await module.default()
         if (signal.aborted) return
-        client = await module.OzmaClient.connect(canvas, JSON.stringify(offer), certificate)
+        client = await module.OzmaClient.connect(decoded, JSON.stringify(offer), certificate)
         if (signal.aborted) {
           client.close()
           return
         }
         const connected = client
-        connected.set_listener(event => {
+        const receive = (event: ClientEvent) => {
+          if (signal.aborted) return
           // The target can revoke focus between a status refresh and a key
           // event. That rejection does not invalidate the picture connection.
           if (event.type === 'error' && event.detail === 'The connection does not own target input') return
           if (event.type === 'error') fail(event.detail || 'The target connection failed.')
-          if (event.type === 'closed') closed(event.detail || 'The target connection ended. Refresh session status to see the reason.')
-        })
-        statsTimer = window.setInterval(() => {
-          if (connected.stats().videoFrames > 0) {
-            picture.current?.(true)
-            setStatus('First picture drawn on this canvas.')
-            window.clearTimeout(deadline)
-            window.clearInterval(statsTimer)
+          if (ended(event)) stop(event.type === 'closed' && event.detail || 'The target connection ended. Refresh session status to see the reason.')
+        }
+        connected.set_listener(receive)
+        // set_listener does not replay a transport loss during connect().
+        const type = connected.status()
+        receive({ type, detail: type === 'error' ? connected.last_error() : undefined })
+        if (signal.aborted) return
+        const context = canvas.getContext('2d')
+        if (!context) return fail('Could not display the target picture.')
+        let presented = 0
+        const present = () => {
+          if (signal.aborted) return
+          try {
+            const frames = connected.stats().videoFrames
+            if (frames > presented) {
+              if (canvas.width !== decoded.width) canvas.width = decoded.width
+              if (canvas.height !== decoded.height) canvas.height = decoded.height
+              context.drawImage(decoded, 0, 0)
+              if (!presented) {
+                window.clearTimeout(deadline)
+                setStatus('First picture drawn on this canvas.')
+                picture.current?.(true)
+              }
+              presented = frames
+            }
+          } catch {
+            return fail('Could not display the target picture.')
           }
-        }, 200)
+          if (!signal.aborted) animation = window.requestAnimationFrame(present)
+        }
+        animation = window.requestAnimationFrame(present)
         const send = (action: () => void) => {
           if (!inputEnabled.current) return
           try { action() } catch { fail('Could not send input to the selected target.') }
@@ -229,18 +268,7 @@ export default function SetupViewer({ offer, certificate, control, label = 'Remo
       }
     }
     void connect()
-    return () => {
-      picture.current?.(false)
-      listeners.abort()
-      releaseControl.current = null
-      sendF8.current = null
-      window.clearTimeout(deadline)
-      window.clearInterval(statsTimer)
-      if (inputEnabled.current) {
-        try { client?.release_all() } catch { /* Node releases on disconnect. */ }
-      }
-      client?.close()
-    }
+    return () => stop()
   }, [offer, certificate])
 
   return <div className="mt-4 space-y-2">

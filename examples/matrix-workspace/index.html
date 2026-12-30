@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Ozma · Room workspace demo</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>Ozma / Room workspace <strong>Offline demo</strong></header>
+    <h1>Alice’s offer to Bob</h1>
+    <p>30 minutes · View only · Illustrations only</p>
+    <section aria-label="Offer">
+      <div class="summary"><b id="state" role="status">Loading fixture…</b><time id="clock"></time></div>
+      <div id="cards"></div>
+    </section>
+    <fieldset disabled>
+      <legend>Simulate locally</legend>
+      <button id="replace">Replace with window only</button>
+      <button id="withdraw">Withdraw</button>
+      <button id="expire">Expire now</button>
+      <button id="restart">Restart demo</button>
+    </fieldset>
+    <p>No live media, access grants or room messages. Changes stay in this tab.</p>
+  </main>
+</body>
+</html>

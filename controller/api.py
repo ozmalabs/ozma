@@ -1181,7 +1181,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         # WireGuard bypass: trusted mesh traffic
         context_read = request.method == "GET" and path == "/api/v1/intent/context"
         status_read = request.method == "GET" and path == "/api/v1/intent/status"
-        if (not shared_proxy and not ((context_read or status_read) and request.headers.get("authorization"))
+        if (not shared_proxy and not path.startswith("/api/v1/federation/pair")
+                and not ((context_read or status_read) and request.headers.get("authorization"))
                 and is_wireguard_source(client_ip, _auth)):
             ctx = AuthContext(
                 authenticated=True, scopes=ALL_SCOPES,
@@ -20456,6 +20457,18 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             _component_catalog_key_id,
         )
     )
+
+    if __package__:
+        from .federation_pair import build_router as _pair_router
+    else:
+        from federation_pair import build_router as _pair_router
+
+    def _require_pair_admin(request: Request) -> None:
+        ctx = _require_scope(request, SCOPE_ADMIN)
+        if not _auth.enabled or ctx.auth_method != "jwt":
+            raise HTTPException(403, "Authenticated administrator required")
+
+    app.include_router(_pair_router(_require_pair_admin))
 
     # Static files — mounted last so they don't shadow API routes
     static_dir = Path(__file__).parent / "static"

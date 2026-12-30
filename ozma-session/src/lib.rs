@@ -32,7 +32,7 @@ pub mod experimental_plan;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ozma_auth::{ConsentPolicy, DEFAULT_CONSENT_TIMEOUT_SECONDS};
 use ozma_protocol::{
@@ -68,6 +68,8 @@ struct SessionRecord {
     session: Session,
     /// Absolute expiry derived from `created_at + ttl_seconds`.
     expires_at: u64,
+    /// Setup media must not gain another TTL on attachment or clock rollback.
+    media_deadline: Option<Instant>,
     setup: Option<SetupAdmission>,
     control_transferred: bool,
 }
@@ -89,6 +91,13 @@ impl SetupAdmission {
             .alternative(&self.alternative_id)
             .is_ok_and(|alternative| alternative.route_id.starts_with("webtransport:"))
     }
+}
+
+fn reservation_expired(record: &SessionRecord, now: u64) -> bool {
+    now >= reservation_deadline(record)
+        || record
+            .media_deadline
+            .is_some_and(|limit| Instant::now() >= limit)
 }
 
 fn reservation_deadline(record: &SessionRecord) -> u64 {
@@ -305,9 +314,19 @@ impl SessionManager {
             last_seen: now,
         });
 
+        let media_deadline = if setup.is_some() {
+            Some(
+                Instant::now()
+                    .checked_add(Duration::from_secs(ttl_seconds))
+                    .ok_or_else(|| ApiError::invalid("Setup TTL out of range"))?,
+            )
+        } else {
+            None
+        };
         let mut record = SessionRecord {
             session,
             expires_at: now.saturating_add(ttl_seconds),
+            media_deadline,
             setup,
             control_transferred: false,
         };
@@ -432,7 +451,7 @@ impl SessionManager {
 
         ensure_open(&record.session)?;
 
-        if now >= reservation_deadline(record) {
+        if reservation_expired(record, now) {
             self.end_record(record, EndReason::IdleTimeout, now)?;
             return Err(ApiError::new(
                 codes::SESSION_NOT_READY,
@@ -481,7 +500,7 @@ impl SessionManager {
             .ok_or_else(|| not_found(session_id))?;
 
         ensure_open(&record.session)?;
-        if now >= reservation_deadline(record) {
+        if reservation_expired(record, now) {
             self.end_record(record, EndReason::IdleTimeout, now)?;
             return Err(session_expired(session_id));
         }
@@ -576,7 +595,7 @@ impl SessionManager {
                 .sessions
                 .iter()
                 .filter(|(_, record)| {
-                    !record.session.state.is_terminal() && now >= reservation_deadline(record)
+                    !record.session.state.is_terminal() && reservation_expired(record, now)
                 })
                 .map(|(id, _)| id.clone())
                 .collect()
@@ -586,7 +605,7 @@ impl SessionManager {
             let mut inner = self.state();
             if let Some(record) = inner.sessions.get_mut(&id) {
                 if !record.session.state.is_terminal()
-                    && now >= reservation_deadline(record)
+                    && reservation_expired(record, now)
                     && self.end_record(record, EndReason::IdleTimeout, now).is_ok()
                 {
                     ended += 1;
@@ -698,6 +717,11 @@ impl SessionManager {
 
     pub fn setup_admission(&self, id: &SessionId) -> Option<SetupAdmission> {
         self.state().sessions.get(id)?.setup.clone()
+    }
+
+    /// Admission-relative upper bound for Setup transports, including reattachments.
+    pub fn setup_media_deadline(&self, id: &SessionId) -> Option<Instant> {
+        self.state().sessions.get(id)?.media_deadline
     }
 
     pub fn is_setup_session(&self, id: &SessionId) -> bool {
@@ -985,8 +1009,7 @@ impl SessionManager {
         }
         self.check_input_authority(previous, from_client)?;
         self.check_input_authority(next, to_client)?;
-        if self.now() >= reservation_deadline(previous) || self.now() >= reservation_deadline(next)
-        {
+        if reservation_expired(previous, self.now()) || reservation_expired(next, self.now()) {
             return Err(ApiError::new(
                 codes::SESSION_NOT_READY,
                 "A handoff session has expired",
@@ -1048,7 +1071,7 @@ impl SessionManager {
         if !matches!(
             record.session.state,
             SessionState::Ready | SessionState::Streaming | SessionState::Degraded
-        ) || (record.setup.is_some() && self.now() >= reservation_deadline(record))
+        ) || (record.setup.is_some() && reservation_expired(record, self.now()))
         {
             return Err(ApiError::new(
                 codes::SESSION_NOT_READY,
@@ -1605,6 +1628,30 @@ mod tests {
 
         let resumed = manager.resume(&created.id, &client("client-1")).unwrap();
         assert!(resumed.participants[0].connected);
+    }
+
+    #[test]
+    fn monotonic_cutoff_survives_wall_clock_rollback() {
+        let manager = server_manager();
+        let created = manager
+            .create(spec("client-1", true), view_and_control(), 1_000)
+            .unwrap();
+        assert_eq!(manager.setup_media_deadline(&created.id), None);
+        manager.start(&created.id).unwrap();
+        manager.mark_streaming(&created.id).unwrap();
+        // Inject the elapsed Setup timer independently of the wall clock.
+        manager
+            .state()
+            .sessions
+            .get_mut(&created.id)
+            .unwrap()
+            .media_deadline = Some(Instant::now());
+        assert_eq!(manager.expire(999), 1);
+        assert_eq!(
+            manager.get(&created.id).unwrap().end_reason,
+            Some(EndReason::IdleTimeout)
+        );
+        assert!(manager.start(&created.id).is_err());
     }
 
     #[test]

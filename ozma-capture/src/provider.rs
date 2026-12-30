@@ -45,6 +45,27 @@ pub trait CaptureProvider: Send + Sync {
 
     /// Open a previously enumerated source.
     fn open(&self, capability: &CaptureCapability) -> Result<Box<dyn CaptureSource>, ApiError>;
+
+    /// Return an opaque, nonblank identity for this exact window or camera
+    /// without opening it. Never reuse it when a logical source ID is recycled.
+    /// Return `None` unless the provider can enforce [`Self::open_isolated`].
+    fn isolated_incarnation(&self, _source_id: &str) -> Option<String> {
+        None
+    }
+
+    /// Atomically verify the incarnation and pin only that window or camera.
+    /// The stream must stop if the incarnation changes or disappears. Never
+    /// fall back to the desktop, a default device, or a replacement source.
+    fn open_isolated(
+        &self,
+        _source_id: &str,
+        _incarnation: &str,
+    ) -> Result<Box<dyn CaptureSource>, ApiError> {
+        Err(ApiError::new(
+            codes::UNSUPPORTED,
+            "Provider does not support isolated capture.",
+        ))
+    }
 }
 
 /// Result of asking one provider to enumerate.
@@ -318,6 +339,82 @@ impl CaptureRegistry {
         Ok(all)
     }
 
+    fn resolve_isolated(
+        &self,
+        source_id: &str,
+    ) -> Result<(&dyn CaptureProvider, String), ApiError> {
+        if source_id.trim().is_empty() {
+            return Err(ApiError::new(
+                codes::INVALID_REQUEST,
+                "Blank capture source ID.",
+            ));
+        }
+        let mut owner = None;
+        for provider in &self.providers {
+            for capability in provider.enumerate()? {
+                if capability.id != source_id {
+                    continue;
+                }
+                if owner.is_some() || capability.kind != provider.kind() {
+                    return Err(ApiError::new(
+                        codes::CONFLICT,
+                        "Ambiguous capture source ownership.",
+                    ));
+                }
+                owner = Some(provider.as_ref());
+            }
+        }
+        let provider =
+            owner.ok_or_else(|| ApiError::new(codes::NOT_FOUND, "Capture source not found."))?;
+        let incarnation = provider
+            .isolated_incarnation(source_id)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::UNSUPPORTED,
+                    "No isolated capture incarnation available.",
+                )
+            })?;
+        Ok((provider, incarnation))
+    }
+
+    /// Resolve an isolated source only if discovery succeeds and exactly one
+    /// capability identifies it across all providers.
+    pub fn isolated_incarnation(&self, source_id: &str) -> Result<String, ApiError> {
+        self.resolve_isolated(source_id)
+            .map(|(_, incarnation)| incarnation)
+    }
+
+    /// Recheck discovery and ask only the owning provider to pin the requested
+    /// incarnation. The provider must guard against replacement after discovery.
+    pub fn open_isolated(
+        &self,
+        source_id: &str,
+        incarnation: &str,
+    ) -> Result<Box<dyn CaptureSource>, ApiError> {
+        if incarnation.trim().is_empty() {
+            return Err(ApiError::new(
+                codes::INVALID_REQUEST,
+                "Blank capture incarnation.",
+            ));
+        }
+        let (provider, current) = self.resolve_isolated(source_id)?;
+        if current != incarnation {
+            return Err(ApiError::new(
+                codes::CONFLICT,
+                "Capture incarnation changed.",
+            ));
+        }
+        let source = provider.open_isolated(source_id, incarnation)?;
+        if source.id() != source_id {
+            return Err(ApiError::new(
+                codes::CONFLICT,
+                "Isolated capture source ID mismatch.",
+            ));
+        }
+        Ok(source)
+    }
+
     /// Open an enumerated source.
     ///
     /// The provider with the matching kind is asked first; a provider that
@@ -357,5 +454,111 @@ impl CaptureRegistry {
                 .with_remediation("Check the device is plugged in and visible to the OS.")
             })?;
         self.open(&capability)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FakeCaptureProvider;
+
+    struct Synthetic {
+        id: &'static str,
+        incarnation: &'static str,
+    }
+
+    impl Synthetic {
+        fn fake(&self) -> FakeCaptureProvider {
+            FakeCaptureProvider::new().with_identity(self.id, self.id)
+        }
+    }
+
+    impl CaptureProvider for Synthetic {
+        fn kind(&self) -> CaptureKind {
+            CaptureKind::Fake
+        }
+
+        fn enumerate(&self) -> Result<Vec<CaptureCapability>, ApiError> {
+            self.fake().enumerate()
+        }
+
+        fn open(&self, _: &CaptureCapability) -> Result<Box<dyn CaptureSource>, ApiError> {
+            panic!("isolated capture must never use ordinary open")
+        }
+
+        fn isolated_incarnation(&self, source_id: &str) -> Option<String> {
+            (self.id == source_id).then(|| self.incarnation.to_owned())
+        }
+
+        fn open_isolated(
+            &self,
+            source_id: &str,
+            incarnation: &str,
+        ) -> Result<Box<dyn CaptureSource>, ApiError> {
+            assert_eq!((source_id, incarnation), (self.id, self.incarnation));
+            self.fake().open(&self.enumerate()?[0])
+        }
+    }
+
+    const WINDOW: Synthetic = Synthetic {
+        id: "window",
+        incarnation: "window-1",
+    };
+    const CAMERA: Synthetic = Synthetic {
+        id: "camera",
+        incarnation: "camera-1",
+    };
+
+    #[test]
+    fn isolated_sources_route_to_the_exact_owner_even_for_the_same_kind() {
+        let registry = CaptureRegistry::new().with(WINDOW).with(CAMERA);
+        for expected in [WINDOW, CAMERA] {
+            let token = registry.isolated_incarnation(expected.id).unwrap();
+            assert_eq!(token, expected.incarnation);
+            assert_eq!(
+                registry.open_isolated(expected.id, &token).unwrap().id(),
+                expected.id
+            );
+        }
+        assert!(registry
+            .open_isolated(WINDOW.id, CAMERA.incarnation)
+            .is_err());
+    }
+
+    #[test]
+    fn replacement_cannot_reuse_an_existing_grant() {
+        let original = CaptureRegistry::new().with(WINDOW);
+        let token = original.isolated_incarnation(WINDOW.id).unwrap();
+        let replacement = CaptureRegistry::new().with(Synthetic {
+            incarnation: "window-2",
+            ..WINDOW
+        });
+        assert!(replacement.open_isolated(WINDOW.id, &token).is_err());
+        assert!(replacement.open_isolated(WINDOW.id, "window-2").is_ok());
+    }
+
+    #[test]
+    fn isolation_requires_opt_in_and_unique_nonblank_identity() {
+        let ordinary = FakeCaptureProvider::new().with_identity(WINDOW.id, "ordinary");
+        assert!(ordinary
+            .open_isolated(WINDOW.id, WINDOW.incarnation)
+            .is_err());
+        for registry in [
+            CaptureRegistry::new(),
+            CaptureRegistry::new().with(ordinary.clone()),
+            CaptureRegistry::new().with(WINDOW).with(ordinary),
+            CaptureRegistry::new().with(Synthetic {
+                incarnation: " ",
+                ..WINDOW
+            }),
+        ] {
+            assert!(registry.isolated_incarnation(WINDOW.id).is_err());
+            assert!(registry
+                .open_isolated(WINDOW.id, WINDOW.incarnation)
+                .is_err());
+        }
+        let registry = CaptureRegistry::new().with(WINDOW);
+        assert!(registry.isolated_incarnation(" ").is_err());
+        assert!(registry.open_isolated(WINDOW.id, " ").is_err());
     }
 }

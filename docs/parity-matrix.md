@@ -1,5 +1,11 @@
 # Parity matrix
 
+**Pair workflow (partial):** Linux target configuration and native receiver, JWT-admin Setup review and manual private offer transfer. [Scope and test commands](matrix-lessons/pair-setup.md). No automated peer exchange or physical camera qualification.
+
+**Federation (partial):** [target-bound view grants](matrix-lessons/target-grants.md) use the mesh peer listener, persisted generations and opt-in isolated capture. Two mandatory sources can share one target session and stream. Physical hardware qualification and multi-target coordination remain open. Browser Setup blanking is covered separately with simulated decoder callbacks.
+
+**Setup media expiry (partial):** Rust QUIC and WebTransport share a node-local TTL cutoff. [Loopback coverage](../examples/matrix-federation/README.md#view-only-stream-cutoff) targets WebTransport. Federation grant negotiation and browser blanking remain separate.
+
 **Activity evidence (partial):** Linux desktop `ozma-node` can opt into
 [authenticated system executable checks](routing/intent-entry-preview.md#optional-desktop-executable-checks)
 for five applications. No package inventory, version checks or attached-host inference.

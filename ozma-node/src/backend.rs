@@ -142,6 +142,8 @@ pub struct SessionBackend {
     capabilities: NodeCapabilities,
     displays: FakeVirtualDisplayProvider,
     captures: CaptureRegistry,
+    isolated: Option<CaptureRegistry>,
+    isolated_input_budget: u16,
     encoders: EncoderRegistry,
     token_issuer: TokenIssuer,
     token_verifier: TokenVerifier,
@@ -167,6 +169,14 @@ struct OfflineOwner {
     grant: String,
     address: IpAddr,
     expires_at: u64,
+    federation: Option<FederatedCapture>,
+}
+
+#[derive(Clone)]
+pub(crate) struct FederatedCapture {
+    sources: Vec<(String, String)>,
+    pub(crate) deadline: Instant,
+    pub(crate) cancelled: tokio_util::sync::CancellationToken,
 }
 
 #[derive(Default)]
@@ -268,6 +278,8 @@ impl SessionBackend {
             capabilities,
             displays,
             captures: CaptureRegistry::system_with_pipewire(),
+            isolated: None,
+            isolated_input_budget: 0,
             encoders: EncoderRegistry::with_software_h264(),
             token_issuer: TokenIssuer::new(secret),
             token_verifier: TokenVerifier::new(secret).with_replay_cache(
@@ -333,34 +345,120 @@ impl SessionBackend {
         id: &str,
         secret: &str,
         peer: &NodeId,
+        partner: Option<(&str, &str)>,
         address: IpAddr,
         mut spec: SessionSpec,
     ) -> Result<Session, ApiError> {
         let mut offline = self.offline.lock().expect("offline admission lock");
         let offline = offline.as_mut().ok_or_else(offline_disabled)?;
         let at = now();
-        let scope = offline.grants.authorize(id, secret, peer, &spec, at)?;
-        let expires_at = scope.expires_at;
-        if !matches!(spec.tracks.as_slice(), [track] if track.kind == TrackKind::Capture && track.display.is_none())
+        let admitted = Instant::now();
+        let expires_at = if let Some(second) = partner {
+            let scopes = offline
+                .grants
+                .authorize_pair([(id, secret), second], peer, &spec, at)?;
+            if self
+                .isolated_input_budget
+                .max(self.capabilities.budget.max_tracks)
+                < 2
+                || spec.tracks.len() != 2
+                || spec.tracks[0].track_id == spec.tracks[1].track_id
+            {
+                return Err(ApiError::invalid(
+                    "Required pair needs two distinct capture tracks",
+                ));
+            }
+            scopes[0].expires_at.min(scopes[1].expires_at)
+        } else {
+            offline
+                .grants
+                .authorize(id, secret, peer, &spec, at)?
+                .expires_at
+        };
+        if spec.tracks.len() != 1 + usize::from(partner.is_some())
+            || spec
+                .tracks
+                .iter()
+                .any(|track| track.kind != TrackKind::Capture || track.display.is_some())
         {
             return Err(ApiError::new(
                 ozma_protocol::codes::FORBIDDEN,
-                "Offline admission supports one capture track per session",
+                "Offline admission requires one capture track per grant",
             ));
         }
         if spec.ttl_seconds == 0 {
             return Err(ApiError::invalid("Offline session TTL must be positive"));
         }
+        let federation = if partner.is_some() || offline.grants.federation_binding(id).is_some() {
+            let mut sources = Vec::with_capacity(spec.tracks.len());
+            let grant_ids = std::iter::once(id).chain(partner.map(|p| p.0));
+            for (track, grant_id) in spec.tracks.iter().zip(grant_ids) {
+                let binding = offline
+                    .grants
+                    .federation_binding(grant_id)
+                    .ok_or_else(|| ApiError::invalid("Missing federation binding"))?;
+                let source = track
+                    .source_id
+                    .as_deref()
+                    .ok_or_else(|| ApiError::invalid("Federation requires a named source"))?;
+                if binding.target != self.capabilities.node_id
+                    || spec.required_permissions() != PermissionSet::from_iter([Permission::View])
+                    || self.isolated_registry().isolated_incarnation(source)? != binding.incarnation
+                {
+                    return Err(ApiError::new(
+                        ozma_protocol::codes::FORBIDDEN,
+                        "The view grant does not match the current isolated source",
+                    ));
+                }
+                sources.push((source.to_owned(), binding.incarnation.clone()));
+            }
+            if offline.sessions.iter().any(|(session_id, owner)| {
+                (owner.grant == id || partner.is_some_and(|p| owner.grant == p.0))
+                    && self
+                        .manager
+                        .get(session_id)
+                        .is_ok_and(|s| !s.state.is_terminal())
+            }) {
+                return Err(ApiError::new(
+                    ozma_protocol::codes::CONFLICT,
+                    "This federation grant already has an open session",
+                ));
+            }
+            spec.privacy.consent = ConsentRequirement::Always;
+            spec.privacy.indicate = true;
+            let duration = spec.ttl_seconds.min(expires_at - at);
+            Some(FederatedCapture {
+                sources,
+                deadline: admitted
+                    .checked_add(Duration::from_secs(duration))
+                    .ok_or_else(|| ApiError::invalid("Federation TTL out of range"))?,
+                cancelled: tokio_util::sync::CancellationToken::new(),
+            })
+        } else {
+            None
+        };
         spec.principal = format!("offline:{peer}:{id}");
         spec.privacy.local_display = ozma_protocol::LocalDisplayAction::Unchanged;
         spec.ttl_seconds = spec.ttl_seconds.min(expires_at - at);
-        let session = self.create_session(spec)?;
+        let session = if federation.is_some() {
+            Self::validate_quality(&spec)?;
+            // Use the authorization timestamp: discovery latency cannot extend the grant.
+            offline.grants.check_active(id, now())?;
+            if let Some((second, _)) = partner {
+                offline.grants.check_active(second, now())?;
+            }
+            self.manager
+                .create(spec, PermissionSet::from_iter([Permission::View]), at)?
+        } else {
+            self.create_session(spec)?
+        };
         offline.sessions.insert(
             session.id.clone(),
             OfflineOwner {
                 grant: id.to_owned(),
                 address,
                 expires_at,
+                federation,
             },
         );
         tracing::info!(grant_id = id, %peer, session_id = %session.id, "Offline session admitted");
@@ -370,6 +468,7 @@ impl SessionBackend {
     pub(crate) fn with_offline_session(
         &self,
         credential: (&str, &str, &NodeId),
+        partner: Option<(&str, &str)>,
         session: &SessionId,
         operation: impl FnOnce(Session) -> Result<Session, ApiError>,
     ) -> Result<(Session, Option<SessionOffer>), ApiError> {
@@ -388,6 +487,19 @@ impl SessionBackend {
                 )
             })?;
         let existing = self.manager.get(session)?;
+        if let Some(second) = partner {
+            offline
+                .grants
+                .authorize_pair([(id, secret), second], peer, &existing.spec, now())?;
+        } else if offline.grants.required_partner(id).is_some() {
+            return Err(ApiError::new(
+                ozma_protocol::codes::FORBIDDEN,
+                "Both grants required",
+            ));
+        }
+        if !existing.state.is_terminal() {
+            self.check_federated_source(owner, session)?;
+        }
         if !existing.state.is_terminal()
             && now()
                 >= existing
@@ -451,6 +563,60 @@ impl SessionBackend {
         Ok(())
     }
 
+    fn check_federated_source(&self, owner: &OfflineOwner, id: &SessionId) -> Result<(), ApiError> {
+        if let Some(binding) = &owner.federation {
+            if binding.cancelled.is_cancelled()
+                || Instant::now() >= binding.deadline
+                || binding.sources.iter().any(|(source, incarnation)| {
+                    self.isolated_registry()
+                        .isolated_incarnation(source)
+                        .as_ref()
+                        .ok()
+                        != Some(incarnation)
+                })
+            {
+                binding.cancelled.cancel();
+                let _ = self.manager.stop(id, EndReason::AdminTerminated);
+                return Err(ApiError::new(
+                    ozma_protocol::codes::FORBIDDEN,
+                    "The isolated source is no longer authorized",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn federated_capture(&self, session: &SessionId) -> Option<FederatedCapture> {
+        self.offline
+            .lock()
+            .expect("offline admission lock")
+            .as_ref()?
+            .sessions
+            .get(session)?
+            .federation
+            .clone()
+    }
+
+    pub(crate) fn open_federated_capture(
+        &self,
+        binding: &FederatedCapture,
+    ) -> Result<Box<dyn ozma_media::CaptureSource>, ApiError> {
+        if binding.cancelled.is_cancelled() || Instant::now() >= binding.deadline {
+            return Err(ApiError::new(
+                ozma_protocol::codes::FORBIDDEN,
+                "Retired capture",
+            ));
+        }
+        let open = |(source, incarnation): &(String, String)| {
+            self.isolated_registry().open_isolated(source, incarnation)
+        };
+        match binding.sources.as_slice() {
+            [one] => open(one),
+            [left, right] => crate::required_pair::open(open(left)?, open(right)?),
+            _ => Err(ApiError::invalid("Unsupported source group")),
+        }
+    }
+
     fn check_offline_authority(
         &self,
         offline: Option<&OfflineAdmission>,
@@ -460,6 +626,7 @@ impl SessionBackend {
             if let Some(owner) = offline.sessions.get(session) {
                 let at = now();
                 offline.grants.check_active(&owner.grant, at)?;
+                self.check_federated_source(owner, session)?;
                 let record = self.manager.get(session)?;
                 if at >= record.created_at.saturating_add(record.spec.ttl_seconds) {
                     return Err(ApiError::new(
@@ -517,7 +684,16 @@ impl SessionBackend {
             };
             let at = now();
             let denied = offline.grants.check_active(&owner.grant, at).is_err()
-                || at >= session.created_at.saturating_add(session.spec.ttl_seconds);
+                || at >= session.created_at.saturating_add(session.spec.ttl_seconds)
+                || owner
+                    .federation
+                    .as_ref()
+                    .is_some_and(|f| Instant::now() >= f.deadline);
+            if let Some(binding) = &owner.federation {
+                if denied || session.state.is_terminal() {
+                    binding.cancelled.cancel();
+                }
+            }
             if (denied || session.state.is_terminal()) && focus.owner.as_ref() == Some(id) {
                 focus.owner = None;
                 let _ = self.release_native_input(&mut focus);
@@ -946,6 +1122,67 @@ impl SessionBackend {
         self.shared_avc
             .as_ref()
             .map_or((0, 0), |pool| pool.capture_counts())
+    }
+
+    /// Install explicitly selected providers separately from normal desktop discovery.
+    /// Never fall back to system capture when this registry lacks a grant's source.
+    pub fn with_isolated_registry(mut self, registry: CaptureRegistry) -> Self {
+        self.isolated = Some(registry);
+        self
+    }
+
+    /// Two explicitly configured inputs feed a single output. Keep normal
+    /// discovery and the public encoder track budget unchanged.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn with_selected_pair(mut self, registry: CaptureRegistry) -> Self {
+        self.isolated_input_budget = 2;
+        self.with_isolated_registry(registry)
+    }
+
+    fn isolated_registry(&self) -> &CaptureRegistry {
+        self.isolated.as_ref().unwrap_or(&self.captures)
+    }
+
+    /// Local provisioning only. Issue against the exact live provider instances
+    /// installed in this backend; process-local selections do not survive restart.
+    /// Call before serving peers and deliver the two secrets outside the media path.
+    pub fn provision_required_pair(
+        &mut self,
+        members: [(&str, ozma_auth::offline_grant::OfflineGrantScope, u64); 2],
+    ) -> Result<[String; 2], ApiError> {
+        if self
+            .isolated_input_budget
+            .max(self.capabilities.budget.max_tracks)
+            < 2
+            || self.isolated.is_none()
+        {
+            return Err(ApiError::invalid(
+                "Required pair needs a dedicated two-source registry and budget",
+            ));
+        }
+        let [(a, first, ga), (b, second, gb)] = members;
+        let bind = |scope: &ozma_auth::offline_grant::OfflineGrantScope, generation| {
+            let source = scope
+                .sources
+                .first()
+                .filter(|_| scope.sources.len() == 1)
+                .ok_or_else(|| ApiError::invalid("One isolated source required per grant"))?;
+            Ok::<_, ApiError>(ozma_auth::offline_grant::FederationBinding {
+                target: self.capabilities.node_id.clone(),
+                incarnation: self.isolated_registry().isolated_incarnation(source)?,
+                generation,
+            })
+        };
+        let left = bind(&first, ga)?;
+        let right = bind(&second, gb)?;
+        self.offline
+            .get_mut()
+            .expect("offline admission lock")
+            .as_mut()
+            .ok_or_else(offline_disabled)?
+            .grants
+            .issue_pair([(a, first, left), (b, second, right)], now())
+            .map_err(|error| ApiError::internal(error.to_string()))
     }
 
     /// Install an optional scene producer. The default node remains video-only
@@ -2280,12 +2517,18 @@ mod tests {
         assert_eq!(pending.state, SessionState::PendingConsent);
         assert!(backend.session_offer(&pending).is_err());
         assert!(backend.start_session(&pending.id).is_err());
+        let original_deadline = backend.manager().setup_media_deadline(&pending.id).unwrap();
         assert_eq!(
             backend
                 .create_setup_session(request.clone(), admission.clone())
                 .unwrap()
                 .id,
             pending.id
+        );
+        assert_eq!(
+            backend.manager().setup_media_deadline(&pending.id),
+            Some(original_deadline),
+            "admission retry must not renew a Setup media deadline"
         );
         let mut next = admission.clone();
         next.plan.plan_id = "2".repeat(32);

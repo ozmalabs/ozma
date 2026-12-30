@@ -26,6 +26,10 @@ and `expires_at` (Unix seconds). Transfer the emitted `grant-id.secret` to its
 intended peer. The target stores only the verifier. See the grant file's owning
 node as the authority for provisioning and revocation.
 
+For isolated sources and mandatory two-source groups, see the separate
+[target-issued federation profile](matrix-lessons/target-grants.md). That profile
+requires local approval even for view-only access.
+
 For example, a scope file with an absolute expiry set by the operator:
 
 ```json

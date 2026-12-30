@@ -93,6 +93,8 @@ mod dbus_dmabuf;
 mod dmabuf_egl;
 pub mod fake;
 #[cfg(target_os = "linux")]
+pub mod isolated_window;
+#[cfg(target_os = "linux")]
 pub mod lookingglass;
 #[cfg(target_os = "linux")]
 pub mod pipewire;
@@ -128,6 +130,8 @@ pub use dbus_display::{
     DBUS_PROPERTIES_INTERFACE, MAX_DBUS_BODY_BYTES, MAX_DBUS_DIMENSION,
 };
 pub use fake::FakeCaptureProvider;
+#[cfg(target_os = "linux")]
+pub use isolated_window::IsolatedWindowProvider;
 #[cfg(target_os = "linux")]
 pub use lookingglass::{
     extract_frame, frame_format, parse_frame_header, parse_header, requires_conversion,

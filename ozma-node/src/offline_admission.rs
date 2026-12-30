@@ -195,6 +195,23 @@ fn credentials<'a>(
     Ok((id, secret, peer))
 }
 
+fn partner(headers: &HeaderMap) -> Result<Option<(&str, &str)>, ApiFailure> {
+    let mut values = headers.get_all("x-ozma-required-grant").iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    let invalid = || ApiFailure(ApiError::invalid("Invalid required grant header"));
+    if values.next().is_some() {
+        return Err(invalid());
+    }
+    value
+        .to_str()
+        .ok()
+        .and_then(|v| v.split_once('.'))
+        .map(Some)
+        .ok_or_else(invalid)
+}
+
 async fn create(
     State(api): State<OfflineApi>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -202,9 +219,14 @@ async fn create(
     Json(spec): Json<SessionSpec>,
 ) -> Result<(StatusCode, Json<Admission>), ApiFailure> {
     let (id, secret, node) = credentials(&api, &headers, peer.ip())?;
-    let session = api
-        .backend
-        .create_offline_session(id, secret, node, peer.ip(), spec)?;
+    let session = api.backend.create_offline_session(
+        id,
+        secret,
+        node,
+        partner(&headers)?,
+        peer.ip(),
+        spec,
+    )?;
     Ok((
         StatusCode::CREATED,
         Json(Admission {
@@ -223,9 +245,12 @@ fn session_operation(
     operation: impl FnOnce(Session) -> Result<Session, ApiError>,
 ) -> Result<Json<Admission>, ApiFailure> {
     let credential = credentials(api, headers, peer.ip())?;
-    let (session, offer) =
-        api.backend
-            .with_offline_session(credential, &SessionId::new(id), operation)?;
+    let (session, offer) = api.backend.with_offline_session(
+        credential,
+        partner(headers)?,
+        &SessionId::new(id),
+        operation,
+    )?;
     let transport = offer
         .as_ref()
         .and_then(|_| api.backend.offline_transport_info());

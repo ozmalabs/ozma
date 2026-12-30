@@ -63,6 +63,9 @@ pub mod mesh_service;
 pub mod multi_hls;
 pub mod multi_webrtc;
 pub mod offline_admission;
+#[cfg(target_os = "linux")]
+mod pair_selection;
+mod required_pair;
 pub mod parity_capabilities;
 pub mod platform;
 pub mod registration;
