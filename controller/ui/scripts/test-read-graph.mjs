@@ -4,12 +4,27 @@ import ts from 'typescript'
 
 const source = await readFile(new URL('../src/intent/readGraph.ts', import.meta.url), 'utf8')
 const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 })
-const { readGraph, statusGraph } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
+const { readGraph, statusGraph, readRegistry } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
 const devices = [{ id: 'node:a', name: 'Private name' }, { id: 'node:b' }]
-const status = { capability:'status', output:'node.status', resources:devices.map(d=>d.id), optionalApps:['blender','krita','example'] }
+const contact = {key:'contact',unit:'seconds',source:'controller.contact',uses:['Lt'],maxAgeMs:60000,consent:'comparison'}
+const app = {key:'app',unit:'boolean',source:'desktop.system_executable',uses:['Eq'],maxAgeMs:20000,consent:'explicit-apps'}
+const cpu = {key:'cpu',unit:'percent',source:'node.poll.median',uses:['Lt','min'],maxAgeMs:20000,consent:'comparison'}
+const status = { capability:'status', output:'node.status', resources:devices.map(d=>d.id), optionalApps:['blender','krita','example'],
+  adapter:'status.v1', entity:'node', completion:'observation', requires:['read','node.use'],facts:[contact,app,cpu] }
 const collect = { capability:'collect', resource:'request', output:'status.collection', input:'node.status', minInputs:1, maxInputs:8 }
 const catalogue = { schema:'ozma.intent.read/1', effect:'read', version:'1', maxAgeMs:20000, operations:[status,collect] }
 const graph = statusGraph(devices, [], catalogue)
+const needs = new Map([['cpu',new Set(['Lt','min'])]])
+assert.equal(statusGraph(devices,[],catalogue,needs).steps.length,3)
+for (const patch of [{unit:'ratio'},{source:'self-report'},{uses:['Lt']},{maxAgeMs:30000},{consent:'none'}]) {
+  const incompatible = {...status,facts:[contact,app,{...cpu,...patch}]}
+  assert.throws(()=>statusGraph(devices,[],{...catalogue,operations:[incompatible,collect]},needs))
+  assert.equal(statusGraph(devices,[],{...catalogue,operations:[incompatible,collect,status]},needs).steps.length,3)
+}
+const seats = {key:'capacity',unit:'seats',source:'inventory',uses:['Gte'],maxAgeMs:60000,consent:'comparison'}
+const room = {capability:'room.read', entity:'room', output:'room.details', completion:'observation',resources:['room:1'],facts:[seats]}
+const registry = readRegistry({...catalogue,operations:[room]})
+assert.equal(registry.resolve('room.details','room','room:1',[seats],op=>op.capability==='room.read'),room)
 assert.equal(JSON.stringify(graph).includes('Private name'), false)
 assert.deepEqual(graph.steps[2].inputs, [0, 1])
 assert.equal(statusGraph(devices, ['example'], catalogue).steps[0].capability, 'status.apps:example')

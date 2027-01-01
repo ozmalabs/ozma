@@ -119,6 +119,37 @@ def validate_graph(
     return tuple(steps)
 
 
+def status_facts():
+    """Units refer to the observation wire format, before local integer scaling."""
+
+    def fact(key, unit, source, uses, age=20000, consent="comparison"):
+        return {
+            "key": key,
+            "unit": unit,
+            "source": source,
+            "uses": uses,
+            "maxAgeMs": age,
+            "consent": consent,
+        }
+
+    return [
+        fact("contact", "seconds", "controller.contact", ["Lt"], 60000),
+        *(
+            fact(key, "percent", "node.poll.median", ["Lt", "Gte", "min"])
+            for key in ("cpu", "gpu", "ram")
+        ),
+        fact("bytes", "bytes", "node.poll.median", ["Gte", "max"]),
+        fact("latency", "milliseconds", "controller.tcp.median", ["Lt", "Gte", "min"]),
+        fact(
+            "app",
+            "boolean",
+            "desktop.system_executable",
+            ["Eq"],
+            consent="explicit-apps",
+        ),
+    ]
+
+
 class StatusCatalogue:
     """Request-local status read contracts. No inventory, telemetry or grants cached."""
 
@@ -143,6 +174,11 @@ class StatusCatalogue:
             "operations": [
                 {
                     "capability": "status",
+                    "adapter": "status.v1",
+                    "entity": "node",
+                    "requires": ["read", "node.use"],
+                    "completion": "observation",
+                    "facts": status_facts(),
                     "output": "node.status",
                     "resources": sorted(self.resources),
                     "optionalApps": sorted(self.apps) if self.resources else [],

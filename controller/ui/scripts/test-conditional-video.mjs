@@ -7,7 +7,7 @@ const selectionSource = await readFile(new URL('../src/intent/selection.ts', imp
 const grammar = await readFile(new URL('../src/intent/criteria.ts', import.meta.url), 'utf8')
 const entitySource = await readFile(new URL('../src/intent/entities.ts', import.meta.url), 'utf8')
 const js = ts.transpile([selectionSource, grammar, entitySource, source].join('\n').replace(/^import .*$/gm, ''), { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 })
-const { videoCondition, validateActivity, evidenceNeeds, criteria } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
+const { videoCondition, validateActivity, evidenceNeeds, factUses, criteria } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
 const node = name => ({ id: `node:${name}`, name, type: 'node', ports: [{ direction: 'source', media_type: 'video' }] })
 const devices = [node('Atlas'), node('Vega'), { id: 'display', name: 'Desk', ports: [{ direction: 'sink', media_type: 'video' }] }]
 const context = { originId: 'display', pictureId: 'node:Atlas', hints: [{ deviceId: 'node:Atlas', name: 'Atlas', alias: 'workstation' }] }
@@ -38,6 +38,9 @@ assert.deepEqual(selection.filter, { op: 'And', items: [{key:'bytes',op:'Gte',va
 const grouped = 'Find a computer in Office with (under 50% CPU usage or below 40% GPU load) and under 10 ms latency ranked by most free memory'
 const parsed = videoCondition(grouped, devices, office)
 assert.equal(parsed.rank, 'bytes')
+assert.deepEqual(factUses(parsed),new Map([['cpu',new Set(['Lt'])],['gpu',new Set(['Lt'])],['latency',new Set(['Lt'])],['bytes',new Set(['max'])]]))
+assert.deepEqual(factUses(compare),new Map([['cpu',new Set(['min'])]]))
+assert.deepEqual([...factUses(resolved).keys()],['cpu','ram','gpu'])
 assert.equal(parsed.filter.op, 'And')
 assert.equal(parsed.filter.items[0].op, 'Or')
 assert.equal(parsed.filter.items[1].value, 1000)

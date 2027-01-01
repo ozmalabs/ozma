@@ -158,6 +158,21 @@ input count stops the entire comparison before graph validation. Deselect the
 optional check to use personal declarations alone. The browser limits result
 lifetime to the shorter of its own evidence limit and the advertised maximum.
 Catalogue entries cannot supply executable code or network destinations.
+
+The controller describes each observation by key, wire unit, source, consent,
+maximum sample age and supported uses (`Lt`, `Gte`, `Eq`, `min`, `max`).
+Setup derives the required uses from filters, preferences, ranking and priority
+rules. It matches them per resource against a single compatible provider. For
+example, ranking by latency requires a controller TCP median in milliseconds
+with `min` support. An incompatible unused metric does not block the request.
+Personal declarations do not require remote providers. Executable observations
+require the explicit app option. An advertised capability never proves a
+measurement exists; the evaluator still checks returned evidence and age.
+
+The general resolver accepts different entity and output types. The production
+comparison adapter currently understands `status.v1` for nodes. Other providers
+need trusted decoders. Deploy the descriptor-aware UI and controller together:
+comparisons stop when the catalogue lacks the required fact descriptions.
 Both endpoints require a named JWT with read scope and use current node-use
 permissions. Validation accepts one to eight distinct node reads joined by a
 single collection. It returns schema, validity and step count. It neither

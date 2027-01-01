@@ -48,8 +48,18 @@ def test_catalogue_and_validation_are_read_only_and_permission_scoped(api):
     response = client.get(catalogue, headers=owner)
     assert response.status_code == 200 and 'no-store' in response.headers['cache-control']
     assert response.json()['operations'][0]['resources'] == ['node:desk']
+    provider = response.json()['operations'][0]
+    facts = {fact['key']: fact for fact in provider['facts']}
+    assert provider['requires'] == ['read', 'node.use']
+    assert facts['latency']['unit'] == 'milliseconds'
+    assert facts['app']['consent'] == 'explicit-apps'
+    assert facts['contact']['maxAgeMs'] == 60000
+    assert facts['bytes']['uses'] == ['Gte', 'max']
     assert 'private' not in response.text and '10.200' not in response.text
-    assert 'desk' not in client.get(catalogue, headers=jwt('bob')).text
+    denied_catalogue = client.get(catalogue, headers=jwt('bob')).json()
+    assert denied_catalogue['operations'][0]['resources'] == []
+    assert denied_catalogue['operations'][0]['optionalApps'] == []
+    assert 'node:desk' not in str(denied_catalogue)
     read = {"capability": 'status.apps:blender,krita',"version": '1',"resource": 'node:desk',
                 "inputs": [],"output": 'node.status',"effect": 'read',"maxAgeMs": 20000}
     goal = dict(read,capability='collect',resource='request',inputs=[0],output='status.collection')

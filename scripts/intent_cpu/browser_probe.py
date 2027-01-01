@@ -85,7 +85,12 @@ def main(root, selection_only=False):
             resources = {'node:atlas','node:vega','node:orion'}
             if selection_only and len(discoveries) == 1:
                 resources.remove('node:vega')
-            return route.fulfill(json=StatusCatalogue('alice',resources,ACTIVITY_APPS).describe())
+            catalogue = StatusCatalogue('alice',resources,ACTIVITY_APPS).describe()
+            if selection_only and len(discoveries) == 2:
+                for fact in catalogue['operations'][0]['facts']:
+                    if fact['key'] == 'latency':
+                        fact['unit'] = 'seconds'
+            return route.fulfill(json=catalogue)
         if req.url == origin + '/api/v1/intent/validate' and req.method == 'POST':
             from intent_graph import StatusCatalogue
             from intent_status import ACTIVITY_APPS
@@ -271,18 +276,21 @@ def main(root, selection_only=False):
             assert not status_reads
             assert not validations
             compare.click()
+            expect(preview).to_contain_text('does not offer this comparison')
+            assert len(discoveries) == 2 and not validations and not status_reads
+            compare.click()
             expect(preview).to_contain_text('could not validate this comparison')
             assert not status_reads
             compare.click()
             expect(preview).to_contain_text("Lowest eligible TCP connection time: Vega")
             assert len(status_reads) == 2
-            assert len(discoveries) == 3
+            assert len(discoveries) == 4
             text.fill("Find a computer with Unlisted installed ranked by most free memory")
             app = preview.get_by_role("checkbox", name="Also ask opted-in Linux desktops")
             app.check()
             compare.click()
             expect(preview).to_contain_text('does not offer this comparison')
-            assert len(discoveries) == 4 and len(validations) == 2 and len(status_reads) == 2
+            assert len(discoveries) == 5 and len(validations) == 2 and len(status_reads) == 2
             text.fill("Find a computer with Blender installed ranked by most free memory")
             expect(preview).to_contain_text("blender installed")
             expect(app).not_to_be_checked()

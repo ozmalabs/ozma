@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../api/client'
-import { describeRoom, metricName, evidenceNeeds, type Condition } from './conditionalVideo'
+import { describeRoom, metricName, evidenceNeeds, factUses, type Condition } from './conditionalVideo'
 import type { conditionalPreview } from './graphPreview'
 import StreamReview from './StreamReview'
 import { statusGraph } from './readGraph'
@@ -46,7 +46,7 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
       const requested = checkApps ? apps : []
       let plan: ReturnType<typeof statusGraph>
       try {
-        plan = statusGraph(nodes, requested, catalogue)
+        plan = statusGraph(nodes, requested, catalogue, factUses(condition))
       } catch {
         setResult({ message: 'The controller does not offer this comparison. Check device access or deselect optional app checks. No observations requested.' })
         return

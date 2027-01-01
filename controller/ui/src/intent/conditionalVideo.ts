@@ -43,6 +43,30 @@ export function evidenceNeeds(condition: Condition) {
   return { apps, declarations: keys.some(k => k === 'dedicated' || k.startsWith('app:')) }
 }
 
+// Derive operations from the same predicates used for selection. Personal
+// declarations never become remote observation requirements.
+export function factUses(condition: Condition) {
+  const uses = new Map<string, Set<string>>()
+  function add(key: string, op: string) {
+    const ops = uses.get(key) ?? new Set<string>()
+    ops.add(op)
+    uses.set(key, ops)
+  }
+  function visit(f?: Filter) {
+    if (!f) return
+    if ('items' in f) f.items.forEach(visit)
+    else if (f.key !== 'dedicated' && !f.key.startsWith('app:')) add(f.key, f.op)
+  }
+  if ('nodes' in condition) {
+    const plan = selectionPlan(condition)
+    visit(plan.required); visit(plan.preferred); visit(plan.override?.whenAny)
+    for (const rank of [plan.rank, plan.override?.rank]) if (rank) add(rank.key, rank.direction)
+  } else if (condition.rule.kind === 'overload') {
+    for (const key of ['cpu', 'ram', 'gpu']) add(key, 'Gte')
+  } else add(condition.rule.metric.split('_')[0], condition.rule.kind === 'below' ? 'Lt' : 'min')
+  return uses
+}
+
 const objective = (key: Field): Objective<Field> => ({ key, direction: key === 'bytes' ? 'max' : 'min' })
 const vocabulary = criteria<Key>([
   {
