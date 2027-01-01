@@ -150,10 +150,10 @@ finished receipt alone cannot release dependants. The host must observe a fresh
 result. An uncertain outcome requires reconciliation through the SDK. No worker,
 recurring schedule, HTTP submission route or broker is enabled by this adapter.
 
-The pinned SDK submodule predates OzmaQueue. The optional adapter was tested
-with SDK revision `f2a1d5615802fe67c6188db119092d7d4c4ddb9c`. Run
-`PYTHONPATH=/path/to/sdk/python python -m pytest tests/unit/controller/test_intent_queue.py`
-with that SDK. The integration suite skips when OzmaQueue is absent.
+The pinned SDK includes OzmaQueue. From the repository root, run
+`git submodule update --init sdk`, then
+`PYTHONPATH="$PWD/sdk/python" python -m pytest tests/unit/controller/test_intent_queue.py`.
+The integration suite skips when OzmaQueue is absent from the Python path.
 
 Local operations cover counting and listing loaded devices, computers,
 displays or audio outputs (up to ten names plus total count), and arithmetic
