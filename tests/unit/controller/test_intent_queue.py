@@ -3,7 +3,13 @@ from uuid import uuid4
 
 import pytest
 
-from controller.intent_queue import ApprovedRead, Binding, IntentReads
+from controller.intent_queue import (
+    ApprovedRead,
+    Binding,
+    IntentReads,
+    ReadPlan,
+    ReadProvider,
+)
 
 sdk = pytest.importorskip("ozma_sdk.ozmaqueue")
 
@@ -108,3 +114,118 @@ def test_mismatched_envelope_cannot_substitute_another_approved_step(host):
     reads.admit()
     assert reads.execute(step) == {"outcome": "withheld"}
     assert not calls
+
+
+@pytest.fixture
+def graph(tmp_path):
+    now = [100]
+    log, evidence, records, providers = [], set(), {}, {}
+
+    def add(resource, *deps):
+        step = uuid4()
+        binding = Binding("tenant", "alice", "inspect", resource, "1")
+        records[step] = ApprovedRead(step, binding, 1000, deps)
+        providers[binding] = ReadProvider(uuid4(), lambda r: log.append(r.step))
+        return step
+
+    root = add("inventory")
+    left = add("first", root)
+    right = add("second", root)
+    goal = add("comparison", left, right)
+
+    def build():
+        queue = sdk.OzmaQueue(str(tmp_path / "graph.sqlite"), clock=lambda: now[0])
+        return ReadPlan(
+            queue,
+            goal,
+            tuple(records.values()),
+            providers,
+            lookup=records.get,
+            authorized=lambda r: True,
+            observed=evidence.__contains__,
+        )
+
+    return build, records, providers, log, evidence, now, (root, left, right, goal)
+
+
+def test_join_needs_fresh_transitive_evidence_even_after_restart(graph):
+    build, _, _, log, evidence, _, (root, left, right, goal) = graph
+    plan = build()
+    assert plan.submit_ready() == (root,)
+    assert plan.submit_ready() == (root,)
+
+    def run(step):
+        route = plan.route(step)
+        assert route.admit() == step.hex
+        assert route.execute(step) == {"outcome": "read-returned"}
+
+    run(root)
+    assert plan.submit_ready() == ()
+    assert not plan.complete()
+    assert plan.route(root).admit() is None
+    assert plan.route(left).admit() is None
+    evidence.add(root)
+    assert set(plan.submit_ready()) == {left, right}
+    plan = build()
+    run(right)
+    evidence.add(right)
+    assert plan.submit_ready() == (left,)
+    assert plan.route(goal).admit() is None
+    run(left)
+    evidence.add(left)
+    assert plan.submit_ready() == (goal,)
+    assert plan.route(goal).admit() == goal.hex
+    evidence.remove(root)
+    assert plan.route(goal).execute(goal) is None
+    evidence.add(root)
+    assert plan.route(goal).execute(goal) == {"outcome": "read-returned"}
+    evidence.add(goal)
+    assert plan.submit_ready() == ()
+    assert plan.complete()
+    evidence.remove(root)
+    assert not plan.complete()
+    assert plan.submit_ready() == ()
+    assert log == [root, right, left, goal]
+
+
+def test_atomic_frontier_and_changed_approval(graph):
+    build, records, _, log, evidence, _, (root, left, right, goal) = graph
+    plan = build()
+    evidence.add(root)
+    route = plan.route(right)
+    route.queue.configure(route.channel, max_bytes=1)
+    with pytest.raises(ValueError, match="capacity"):
+        plan.submit_ready()
+    assert plan.route(left).admit() is None
+    route.queue.configure(route.channel, max_bytes=1024)
+    plan.submit_ready()
+    assert route.admit() == right.hex
+    records[goal] = replace(records[goal], prerequisites=(right,))
+    assert route.execute(right) is None
+    with pytest.raises(PermissionError):
+        plan.submit_ready()
+    assert not log
+
+
+@pytest.mark.parametrize(
+    "case", ["cycle", "missing", "unrelated", "owner", "provider", "expired"]
+)
+def test_invalid_plan_rejected_before_dispatch(graph, case):
+    build, records, providers, log, _, now, (root, left, right, goal) = graph
+    if case == "cycle":
+        records[root] = replace(records[root], prerequisites=(goal,))
+    elif case == "missing":
+        del records[left]
+    elif case == "unrelated":
+        records[goal] = replace(records[goal], prerequisites=(right,))
+    elif case == "owner":
+        binding = replace(records[left].binding, principal="bob")
+        providers[binding] = providers[records[left].binding]
+        records[left] = replace(records[left], binding=binding)
+    elif case == "provider":
+        del providers[records[right].binding]
+    else:
+        now[0] = 1000
+    with pytest.raises((PermissionError, ValueError)):
+        build()
+    assert not log

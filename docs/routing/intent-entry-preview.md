@@ -150,6 +150,21 @@ finished receipt alone cannot release dependants. The host must observe a fresh
 result. An uncertain outcome requires reconciliation through the SDK. No worker,
 recurring schedule, HTTP submission route or broker is enabled by this adapter.
 
+For a multi-step read, construct `ReadPlan` from a host-approved goal UUID,
+one to 64 immutable `ApprovedRead` records and a `Binding` → `ReadProvider`
+registry. All steps must contribute to the same goal and belong to one tenant
+and principal. The host must restore only currently authorized route bindings
+on restart. Use globally unique step IDs and preserve them across retries.
+
+`submit_ready()` offers independent reads together using the SDK's SQLite
+outbox transaction. The returned IDs are offers, not delivery confirmations.
+For each provider, the host calls `plan.route(step).admit()` and executes the
+**returned** action ID after mapping it to an approved step. Re-evaluate after
+observations change. `complete()` checks the full chain of fresh evidence.
+An empty offer list can also mean waiting for evidence or reconciliation.
+An admitted action is never reissued to refresh expired data; a fresh read
+requires a new approved identity. No browser plan is accepted as approval.
+
 The pinned SDK includes OzmaQueue. From the repository root, run
 `git submodule update --init sdk`, then
 `PYTHONPATH="$PWD/sdk/python" python -m pytest tests/unit/controller/test_intent_queue.py`.
