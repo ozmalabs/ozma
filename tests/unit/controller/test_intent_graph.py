@@ -7,7 +7,12 @@ from uuid import uuid4
 
 import pytest
 
-from controller.intent_graph import ReadContract, match_approval, validate_graph
+from controller.intent_graph import (
+    ReadContract,
+    StatusCatalogue,
+    match_approval,
+    validate_graph,
+)
 from controller.intent_queue import ApprovedRead, Binding, ReadPlan, ReadProvider
 
 
@@ -102,6 +107,27 @@ def test_changed_app_scope_requires_new_review(proposal):
         match_approval(
             parse("status.apps:blender,krita"), reviewed, records, approved_ns=0
         )
+
+
+def test_split_provider_binding():
+    ui = Path(__file__).resolve().parents[3] / "controller/ui"
+    if not shutil.which("node") or not (ui / "node_modules/typescript").exists():
+        pytest.skip("Requires controller UI dependencies")
+    raw = subprocess.check_output(
+        ["node", "scripts/test-read-graph.mjs", "--split"], cwd=ui
+    )
+    catalogue = StatusCatalogue("alice", {"node:a", "node:b"}, frozenset({"blender"}))
+    assert len(catalogue.validate(raw)) == 7
+    for index, patch in [
+        (1, {"resource": "node:b"}),
+        (2, {"inputs": [1, 0]}),
+        (0, {"capability": "status.apps:blender"}),
+        (1, {"capability": "desktop.apps:unknown"}),
+    ]:
+        graph = json.loads(raw)
+        graph["steps"][index].update(patch)
+        with pytest.raises(ValueError):
+            catalogue.validate(json.dumps(graph).encode())
 
 
 def test_browser_graph_to_approved_queue_reads(proposal, tmp_path):

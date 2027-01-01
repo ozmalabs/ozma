@@ -111,6 +111,8 @@ def test_desktop_app_status_is_explicit_and_filtered(api, monkeypatch):
     assert requests[0].url.path == '/activity/apps'
     assert requests[0].url.params['apps'] == 'blender'
     assert requests[0].headers['authorization'] == 'Bearer fixture-node'
+    app_only = client.get(url+'&projection=apps', headers=jwt('alice')).json()
+    assert app_only == {'node_id':'desk', 'desktop_apps':result['desktop_apps']}
     response['found'] = ['krita']
     assert 'desktop_apps' not in client.get(url, headers=jwt('alice')).json()
     response.update(node_id='other', found=['blender'])

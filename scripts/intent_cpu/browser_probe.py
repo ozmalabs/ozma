@@ -86,6 +86,9 @@ def main(root, selection_only=False):
             if selection_only and len(discoveries) == 1:
                 resources.remove('node:vega')
             catalogue = StatusCatalogue('alice',resources,ACTIVITY_APPS).describe()
+            if selection_only and len(discoveries) == 7:
+                status = catalogue['operations'][0]
+                status['facts'] = [fact for fact in status['facts'] if fact['key'] != 'app']
             if selection_only and len(discoveries) == 2:
                 for fact in catalogue['operations'][0]['facts']:
                     if fact['key'] == 'latency':
@@ -117,6 +120,15 @@ def main(root, selection_only=False):
         if path == "/api/v1/intent/status":
             status_reads.append(req.url)
             params = dict(parse_qsl(urlsplit(req.url).query))
+            if selection_only and len(discoveries) == 7:
+                node = params['node_id']
+                if params.get('projection') == 'apps':
+                    assert params['apps'] == 'blender'
+                    return route.fulfill(json={'node_id':node, 'desktop_apps':{
+                        'evidence':'desktop.system_executable','found':['blender']}})
+                assert 'apps' not in params
+                return route.fulfill(json={'node_id':node,'last_seen_age_s':2,'remaining_memory':{
+                    'latest_age_s':1,'samples':4,'median_bytes':(48 if node == 'atlas' else 16)*10**9}})
             if "apps" in params:
                 assert params["apps"] == "blender"
                 return route.fulfill(
@@ -299,6 +311,10 @@ def main(root, selection_only=False):
             expect(preview).to_contain_text("Most remaining memory: Vega")
             assert len(status_reads) == 5
             assert all("apps=blender" in url for url in status_reads[2:])
+            compare.click()
+            expect(preview).to_contain_text('Most remaining memory: Atlas')
+            assert len(validations[-1]) == 10
+            assert len(set(status_reads[5:])) == 6
             page.get_by_role("combobox", name="“Here” in this tab").select_option("desk")
             for device in ["desk", "node:vega"]:
                 page.get_by_label("Device to describe").select_option(device)
@@ -317,7 +333,7 @@ def main(root, selection_only=False):
             expect(preview).not_to_contain_text("Atlas")
             text.fill("Show Vega in this room")
             expect(preview).to_contain_text("Vega → Desk Display")
-            assert len(status_reads) == 5
+            assert len(status_reads) == 11
             assert not unexpected, unexpected
             browser.close()
             server.shutdown()

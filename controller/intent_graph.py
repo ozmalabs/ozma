@@ -184,6 +184,24 @@ class StatusCatalogue:
                     "optionalApps": sorted(self.apps) if self.resources else [],
                 },
                 {
+                    "capability": "desktop",
+                    "adapter": "desktop.v1",
+                    "entity": "node",
+                    "requires": ["read", "node.use"],
+                    "completion": "observation",
+                    "facts": [f for f in status_facts() if f["key"] == "app"],
+                    "output": "node.status",
+                    "resources": sorted(self.resources),
+                    "optionalApps": sorted(self.apps) if self.resources else [],
+                },
+                {
+                    "capability": "merge",
+                    "input": "node.status",
+                    "minInputs": 2,
+                    "maxInputs": 2,
+                    "output": "node.status",
+                },
+                {
                     "capability": "collect",
                     "resource": "request",
                     "input": "node.status",
@@ -202,11 +220,18 @@ class StatusCatalogue:
                 return self.collection
             if binding.resource not in self.resources or binding.version != "1":
                 return None
+            if binding.capability == "merge":
+                return ReadContract(
+                    binding,
+                    ("node.status", "node.status"),
+                    "node.status",
+                    self.collection.max_age_ms,
+                )
             if binding.capability != "status":
                 prefix, sep, names = binding.capability.partition(":")
                 requested = set(names.split(","))
                 if (
-                    prefix != "status.apps"
+                    prefix not in {"status.apps", "desktop.apps"}
                     or not sep
                     or not requested <= self.apps
                     or names != ",".join(sorted(requested))
@@ -217,11 +242,26 @@ class StatusCatalogue:
         steps = validate_graph(
             raw, resolve, tenant="controller", principal=self.principal
         )
-        if (
-            steps[-1].contract != self.collection
-            or len({s.contract.binding.resource for s in steps[:-1]}) != len(steps) - 1
-        ):
+        if steps[-1].contract != self.collection:
             raise ValueError("Expected a collection of distinct node reads")
+        resources = set()
+        for index in steps[-1].inputs:
+            step = steps[index]
+            binding = step.contract.binding
+            if binding.resource in resources or binding.capability.startswith(
+                "desktop.apps:"
+            ):
+                raise ValueError("Duplicate or incomplete observation")
+            resources.add(binding.resource)
+            if binding.capability == "merge":
+                left, right = (steps[i].contract.binding for i in step.inputs)
+                if (
+                    left.resource != binding.resource
+                    or right.resource != binding.resource
+                    or left.capability != "status"
+                    or not right.capability.startswith("desktop.apps:")
+                ):
+                    raise ValueError("Invalid evidence merge")
         return steps
 
 

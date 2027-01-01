@@ -162,7 +162,7 @@ Catalogue entries cannot supply executable code or network destinations.
 The controller describes each observation by key, wire unit, source, consent,
 maximum sample age and supported uses (`Lt`, `Gte`, `Eq`, `min`, `max`).
 Setup derives the required uses from filters, preferences, ranking and priority
-rules. It matches them per resource against a single compatible provider. For
+rules. It finds the smallest set of compatible providers per resource. For
 example, ranking by latency requires a controller TCP median in milliseconds
 with `min` support. An incompatible unused metric does not block the request.
 Personal declarations do not require remote providers. Executable observations
@@ -170,15 +170,26 @@ require the explicit app option. An advertised capability never proves a
 measurement exists; the evaluator still checks returned evidence and age.
 
 The general resolver accepts different entity and output types. The production
-comparison adapter currently understands `status.v1` for nodes. Other providers
+comparison adapter understands `status.v1` and `desktop.v1` for nodes. Other providers
 need trusted decoders. Deploy the descriptor-aware UI and controller together:
 comparisons stop when the catalogue lacks the required fact descriptions.
 Both endpoints require a named JWT with read scope and use current node-use
-permissions. Validation accepts one to eight distinct node reads joined by a
+permissions. Validation accepts one to eight distinct node results joined by a
 single collection. It returns schema, validity and step count. It neither
 contacts nodes nor issues a grant or queues work. Status requests independently
 check access again. The browser test exercises the controller validator with
 fixture inventory; controller tests cover the authenticated HTTP endpoints.
+
+For up to twelve requested facts, the resolver considers each advertised
+provider once, retaining the lowest read count for each subset of facts. A tie
+for the complete set stops the comparison. The current controller advertises a
+combined status read, so normal comparisons use one request per node. When a
+catalogue separates executable evidence, the graph joins a status read and an
+opted-in `desktop.apps` read (`projection=apps`) for the same node. Only the
+app list goes to the latter provider. A mismatched ID, overlapping projection
+or unrequested app stops evaluation. Independent reads run concurrently in
+the browser; shared graph steps reuse the same pending result. This does not
+submit work to OzmaQueue.
 
 `match_approval` compares a validated proposal with the frozen host review and
 separately issued records in step order. Changed inputs or application scope

@@ -4,7 +4,7 @@ import ts from 'typescript'
 
 const source = await readFile(new URL('../src/intent/readGraph.ts', import.meta.url), 'utf8')
 const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 })
-const { readGraph, statusGraph, readRegistry } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
+const { readGraph, statusGraph, readRegistry, collectSnapshots } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
 const devices = [{ id: 'node:a', name: 'Private name' }, { id: 'node:b' }]
 const contact = {key:'contact',unit:'seconds',source:'controller.contact',uses:['Lt'],maxAgeMs:60000,consent:'comparison'}
 const app = {key:'app',unit:'boolean',source:'desktop.system_executable',uses:['Eq'],maxAgeMs:20000,consent:'explicit-apps'}
@@ -24,7 +24,36 @@ for (const patch of [{unit:'ratio'},{source:'self-report'},{uses:['Lt']},{maxAge
 const seats = {key:'capacity',unit:'seats',source:'inventory',uses:['Gte'],maxAgeMs:60000,consent:'comparison'}
 const room = {capability:'room.read', entity:'room', output:'room.details', completion:'observation',resources:['room:1'],facts:[seats]}
 const registry = readRegistry({...catalogue,operations:[room]})
-assert.equal(registry.resolve('room.details','room','room:1',[seats],op=>op.capability==='room.read'),room)
+assert.deepEqual(registry.cover('room.details','room','room:1',[seats],op=>op.capability==='room.read'),[room])
+const demands = Array.from('abcdef',key=>({...seats,key}))
+const providers = ['abcd','abe','cdf'].map(capability=>({...room,capability,facts:demands.filter(d=>capability.includes(d.key))}))
+for (const order of [providers,[...providers].reverse()]) {
+  const chosen = readRegistry({...catalogue,operations:order}).cover('room.details','room','room:1',demands,()=>true)
+  assert.deepEqual(chosen.map(op=>op.capability).sort(),['abe','cdf'])
+}
+const desktop = {...status,capability:'desktop',adapter:'desktop.v1',facts:[app]}
+const merge = {capability:'merge',input:'node.status',output:'node.status',minInputs:2,maxInputs:2}
+const split = {...catalogue,operations:[desktop,merge,collect,{...status,facts:[contact,cpu]}]}
+const joined = statusGraph(devices,['blender'],split,needs)
+assert.equal(joined.steps.length,7)
+assert.equal(statusGraph(devices,['blender'],{...catalogue,operations:[status,desktop,merge,collect]},needs).steps.length,3)
+assert.throws(()=>statusGraph(devices,['blender'],{...split,operations:[...split.operations,desktop]},needs))
+const calls = []
+const fetchPart = async query => {
+  calls.push(query.toString())
+  const node_id = query.get('node_id')
+  return query.has('apps') ? {node_id,desktop_apps:{evidence:'desktop.system_executable',found:['blender']}} : {node_id,last_seen_age_s:3}
+}
+const rows = await collectSnapshots(joined,fetchPart)
+assert.equal(new Set(calls).size,4)
+assert.equal(calls.length,4)
+assert.equal(rows[1].node_id,'b')
+assert.equal(rows[0].last_seen_age_s,3)
+assert.deepEqual(rows[0].desktop_apps.found,['blender'])
+await assert.rejects(collectSnapshots(joined,async q=>({...await fetchPart(q), node_id:'wrong'})))
+await assert.rejects(collectSnapshots(joined,async q=>({...await fetchPart(q), last_seen_age_s:3})),/projection/)
+await assert.rejects(collectSnapshots(joined,async q=>({...await fetchPart(q), desktop_apps:{evidence:'desktop.system_executable',found:['krita']}})))
+if (process.argv.includes('--split')) process.stdout.write(JSON.stringify(joined))
 assert.equal(JSON.stringify(graph).includes('Private name'), false)
 assert.deepEqual(graph.steps[2].inputs, [0, 1])
 assert.equal(statusGraph(devices, ['example'], catalogue).steps[0].capability, 'status.apps:example')

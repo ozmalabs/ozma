@@ -75,14 +75,30 @@ export function readRegistry(value: unknown) {
     if (matches?.length !== 1) throw Error('Missing or ambiguous read provider')
     return matches[0]
   }
-  function resolve(output: string, entity: string, resource: string, demands: Demand[], compatible: (op: Provider) => boolean) {
-    const matches = byOutput.get(output)?.filter(op => op.entity === entity && op.completion === 'observation'
-      && Array.isArray(op.resources) && op.resources.includes(resource) && compatible(op)
-      && demands.every(d => supplies(op, d)))
-    if (matches?.length !== 1) throw Error('Missing or ambiguous evidence provider')
-    return matches[0]
+  function cover(output: string, entity: string, resource: string, demands: Demand[], compatible: (op: Provider) => boolean) {
+    if (!demands.length || demands.length > 12) throw Error('Invalid evidence demand')
+    // Each provider is considered once. Keep the least-cost cover for each
+    // subset and remember ties, independent of catalogue ordering.
+    const plans = new Map<number, { reads: Provider[]; tied: boolean }>([[0, { reads: [], tied: false }]])
+    for (const op of byOutput.get(output) ?? []) {
+      if (op.entity !== entity || op.completion !== 'observation' || !Array.isArray(op.resources)
+        || !op.resources.includes(resource) || !compatible(op)) continue
+      const mask = demands.reduce((bits, d, i) => supplies(op, d) ? bits | (1 << i) : bits, 0)
+      if (!mask) continue
+      for (const [bits, prior] of [...plans]) {
+        const combined = bits | mask
+        if (combined === bits) continue
+        const best = plans.get(combined)
+        if (!best || best.reads.length > prior.reads.length + 1)
+          plans.set(combined, { reads: [...prior.reads, op], tied: prior.tied })
+        else if (best.reads.length === prior.reads.length + 1) plans.set(combined, { ...best, tied: true })
+      }
+    }
+    const result = plans.get((1 << demands.length) - 1)
+    if (!result || result.tied) throw Error('Missing or ambiguous evidence provider')
+    return result.reads
   }
-  return { provider, resolve, version: c.version, maxAgeMs: c.maxAgeMs }
+  return { provider, cover, version: c.version, maxAgeMs: c.maxAgeMs }
 }
 
 export function statusGraph(nodes: readonly { id: string }[], apps: readonly string[], catalogue: unknown,
@@ -90,7 +106,7 @@ export function statusGraph(nodes: readonly { id: string }[], apps: readonly str
   if (!nodes.length || nodes.length > 8 || new Set(nodes.map(n => n.id)).size !== nodes.length
       || nodes.some(n => !/^node:.+/.test(n.id)) || apps.some(app => !/^[a-z]+$/.test(app))) throw Error('Invalid evidence request')
   const names = [...new Set(apps)].sort()
-  const { provider, resolve, version, maxAgeMs } = readRegistry(catalogue)
+  const { provider, cover, version, maxAgeMs } = readRegistry(catalogue)
   const goal = provider('status.collection', 'collect')
   if (goal.resource !== 'request' || goal.input !== 'node.status'
     || !Number.isSafeInteger(goal.minInputs) || !Number.isSafeInteger(goal.maxInputs)
@@ -107,13 +123,61 @@ export function statusGraph(nodes: readonly { id: string }[], apps: readonly str
   })
   const age = Math.min(maxAgeMs, 20000)
   const inputs = nodes.map(({ id }) => {
-    const read = resolve('node.status', 'node', id, demands, op => op.capability === 'status' && op.adapter === 'status.v1'
-      && op.input === undefined && Array.isArray(op.requires) && op.requires.length === 2
-      && op.requires.includes('read') && op.requires.includes('node.use')
-      && (!names.length || (Array.isArray(op.optionalApps) && names.every(app => op.optionalApps!.includes(app)))))
-    return { capability: names.length ? `status.apps:${names.join(',')}` : read.capability,
-      version, resource: id, output: read.output, maxAgeMs: age, inputs: [] }
+    const reads = cover('node.status', 'node', id, demands, op => {
+      if (op.input !== undefined || !Array.isArray(op.requires) || op.requires.length !== 2
+        || !op.requires.includes('read') || !op.requires.includes('node.use') || !Array.isArray(op.facts)) return false
+      const supportsApps = Array.isArray(op.optionalApps) && names.every(app => op.optionalApps!.includes(app))
+      if (op.adapter === 'desktop.v1' && op.capability === 'desktop')
+        return !!names.length && supportsApps && op.facts.every(f => f.key === 'app')
+      return op.capability === 'status' && op.adapter === 'status.v1'
+        && (!names.length || !op.facts.some(f => f.key === 'app') || supportsApps)
+    })
+    const status = reads.find(op => op.capability === 'status')
+    if (!status || reads.length > 2) throw Error('Unsupported provider set')
+    const base = { version, resource: id, output: status.output, maxAgeMs: age, inputs: [] }
+    if (reads.length === 1) return { ...base, capability: names.length ? `status.apps:${names.join(',')}` : 'status' }
+    const join = provider('node.status', 'merge')
+    if (join.input !== 'node.status' || join.minInputs !== 2 || join.maxInputs !== 2
+      || !reads.some(op => op.capability === 'desktop')) throw Error('Unsupported evidence merge')
+    return { ...base, capability: 'merge', inputs: [{ ...base, capability: 'status' },
+      { ...base, capability: `desktop.apps:${names.join(',')}` }] }
   })
   return readGraph({ capability: goal.capability, version, resource: goal.resource,
     output: goal.output, maxAgeMs: age, inputs })
+}
+
+type Snapshot = { node_id: string; last_seen_age_s?: number; desktop_apps?: { evidence: string; found: string[] } }
+export async function collectSnapshots(plan: ReturnType<typeof readGraph>, fetchStatus: (query: URLSearchParams) => Promise<Snapshot>) {
+  const cache = new Map<number, Promise<Snapshot>>()
+  function read(index: number): Promise<Snapshot> {
+    const prior = cache.get(index)
+    if (prior) return prior
+    const pending = evaluate(index)
+    cache.set(index, pending)
+    return pending
+  }
+  async function evaluate(index: number): Promise<Snapshot> {
+    const step = plan.steps[index], id = step.resource.slice(5)
+    if (step.capability === 'merge') {
+      const [status, desktop] = await Promise.all(step.inputs.map(read))
+      if (status.node_id !== id || desktop.node_id !== id || status.desktop_apps) throw Error('Conflicting evidence')
+      return { ...status, desktop_apps: desktop.desktop_apps }
+    }
+    const query = new URLSearchParams({ node_id: id })
+    const [operation, names] = step.capability.split(':')
+    if (operation === 'desktop.apps') query.set('projection', 'apps')
+    if (names) query.set('apps', names)
+    const snapshot = await fetchStatus(query)
+    if (operation === 'desktop.apps' && Object.keys(snapshot).some(k => k !== 'node_id' && k !== 'desktop_apps'))
+      throw Error('Unexpected desktop projection')
+    if (snapshot.node_id !== id || (snapshot.desktop_apps && (!names || snapshot.desktop_apps.evidence !== 'desktop.system_executable'
+      || !Array.isArray(snapshot.desktop_apps.found) || snapshot.desktop_apps.found.some(app => !names.split(',').includes(app)))))
+      throw Error('Unexpected evidence')
+    return snapshot
+  }
+  return Promise.all(plan.steps[plan.goal].inputs.map(async index => {
+    const snapshot = await read(index)
+    if (typeof snapshot.last_seen_age_s !== 'number') throw Error('Missing contact')
+    return { ...snapshot, last_seen_age_s: snapshot.last_seen_age_s }
+  }))
 }

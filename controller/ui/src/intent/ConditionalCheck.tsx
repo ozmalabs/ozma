@@ -3,7 +3,7 @@ import { apiFetch } from '../api/client'
 import { describeRoom, metricName, evidenceNeeds, factUses, type Condition } from './conditionalVideo'
 import type { conditionalPreview } from './graphPreview'
 import StreamReview from './StreamReview'
-import { statusGraph } from './readGraph'
+import { collectSnapshots, statusGraph } from './readGraph'
 
 type Result = Awaited<ReturnType<typeof conditionalPreview>>
 export default function ConditionalCheck({ condition, catalog, devices }: {
@@ -61,18 +61,11 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
         setResult({ message: 'The controller could not validate this comparison. No observations requested.' })
         return
       }
-      const snapshots = await Promise.all(plan.steps[plan.goal].inputs.map(async index => {
-        const step = plan.steps[index]
-        const query = new URLSearchParams({ node_id: step.resource.slice(5) })
-        if (step.capability.startsWith('status.apps:')) query.set('apps', step.capability.slice('status.apps:'.length))
+      const snapshots = await collectSnapshots(plan, async query => {
         const response = await apiFetch(`/api/v1/intent/status?${query}`, { cache: 'no-store', signal: controller.signal })
         if (!response.ok) throw Error('Unavailable')
-        const snapshot = await response.json()
-        if (!requested.length) delete snapshot.desktop_apps
-        else if (snapshot.desktop_apps && (!Array.isArray(snapshot.desktop_apps.found)
-          || snapshot.desktop_apps.found.some((app: unknown) => typeof app !== 'string' || !requested.includes(app)))) throw Error('Unexpected evidence')
-        return snapshot
-      }))
+        return response.json()
+      })
       const { conditionalPreview } = await import('./graphPreview')
       const next = await conditionalPreview(condition, catalog, devices, snapshots, started)
       if (request.current !== controller || controller.signal.aborted) throw Error('Expired')

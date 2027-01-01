@@ -1387,12 +1387,14 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                             headers={'Cache-Control':'private, no-store'})
 
     @app.get("/api/v1/intent/status")
-    async def get_intent_status(request: Request, node_id: str, apps: str = '') -> JSONResponse:
+    async def get_intent_status(request: Request, node_id: str, apps: str = '', projection: str = '') -> JSONResponse:
         ctx = _intent_reader(request)
         node = state.nodes.get(node_id)
         if not node or not check_node_permission(node, ctx.user_id, "use", state, allow_unowned=False):
             raise HTTPException(404, "Node unavailable")
         evidence = None
+        if projection and (projection != 'apps' or not apps):
+            raise HTTPException(400, 'Invalid status projection')
         if apps:
             requested = set(apps.split(','))
             if len(apps) > 64 or not requested <= ACTIVITY_APPS:
@@ -1409,7 +1411,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
                     or (core is None and state.node_tokens.get(node_id) != token)
                     or not check_node_permission(node, ctx.user_id, 'use', state, allow_unowned=False)):
                 raise HTTPException(404, 'Node unavailable')
-        result = node_status(node, net_health, metrics_collector)
+        result = {'node_id': node_id} if projection == 'apps' else node_status(node, net_health, metrics_collector)
         if evidence is not None:
             result['desktop_apps'] = evidence
         return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
