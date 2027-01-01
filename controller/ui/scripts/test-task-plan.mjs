@@ -6,13 +6,14 @@ import ts from 'typescript'
 async function load(name) {
   const source = await readFile(new URL(`../src/intent/${name}.ts`, import.meta.url), 'utf8')
   const entities = await readFile(new URL('../src/intent/entities.ts', import.meta.url), 'utf8')
-  const js = ts.transpile((entities + '\n' + source).replace(/^import .*$/gm, ''), {
+  const operations = await readFile(new URL('../src/intent/operations.ts', import.meta.url), 'utf8')
+  const js = ts.transpile([entities, operations, source].join('\n').replace(/^import .*$/gm, ''), {
     module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
   })
   return import(`data:text/javascript,${encodeURIComponent(js)}`)
 }
 const { classifyTask } = await load('taskClassifier')
-const { planTasks } = await load('taskPlan')
+const { planTasks, compose } = await load('taskPlan')
 const plan = async text => planTasks(await classifyTask(text, false), [{ id: 'node:a', name: 'Atlas', type: 'node' }])
 
 test('room relationships respect the chosen reference, provenance and port direction', async () => {
@@ -31,6 +32,33 @@ test('room relationships respect the chosen reference, provenance and port direc
   assert.equal(await list('this room',{...ctx,originId:'missing'}),undefined)
   assert.equal(await list('Office currently online'),undefined)
   assert.match(await list('Office',{...ctx,hints:[{deviceId:'b',name:'Old',room:'Studio'}]}), /2 displays/)
+})
+
+test('typed results can be reused explicitly or through a requested conversion', async () => {
+  const steps = await plan('List computers then count them then multiply the result by 2')
+  assert.equal(steps[2].result, '2')
+  assert.equal(steps[2].source, 2)
+  const implicit = await plan('List computers then multiply the count by 3')
+  assert.deepEqual(implicit[1].operations, ['count','calculate'])
+  assert.equal(implicit[1].result, '3')
+  assert.equal((await plan('List computers and calculate 5 * 5 then multiply the count by 2'))[2].result, '2')
+  assert.equal((await plan('Calculate 2 * 2 then multiply the count by 2'))[1].result, undefined)
+  assert.equal((await plan('List computers then multiply it by 2'))[1].result, undefined)
+  assert.match((await plan('List devices and list computers then count them'))[2].detail, /Which earlier/)
+  assert.equal((await plan('Calculate 7 / 0 then multiply it by 2'))[1].result, undefined)
+})
+
+test('composition validates the entire path before running adapters', () => {
+  const target = {name:'display',input:'label',output:'text',effect:'local',requires:[],run:x=>x}
+  const source = [{id:1,type:'code',value:42}]
+  const transform = {name:'lookup',input:'code',output:'label',effect:'local',requires:['catalog'],run:()=> 'Office'}
+  const grants = new Set(['catalog'])
+  assert.equal(compose(target,[transform],source,grants).value,'Office')
+  const forbidden = {...transform,run:()=>assert.fail('unapproved adapter ran')}
+  assert.equal(compose(target,[forbidden],source,new Set()).value,undefined)
+  assert.equal(compose(target,[{...forbidden,effect:'review'}],source,grants).value,undefined)
+  assert.equal(compose(target,[forbidden,forbidden],source,grants).value,undefined)
+  assert.equal(compose(target,[{...forbidden,input:'label'}],source,grants).value,undefined)
 })
 
 test('parallel prerequisites join before the next step', async () => {

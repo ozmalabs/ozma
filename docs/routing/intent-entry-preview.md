@@ -115,7 +115,16 @@ such as “its” provide dependency hints. Conditions, alternatives and request
 over the eight-part limit do not produce local results. This is an English
 heuristic, not a general-purpose workflow executor.
 
-Two capabilities produce answers locally: listing loaded devices, computers,
+`operations.ts` searches for a unique shortest chain of local operations
+between a prerequisite's typed output and a requested input. Each operation
+declares its effect and required permissions. Only permitted local operations
+can participate. The search is bounded to eight operations and 64 pending
+paths per level. Results last for one request. Try “List computers in this room
+then count them then multiply the result by 2”. “List computers then multiply
+the count by 4” also uses the count operation. Two preceding lists require
+clarification. Failed steps, including division by zero, block dependants.
+
+Local operations cover counting and listing loaded devices, computers,
 displays or audio outputs (up to ten names plus total count), and arithmetic
 with two signed integers of up to seven digits and one operator. Live state
 questions cannot use the inventory as evidence of connectivity. Typing triggers

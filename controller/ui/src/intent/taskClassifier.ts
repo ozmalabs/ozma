@@ -61,6 +61,7 @@ export async function classifyTask(text: string, useMiniLM = true): Promise<Task
       : /\bor\b/i.test(separator) ? 'or' : /^(?:when|whenever|if|unless|once|after|before) /i.test(previous.text) ? 'condition' : 'and'
     const condition = guard?.[0].trim() ?? (link === 'condition' ? previous?.text : undefined)
     let kind: Kind = /\b(?:latency|jitter|response time|connection health|slow|freezing|lag|(?:cpu|gpu|ram|memory) (?:usage|load|utili[sz]ation|pressure)|high (?:cpu|gpu|ram|memory))\b/.test(value) && !/\bcompare\b/.test(value) ? 'diagnosis'
+      : /^(?:count (?:them|those|the results)|how many are there)[?.!]?$/i.test(value) ? 'status'
       : /^(?:list|show|which|what|how many) (?:the )?(?:available |known |configured )?(devices|computers|displays|screens|audio outputs)\b/.test(value) ? 'status'
       : /^(?:move|switch|transfer) (?:my |the )?session to /.test(value) ? 'routing'
       : (Object.keys(categories) as Kind[]).find(key => categories[key][2].test(value)) ?? 'other'
