@@ -3,6 +3,7 @@ import { apiFetch } from '../api/client'
 import { describeRoom, metricName, evidenceNeeds, type Condition } from './conditionalVideo'
 import type { conditionalPreview } from './graphPreview'
 import StreamReview from './StreamReview'
+import { statusGraph } from './readGraph'
 
 type Result = Awaited<ReturnType<typeof conditionalPreview>>
 export default function ConditionalCheck({ condition, catalog, devices }: {
@@ -39,9 +40,11 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
     const started = performance.now()
     const timeout = window.setTimeout(() => controller.abort(), 8000)
     try {
-      const snapshots = await Promise.all(nodes.map(async node => {
-        const query = new URLSearchParams({ node_id: node.id.slice(5) })
-        if (checkApps && apps.length) query.set('apps', apps.join(','))
+      const plan = statusGraph(nodes, checkApps ? apps : [])
+      const snapshots = await Promise.all(plan.steps[plan.goal].inputs.map(async index => {
+        const step = plan.steps[index]
+        const query = new URLSearchParams({ node_id: step.resource.slice(5) })
+        if (step.capability.startsWith('status.apps:')) query.set('apps', step.capability.slice('status.apps:'.length))
         const response = await apiFetch(`/api/v1/intent/status?${query}`, { cache: 'no-store', signal: controller.signal })
         if (!response.ok) throw Error('Unavailable')
         return response.json()

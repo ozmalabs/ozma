@@ -131,6 +131,27 @@ Ocelot validates the edge. The composer cannot activate a route or grant input.
 
 ### Durable work boundary
 
+`ozma.intent.read/1` is the shared JSON proposal format for read dependencies.
+Setup's `readGraph.ts` serializes shared nodes once, with the goal last. Each
+step specifies a capability, version, resource, output type, ordered input
+indices, `effect: "read"` and `maxAgeMs`. The controller's `intent_graph.py`
+accepts up to 64 steps and 64 KiB, only backward references and a single
+connected goal. It checks each input type against the host registry. The host
+supplies the authenticated tenant and principal separately. The validator
+rejects extra fields, duplicate keys and unregistered capability bindings.
+
+On explicit comparison, Setup builds a collection of status reads. Each
+opted-in application set is part of the exact capability name, for example
+`status.apps:blender,krita`. The browser still issues individual status GETs.
+The graph itself stays local. The integration test runs the TypeScript producer
+and supplies its bytes to Python; it does not require a live submission route.
+
+`match_approval` compares a validated proposal with the frozen host review and
+separately issued records in step order. Changed inputs or application scope
+require new review. Approval lifetime is capped by the requested age. Providers
+must independently verify the age of the underlying observations. The host
+then constructs `ReadPlan` with the last record's UUID as its goal.
+
 `registry` indexes trusted operations by output type. `resolvePlan` builds a
 dependency graph without running handlers. `compose` evaluates only synchronous
 local operations. Interactive previews and their short-lived observations stay
