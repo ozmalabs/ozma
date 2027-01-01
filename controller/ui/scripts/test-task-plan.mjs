@@ -49,16 +49,34 @@ test('typed results can be reused explicitly or through a requested conversion',
 })
 
 test('composition validates the entire path before running adapters', () => {
-  const target = {name:'display',input:'label',output:'text',effect:'local',requires:[],run:x=>x}
+  const target = {name:'display',inputs:['label'],output:'text',effect:'local',requires:[],run:x=>x}
   const source = [{id:1,type:'code',value:42}]
-  const transform = {name:'lookup',input:'code',output:'label',effect:'local',requires:['catalog'],run:()=> 'Office'}
+  const transform = {name:'lookup',inputs:['code'],output:'label',effect:'local',requires:['catalog'],run:()=> 'Office'}
   const grants = new Set(['catalog'])
   assert.equal(compose(target,[transform],source,grants).value,'Office')
   const forbidden = {...transform,run:()=>assert.fail('unapproved adapter ran')}
   assert.equal(compose(target,[forbidden],source,new Set()).value,undefined)
   assert.equal(compose(target,[{...forbidden,effect:'review'}],source,grants).value,undefined)
   assert.equal(compose(target,[forbidden,forbidden],source,grants).value,undefined)
-  assert.equal(compose(target,[{...forbidden,input:'label'}],source,grants).value,undefined)
+  assert.equal(compose(target,[{...forbidden,inputs:['label']}],source,grants).value,undefined)
+})
+
+test('multi-input plans share dependencies and reject incomplete or ambiguous joins before execution', () => {
+  const calls = []
+  const op = (output, inputs, run) => ({name:output,inputs,output,effect:'local',requires:[],run:(...args)=>{calls.push(output);return run(...args)}})
+  const target = op('total',['subtotal','tax'],(a,b)=>a+b)
+  const adapters = [op('subtotal',['price','quantity'],(p,q)=>p*q),op('tax',['subtotal','rate'],(s,r)=>s*r)]
+  const inputs = ['price','quantity','rate'].map((type,id)=>({type,id,value:[4,5,0.1][id]}))
+  const plan = (sources, ops=adapters) => compose(target,ops,sources,new Set())
+  assert.equal(plan(inputs.slice(0,2)).value,undefined)
+  assert.equal(plan([...inputs,{id:3,type:'rate',value:0.2}]).value,undefined)
+  assert.equal(plan(inputs,[...adapters,adapters[1]]).value,undefined)
+  assert.equal(plan(inputs,[adapters[0],{...adapters[1],effect:'review'}]).value,undefined)
+  assert.deepEqual(calls,[])
+  const result = plan(inputs)
+  assert.equal(result.value,22)
+  assert.deepEqual(result.sources,[0,1,2])
+  assert.deepEqual(calls,['subtotal','tax','total'])
 })
 
 test('parallel prerequisites join before the next step', async () => {

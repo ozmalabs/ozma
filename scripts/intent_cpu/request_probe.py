@@ -107,6 +107,16 @@ def probe(root, groups=None):
           }
           const displayed=await conditionalPreview({...room,display:inventory[3]},catalog,inventory,[work,laptop,third],performance.now())
           if(displayed.delta?.streams[0]?.source.id!=='node:laptop') throw Error('Room video mismatch')
+          for (const [profiles, snapshot] of [
+            [{...catalog,observe:undefined},inventory],
+            [catalog,inventory.filter(d=>d!==inventory[3])],
+            [catalog,[...inventory,inventory[1]]],
+            [catalog,inventory.map(d=>d===inventory[1]?{...d,ports:[]}:d)],
+            [catalog,inventory.map(d=>d===inventory[3]?{...d,name:'Changed'}:d)],
+          ]) {
+            const result=await conditionalPreview({...room,display:inventory[3]},profiles,snapshot,[work,laptop,third],performance.now())
+            if(result.delta) throw Error('Incomplete stream binding admitted')
+          }
           const grouped={op:'And',items:[{op:'Or',items:[cpu,gpu]},{key:'latency',op:'Lt',value:1000}]}
           const fast={...third,node_usage:{...third.node_usage,gpu_usage:{...sample,median_pct:20}}}
           const roomy=observation('laptop',4,35,32e9)

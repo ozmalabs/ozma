@@ -19,12 +19,12 @@ type Step = {
 
 type Values = { entities: Endpoint[]; number: number }
 type LocalOp = Operation<Values>
-const count: LocalOp = { name: 'count', input: 'entities', output: 'number', effect: 'local', requires: [],
+const count: LocalOp = { name: 'count', inputs: ['entities'], output: 'number', effect: 'local', requires: [],
   run: input => Array.isArray(input) ? input.length : undefined }
 const transforms = [count]
 
 function calculation(operator: string, b: number, a?: number): LocalOp {
-  return { name: 'calculate', input: a === undefined ? 'number' : undefined, output: 'number', effect: 'local', requires: [],
+  return { name: 'calculate', inputs: a === undefined ? ['number'] : [], output: 'number', effect: 'local', requires: [],
     run(input) {
       const left = a ?? input
       if (typeof left !== 'number' || !Number.isSafeInteger(left) || Math.abs(left) > 9999999) return
@@ -79,7 +79,7 @@ export function planTasks(task: TaskClassification, devices: Endpoint[], context
     const dependsOn = [...prerequisites]
     const math = capability === 'arithmetic' ? arithmetic(text) : undefined
     const counting = capability === 'inventory' && /^(?:count (?:them|those|the results)|how many are there)$/.test(text)
-    const references = (counting || math?.input) && part.link === 'and' ? [...group] : [...prerequisites]
+    const references = (counting || math?.inputs.length) && part.link === 'and' ? [...group] : [...prerequisites]
     for (const n of references) if (!dependsOn.includes(n)) dependsOn.push(n)
     if (index && (part.link === 'condition' || /\b(its|their|that result|the result|if necessary|if needed)\b/.test(text)) && !dependsOn.includes(index)) dependsOn.push(index)
     group.push(id)
@@ -92,14 +92,14 @@ export function planTasks(task: TaskClassification, devices: Endpoint[], context
     else if (capability === 'inventory' || capability === 'arithmetic') {
       const answer = capability === 'inventory' && !counting ? inventory(text, devices, context) : undefined
       const op: LocalOp | undefined = counting ? count : math ?? (answer?.found ? {
-        name: 'inventory', output: 'entities', effect: 'local', requires: ['loaded-inventory'], run: () => answer.found,
+        name: 'inventory', inputs: [], output: 'entities', effect: 'local', requires: ['loaded-inventory'], run: () => answer.found,
       } : undefined)
       if (!op) step.detail = answer?.detail ?? (capability === 'inventory' ? 'Sign in to check recent node contact. For inventory, try “List displays”.' : 'Use two integers and one operator (+, −, × or ÷).')
       else {
         const needsCount = !!math && text.includes('the count by')
         const inputs = outputs.filter(o => references.includes(o.id) && (!needsCount || o.type === 'entities' || steps[o.id - 1].operations?.at(-1) === 'count'))
         const outcome = compose<Values>(op, needsCount ? transforms : [], inputs, grants)
-        if (outcome.value === undefined || !outcome.type) step.detail = math && /(?:[÷/]|divide .+ by)\s*-?0+$/.test(text) ? 'Division by zero is undefined.' : outcome.detail ?? 'No result.'
+        if ('detail' in outcome) step.detail = math && /(?:[÷/]|divide .+ by)\s*-?0+$/.test(text) ? 'Division by zero is undefined.' : outcome.detail
         else {
           outputs.push({ id, type: outcome.type, value: outcome.value })
           step.source = outcome.source

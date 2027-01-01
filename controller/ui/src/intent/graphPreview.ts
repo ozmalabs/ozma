@@ -1,5 +1,6 @@
 import type { SemanticPreview } from './localSemanticPreview'
 import { portCount } from './entities'
+import { compose, type Operation as Transform } from './operations'
 import type { CompactPreview } from './compactPreview'
 import { planEdit } from './proposalEdit'
 import { evaluateCondition, evaluateRoom, type Condition } from './conditionalVideo'
@@ -44,6 +45,40 @@ const operations: Operation[] = ['observe', 'control', 'preview', 'desktop']
 const requiresInput = (op: Operation) => op === 'control' || op === 'desktop'
 const profiles = { video: 'observe', audio: 'fidelity_audio', hid: 'control' } as const
 const media = Object.keys(profiles) as Medium[]
+
+// Source and destination have separate semantic roles even when both are devices.
+// The only effect here is constructing a proposal. Ocelot admits its edge below.
+type StreamFacts = {
+  from: Device; to: Device; source: Device; sink: Device
+  catalog: Catalog; profile: StreamProposal['intent']; proposal: StreamProposal
+}
+function planStream(devices: Device[], catalog: Catalog, medium: Medium, from: Device, to: Device,
+  evidence: StreamProposal['evidence'], explanation: string) {
+  const intent = profiles[medium]
+  const bind = (device: Device, direction: string) => {
+    const matches = devices.filter(d => d.id === device.id)
+    const current = matches[0]
+    if (matches.length === 1 && current.name && current.name === device.name && portCount(current, medium, direction) === 1) return current
+  }
+  const adapters: Transform<StreamFacts>[] = [
+    { name: 'resolve source', inputs: ['from'], output: 'source', effect: 'local', requires: [],
+      run: d => bind(d as Device, 'source') },
+    { name: 'resolve sink', inputs: ['to'], output: 'sink', effect: 'local', requires: [],
+      run: d => bind(d as Device, 'sink') },
+    { name: 'resolve profile', inputs: ['catalog'], output: 'profile', effect: 'local', requires: [],
+      run: c => {
+        const profile = (c as Catalog)[intent]
+        return profile?.name === intent && profile.streams?.some(s => s.required === true && s.media_type === medium) ? intent : undefined
+      } },
+  ]
+  const result = compose<StreamFacts>({ name: 'propose stream', inputs: ['source', 'sink', 'profile'], output: 'proposal',
+    effect: 'local', requires: [], run: (a, b, profile) => {
+      const source = a as Device, destination = b as Device
+      if (source.id === destination.id || profile !== intent) return
+      return { source, destination, medium, intent, evidence, explanation }
+    } }, adapters, [{id:1,type:'from',value:from}, {id:2,type:'to',value:to}, {id:3,type:'catalog',value:catalog}], new Set())
+  return 'value' in result ? result.value as StreamProposal : undefined
+}
 const streamSeed = JSON.stringify({
   id: 'ozma-stream-preview', version: '1.0.0',
   productions: media.map(medium => ({
@@ -128,10 +163,13 @@ function streamDelta(graph: Substrate, text: string, devices: Device[], catalog:
     nodes.set(d.id, id)
     return id
   }
-  for (const retained of streams) {
+  for (const [i, retained] of streams.entries()) {
     const { medium, source, destination, intent } = retained
-    if (medium === 'hid' || catalog[intent]?.name !== intent || !catalog[intent].streams?.some(s => s.required && s.media_type === medium)) return fail('Review the original request again.')
-    try { graph.add_edge(node(source), medium, node(destination)) }
+    if (medium === 'hid' || profiles[medium] !== intent) return fail('Review the original request again.')
+    const proposal = planStream(devices, catalog, medium, source, destination, retained.evidence, retained.explanation)
+    if (!proposal) return fail('The retained connection is unavailable.')
+    streams[i] = proposal
+    try { graph.add_edge(node(proposal.source), medium, node(proposal.destination)) }
     catch { return fail('The retained connection is unavailable.') }
     claimed.add(medium)
   }
@@ -175,13 +213,12 @@ function streamDelta(graph: Substrate, text: string, devices: Device[], catalog:
     const source = from.device, destination = to.device
     if (medium === 'video' && videos.some(v => v.source.id === source.id || v.destination.id === destination.id)) return fail('Each computer and display may appear only once in a video proposal.')
     if (source.id === destination.id) return fail('Name two distinct endpoints for every stream.')
-    const intent = profiles[medium]
-    const profile = catalog[intent]
-    if (profile?.name !== intent || !profile.streams?.some(s => s.required === true && s.media_type === medium)) return fail('A required routing profile is missing.')
-    try { graph.add_edge(node(source), medium, node(destination)) }
+    const proposal = planStream(devices, catalog, medium, source, destination, { source: from.role, destination: to.role },
+      `${describeBinding(from.role, source.name)} → ${describeBinding(to.role, destination.name)}`)
+    if (!proposal) return fail(`Each ${word} stream needs one matching source port and one matching sink port and a required routing profile.`)
+    try { graph.add_edge(node(proposal.source), medium, node(proposal.destination)) }
     catch { return fail(`Each ${word} stream needs one matching source port and one matching sink port.`) }
-    streams.push({ source, destination, medium, intent, evidence: { source: from.role, destination: to.role },
-      explanation: `${describeBinding(from.role, source.name)} → ${describeBinding(to.role, destination.name)}` })
+    streams.push(proposal)
   }
   if (!streams.length && !(base && preserve.length)) return fail('No stream change requested.')
   const addedVideos = streams.slice(base?.streams.length ?? 0).filter(s => s.medium === 'video')

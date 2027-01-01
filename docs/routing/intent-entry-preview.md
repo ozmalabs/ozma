@@ -115,14 +115,19 @@ such as “its” provide dependency hints. Conditions, alternatives and request
 over the eight-part limit do not produce local results. This is an English
 heuristic, not a general-purpose workflow executor.
 
-`operations.ts` searches for a unique shortest chain of local operations
-between a prerequisite's typed output and a requested input. Each operation
+`operations.ts` searches for a unique smallest graph of local operations
+that supplies a goal's typed inputs. Each operation
 declares its effect and required permissions. Only permitted local operations
 can participate. The search is bounded to eight operations and 64 pending
 paths per level. Results last for one request. Try “List computers in this room
 then count them then multiply the result by 2”. “List computers then multiply
 the count by 4” also uses the count operation. Two preceding lists require
 clarification. Failed steps, including division by zero, block dependants.
+Each semantic type has one provider per plan. Distinct roles, such as source
+and destination, use separate types. Shared providers run once. Cycles and
+ambiguous joins yield no result. Both new and retained stream proposals join
+current source and sink bindings with a required catalogue profile before
+Ocelot validates the edge. The composer cannot activate a route or grant input.
 
 Local operations cover counting and listing loaded devices, computers,
 displays or audio outputs (up to ten names plus total count), and arithmetic

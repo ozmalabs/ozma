@@ -1,41 +1,88 @@
-// Only trusted local adapters can produce operations. An operation describes a
-// single transformation; the planner finds a unique shortest chain by type.
+// Trusted, synchronous transformations only. Planning never invokes adapters.
 export type Operation<V extends object> = {
-  name: string; input?: keyof V; output: keyof V
+  name: string; inputs: readonly (keyof V)[]; output: keyof V
   effect: 'local' | 'review'; requires: readonly string[]
-  run: (input: V[keyof V] | undefined) => V[keyof V] | undefined
+  run: (...inputs: V[keyof V][]) => V[keyof V] | undefined
 }
+export type Input<V extends object> = { id: number; type: keyof V; value: V[keyof V] }
 
 export function compose<V extends object>(target: Operation<V>, adapters: Operation<V>[],
-  inputs: { id: number; type: keyof V; value: V[keyof V] }[], grants: ReadonlySet<string>) {
-  type Path = { operations: Operation<V>[]; source?: typeof inputs[number] }
+  inputs: Input<V>[], grants: ReadonlySet<string>) {
+  type Node = { source: Input<V> } | { op: Operation<V>; dependencies: Node[] }
   const allowed = (op: Operation<V>) => op.effect === 'local' && op.requires.every(key => grants.has(key))
+  const ambiguous = { detail: 'Which earlier result should this step use? Specify one source or transformation.' }
+  const limit = { detail: 'Too many possible transformations. Narrow the request.' }
   if (!allowed(target)) return { detail: 'This step requires permission or review.' }
-  let paths: Path[] = [{ operations: [target] }]
-  for (let depth = 0; depth < 8 && paths.length; depth++) {
-    const matches: Path[] = []
-    const next: Path[] = []
-    for (const path of paths) {
-      const key = path.operations[0].input
-      if (key === undefined) { matches.push(path); continue }
-      for (const source of inputs) if (source.type === key) matches.push({ ...path, source })
-      for (const op of adapters) {
-        if (op.output !== key || op.input === undefined || !allowed(op) || path.operations.some(p => p.input === op.input)) continue
-        if (next.length >= 64) return { detail: 'Too many possible transformations. Narrow the request.' }
-        next.push({ operations: [op, ...path.operations] })
+  if (new Set(inputs.map(i => i.id)).size !== inputs.length) return ambiguous
+  // Breadth-first expansion by number of transformations. One binding per
+  // semantic type makes shared dependencies explicit and reusable.
+  type Plan = { missing: (keyof V)[]; providers: Map<keyof V, Input<V> | Operation<V>> }
+  let frontier: Plan[] = [{ missing: [...new Set(target.inputs)], providers: new Map() }]
+  let solution: Node | undefined
+  for (let depth = 0; depth < 8 && frontier.length; depth++) {
+    const next: Plan[] = []
+    for (const plan of frontier) {
+      const missing = plan.missing.filter(key => !plan.providers.has(key))
+      let conflict = false
+      for (const key of missing) {
+        const sources = inputs.filter(i => i.type === key)
+        if (sources.length > 1) conflict = true
+        if (sources.length) plan.providers.set(key, sources[0])
       }
-    }
-    if (matches.length > 1) return { detail: 'Which earlier result should this step use? Specify one source or transformation.' }
-    if (matches.length === 1) {
-      const { source, operations } = matches[0]
-      let value = source?.value
-      for (const op of operations) {
-        value = op.run(value)
-        if (value === undefined) return { detail: 'This operation cannot use that value.' }
+      const unresolved = missing.filter(key => !plan.providers.has(key))
+      if (unresolved.length) {
+        if (depth === 7) continue
+        const key = unresolved[0]
+        for (const op of adapters) {
+          if (op.output !== key || !op.inputs.length || !allowed(op)) continue
+          if (next.length >= 64) return limit
+          // Sources are bound again after expansion so ambiguity is preserved.
+          const providers = new Map([...plan.providers].filter(([, p]) => 'run' in p))
+          providers.set(key, op)
+          next.push({ providers, missing: [...new Set([...plan.missing, ...op.inputs])] })
+        }
+        continue
       }
-      return { value, type: target.output, source: source?.id, operations: operations.map(op => op.name) }
+      const memo = new Map<keyof V, Node>(), visiting = new Set<keyof V>()
+      function bind(key: keyof V): Node | undefined {
+        if (visiting.has(key)) return
+        if (memo.has(key)) return memo.get(key)
+        const provider = plan.providers.get(key)
+        if (!provider) return
+        visiting.add(key)
+        const node = 'run' in provider ? join(provider) : { source: provider }
+        visiting.delete(key)
+        if (node) memo.set(key, node)
+        return node
+      }
+      function join(op: Operation<V>): Node | undefined {
+        const dependencies = op.inputs.map(bind)
+        if (dependencies.every(d => d !== undefined)) return { op, dependencies }
+      }
+      const root = join(target)
+      if (!root) continue
+      if (conflict || solution) return ambiguous
+      solution = root
     }
-    paths = next
+    if (solution) break
+    frontier = next
   }
-  return { detail: 'No compatible earlier result. Specify the input first.' }
+  if (!solution) return { detail: 'No compatible earlier result. Specify the input first.' }
+  const cache = new Map<Node, V[keyof V]>(), operations: string[] = [], sources = new Set<number>()
+  function evaluate(node: Node): V[keyof V] | undefined {
+    if ('source' in node) { sources.add(node.source.id); return node.source.value }
+    if (cache.has(node)) return cache.get(node)
+    const args: V[keyof V][] = []
+    for (const dependency of node.dependencies) {
+      const value = evaluate(dependency)
+      if (value === undefined) return
+      args.push(value)
+    }
+    const value = node.op.run(...args)
+    if (value !== undefined) { cache.set(node, value); operations.push(node.op.name) }
+    return value
+  }
+  const value = evaluate(solution)
+  if (value === undefined) return { detail: 'This operation cannot use that value.' }
+  return { value, type: target.output, source: sources.size === 1 ? [...sources][0] : undefined, sources: [...sources], operations }
 }
