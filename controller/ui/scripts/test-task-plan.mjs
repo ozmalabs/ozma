@@ -13,7 +13,7 @@ async function load(name) {
   return import(`data:text/javascript,${encodeURIComponent(js)}`)
 }
 const { classifyTask } = await load('taskClassifier')
-const { planTasks, compose } = await load('taskPlan')
+const { planTasks, compose, registry, resolvePlan } = await load('taskPlan')
 const plan = async text => planTasks(await classifyTask(text, false), [{ id: 'node:a', name: 'Atlas', type: 'node' }])
 
 test('room relationships respect the chosen reference, provenance and port direction', async () => {
@@ -68,6 +68,9 @@ test('multi-input plans share dependencies and reject incomplete or ambiguous jo
   const adapters = [op('subtotal',['price','quantity'],(p,q)=>p*q),op('tax',['subtotal','rate'],(s,r)=>s*r)]
   const inputs = ['price','quantity','rate'].map((type,id)=>({type,id,value:[4,5,0.1][id]}))
   const plan = (sources, ops=adapters) => compose(target,ops,sources,new Set())
+  const graph = resolvePlan(target,registry(adapters),inputs,new Set())
+  assert.equal(graph.root.dependencies[0], graph.root.dependencies[1].dependencies[0])
+  assert.deepEqual(calls, [])
   assert.equal(plan(inputs.slice(0,2)).value,undefined)
   assert.equal(plan([...inputs,{id:3,type:'rate',value:0.2}]).value,undefined)
   assert.equal(plan(inputs,[...adapters,adapters[1]]).value,undefined)

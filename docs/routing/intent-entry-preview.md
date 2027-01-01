@@ -129,6 +129,32 @@ ambiguous joins yield no result. Both new and retained stream proposals join
 current source and sink bindings with a required catalogue profile before
 Ocelot validates the edge. The composer cannot activate a route or grant input.
 
+### Durable work boundary
+
+`registry` indexes trusted operations by output type. `resolvePlan` builds a
+dependency graph without running handlers. `compose` evaluates only synchronous
+local operations. Interactive previews and their short-lived observations stay
+in the browser. There is no durable dispatch from typing or clicking Compare.
+
+For an operator-hosted worker, `controller/intent_queue.py` adapts approved
+read steps to the SDK's OzmaQueue and OzmaQueueActions. Use a dedicated local
+queue database. The operator supplies an immutable approved-step lookup, live
+permission check, prerequisite evidence lookup, and an idempotent read handler
+per binding. These callbacks must be synchronous and must not write to the queue
+database during admission. Route IDs and step UUIDs are host-issued. The action
+payload is the step UUID; route metadata, expiry and receipts persist in SQLite.
+Never pass prompts, browser-generated handlers or credentials to the queue.
+
+The host calls `submit(step)`, `admit()` and `execute(step)` separately. A
+finished receipt alone cannot release dependants. The host must observe a fresh
+result. An uncertain outcome requires reconciliation through the SDK. No worker,
+recurring schedule, HTTP submission route or broker is enabled by this adapter.
+
+The pinned SDK submodule predates OzmaQueue. The optional adapter was tested
+with SDK revision `f2a1d5615802fe67c6188db119092d7d4c4ddb9c`. Run
+`PYTHONPATH=/path/to/sdk/python python -m pytest tests/unit/controller/test_intent_queue.py`
+with that SDK. The integration suite skips when OzmaQueue is absent.
+
 Local operations cover counting and listing loaded devices, computers,
 displays or audio outputs (up to ten names plus total count), and arithmetic
 with two signed integers of up to seven digits and one operator. Live state

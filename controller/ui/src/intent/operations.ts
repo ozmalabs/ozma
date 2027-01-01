@@ -6,9 +6,22 @@ export type Operation<V extends object> = {
 }
 export type Input<V extends object> = { id: number; type: keyof V; value: V[keyof V] }
 
-export function compose<V extends object>(target: Operation<V>, adapters: Operation<V>[],
+type Node<V extends object> = { source: Input<V> } | { op: Operation<V>; dependencies: Node<V>[] }
+
+// A registry is scoped to a trusted host and one set of capabilities. No user
+// text can register handlers or turn a review operation into a local action.
+export function registry<V extends object>(adapters: readonly Operation<V>[]) {
+  const byOutput = new Map<keyof V, Operation<V>[]>()
+  for (const adapter of adapters) {
+    const group = byOutput.get(adapter.output) ?? []
+    group.push(adapter)
+    byOutput.set(adapter.output, group)
+  }
+  return { providers: (key: keyof V): readonly Operation<V>[] => byOutput.get(key) ?? [] }
+}
+
+export function resolvePlan<V extends object>(target: Operation<V>, catalog: ReturnType<typeof registry<V>>,
   inputs: Input<V>[], grants: ReadonlySet<string>) {
-  type Node = { source: Input<V> } | { op: Operation<V>; dependencies: Node[] }
   const allowed = (op: Operation<V>) => op.effect === 'local' && op.requires.every(key => grants.has(key))
   const ambiguous = { detail: 'Which earlier result should this step use? Specify one source or transformation.' }
   const limit = { detail: 'Too many possible transformations. Narrow the request.' }
@@ -18,7 +31,7 @@ export function compose<V extends object>(target: Operation<V>, adapters: Operat
   // semantic type makes shared dependencies explicit and reusable.
   type Plan = { missing: (keyof V)[]; providers: Map<keyof V, Input<V> | Operation<V>> }
   let frontier: Plan[] = [{ missing: [...new Set(target.inputs)], providers: new Map() }]
-  let solution: Node | undefined
+  let solution: Node<V> | undefined
   for (let depth = 0; depth < 8 && frontier.length; depth++) {
     const next: Plan[] = []
     for (const plan of frontier) {
@@ -33,8 +46,8 @@ export function compose<V extends object>(target: Operation<V>, adapters: Operat
       if (unresolved.length) {
         if (depth === 7) continue
         const key = unresolved[0]
-        for (const op of adapters) {
-          if (op.output !== key || !op.inputs.length || !allowed(op)) continue
+        for (const op of catalog.providers(key)) {
+          if (!op.inputs.length || !allowed(op)) continue
           if (next.length >= 64) return limit
           // Sources are bound again after expansion so ambiguity is preserved.
           const providers = new Map([...plan.providers].filter(([, p]) => 'run' in p))
@@ -43,8 +56,8 @@ export function compose<V extends object>(target: Operation<V>, adapters: Operat
         }
         continue
       }
-      const memo = new Map<keyof V, Node>(), visiting = new Set<keyof V>()
-      function bind(key: keyof V): Node | undefined {
+      const memo = new Map<keyof V, Node<V>>(), visiting = new Set<keyof V>()
+      function bind(key: keyof V): Node<V> | undefined {
         if (visiting.has(key)) return
         if (memo.has(key)) return memo.get(key)
         const provider = plan.providers.get(key)
@@ -55,7 +68,7 @@ export function compose<V extends object>(target: Operation<V>, adapters: Operat
         if (node) memo.set(key, node)
         return node
       }
-      function join(op: Operation<V>): Node | undefined {
+      function join(op: Operation<V>): Node<V> | undefined {
         const dependencies = op.inputs.map(bind)
         if (dependencies.every(d => d !== undefined)) return { op, dependencies }
       }
@@ -68,8 +81,15 @@ export function compose<V extends object>(target: Operation<V>, adapters: Operat
     frontier = next
   }
   if (!solution) return { detail: 'No compatible earlier result. Specify the input first.' }
-  const cache = new Map<Node, V[keyof V]>(), operations: string[] = [], sources = new Set<number>()
-  function evaluate(node: Node): V[keyof V] | undefined {
+  return { root: solution }
+}
+
+export function compose<V extends object>(target: Operation<V>, adapters: Operation<V>[],
+  inputs: Input<V>[], grants: ReadonlySet<string>) {
+  const plan = resolvePlan(target, registry(adapters), inputs, grants)
+  if ('detail' in plan) return plan
+  const cache = new Map<Node<V>, V[keyof V]>(), operations: string[] = [], sources = new Set<number>()
+  function evaluate(node: Node<V>): V[keyof V] | undefined {
     if ('source' in node) { sources.add(node.source.id); return node.source.value }
     if (cache.has(node)) return cache.get(node)
     const args: V[keyof V][] = []
@@ -78,11 +98,12 @@ export function compose<V extends object>(target: Operation<V>, adapters: Operat
       if (value === undefined) return
       args.push(value)
     }
+    if (node.op.effect !== 'local' || !node.op.requires.every(key => grants.has(key))) return
     const value = node.op.run(...args)
     if (value !== undefined) { cache.set(node, value); operations.push(node.op.name) }
     return value
   }
-  const value = evaluate(solution)
+  const value = evaluate(plan.root)
   if (value === undefined) return { detail: 'This operation cannot use that value.' }
   return { value, type: target.output, source: sources.size === 1 ? [...sources][0] : undefined, sources: [...sources], operations }
 }
