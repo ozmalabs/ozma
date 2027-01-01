@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { apiFetch } from '../api/client'
-import { describeRoom, metricName, requestedApps, type Condition } from './conditionalVideo'
+import { describeRoom, metricName, evidenceNeeds, type Condition } from './conditionalVideo'
 import type { conditionalPreview } from './graphPreview'
 import StreamReview from './StreamReview'
 
@@ -27,7 +27,7 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
   }, [])
   if (typeof condition === 'string') return <p>{condition}</p>
   const { display } = condition
-  const apps = requestedApps(condition)
+  const { apps, declarations } = evidenceNeeds(condition)
   const nodes = 'nodes' in condition ? condition.nodes : condition.rule.kind === 'below' ? [condition.current] : [condition.current, condition.candidate]
   async function check() {
     if (typeof condition === 'string' || request.current) return
@@ -61,9 +61,9 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
   }
   return <div className="space-y-2 rounded-lg bg-oz-bg p-3">
     {'nodes' in condition ? <>
-      <p>Compare {condition.room}: {nodes.map(n => `${n.name} (${n.id})`).join(', ')}.</p>
+      <p>Compare {condition.room ?? 'these computers'}: {nodes.map(n => `${n.name} (${n.id})`).join(', ')}.</p>
       <p>{describeRoom(condition)}</p>
-      {describeRoom(condition).includes('(declared') && <p>Personal declarations may be outdated. Missing evidence stays unknown.</p>}
+      {declarations && <p>Personal declarations may be outdated. Missing evidence stays unknown.</p>}
       {apps.length > 0 && <label className="block"><input type="checkbox" checked={checkApps} disabled={busy} onChange={e => {
         window.clearTimeout(timer.current); setResult(undefined); setCheckApps(e.target.checked)
       }} /> Also ask opted-in Linux desktops to check system executables: {apps.join(', ')}. The controller receives these names. Personal declarations remain a fallback.</label>}
@@ -73,7 +73,7 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
       : <p>Preview {condition.current.name} only if its one-minute median {metricName(condition.rule.metric)} usage is below {condition.rule.limit}%.</p>}
     <p>Each named node must have been seen within 60 seconds. The reporting node may differ from the attached computer.</p>
     {display && <p>Preview video on {display.name} only. This cannot migrate applications, audio, input or a session. Contact does not establish stream availability.</p>}
-    <button type="button" disabled={busy} className="text-oz-primary" onClick={check}>{busy ? 'Checking…' : 'nodes' in condition ? 'Compare room computers' : nodes.length === 1 ? 'Check condition' : 'Check both nodes'}</button>
+    <button type="button" disabled={busy} className="text-oz-primary" onClick={check}>{busy ? 'Checking…' : 'nodes' in condition ? (condition.room ? 'Compare room computers' : 'Compare computers') : nodes.length === 1 ? 'Check condition' : 'Check both nodes'}</button>
     {result && <p>{result.message}</p>}
     {result?.details?.map(line => <p key={line}>{line}</p>)}
     {result?.delta && <StreamReview delta={result.delta} />}

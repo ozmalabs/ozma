@@ -10,8 +10,7 @@ export type Selection<K extends string> = {
   override?: { whenAny: Predicate<K>; rank: Objective<K> }
 }
 
-export function select<T, K extends string>(graph: Substrate, plan: Selection<K>, candidates: T[],
-  read: (candidate: T, key: K) => Fact | undefined) {
+export function requiredFacts<K extends string>(plan: Selection<K>) {
   const keys = new Map<K, string>()
   const add = (key: K) => { if (!keys.has(key)) keys.set(key, `f${keys.size}`) }
   function visit(p?: Predicate<K>) {
@@ -22,6 +21,12 @@ export function select<T, K extends string>(graph: Substrate, plan: Selection<K>
   visit(plan.required); visit(plan.preferred); visit(plan.override?.whenAny)
   if (plan.rank) add(plan.rank.key)
   if (plan.override) add(plan.override.rank.key)
+  return keys
+}
+
+export function select<T, K extends string>(graph: Substrate, plan: Selection<K>, candidates: T[],
+  read: (candidate: T, key: K) => Fact | undefined) {
+  const keys = requiredFacts(plan)
   const lit = (value: boolean | number) => ({ type: 'Lit', value })
   const attr = (type: string, key: K) => ({ type: 'Attr', key: keys.get(key), node: { type: 'Pick', source: { type: 'NodesOfType', node_type: type } } })
   const test = (term: object) => graph.evaluate(JSON.stringify(term)) === true

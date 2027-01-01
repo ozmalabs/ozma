@@ -85,7 +85,7 @@ def probe(root, groups=None):
               if(!!result.delta!==expected) throw Error('Bad threshold: '+JSON.stringify(result))
             }
           }
-          const bytes={field:'bytes',limit:16e9}, cpu={field:'cpu',limit:500}, gpu={field:'gpu',limit:400}
+          const bytes={key:'bytes',op:'Gte',value:16e9}, cpu={key:'cpu',op:'Lt',value:500}, gpu={key:'gpu',op:'Lt',value:400}
           const room={nodes:inventory.slice(0,3),room:'office',filter:{op:'And',items:[bytes,cpu]},rank:'latency'}
           const observation=(node_id,ms,cpu=40,bytes=16e9)=>({node_id,last_seen_age_s:1,
             remaining_memory:{samples:5,latest_age_s:1,median_bytes:bytes},
@@ -107,7 +107,7 @@ def probe(root, groups=None):
           }
           const displayed=await conditionalPreview({...room,display:inventory[3]},catalog,inventory,[work,laptop,third],performance.now())
           if(displayed.delta?.streams[0]?.source.id!=='node:laptop') throw Error('Room video mismatch')
-          const grouped={op:'And',items:[{op:'Or',items:[cpu,gpu]},{field:'latency',limit:1000}]}
+          const grouped={op:'And',items:[{op:'Or',items:[cpu,gpu]},{key:'latency',op:'Lt',value:1000}]}
           const fast={...third,node_usage:{...third.node_usage,gpu_usage:{...sample,median_pct:20}}}
           const roomy=observation('laptop',4,35,32e9)
           for (const [rank,filter,rows,expected] of [
@@ -127,7 +127,7 @@ def probe(root, groups=None):
           for(const [patch,rows,expected,reason] of [
             [{},[work,roomy,fast],'node:tv','Ranked confirmed'],
             [{},[work,roomy,third],'node:laptop','No confirmed'],
-            [{filter:{field:'bytes',limit:20e9}},[work,roomy,fast],'node:laptop','No confirmed'],
+            [{filter:{key:'bytes',op:'Gte',value:20e9}},[work,roomy,fast],'node:laptop','No confirmed'],
             [{latencyOverride:1000},[work,roomy,fast],'node:tv','Ranked confirmed'],
             [{latencyOverride:999},[work,roomy,third],'node:tv','Latency priority'],
             [{latencyOverride:999},[work,roomy,{...fast,tcp_connect:null}],null,'Recent TCP'],
@@ -137,7 +137,7 @@ def probe(root, groups=None):
             const r=await conditionalPreview({...goal,...patch},catalog,inventory,rows,performance.now())
             if((r.source?.id??null)!==expected || !r.message.includes(reason)) throw Error('Goal selection: '+JSON.stringify(r))
           }
-          const installed={capability:'app',name:'blender'}, discrete={capability:'gpu'}
+          const installed={key:'app:blender',op:'Eq',value:1}, discrete={key:'dedicated',op:'Eq',value:1}
           const yes={apps:['blender'],dedicatedGpu:true}, no={apps:['blender'],dedicatedGpu:false}
           for (const [declarations,expected] of [[[no,yes,no],'node:laptop'],[[yes,yes,no],null],[[{},yes,no],null]]) {
             const r=await conditionalPreview({...room,goal:'cartography',rank:undefined,filter:discrete,declarations},catalog,inventory,[work,laptop,third],performance.now())

@@ -222,6 +222,25 @@ do not affect selection. Percentages compare utilisation, not computing power.
 
 ### Activity goals and preferences
 
+Candidate scope is independent of the criteria. For example, append “for
+mapping with under 50% CPU usage ranked by lowest latency” to any of:
+
+- “Find a computer” (all named nodes in the loaded inventory)
+- “Find a computer in Office” (room membership)
+- “Find a computer among Atlas and Vega” (explicit names or personal aliases)
+
+An ambiguous name or duplicate candidate stops the comparison. The same
+eight-node limit applies to each scope. Review the listed candidates before
+requesting observations. An inventory-wide comparison can include nodes that
+are outside the current room.
+
+`criteria.ts` combines trusted vocabulary entries into typed predicates.
+Each phrase must have exactly one interpretation. The resulting selection
+plan drives both the evidence checklist and Ocelot evaluation. Repeated facts
+in requirements and preferences are collected once per candidate. To run
+the bundled-model browser check against an Ocelot build without a compact
+archive, use `python3 scripts/intent_cpu/browser_probe.py BUILD --selection-only`.
+
 The selection engine takes candidates, required predicates, preferences and an
 optional ranking. Evidence providers return normalized values, provenance and
 remaining validity. The engine has no knowledge of activity names, applications,

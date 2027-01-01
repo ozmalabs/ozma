@@ -1,16 +1,17 @@
 import type { Endpoint, RequestContext, Substrate } from './contextGraph'
 import type { Capabilities } from './endpointMemory'
-import { select, type Fact, type Predicate, type Objective } from './selection'
+import { criteria } from './criteria'
+import { requiredFacts, select, type Selection, type Fact, type Predicate, type Objective } from './selection'
 
 type Metric = 'cpu_usage' | 'ram_usage' | 'gpu_usage'
 type Rule = { kind: 'overload' } | { kind: 'lower'; metric: Metric } | { kind: 'below'; metric: Metric; limit: number }
 type NamedCondition = { current: Endpoint; candidate: Endpoint; display: Endpoint; session: boolean; rule: Rule }
 type Field = 'bytes' | 'cpu' | 'gpu' | 'latency'
-type Filter = { field: Field; limit: number } | { op: 'And' | 'Or'; items: Filter[] } | { capability: 'gpu' } | { capability: 'app'; name: string }
+type Filter = Predicate<Key>
 export const goals = { 'video editing': 'bytes', 'gaming': 'latency', 'software development': 'bytes', 'compiling': 'cpu', '3d rendering': 'gpu' } satisfies Record<string, Field>
 export type Activity = { name: string; rank: Field; required: string; preferred: string }
 type RoomCondition = {
-  nodes: Endpoint[]; room: string; display?: Endpoint; filter?: Filter; rank?: Field
+  nodes: Endpoint[]; room?: string; display?: Endpoint; filter?: Filter; rank?: Field
   customGoal?: boolean
   goal?: string; prefer?: Filter; latencyOverride?: number
   declarations?: (Capabilities | undefined)[]
@@ -22,9 +23,10 @@ function format(field: Field, value: number) {
   return `${value / 10}% ${field.toUpperCase()}`
 }
 function describeFilter(filter: Filter): string {
-  if ('op' in filter) return `(${filter.items.map(describeFilter).join(filter.op === 'And' ? ' AND ' : ' OR ')})`
-  if ('capability' in filter) return filter.capability === 'gpu' ? 'Dedicated GPU (declared)' : `${filter.name} installed (declared or observed)`
-  return `${filter.field === 'bytes' ? '≥' : '<'} ${format(filter.field, filter.limit)}`
+  if ('items' in filter) return `(${filter.items.map(describeFilter).join(filter.op === 'And' ? ' AND ' : ' OR ')})`
+  if (filter.key === 'dedicated') return 'Dedicated GPU (declared)'
+  if (filter.key.startsWith('app:')) return `${filter.key.slice(4)} installed (declared or observed)`
+  return `${filter.op === 'Gte' ? '≥' : '<'} ${format(filter.key as Field, filter.value)}`
 }
 export function describeRoom(condition: RoomCondition) {
   return [condition.goal && `Goal: ${condition.goal} (${condition.customGoal ? 'using only your explicit criteria' : 'resource estimate only'})`,
@@ -35,57 +37,44 @@ export function describeRoom(condition: RoomCondition) {
 }
 
 const desktopApps = new Set(['blender', 'krita', 'gimp', 'inkscape', 'freecad'])
-export function requestedApps(condition: Condition): string[] {
-  const names = new Set<string>()
-  function collect(f?: Filter) {
-    if (!f) return
-    if ('op' in f) f.items.forEach(collect)
-    else if ('capability' in f && f.capability === 'app' && desktopApps.has(f.name)) names.add(f.name)
-  }
-  if ('nodes' in condition) { collect(condition.filter); collect(condition.prefer) }
-  return [...names].sort()
+export function evidenceNeeds(condition: Condition) {
+  const keys = 'nodes' in condition ? [...requiredFacts(selectionPlan(condition)).keys()] : []
+  const apps = keys.filter(k => k.startsWith('app:')).map(k => k.slice(4)).filter(name => desktopApps.has(name)).sort()
+  return { apps, declarations: keys.some(k => k === 'dedicated' || k.startsWith('app:')) }
 }
 
-// A group uses one connective. Require explicit parentheses for mixed logic.
-function parseFilter(text: string): Filter | undefined {
-  const tokens = text.replace(/,\s*(?:and\s+)?/gi, ' and ').split(/(\(|\)|\band\b|\bor\b)/i).map(s => s.trim().toLowerCase()).filter(Boolean)
-  let cursor = 0, leaves = 0
-  function group(depth: number): Filter | undefined {
-    if (depth > 3) return
-    const items: Filter[] = []
-    let op: 'And' | 'Or' | undefined
-    while (true) {
-      const token = tokens[cursor++]
-      if (!token) return
-      if (token === '(') {
-        const nested = group(depth + 1)
-        if (!nested || tokens[cursor++] !== ')') return
-        items.push(nested)
-      } else {
-        if (++leaves > 8) return
-        const memory = /^at least (\d{1,5}(?:\.\d)?)\s*gb (?:of )?free (?:memory|ram)$/.exec(token)
-        const load = /^(?:less than|below|under) (\d{1,3}(?:\.\d)?)\s*% (cpu|gpu) (?:usage|load|utili[sz]ation)$/.exec(token)
-        const time = /^(?:less than|below|under) (\d{1,5}(?:\.\d{1,2})?)\s*ms (?:network |tcp )?latency$/.exec(token)
-        const app = /^([\p{L}\p{N}][\p{L}\p{N} .+_-]{0,63}) installed$/u.exec(token)
-        if (app && !/^(?:no|not|without|except)\b/.test(app[1])) items.push({ capability: 'app', name: app[1].trim() })
-        else if (/^(?:a )?(?:dedicated|discrete) gpu$/.test(token)) items.push({ capability: 'gpu' })
-        else if (memory) items.push({ field: 'bytes', limit: Math.round(Number(memory[1]) * 1e9) })
-        else if (load && Number(load[1]) <= 100) items.push({ field: load[2] === 'cpu' ? 'cpu' : 'gpu', limit: Math.round(Number(load[1]) * 10) })
-        else if (time) items.push({ field: 'latency', limit: Math.round(Number(time[1]) * 100) })
-        else return
-      }
-      const next = tokens[cursor]
-      if (!next || next === ')') break
-      const join = next === 'and' ? 'And' : next === 'or' ? 'Or' : undefined
-      if (!join || (op && op !== join)) return
-      op = join
-      cursor++
-    }
-    return op ? { op, items } : items[0]
-  }
-  const result = group(0)
-  return cursor === tokens.length ? result : undefined
-}
+const objective = (key: Field): Objective<Field> => ({ key, direction: key === 'bytes' ? 'max' : 'min' })
+const vocabulary = criteria<Key>([
+  {
+    rank: { phrase: /most free (?:memory|ram)/, objective: objective('bytes') },
+    parse(text) {
+      const m = /^at least (\d{1,5}(?:\.\d)?)\s*gb (?:of )?free (?:memory|ram)$/.exec(text)
+      if (m) return { key: 'bytes', op: 'Gte', value: Math.round(Number(m[1]) * 1e9) }
+    },
+  },
+  ...(['cpu', 'gpu'] as const).map(key => ({
+    rank: { phrase: new RegExp(`lowest ${key} (?:usage|load)`), objective: objective(key) },
+    parse(text: string): Filter | undefined {
+      const m = /^(?:less than|below|under) (\d{1,3}(?:\.\d)?)\s*% (cpu|gpu) (?:usage|load|utili[sz]ation)$/.exec(text)
+      if (m && m[2] === key && Number(m[1]) <= 100) return { key, op: 'Lt', value: Math.round(Number(m[1]) * 10) }
+    },
+  })),
+  {
+    rank: { phrase: /lowest (?:network |tcp )?latency/, objective: objective('latency') },
+    parse(text) {
+      const m = /^(?:less than|below|under) (\d{1,5}(?:\.\d{1,2})?)\s*ms (?:network |tcp )?latency$/.exec(text)
+      if (m) return { key: 'latency', op: 'Lt', value: Math.round(Number(m[1]) * 100) }
+    },
+  },
+  { parse(text) {
+    if (/^(?:a )?(?:dedicated|discrete) gpu$/.test(text)) return { key: 'dedicated', op: 'Eq', value: 1 }
+  } },
+  { parse(text) {
+    const app = /^([\p{L}\p{N}][\p{L}\p{N} .+_-]{0,63}) installed$/u.exec(text)
+    if (app && !/^(?:no|not|without|except)\b/.test(app[1])) return { key: `app:${app[1].trim()}`, op: 'Eq', value: 1 }
+  } },
+])
+const parseFilter = vocabulary.parse
 export type Condition = NamedCondition | RoomCondition
 const metricKey = (word: string): Metric => /^cpu$/i.test(word) ? 'cpu_usage' : /^gpu$/i.test(word) ? 'gpu_usage' : 'ram_usage'
 export const metricName = (key: Metric) => key.split('_')[0].toUpperCase()
@@ -104,9 +93,9 @@ export function validateActivity(input: Activity): Activity | string {
 
 export function videoCondition(text: string, devices: Endpoint[], context: RequestContext, activities: Activity[] = []): Condition | string | null {
   const wording = text.trim().replace(/\s+/g, ' ').replace(/[.!?]$/, '')
-  const room = /^(find|show) (?:me )?(?:an? |the )?(?:available |online )?computer in (?:the )?(.+?) (with|for) (.+?)( here)?$/i.exec(wording)
+  const room = /^(find|show) (?:me )?(?:an? |the )?(?:available |online )?computer(?: (in|among) (?:the )?(.+?))? (with|for) (.+?)( here)?$/i.exec(wording)
   if (room) {
-    const [, action, name, mode, request, here] = room
+    const [, action, scope, name, mode, request, here] = room
     const normalized = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
     let requirements = request
     let latencyOverride: number | undefined
@@ -137,32 +126,37 @@ export function videoCondition(text: string, devices: Endpoint[], context: Reque
       if (rest.length > 1 || !/^[\p{L}\p{N}][\p{L}\p{N} +_-]{0,47}$/u.test(goal) || /\b(?:without|except|not|unless|and|or|if|only)\b/.test(goal)) return 'Separate the activity name from its criteria using “with”.'
       requirements = rest[0] ?? ''
     }
-    const ranking = /(?:^|, (?:and )?| and | ranked by )(?:the )?(lowest (?:network |tcp )?latency|lowest (?:cpu|gpu) (?:usage|load)|most free (?:memory|ram))$/i.exec(requirements)
+    const ranking = vocabulary.splitRank(requirements)
     const customGoal = !!goal && !preset && !Object.hasOwn(goals, goal)
     if (customGoal && !requirements && !prefer) return `What should a computer for ${goal} have? Add “with” and your criteria, or define a personal activity.`
-    const rank = !ranking ? preset?.rank ?? (goal && !customGoal ? goals[goal as keyof typeof goals] : undefined) : /cpu/i.test(ranking[1]) ? 'cpu' : /gpu/i.test(ranking[1]) ? 'gpu' : /memory|ram/i.test(ranking[1]) ? 'bytes' : 'latency'
-    const hard = requirements.slice(0, ranking?.index ?? requirements.length)
+    const rank = (ranking.rank?.key as Field | undefined) ?? preset?.rank ?? (goal && !customGoal ? goals[goal as keyof typeof goals] : undefined)
+    const hard = ranking.text
     let filter = hard ? parseFilter(hard) : undefined
     if (hard && !filter) return 'Check the filters. Group mixed “and” and “or” conditions with parentheses.'
     if (preset?.required) {
       filter = parseFilter(hard ? `(${preset.required}) and (${hard})` : preset.required)
       if (!filter) return 'Combined activity and request filters exceed the grouping or size limit.'
     }
+    const named = scope?.toLowerCase() === 'among'
+    const members = named ? name.split(/,\s*| and /i).map(resolve) : []
+    if (named && (members.length < 2 || members.some(d => !d) || new Set(members).size !== members.length)) return 'Name distinct, unambiguous computers after “among”.'
     const nodes = devices.filter(d => {
       if (d.type !== 'node' || !d.name || !/^node:.+/.test(d.id)) return false
+      if (!scope) return true
+      if (named) return members.includes(d)
       const hint = context.hints?.find(h => h.deviceId === d.id && h.name === d.name)
       const p = d.location?.physical
       const space = hint?.room || (p?.quality === 'user' && p.mobile === false && typeof p.space === 'string' ? p.space : '')
       return normalized(space) === normalized(name)
     })
-    if (!nodes.length) return 'No computers have that room assignment. Check Rooms and personal names.'
-    if (nodes.length > 8) return 'Choose a room with at most eight computers for a one-time check.'
+    if (!nodes.length) return scope ? 'No computers have that room assignment. Check Rooms and personal names.' : 'No computers are available in the inventory.'
+    if (nodes.length > 8) return 'Narrow the comparison to at most eight computers using “in” or “among”.'
     if (nodes.some(n => devices.filter(d => d.id === n.id).length !== 1)) return 'Duplicate computer IDs prevent a reliable comparison.'
     const video = !!here || action.toLowerCase() === 'show'
     const displays = devices.filter(d => d.id === context.originId)
     if (video && (!here || displays.length !== 1 || !displays[0].name || displays[0].ports?.filter(p => p.direction === 'sink' && p.media_type === 'video').length !== 1)) return 'Set “Here” to a display and end the video request with “here”.'
     const declarations = nodes.map(node => context.hints?.find(h => h.deviceId === node.id && h.name === node.name)?.capabilities)
-    return { nodes, room: name, filter, rank, goal, customGoal, prefer, latencyOverride, declarations, display: video ? displays[0] : undefined }
+    return { nodes, room: named ? undefined : name, filter, rank, goal, customGoal, prefer, latencyOverride, declarations, display: video ? displays[0] : undefined }
   }
   const match = /^if (.+?) is overloaded and (.+?) is (?:online|available),? (?:then )?(?:suggest )?(?:(?:moving|move|switching|switch) my session there|(?:show|showing|put|putting) (.+?) here)$/i.exec(wording)
   const lower = /^(?:between |of )?([^,]+?) (?:and|or) ([^,]+?), (?:show|use) whichever (?:one )?has (?:the )?(?:lower|lowest) (cpu|gpu|ram|memory) (?:usage|load) here$/i.exec(wording)
@@ -257,13 +251,10 @@ export function evaluateCondition(graph: Substrate, condition: NamedCondition, c
 }
 
 type Key = Field | 'dedicated' | `app:${string}`
-function predicate(f?: Filter): Predicate<Key> | undefined {
-  if (!f) return
-  if ('op' in f) return { op: f.op, items: f.items.map(item => predicate(item)!) }
-  if ('field' in f) return { key: f.field, op: f.field === 'bytes' ? 'Gte' : 'Lt', value: f.limit }
-  return { key: f.capability === 'gpu' ? 'dedicated' : `app:${f.name}`, op: 'Eq', value: 1 }
+function selectionPlan({ filter, prefer, rank, latencyOverride }: RoomCondition): Selection<Key> {
+  return { required: filter, preferred: prefer, rank: rank && objective(rank),
+    override: latencyOverride === undefined ? undefined : { whenAny: { key: 'latency', op: 'Gte', value: latencyOverride + 1 }, rank: objective('latency') } }
 }
-const objective = (key: Field): Objective<Key> => ({ key, direction: key === 'bytes' ? 'max' : 'min' })
 function observation(key: Key, status: Status, declared: Capabilities | undefined, seconds: number): Fact | undefined {
   const measured = (value: number, age: number, source: string) => ({ value, source, validMs: (20 - age - seconds) * 1000 })
   if (key === 'cpu' || key === 'gpu') {
@@ -290,7 +281,7 @@ function observation(key: Key, status: Status, declared: Capabilities | undefine
 
 export function evaluateRoom(graph: Substrate, condition: RoomCondition, observations: Status[], elapsed: number) {
   const seconds = Math.ceil(elapsed / 1000), details: string[] = []
-  const { display, filter, prefer, latencyOverride } = condition
+  const { display, prefer } = condition
   let unknown = false, ttl = 20
   const candidates = condition.nodes.flatMap((node, i) => {
     const status = observations[i], label = `${node.name} (${node.id})`
@@ -304,10 +295,7 @@ export function evaluateRoom(graph: Substrate, condition: RoomCondition, observa
     ttl = Math.min(ttl, 60 - status.last_seen_age_s - seconds)
     return [{ node, label, status, declared: condition.declarations?.[i] }]
   })
-  const result = select(graph, {
-    required: predicate(filter), preferred: predicate(prefer), rank: condition.rank && objective(condition.rank),
-    override: latencyOverride === undefined ? undefined : { whenAny: { key: 'latency', op: 'Gte', value: latencyOverride + 1 }, rank: objective('latency') },
-  }, candidates, (c, key) => observation(key, c.status, c.declared, seconds))
+  const result = select(graph, selectionPlan(condition), candidates, (c, key) => observation(key, c.status, c.declared, seconds))
   for (const row of result.rows) {
     const labels = [...row.facts.values()].map(f => f.source)
     if (row.missing.length) labels.push(`unavailable: ${row.missing.join(', ')}`)

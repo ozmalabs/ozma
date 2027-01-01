@@ -13,7 +13,7 @@ from edge import PACK
 from playwright.sync_api import expect, sync_playwright
 
 
-def main(root):
+def main(root, selection_only=False):
     class Static(SimpleHTTPRequestHandler):
         def translate_path(self, path):
             self.directory = str(root)
@@ -111,7 +111,7 @@ def main(root):
                         },
                     }
                 )
-            if len(status_reads) == 2:
+            if len(status_reads) == 2 and not selection_only:
                 return route.fulfill(status=404, json={})
             if req.url.endswith("node_id=vega"):
                 return route.fulfill(
@@ -231,6 +231,40 @@ def main(root):
         if graph:
             text.fill("Watch Atlas while controlling Vega")
             expect(preview).to_contain_text("Ocelot grammar")
+        def visit(account):
+            fixtures["/api/v1/users/me"].update(id=account, auth_enabled=True)
+            page.goto(origin + "/ui/setup")
+            page.get_by_label("Password").fill("fixture")
+            page.get_by_role("button", name="Sign in").click()
+            if graph:
+                page.get_by_text("Rooms and personal names", exact=True).click()
+
+        if selection_only:
+            assert graph
+            visit("alice")
+            text.fill("Find a computer among Atlas and Vega for mapping with under 50% CPU usage ranked by lowest latency")
+            compare = preview.get_by_role("button", name="Compare computers", exact=True)
+            expect(compare).to_be_enabled()
+            expect(preview).not_to_contain_text("Orion")
+            assert not status_reads
+            compare.click()
+            expect(preview).to_contain_text("Lowest eligible TCP connection time: Vega")
+            assert len(status_reads) == 2
+            text.fill("Find a computer with Blender installed ranked by most free memory")
+            expect(preview).to_contain_text("Orion")
+            app = preview.get_by_role("checkbox", name="Also ask opted-in Linux desktops")
+            expect(app).not_to_be_checked()
+            app.check()
+            compare.click()
+            expect(preview).to_contain_text("Most remaining memory: Vega")
+            assert len(status_reads) == 5
+            assert all("apps=blender" in url for url in status_reads[2:])
+            assert not unexpected, unexpected
+            browser.close()
+            server.shutdown()
+            server.server_close()
+            print("Selection browser probe passed")
+            return
         page.get_by_text("Local preview model:", exact=False).click()
         picker = page.get_by_label("Load GLiNER compact ZIP")
         with tempfile.TemporaryDirectory(dir=PACK) as temp:
@@ -541,14 +575,6 @@ def main(root):
         expect(page.get_by_text("Local preview model: Bundled MiniLM")).to_be_visible()
         assert len(downloads) == 2
 
-        def visit(account):
-            fixtures["/api/v1/users/me"].update(id=account, auth_enabled=True)
-            page.goto(origin + "/ui/setup")
-            page.get_by_label("Password").fill("fixture")
-            page.get_by_role("button", name="Sign in").click()
-            if graph:
-                page.get_by_text("Rooms and personal names", exact=True).click()
-
         visit("alice")
         text.fill("Why is Atlas slow, compare its latency with yesterday")
         check = preview.get_by_role("button", name="Check node status")
@@ -746,4 +772,4 @@ def main(root):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    main(Path(sys.argv[1]).resolve(), "--selection-only" in sys.argv[2:])
