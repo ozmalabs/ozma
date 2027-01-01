@@ -40,7 +40,17 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
     const started = performance.now()
     const timeout = window.setTimeout(() => controller.abort(), 8000)
     try {
-      const plan = statusGraph(nodes, checkApps ? apps : [])
+      const available = await apiFetch('/api/v1/intent/capabilities', { cache: 'no-store', signal: controller.signal })
+      const catalogue = available.ok ? await available.json() : null
+      if (controller.signal.aborted || request.current !== controller) return
+      const requested = checkApps ? apps : []
+      let plan: ReturnType<typeof statusGraph>
+      try {
+        plan = statusGraph(nodes, requested, catalogue)
+      } catch {
+        setResult({ message: 'The controller does not offer this comparison. Check device access or deselect optional app checks. No observations requested.' })
+        return
+      }
       const review = await apiFetch('/api/v1/intent/validate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan),
         cache: 'no-store', signal: controller.signal,
@@ -57,13 +67,19 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
         if (step.capability.startsWith('status.apps:')) query.set('apps', step.capability.slice('status.apps:'.length))
         const response = await apiFetch(`/api/v1/intent/status?${query}`, { cache: 'no-store', signal: controller.signal })
         if (!response.ok) throw Error('Unavailable')
-        return response.json()
+        const snapshot = await response.json()
+        if (!requested.length) delete snapshot.desktop_apps
+        else if (snapshot.desktop_apps && (!Array.isArray(snapshot.desktop_apps.found)
+          || snapshot.desktop_apps.found.some((app: unknown) => typeof app !== 'string' || !requested.includes(app)))) throw Error('Unexpected evidence')
+        return snapshot
       }))
       const { conditionalPreview } = await import('./graphPreview')
       const next = await conditionalPreview(condition, catalog, devices, snapshots, started)
       if (request.current !== controller || controller.signal.aborted) throw Error('Expired')
+      const remaining = plan.steps[plan.goal].maxAgeMs - (performance.now() - started)
+      if (remaining <= 0) { setResult({ message: 'Evidence expired. Check again.' }); return }
       setResult(next)
-      timer.current = window.setTimeout(() => setResult({message: 'Evidence expired. Check again.'}), next.validMs || 20000)
+      timer.current = window.setTimeout(() => setResult({message: 'Evidence expired. Check again.'}), Math.min(remaining, next.validMs || 20000))
     } catch {
       controller.abort()
       if (request.current === controller) setResult({message: 'Could not verify every observation and condition. No recommendation.'})

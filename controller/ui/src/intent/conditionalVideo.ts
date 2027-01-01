@@ -37,10 +37,9 @@ export function describeRoom(condition: RoomCondition) {
   ].filter(Boolean).join(' · ')
 }
 
-const desktopApps = new Set(['blender', 'krita', 'gimp', 'inkscape', 'freecad'])
 export function evidenceNeeds(condition: Condition) {
   const keys = 'nodes' in condition ? [...requiredFacts(selectionPlan(condition)).keys()] : []
-  const apps = keys.filter(k => k.startsWith('app:')).map(k => k.slice(4)).filter(name => desktopApps.has(name)).sort()
+  const apps = keys.filter(k => k.startsWith('app:')).map(k => k.slice(4)).filter(name => /^[a-z]+$/.test(name)).sort()
   return { apps, declarations: keys.some(k => k === 'dedicated' || k.startsWith('app:')) }
 }
 
@@ -265,7 +264,7 @@ function observation(key: Key, status: Status, declared: Capabilities | undefine
     if (typeof gpu === 'boolean') return { value: Number(gpu), source: `user-declared dedicated GPU: ${gpu ? 'yes' : 'no'}`, validMs: Infinity }
   } else {
     const name = key.slice(4), apps = status.desktop_apps
-    if (seconds < 20 && desktopApps.has(name) && apps?.evidence === 'desktop.system_executable' && Array.isArray(apps.found) && apps.found.includes(name))
+    if (seconds < 20 && apps?.evidence === 'desktop.system_executable' && Array.isArray(apps.found) && apps.found.includes(name))
       return measured(1, 0, `desktop reported ${name} executable`)
     if (declared?.apps?.includes(name)) return { value: 1, source: `user-declared ${name} installed: yes`, validMs: Infinity }
   }

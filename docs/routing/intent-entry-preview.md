@@ -148,9 +148,16 @@ validation, including an older controller without this endpoint, stops the
 comparison. Upgrade the controller and UI together. No prompt, alias, location,
 activity name or personal declaration is included in the graph.
 
-`GET /api/v1/intent/capabilities` lists visible node resources, supported
+Setup fetches `GET /api/v1/intent/capabilities` on each explicit comparison,
+including retries. Typing does not request the catalogue. The catalogue lists visible node resources, supported
 application check names and the collection contract. Application names describe
 which checks can be requested; they do not report installation or host consent.
+The browser matches output types to trusted local read adapters. A missing or
+ambiguous provider, unavailable candidate, unsupported opted-in app or invalid
+input count stops the entire comparison before graph validation. Deselect the
+optional check to use personal declarations alone. The browser limits result
+lifetime to the shorter of its own evidence limit and the advertised maximum.
+Catalogue entries cannot supply executable code or network destinations.
 Both endpoints require a named JWT with read scope and use current node-use
 permissions. Validation accepts one to eight distinct node reads joined by a
 single collection. It returns schema, validity and step count. It neither

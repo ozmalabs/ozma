@@ -60,6 +60,7 @@ def main(root, selection_only=False):
     contexts = []
     status_reads = []
     validations = []
+    discoveries = []
     fixtures = {
         "/api/v1/users/me": {
             "username": "fixture",
@@ -77,6 +78,14 @@ def main(root, selection_only=False):
         path = urlsplit(req.url).path
         if req.url == origin + "/api/v1/auth/token" and req.method == "POST":
             return route.fulfill(json={"token": "fixture", "expires_in": 3600})
+        if req.url == origin + '/api/v1/intent/capabilities' and req.method == 'GET':
+            from intent_graph import StatusCatalogue
+            from intent_status import ACTIVITY_APPS
+            discoveries.append(req.url)
+            resources = {'node:atlas','node:vega','node:orion'}
+            if selection_only and len(discoveries) == 1:
+                resources.remove('node:vega')
+            return route.fulfill(json=StatusCatalogue('alice',resources,ACTIVITY_APPS).describe())
         if req.url == origin + '/api/v1/intent/validate' and req.method == 'POST':
             from intent_graph import StatusCatalogue
             from intent_status import ACTIVITY_APPS
@@ -256,16 +265,26 @@ def main(root, selection_only=False):
             compare = preview.get_by_role("button", name="Compare computers", exact=True)
             expect(compare).to_be_enabled()
             expect(preview).not_to_contain_text("Orion")
+            assert not discoveries
+            compare.click()
+            expect(preview).to_contain_text('does not offer this comparison')
+            assert not status_reads
             assert not validations
             compare.click()
-            expect(preview).to_contain_text('No observations requested')
+            expect(preview).to_contain_text('could not validate this comparison')
             assert not status_reads
             compare.click()
             expect(preview).to_contain_text("Lowest eligible TCP connection time: Vega")
             assert len(status_reads) == 2
-            text.fill("Find a computer with Blender installed ranked by most free memory")
-            expect(preview).to_contain_text("Orion")
+            assert len(discoveries) == 3
+            text.fill("Find a computer with Unlisted installed ranked by most free memory")
             app = preview.get_by_role("checkbox", name="Also ask opted-in Linux desktops")
+            app.check()
+            compare.click()
+            expect(preview).to_contain_text('does not offer this comparison')
+            assert len(discoveries) == 4 and len(validations) == 2 and len(status_reads) == 2
+            text.fill("Find a computer with Blender installed ranked by most free memory")
+            expect(preview).to_contain_text("blender installed")
             expect(app).not_to_be_checked()
             app.check()
             compare.click()
