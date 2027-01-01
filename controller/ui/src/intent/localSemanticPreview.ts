@@ -1,4 +1,4 @@
-import * as ort from 'onnxruntime-web/wasm'
+import { webInference } from '@ozma/sdk/inference-web'
 
 type Device = { id: string; name?: string }
 type Intent = { name: string; description?: string }
@@ -22,37 +22,26 @@ const BUILTIN_EXAMPLES: Record<string, string[]> = {
   desktop: ['use a full remote desktop with video and keyboard mouse input', 'work interactively on another computer'],
 }
 
-let sessionPromise: Promise<ort.InferenceSession> | null = null
 let vocabPromise: Promise<Map<string, number>> | null = null
-let inferenceQueue: Promise<void> = Promise.resolve()
 let candidateCache = new Map<string, Promise<Array<{ name: string; vector: Float32Array }>>>()
 
 function localAsset(name: string): string {
   return `${MODEL_BASE}${name}`
 }
 
-function getSession(): Promise<ort.InferenceSession> {
-  if (!sessionPromise) {
-    // Model and WASM binaries are shipped with this UI. Never use an external model/CDN.
-    ort.env.wasm.wasmPaths = {
-      mjs: `${APP_BASE}vendor/onnxruntime-web/ort-wasm-simd-threaded.mjs`,
-      wasm: `${APP_BASE}vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm`,
-    }
-    ort.env.wasm.numThreads = 1
-    sessionPromise = ort.InferenceSession.create(localAsset('onnx/model_int8.onnx'), {
-      executionProviders: ['wasm'],
-      graphOptimizationLevel: 'all',
-    }).catch(error => {
-      sessionPromise = null
-      throw error
-    })
-  }
-  return sessionPromise
-}
+const embeddings = webInference(`${APP_BASE}vendor/onnxruntime-web/`, {
+  offer: 'setup.minilm', revision: 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1',
+  task: 'embedding', width: 384, maxTokens: MAX_TOKENS, timeoutMs: 30000,
+  async load() {
+    const response = await fetch(localAsset('onnx/model_int8.onnx'), { mode: 'same-origin', redirect: 'error' })
+    if (!response.ok) throw Error('Local intent model is unavailable')
+    return new Uint8Array(await response.arrayBuffer())
+  },
+})
 
 async function getVocab(): Promise<Map<string, number>> {
   if (!vocabPromise) {
-    vocabPromise = fetch(localAsset('vocab.txt'), { credentials: 'same-origin' })
+    vocabPromise = fetch(localAsset('vocab.txt'), { mode: 'same-origin', redirect: 'error' })
       .then(response => {
         if (!response.ok) throw new Error('Local intent tokenizer is unavailable')
         return response.text()
@@ -129,32 +118,7 @@ function unit(vector: Float32Array): Float32Array {
 }
 
 async function embed(text: string): Promise<Float32Array> {
-  const [vocab, session] = await Promise.all([getVocab(), getSession()])
-  const ids = encode(text, vocab)
-  const inputIds = BigInt64Array.from(ids, value => BigInt(value))
-  const attentionMask = BigInt64Array.from(ids, () => 1n)
-  const feeds: Record<string, ort.Tensor> = {
-    input_ids: new ort.Tensor('int64', inputIds, [1, ids.length]),
-    attention_mask: new ort.Tensor('int64', attentionMask, [1, ids.length]),
-  }
-  if (session.inputNames.includes('token_type_ids')) {
-    feeds.token_type_ids = new ort.Tensor('int64', BigInt64Array.from(ids, () => 0n), [1, ids.length])
-  }
-  // The single-threaded WASM backend does not safely run many concurrent
-  // InferenceSession.run calls. Candidate initialization and typing can both
-  // request embeddings at once, so serialize runs through the shared session.
-  const run = inferenceQueue.then(() => session.run(feeds))
-  inferenceQueue = run.then(() => undefined, () => undefined)
-  const output = await run
-  const hidden = output[session.outputNames[0]]
-  if (!(hidden.data instanceof Float32Array) || hidden.dims.length !== 3) throw new Error('Unexpected local model output')
-  const width = hidden.dims[2]
-  const vector = new Float32Array(width)
-  for (let i = 0; i < ids.length; i += 1) {
-    for (let j = 0; j < width; j += 1) vector[j] += hidden.data[i * width + j]
-  }
-  for (let j = 0; j < width; j += 1) vector[j] /= ids.length
-  return unit(vector)
+  return embeddings.infer(encode(text, await getVocab()))
 }
 
 function dot(left: Float32Array, right: Float32Array): number {

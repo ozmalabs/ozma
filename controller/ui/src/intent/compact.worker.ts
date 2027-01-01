@@ -1,12 +1,12 @@
 import { Tokenizer } from '@huggingface/tokenizers'
 import { unzipSync } from 'fflate'
-import * as ort from 'onnxruntime-web/wasm'
+import { webInference } from '@ozma/sdk/inference-web'
 import { compactPack } from './modelCatalog'
 
 // Verify the entire archive before decompression, parsing or model execution.
 let tokenizer: Tokenizer
 let labels: Record<string, string>
-let session: ort.InferenceSession
+let classifier: ReturnType<typeof webInference>
 
 async function load(file: Blob) {
   if (file.size !== compactPack.bytes) throw Error('Unexpected pack size')
@@ -17,13 +17,13 @@ async function load(file: Blob) {
   const read = (key: string) => JSON.parse(new TextDecoder().decode(archive[key]))
   tokenizer = new Tokenizer(read('tokenizer.json'), {})
   labels = read('labels.json')
-  const base = new URL(`${import.meta.env.BASE_URL}vendor/onnxruntime-web/`, self.location.origin)
-  ort.env.wasm.wasmPaths = {
-    mjs: new URL('ort-wasm-simd-threaded.mjs', base).href,
-    wasm: new URL('ort-wasm-simd-threaded.wasm', base).href,
-  }
-  ort.env.wasm.numThreads = 1
-  session = await ort.InferenceSession.create(archive['compact.onnx'], { executionProviders: ['wasm'] })
+  classifier = webInference(`${import.meta.env.BASE_URL}vendor/onnxruntime-web/`, {
+    offer: compactPack.id, revision: compactPack.sha256, task: 'classification',
+    labels: Object.keys(labels).length, maxTokens: 128, timeoutMs: 30000,
+    load: async () => archive['compact.onnx'],
+  })
+  await classifier.prepare()
+  delete archive['compact.onnx']
 }
 
 async function classify(text: string, device: string) {
@@ -37,10 +37,7 @@ async function classify(text: string, device: string) {
     ids.push(...tokenizer.encode(part, { add_special_tokens: false }).ids)
     if (ids.length > 128) return 'none'
   }
-  const tensor = (values: number[], dims: number[]) => new ort.Tensor('int64', BigInt64Array.from(values, BigInt), dims)
-  const { logits } = await session.run({ ids: tensor(ids, [1, ids.length]), positions: tensor(pos, [pos.length]) })
-  const scores = logits.data
-  if (!(scores instanceof Float32Array) || scores.length !== pos.length || !scores.every(Number.isFinite)) throw Error('Invalid scores')
+  const scores = await classifier.infer(ids, pos)
   const best = Math.max(...scores)
   return scores.lastIndexOf(best) === scores.indexOf(best) ? Object.keys(labels)[scores.indexOf(best)] : 'none'
 }

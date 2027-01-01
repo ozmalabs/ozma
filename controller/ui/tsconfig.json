@@ -18,6 +18,8 @@
     "noUncheckedSideEffectImports": true,
     "baseUrl": ".",
     "paths": {
+      "@ozma/sdk/inference-web": ["../../sdk/typescript/src/inference-web.ts"],
+      "onnxruntime-web/wasm": ["node_modules/onnxruntime-web/types.d.ts"],
       "@/*": ["src/*"]
     }
   },

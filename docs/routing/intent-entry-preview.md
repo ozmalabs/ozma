@@ -1,5 +1,21 @@
 # Setup intent preview
 
+## Ozma Inference on the local CPU
+
+Initialize the pinned SDK (`git submodule update --init sdk`) before building
+`controller/ui`. Vite and TypeScript resolve `@ozma/sdk/inference-web` from
+the pinned source; `npm ci` in the UI supplies the runtime. No SDK build or
+separate SDK dependency install is needed. See the
+[provider contract](../../sdk/docs/inference-web.md).
+
+Setup uses the SDK's standalone local mode. MiniLM requests normalized
+384-value embeddings and GLiNER requests positional classification scores in
+a dedicated worker. The SDK owns session creation, WASM execution, serialization
+and result checks. Setup owns tokenization, verified assets, model preference,
+hardware trials, label handling and routing policy. The SDK has a separate mesh
+dispatch interface; Setup sends no inference requests to a mesh or controller.
+Graph-only inference v1 continues to prohibit model calls.
+
 ## Optional GLiNER compact experiment
 
 Open **Setup → Describe what you want to do → Local preview model** and

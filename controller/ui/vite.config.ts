@@ -31,7 +31,9 @@ export default defineConfig({
     tailwindcss(),
   ],
   resolve: {
+    dedupe: ['onnxruntime-web'],
     alias: {
+      '@ozma/sdk/inference-web': resolve(__dirname, '../../sdk/typescript/src/inference-web.ts'),
       '@': resolve(__dirname, 'src'),
     },
   },
