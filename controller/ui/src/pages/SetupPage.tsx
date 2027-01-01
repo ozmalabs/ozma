@@ -511,7 +511,7 @@ function SetupWorkspace({ userId }: { userId: string }) {
       async function preview(): Promise<IntentPreview> {
         // Avoid loading a second inference session alongside the optional pack.
         const task = await classifyTask(text, !compact)
-        const plan = planTasks(task, devices)
+        const plan = planTasks(task, devices, { originId, pictureId, hints })
         if (__OZMA_GRAPH_PREVIEW__ && import.meta.env.PROD) {
           const condition = videoCondition(text, devices, { originId, pictureId, hints }, activities)
           if (condition) return { condition, source: 'local-rule-based', signals: [], matchedTarget: null, intentName: null,

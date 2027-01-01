@@ -259,6 +259,19 @@ def main(root, selection_only=False):
             expect(preview).to_contain_text("Most remaining memory: Vega")
             assert len(status_reads) == 5
             assert all("apps=blender" in url for url in status_reads[2:])
+            page.get_by_role("combobox", name="“Here” in this tab").select_option("desk")
+            for device in ["desk", "node:vega"]:
+                page.get_by_label("Device to describe").select_option(device)
+                page.get_by_label("Room", exact=True).fill("Studio")
+                page.get_by_role("button", name="Apply to preview").click()
+            text.fill("List computers in this room")
+            expect(preview).to_contain_text("Loaded inventory: 1 computer — Vega")
+            text.fill("Find a computer in this room with lowest latency")
+            expect(preview).to_contain_text("Compare this room: Vega (node:vega)")
+            expect(preview).not_to_contain_text("Atlas")
+            text.fill("Show Vega in this room")
+            expect(preview).to_contain_text("Vega → Desk Display")
+            assert len(status_reads) == 5
             assert not unexpected, unexpected
             browser.close()
             server.shutdown()

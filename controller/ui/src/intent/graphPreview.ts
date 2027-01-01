@@ -1,4 +1,5 @@
 import type { SemanticPreview } from './localSemanticPreview'
+import { portCount } from './entities'
 import type { CompactPreview } from './compactPreview'
 import { planEdit } from './proposalEdit'
 import { evaluateCondition, evaluateRoom, type Condition } from './conditionalVideo'
@@ -112,7 +113,7 @@ function streamDelta(graph: Substrate, text: string, devices: Device[], catalog:
     if (back || parts.some(p => parseStream(p)?.medium === 'hid') || !choices.length) return fail(prompt)
     return { ...fail(prompt), question: { slot, choices, draft, snapshot: bindingSnapshot(devices, context) } }
   }
-  const compatible = (medium: Medium, direction: string) => devices.filter(d => d.name && d.id && devices.filter(other => other.id === d.id).length === 1 && d.ports?.filter(p => p.direction === direction && p.media_type === medium).length === 1)
+  const compatible = (medium: Medium, direction: string) => devices.filter(d => d.name && d.id && devices.filter(other => other.id === d.id).length === 1 && portCount(d, medium, direction) === 1)
   const selected = (id: string) => ({ device: devices.find(d => d.id === id)!, role: 'answer' as const })
   function node(d: Device) {
     const known = nodes.get(d.id)
@@ -120,7 +121,7 @@ function streamDelta(graph: Substrate, text: string, devices: Device[], catalog:
     const attrs: Record<string, boolean | string> = { device: d.id }
     for (const m of media) {
       for (const side of ['source', 'destination']) {
-        attrs[`${m}_${side}`] = d.ports?.filter(p => p.direction === (side === 'source' ? 'source' : 'sink') && p.media_type === m).length === 1
+        attrs[`${m}_${side}`] = portCount(d, m, side === 'source' ? 'source' : 'sink') === 1
       }
     }
     const id = graph.add_node('Device', JSON.stringify(attrs))
@@ -318,7 +319,7 @@ export async function graphPreview(text: string, catalog: Catalog, devices: Devi
       if (!intent) return reject('One operation is unclear or unsupported.')
       const profile = catalog[intent]
       const streams = profile?.streams ?? []
-      const has = (media: string, direction: string) => !!device.ports?.some(p => p.direction === direction && p.media_type === media)
+      const has = (media: string, direction: string) => portCount(device, media, direction) > 0
       const videoSource = has('video', 'source')
       const hidSink = has('hid', 'sink')
       const streamsMatch = streams.some(s => s.media_type === 'hid') === requiresInput(intent)

@@ -1,4 +1,5 @@
 import type { EndpointHint } from './endpointMemory'
+import { entities, normalize, parseScope, portCount } from './entities'
 
 // Each preview has one Request root. Evidence is scoped to that graph's lifetime.
 export type RequestContext = {
@@ -66,31 +67,28 @@ export function endpointResolver(graph: Substrate, devices: Endpoint[], node: (d
   const production = { src: { type: 'Reference', var: 'reference' }, edge_type: 'candidate',
     tgt: { type: 'Device', var: 'device' }, where: null, weight: lit(1), provenance: 'ozma:endpoint' }
   if (graph.load_seed_manifest(JSON.stringify({ id: 'ozma-endpoints', version: '1.0.0', productions: [production] })).productions !== 1) throw Error('Missing endpoint grammar')
-  const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
-  const entries = devices.filter(d => d.id && d.name?.trim()).map(device => {
-    const hint = context.hints?.find(h => h.deviceId === device.id && h.name === device.name)
-    const physical = device.location?.physical
-    const configured = physical?.quality === 'user' && physical.mobile === false && typeof physical.space === 'string' ? physical.space : ''
-    return { device, alias: normalize(hint?.alias || ''), room: normalize(hint?.room || configured),
-      roomRole: hint?.room ? 'room' as const : 'configured' as const }
-  })
+  const inventory = entities(devices, context)
+  const entries = inventory.entries.filter(e => e.device.id && e.device.name?.trim())
   let serial = 0
   return (name: string, medium: 'video' | 'audio' | 'hid', destination: boolean, roomOnly = false, choices?: Endpoint[]) => {
     const literal = normalize(name)
     const bare = literal.replace(/^(?:the|my) /, '')
+    const scope = roomOnly ? parseScope('in', literal.replace(/^the /, '')) : undefined
+    const relative = scope && 'sameRoomAs' in scope ? inventory.query({ scope, port: { medium, direction: 'sink' } }) : undefined
+    if (typeof relative === 'string') return null
     if (!bare || /^(?:it|this|that|here|there|them|other|same|this computer|this screen)$/.test(bare)) return null
     const other = /^(?:other|other screen|other display|other monitor)$/.test(bare)
     const anchorId = context.prior?.displayId || context.originId
-    const anchor = entries.filter(e => e.device.id === anchorId)
+    const anchor = entries.filter(e => e.unique && e.device.id === anchorId)
     const index = ++serial
     const ref = graph.add_node('Reference', JSON.stringify({ index }))
     const candidates = new Map<string, { device: Endpoint; role: EndpointRole }>()
     for (const { device, alias, room, roomRole } of entries) {
       const matches = (value: string) => value === literal || value === bare
-      const sink = destination && medium !== 'hid' && device.ports?.some(p => p.direction === 'sink' && p.media_type === medium)
+      const sink = destination && medium !== 'hid' && portCount(device, medium, 'sink') > 0
       let role: EndpointRole | undefined
       if (roomOnly) {
-        if (sink && room && matches(room)) role = roomRole
+        if (sink && room && (relative ? relative.some(e => e.device === device) : matches(room))) role = roomRole
       } else if (other) {
         if (sink && medium === 'video' && anchor.length === 1 && room && anchor[0].room === room && device.id !== anchorId
           && anchor[0].device.ports?.some(p => p.direction === 'sink' && p.media_type === 'video')) role = 'other'

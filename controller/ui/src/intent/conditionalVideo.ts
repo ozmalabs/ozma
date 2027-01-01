@@ -1,4 +1,5 @@
 import type { Endpoint, RequestContext, Substrate } from './contextGraph'
+import { entities, parseScope, portCount } from './entities'
 import type { Capabilities } from './endpointMemory'
 import { criteria } from './criteria'
 import { requiredFacts, select, type Selection, type Fact, type Predicate, type Objective } from './selection'
@@ -137,25 +138,19 @@ export function videoCondition(text: string, devices: Endpoint[], context: Reque
       filter = parseFilter(hard ? `(${preset.required}) and (${hard})` : preset.required)
       if (!filter) return 'Combined activity and request filters exceed the grouping or size limit.'
     }
-    const named = scope?.toLowerCase() === 'among'
-    const members = named ? name.split(/,\s*| and /i).map(resolve) : []
-    if (named && (members.length < 2 || members.some(d => !d) || new Set(members).size !== members.length)) return 'Name distinct, unambiguous computers after “among”.'
-    const nodes = devices.filter(d => {
-      if (d.type !== 'node' || !d.name || !/^node:.+/.test(d.id)) return false
-      if (!scope) return true
-      if (named) return members.includes(d)
-      const hint = context.hints?.find(h => h.deviceId === d.id && h.name === d.name)
-      const p = d.location?.physical
-      const space = hint?.room || (p?.quality === 'user' && p.mobile === false && typeof p.space === 'string' ? p.space : '')
-      return normalized(space) === normalized(name)
-    })
+    const target = parseScope(scope, name)
+    const named = target && 'among' in target
+    const matches = entities(devices, context).query({ type: 'node', scope: target })
+    if (typeof matches === 'string') return matches
+    const candidates = matches.filter(e => e.device.name?.trim() && /^node:.+/.test(e.device.id))
+    if (named && candidates.length !== matches.length) return 'Every named computer needs a valid node ID.'
+    const nodes = candidates.map(e => e.device)
     if (!nodes.length) return scope ? 'No computers have that room assignment. Check Rooms and personal names.' : 'No computers are available in the inventory.'
     if (nodes.length > 8) return 'Narrow the comparison to at most eight computers using “in” or “among”.'
-    if (nodes.some(n => devices.filter(d => d.id === n.id).length !== 1)) return 'Duplicate computer IDs prevent a reliable comparison.'
     const video = !!here || action.toLowerCase() === 'show'
     const displays = devices.filter(d => d.id === context.originId)
-    if (video && (!here || displays.length !== 1 || !displays[0].name || displays[0].ports?.filter(p => p.direction === 'sink' && p.media_type === 'video').length !== 1)) return 'Set “Here” to a display and end the video request with “here”.'
-    const declarations = nodes.map(node => context.hints?.find(h => h.deviceId === node.id && h.name === node.name)?.capabilities)
+    if (video && (!here || displays.length !== 1 || !displays[0].name || portCount(displays[0], 'video', 'sink') !== 1)) return 'Set “Here” to a display and end the video request with “here”.'
+    const declarations = candidates.map(e => e.declarations)
     return { nodes, room: named ? undefined : name, filter, rank, goal, customGoal, prefer, latencyOverride, declarations, display: video ? displays[0] : undefined }
   }
   const match = /^if (.+?) is overloaded and (.+?) is (?:online|available),? (?:then )?(?:suggest )?(?:(?:moving|move|switching|switch) my session there|(?:show|showing|put|putting) (.+?) here)$/i.exec(wording)
@@ -164,13 +159,10 @@ export function videoCondition(text: string, devices: Endpoint[], context: Reque
   const below = /^(?:show|put) (.+?) here (?:only )?if (?:its )?(cpu|gpu|ram|memory) (?:usage|load) is (?:below|under|less than) (\d{1,3}(?:\.\d)?)\s*(?:%|percent)$/i.exec(wording)
   if (!match && !lower && !below) return null
   if (/(?:\b(?:never|except|unless|not|without)\b|;)/i.test(wording)) return null
+  const inventory = entities(devices, context)
   function resolve(value: string) {
-    const bare = value.toLowerCase().replace(/^(?:my|the) /, '')
-    const found = devices.filter(d => d.name && (d.name.toLowerCase() === bare || d.name.toLowerCase() === value.toLowerCase()
-      || context.hints?.some(h => h.deviceId === d.id && h.name === d.name && h.alias && h.alias.toLowerCase().replace(/^(?:my|the) /, '') === bare)))
-    const node = found[0]
-    return found.length === 1 && node.type === 'node' && node.id.startsWith('node:') && node.id.length > 5
-      && devices.filter(d => d.id === node.id).length === 1 ? node : undefined
+    const node = inventory.resolve(value)?.device
+    return node?.type === 'node' && /^node:.+/.test(node.id) ? node : undefined
   }
   const pair = match ?? lower
   const current = resolve(pair ? pair[1] : below![1])
@@ -184,9 +176,9 @@ export function videoCondition(text: string, devices: Endpoint[], context: Reque
   if (rule.kind === 'below' && rule.limit > 100) return 'Use a percentage from 0 to 100.'
   const displays = devices.filter(d => d.id === context.originId)
   const display = displays[0]
-  if (displays.length !== 1 || !display.name || !display.ports?.some(p => p.media_type === 'video' && p.direction === 'sink')) return 'Set “Here” to a video display before checking this condition.'
+  if (displays.length !== 1 || !display.name || portCount(display, 'video', 'sink') !== 1) return 'Set “Here” to a video display before checking this condition.'
   const sources = lower ? [current, candidate] : [candidate]
-  if (sources.some(d => display === d || d.ports?.filter(p => p.media_type === 'video' && p.direction === 'source').length !== 1)) return 'Each candidate needs one video source and a separate display.'
+  if (sources.some(d => display === d || portCount(d, 'video', 'source') !== 1)) return 'Each candidate needs one video source and a separate display.'
   return { current, candidate, display, session, rule }
 }
 
@@ -285,7 +277,7 @@ export function evaluateRoom(graph: Substrate, condition: RoomCondition, observa
   let unknown = false, ttl = 20
   const candidates = condition.nodes.flatMap((node, i) => {
     const status = observations[i], label = `${node.name} (${node.id})`
-    if (display && (node.id === display.id || node.ports?.filter(p => p.media_type === 'video' && p.direction === 'source').length !== 1)) {
+    if (display && (node.id === display.id || portCount(node, 'video', 'source') !== 1)) {
       details.push(`${label}: No distinct compatible video source.`); return []
     }
     if (!status || status.node_id !== node.id.slice(5) || !validAge(status.last_seen_age_s)) {

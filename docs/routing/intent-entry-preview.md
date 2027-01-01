@@ -229,6 +229,16 @@ mapping with under 50% CPU usage ranked by lowest latency” to any of:
 - “Find a computer in Office” (room membership)
 - “Find a computer among Atlas and Vega” (explicit names or personal aliases)
 
+Inventory, comparison and room-based video requests share the room assignments
+and directed media ports in `entities.ts`. “In this room” uses the room of
+the device assigned to **Here**. “In the same room as the current picture”
+uses the room of the live picture source. Neither reference uses viewing
+history. Try “List computers in this room”, “Find a computer in this room
+with lowest latency” and “Show Vega in this room”. A personal assignment
+overrides a fixed, user-configured location for the matching device ID and
+name. A missing anchor cannot expand the search to all devices. Inventory
+answers describe the loaded graph; comparisons still require an explicit check.
+
 An ambiguous name or duplicate candidate stops the comparison. The same
 eight-node limit applies to each scope. Review the listed candidates before
 requesting observations. An inventory-wide comparison can include nodes that

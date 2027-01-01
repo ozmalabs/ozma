@@ -1,5 +1,6 @@
 import type { TaskClassification } from './taskClassifier'
-import type { Endpoint } from './contextGraph'
+import type { Endpoint, RequestContext } from './contextGraph'
+import { entities, parseScope } from './entities'
 
 type Part = TaskClassification['parts'][number]
 type Capability = 'inventory' | 'arithmetic' | 'preview' | 'clarify' | 'unavailable'
@@ -27,21 +28,24 @@ function arithmetic(text: string) {
   }
 }
 
-function inventory(text: string, devices: Endpoint[]) {
-  const match = /^(?:list|show|which|what|how many) (?:the )?(?:available |known |configured )?(devices|computers|displays|screens|audio outputs)(?: are (?:available|configured|known))?$/.exec(text)
+function inventory(text: string, devices: Endpoint[], context: RequestContext) {
+  const match = /^(?:list|show|which|what|how many) (?:the )?(?:available |known |configured )?(devices|computers|displays|screens|audio outputs)(?: are (?:available|configured|known))?(?: (in) (?:the )?([\p{L}\p{N} _-]+))?$/u.exec(text)
   if (!match || !devices.length) return
-  const found = devices.filter(d => {
-    if (match[1] === 'devices') return true
-    if (match[1] === 'computers') return d.type === 'node'
-    const medium = match[1] === 'audio outputs' ? 'audio' : 'video'
-    return d.ports?.some(p => p.direction === 'sink' && p.media_type === medium)
+  if (match[3] && /\b(online|offline|connected|active|running|playing|now|currently|using)\b/.test(match[3])) return
+  const medium = match[1] === 'audio outputs' ? 'audio' : ['displays', 'screens'].includes(match[1]) ? 'video' : undefined
+  const rows = entities(devices, context).query({
+    scope: parseScope(match[2], match[3]), type: match[1] === 'computers' ? 'node' : undefined,
+    port: medium ? { medium, direction: 'sink' } : undefined,
   })
+  if (typeof rows === 'string') return { detail: rows }
+  if (match[3] && !rows.length) return { detail: 'No matching devices in the loaded inventory. Check the room assignment.' }
+  const found = rows.map(row => row.device)
   const names = found.slice(0, 10).map(d => d.name || d.id)
   const label = found.length === 1 ? match[1].slice(0, -1) : match[1]
-  return `Loaded inventory: ${found.length} ${label}${names.length ? ` — ${names.join(', ')}` : ''}${found.length > 10 ? '…' : ''}. Live availability unverified.`
+  return { result: `Loaded inventory: ${found.length} ${label}${names.length ? ` — ${names.join(', ')}` : ''}${found.length > 10 ? '…' : ''}. Live availability unverified.` }
 }
 
-export function planTasks(task: TaskClassification, devices: Endpoint[]): Step[] {
+export function planTasks(task: TaskClassification, devices: Endpoint[], context: RequestContext = {}): Step[] {
   let prerequisites: number[] = []
   let group: number[] = []
   const steps: Step[] = []
@@ -63,8 +67,9 @@ export function planTasks(task: TaskClassification, devices: Endpoint[]): Step[]
     else if (task.structure === 'Conditional') step.detail = 'Conditional request · review only.'
     else if (dependsOn.some(n => !steps[n - 1]?.result)) step.detail = 'Waiting for prerequisite steps.'
     else if (capability === 'inventory') {
-      step.result = inventory(text, devices)
-      step.detail = step.result ?? 'Sign in to check recent node contact. For inventory, try “List displays”.'
+      const answer = inventory(text, devices, context)
+      step.result = answer?.result
+      step.detail = step.result ?? answer?.detail ?? 'Sign in to check recent node contact. For inventory, try “List displays”.'
     } else if (capability === 'arithmetic') {
       step.result = arithmetic(text)
       step.detail = step.result ? `Result: ${step.result}` : 'Use two integers and one operator (+, −, × or ÷).'

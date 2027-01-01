@@ -5,7 +5,8 @@ import ts from 'typescript'
 const source = await readFile(new URL('../src/intent/conditionalVideo.ts', import.meta.url), 'utf8')
 const selectionSource = await readFile(new URL('../src/intent/selection.ts', import.meta.url), 'utf8')
 const grammar = await readFile(new URL('../src/intent/criteria.ts', import.meta.url), 'utf8')
-const js = ts.transpile([selectionSource, grammar, source].join('\n').replace(/^import .*$/gm, ''), { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 })
+const entitySource = await readFile(new URL('../src/intent/entities.ts', import.meta.url), 'utf8')
+const js = ts.transpile([selectionSource, grammar, entitySource, source].join('\n').replace(/^import .*$/gm, ''), { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 })
 const { videoCondition, validateActivity, evidenceNeeds, criteria } = await import(`data:text/javascript,${encodeURIComponent(js)}`)
 const node = name => ({ id: `node:${name}`, name, type: 'node', ports: [{ direction: 'source', media_type: 'video' }] })
 const devices = [node('Atlas'), node('Vega'), { id: 'display', name: 'Desk', ports: [{ direction: 'sink', media_type: 'video' }] }]
@@ -84,6 +85,10 @@ const scoped = videoCondition('Find a computer in Office' + queryTail, inventory
 assert.equal(all.nodes.length, 3)
 assert.deepEqual(pair.nodes, devices.slice(0, 2))
 assert.deepEqual(scoped.nodes, devices.slice(0, 1))
+const anchored = { ...office, originId: 'node:Atlas', pictureId: 'node:Vega', hints: [...office.hints, {deviceId:'node:Vega',name:'Vega',room:'Studio'}] }
+assert.deepEqual(videoCondition('Find a computer in this room' + queryTail,inventory,anchored).nodes, [devices[0]])
+assert.deepEqual(videoCondition('Find a computer in the same room as the current picture' + queryTail,inventory,anchored).nodes, [devices[1]])
+assert.match(videoCondition('Find a computer in this room' + queryTail,inventory,office), /known room/)
 for (const request of [all, pair, scoped]) {
   assert.deepEqual(request.filter, scoped.filter)
   assert.deepEqual(evidenceNeeds(request), { apps: ['blender', 'krita'], declarations: true })
