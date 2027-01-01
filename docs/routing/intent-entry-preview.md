@@ -142,9 +142,21 @@ rejects extra fields, duplicate keys and unregistered capability bindings.
 
 On explicit comparison, Setup builds a collection of status reads. Each
 opted-in application set is part of the exact capability name, for example
-`status.apps:blender,krita`. The browser still issues individual status GETs.
-The graph itself stays local. The integration test runs the TypeScript producer
-and supplies its bytes to Python; it does not require a live submission route.
+`status.apps:blender,krita`. Setup sends the graph as JSON to
+`POST /api/v1/intent/validate` before issuing individual status GETs. A failed
+validation, including an older controller without this endpoint, stops the
+comparison. Upgrade the controller and UI together. No prompt, alias, location,
+activity name or personal declaration is included in the graph.
+
+`GET /api/v1/intent/capabilities` lists visible node resources, supported
+application check names and the collection contract. Application names describe
+which checks can be requested; they do not report installation or host consent.
+Both endpoints require a named JWT with read scope and use current node-use
+permissions. Validation accepts one to eight distinct node reads joined by a
+single collection. It returns schema, validity and step count. It neither
+contacts nodes nor issues a grant or queues work. Status requests independently
+check access again. The browser test exercises the controller validator with
+fixture inventory; controller tests cover the authenticated HTTP endpoints.
 
 `match_approval` compares a validated proposal with the frozen host review and
 separately issued records in step order. Changed inputs or application scope
@@ -373,7 +385,7 @@ Under **Rooms and personal names**, choose the reporting node, enter up to
 Unknown. Apply to preview, then optionally save device settings in this browser.
 These are user declarations about the machine running the node. No software
 scan or GPU inspection is performed. They may become stale without a rename.
-By default only node IDs are sent during comparison. Personal declarations
+By default comparison sends node IDs and the read graph structure. Personal declarations
 remain local. Optional executable checks send the requested supported app names.
 
 Try “Find a computer in Office for video editing with Blender installed and

@@ -59,6 +59,7 @@ def main(root, selection_only=False):
     checks = []
     contexts = []
     status_reads = []
+    validations = []
     fixtures = {
         "/api/v1/users/me": {
             "username": "fixture",
@@ -76,6 +77,15 @@ def main(root, selection_only=False):
         path = urlsplit(req.url).path
         if req.url == origin + "/api/v1/auth/token" and req.method == "POST":
             return route.fulfill(json={"token": "fixture", "expires_in": 3600})
+        if req.url == origin + '/api/v1/intent/validate' and req.method == 'POST':
+            from intent_graph import StatusCatalogue
+            from intent_status import ACTIVITY_APPS
+            catalogue = StatusCatalogue('alice', {'node:atlas','node:vega','node:orion'}, ACTIVITY_APPS)
+            steps = catalogue.validate(req.post_data_buffer)
+            validations.append(steps)
+            if selection_only and len(validations) == 1:
+                return route.fulfill(status=400,json={})
+            return route.fulfill(json={'schema':'ozma.intent.read/1','valid':True,'steps':len(steps)})
         if (
             req.url
             == "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
@@ -246,6 +256,9 @@ def main(root, selection_only=False):
             compare = preview.get_by_role("button", name="Compare computers", exact=True)
             expect(compare).to_be_enabled()
             expect(preview).not_to_contain_text("Orion")
+            assert not validations
+            compare.click()
+            expect(preview).to_contain_text('No observations requested')
             assert not status_reads
             compare.click()
             expect(preview).to_contain_text("Lowest eligible TCP connection time: Vega")

@@ -41,6 +41,16 @@ export default function ConditionalCheck({ condition, catalog, devices }: {
     const timeout = window.setTimeout(() => controller.abort(), 8000)
     try {
       const plan = statusGraph(nodes, checkApps ? apps : [])
+      const review = await apiFetch('/api/v1/intent/validate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(plan),
+        cache: 'no-store', signal: controller.signal,
+      })
+      const validation = review.ok ? await review.json() : null
+      if (controller.signal.aborted || request.current !== controller) return
+      if (validation?.valid !== true || validation.schema !== plan.schema || validation.steps !== plan.steps.length) {
+        setResult({ message: 'The controller could not validate this comparison. No observations requested.' })
+        return
+      }
       const snapshots = await Promise.all(plan.steps[plan.goal].inputs.map(async index => {
         const step = plan.steps[index]
         const query = new URLSearchParams({ node_id: step.resource.slice(5) })

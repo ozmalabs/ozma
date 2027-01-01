@@ -69,6 +69,7 @@ from auth import (
 )
 from intent_context import intent_context, verified_origin
 from intent_status import ACTIVITY_APPS, core_desktop_apps, desktop_apps, node_status
+from intent_graph import StatusCatalogue
 from turn_credentials import TurnCredentialError, TurnCredentialIssuer
 from mesh_ca import MeshCaError, MeshCaIssuer, inspect_csr, validate_node_id
 from mesh_enrollment import (
@@ -970,6 +971,7 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     _ADMIN_SELF_PATHS = {"/api/v1/users/me"}
     _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
     _READ_POST_EXACT = {
+        "/api/v1/intent/validate",
         "/api/v1/codecs/resolve",
         "/api/v1/screen/read",
         "/api/v1/screen/read-prompt",
@@ -1180,7 +1182,8 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
 
         # WireGuard bypass: trusted mesh traffic
         context_read = request.method == "GET" and path == "/api/v1/intent/context"
-        status_read = request.method == "GET" and path == "/api/v1/intent/status"
+        status_read = (request.method == "GET" and path in {"/api/v1/intent/status", "/api/v1/intent/capabilities"}
+                       or request.method == "POST" and path == "/api/v1/intent/validate")
         if (not shared_proxy and not ((context_read or status_read) and request.headers.get("authorization"))
                 and is_wireguard_source(client_ip, _auth)):
             ctx = AuthContext(
@@ -1350,11 +1353,42 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
             headers={"Cache-Control": "private, no-store"},
         )
 
-    @app.get("/api/v1/intent/status")
-    async def get_intent_status(request: Request, node_id: str, apps: str = '') -> JSONResponse:
+    def _intent_reader(request: Request):
         ctx = _require_scope(request, SCOPE_READ)
         if ctx.auth_method != "jwt" or not isinstance(ctx.user_id, str) or not ctx.user_id.strip():
             raise HTTPException(403, "A named user is required")
+        return ctx
+
+    def _intent_catalogue(ctx):
+        resources = {f'node:{key}' for key, node in state.nodes.items()
+                     if key and node.id == key and check_node_permission(node, ctx.user_id, 'use', state, allow_unowned=False)}
+        return StatusCatalogue(ctx.user_id, resources, ACTIVITY_APPS)
+
+    @app.get('/api/v1/intent/capabilities')
+    async def intent_capabilities(request: Request) -> JSONResponse:
+        catalogue = _intent_catalogue(_intent_reader(request))
+        return JSONResponse(catalogue.describe(), headers={'Cache-Control': 'private, no-store'})
+
+    @app.post('/api/v1/intent/validate')
+    async def validate_intent(request: Request) -> JSONResponse:
+        ctx = _intent_reader(request)
+        if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'application/json':
+            raise HTTPException(415, 'Expected a JSON read graph')
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 65536:
+                raise HTTPException(413, 'Read graph too large')
+            body.extend(chunk)
+        try:
+            steps = _intent_catalogue(ctx).validate(bytes(body))
+        except ValueError:
+            raise HTTPException(400, 'Invalid or unavailable read graph') from None
+        return JSONResponse({'schema':'ozma.intent.read/1', 'valid':True, 'steps':len(steps)},
+                            headers={'Cache-Control':'private, no-store'})
+
+    @app.get("/api/v1/intent/status")
+    async def get_intent_status(request: Request, node_id: str, apps: str = '') -> JSONResponse:
+        ctx = _intent_reader(request)
         node = state.nodes.get(node_id)
         if not node or not check_node_permission(node, ctx.user_id, "use", state, allow_unowned=False):
             raise HTTPException(404, "Node unavailable")

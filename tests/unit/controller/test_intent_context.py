@@ -40,6 +40,40 @@ def api(tmp_path, request):
         yield client, state, jwt, router
 
 
+def test_catalogue_and_validation_are_read_only_and_permission_scoped(api):
+    client, state, jwt, router = api
+    url = '/api/v1/intent/validate'
+    catalogue = '/api/v1/intent/capabilities'
+    owner = jwt('alice')
+    response = client.get(catalogue, headers=owner)
+    assert response.status_code == 200 and 'no-store' in response.headers['cache-control']
+    assert response.json()['operations'][0]['resources'] == ['node:desk']
+    assert 'private' not in response.text and '10.200' not in response.text
+    assert 'desk' not in client.get(catalogue, headers=jwt('bob')).text
+    read = {"capability": 'status.apps:blender,krita',"version": '1',"resource": 'node:desk',
+                "inputs": [],"output": 'node.status',"effect": 'read',"maxAgeMs": 20000}
+    goal = dict(read,capability='collect',resource='request',inputs=[0],output='status.collection')
+    graph = {'schema':'ozma.intent.read/1','goal':1,'steps':[read,goal]}
+    result = client.post(url,headers=owner,json=graph)
+    assert result.status_code == 200, result.text
+    assert result.json() == {'valid':True,'schema':graph['schema'],'steps':2}
+    assert 'no-store' in result.headers['cache-control']
+    assert client.post(url,json=graph).status_code == 401
+    denied = client.post(url,headers=jwt('bob'),json=graph)
+    assert denied.status_code == 400
+    for patch in [{'capability':'status.apps:unknown'}, {'resource':'node:missing'},
+                  {'capability':'status.apps:krita,blender'}, {'effect':'write'}]:
+        invalid = dict(graph,steps=[read | patch,goal])
+        assert client.post(url,headers=owner,json=invalid).json() == denied.json()
+    duplicate = dict(graph,goal=2,steps=[read,read,dict(goal,inputs=[0,1])])
+    assert client.post(url,headers=owner,json=duplicate).status_code == 400
+    assert client.post(url,headers=owner,content=b'{}').status_code == 415
+    assert client.post(url,headers=owner,json={'data':'x'*65536}).status_code == 413
+    state.nodes['desk'].owner_id = 'bob'
+    assert client.post(url,headers=owner,json=graph).status_code == 400
+    router.monitor.get_health.assert_not_called()
+
+
 def test_desktop_app_status_is_explicit_and_filtered(api, monkeypatch):
     import httpx
     client, state, jwt, router = api

@@ -2,10 +2,13 @@
 """Validate untrusted read proposals against exact host-owned capability bindings."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from .intent_queue import ApprovedRead, Binding
+if __package__:
+    from .intent_queue import ApprovedRead, Binding
+else:
+    from intent_queue import ApprovedRead, Binding
 
 
 @dataclass(frozen=True)
@@ -14,6 +17,16 @@ class ReadContract:
     inputs: tuple[str, ...]
     output: str
     max_age_ms: int
+    repeat_input_limit: int = 0
+
+    def accepts(self, outputs: tuple[str, ...]) -> bool:
+        if self.repeat_input_limit:
+            return (
+                len(self.inputs) == 1
+                and 1 <= len(outputs) <= self.repeat_input_limit
+                and outputs == self.inputs * len(outputs)
+            )
+        return outputs == self.inputs
 
 
 @dataclass(frozen=True)
@@ -32,7 +45,8 @@ def _unique(pairs):
 
 def validate_graph(
     raw: bytes,
-    contracts: Mapping[Binding, ReadContract],
+    contracts: Mapping[Binding, ReadContract]
+    | Callable[[Binding], ReadContract | None],
     *,
     tenant: str,
     principal: str,
@@ -87,13 +101,13 @@ def validate_graph(
         binding = Binding(
             tenant, principal, item["capability"], item["resource"], item["version"]
         )
-        contract = contracts.get(binding)
+        contract = contracts(binding) if callable(contracts) else contracts.get(binding)
         age = item["maxAgeMs"]
         if (
             contract is None
             or contract.binding != binding
             or contract.output != item["output"]
-            or tuple(steps[i].contract.output for i in inputs) != contract.inputs
+            or not contract.accepts(tuple(steps[i].contract.output for i in inputs))
             or type(age) is not int
             or not 1 <= age <= min(contract.max_age_ms, 60000)
         ):
@@ -103,6 +117,76 @@ def validate_graph(
     if len(referenced) != len(steps) - 1:
         raise ValueError("Unrelated operations")
     return tuple(steps)
+
+
+class StatusCatalogue:
+    """Request-local status read contracts. No inventory, telemetry or grants cached."""
+
+    def __init__(self, principal: str, resources: set[str], apps: frozenset[str]):
+        self.principal = principal
+        self.resources = resources
+        self.apps = apps
+        self.collection = ReadContract(
+            Binding("controller", principal, "collect", "request", "1"),
+            ("node.status",),
+            "status.collection",
+            20000,
+            8,
+        )
+
+    def describe(self):
+        return {
+            "schema": "ozma.intent.read/1",
+            "effect": "read",
+            "version": "1",
+            "maxAgeMs": self.collection.max_age_ms,
+            "operations": [
+                {
+                    "capability": "status",
+                    "output": "node.status",
+                    "resources": sorted(self.resources),
+                    "optionalApps": sorted(self.apps) if self.resources else [],
+                },
+                {
+                    "capability": "collect",
+                    "resource": "request",
+                    "input": "node.status",
+                    "minInputs": 1,
+                    "maxInputs": self.collection.repeat_input_limit,
+                    "output": self.collection.output,
+                },
+            ],
+        }
+
+    def validate(self, raw: bytes):
+        # Construct exact bindings only for names in this bounded request, avoiding
+        # an inventory × application-subsets expansion.
+        def resolve(binding):
+            if binding == self.collection.binding:
+                return self.collection
+            if binding.resource not in self.resources or binding.version != "1":
+                return None
+            if binding.capability != "status":
+                prefix, sep, names = binding.capability.partition(":")
+                requested = set(names.split(","))
+                if (
+                    prefix != "status.apps"
+                    or not sep
+                    or not requested <= self.apps
+                    or names != ",".join(sorted(requested))
+                ):
+                    return None
+            return ReadContract(binding, (), "node.status", self.collection.max_age_ms)
+
+        steps = validate_graph(
+            raw, resolve, tenant="controller", principal=self.principal
+        )
+        if (
+            steps[-1].contract != self.collection
+            or len({s.contract.binding.resource for s in steps[:-1]}) != len(steps) - 1
+        ):
+            raise ValueError("Expected a collection of distinct node reads")
+        return steps
 
 
 def match_approval(
