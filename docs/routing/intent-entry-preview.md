@@ -11,8 +11,11 @@ separate SDK dependency install is needed. See the
 Setup uses the SDK's standalone local mode. MiniLM requests normalized
 384-value embeddings and GLiNER requests positional classification scores in
 a dedicated worker. The SDK owns session creation, WASM execution, serialization
-and result checks. Setup owns tokenization, verified assets, model preference,
-hardware trials, label handling and routing policy. The SDK has a separate mesh
+and result checks. Its `webModelPack` handles optional downloads, integrity,
+cache storage and automatic trials. Setup supplies the model policy (4 GiB
+reported device memory, four logical CPUs, one warm-up, three timed probes,
+200 ms maximum mean), tokenization, user choice, label handling and routing
+policy. The SDK has a separate mesh
 dispatch interface; Setup sends no inference requests to a mesh or controller.
 Graph-only inference v1 continues to prohibit model calls.
 

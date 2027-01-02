@@ -39,12 +39,8 @@ export class CompactPreview {
     if (await this.request({ file }) !== 'ready') throw Error('Unsupported pack')
   }
 
-  async benchmark() {
-    const probe = { text: 'Send keyboard to Atlas', device: 'Atlas' }
-    await this.request(probe)
-    const start = performance.now()
-    for (let i = 0; i < 3; i++) await this.request(probe)
-    return Math.round((performance.now() - start) / 3)
+  async probe() {
+    await this.request({ text: 'Send keyboard to Atlas', device: 'Atlas' })
   }
 
   async preview(text: string, intents: Catalog, devices: Device[]): Promise<SemanticPreview> {

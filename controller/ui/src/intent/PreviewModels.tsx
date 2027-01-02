@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CompactPreview } from './compactPreview'
-import { canProbeCompact, compactPack, downloadPack, removePack, savedPack, savePack } from './modelCatalog'
+import { webModelPack } from '@ozma/sdk/inference-web'
+import { compactPack } from './modelCatalog'
 
 type Mode = 'auto' | 'mini' | 'compact'
 const preference = 'ozma.preview.model.v1'
@@ -31,13 +32,17 @@ export function usePreviewModels() {
 
   useEffect(() => {
     const abort = new AbortController()
-    let worker: CompactPreview | undefined
     const active = () => !abort.signal.aborted
     setBusy(true)
     setMessage('')
     async function activate() {
+      const manager = webModelPack(compactPack, {
+        origin: location.origin, storage: window.caches,
+        memoryGiB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+        threads: navigator.hardwareConcurrency, clock: () => performance.now(),
+      }, () => new CompactPreview())
       if (source === 'remove') {
-        await removePack()
+        await manager.remove()
         if (active()) {
           setInstalled(false)
           choose('auto')
@@ -45,51 +50,27 @@ export function usePreviewModels() {
         return
       }
       if (!window.crypto?.subtle) return
-      const fromCache = source === 'saved'
-      if (fromCache && !('caches' in window)) return
-      const blob = source === 'download' ? await downloadPack(abort.signal)
-        : source === 'saved' ? await savedPack() : source
+      const result = await manager.activate({ source, signal: abort.signal, persist: source !== 'saved' && remember,
+        mode: mode === 'mini' ? 'bundled' : mode === 'auto' ? 'auto' : 'explicit' })
       if (!active()) return
-      if (fromCache) {
-        setInstalled(!!blob)
-        if (!blob && mode === 'compact') setMessage('Saved pack unavailable. Using bundled MiniLM.')
+      setInstalled(result.installed)
+      if (result.reason === 'missing' && mode === 'compact') setMessage('Saved pack unavailable. Using bundled MiniLM.')
+      if (result.reason === 'corrupt') setMessage('Saved pack failed verification. Remove it to install another copy.')
+      if (result.reason === 'hardware') setMessage('Automatic kept MiniLM because hardware information is limited or below the trial threshold.')
+      if (result.reason === 'temporary') setMessage('Could not save the pack. It is available for this visit only.')
+      if (result.ms !== undefined) setMessage(`Local trial: ${result.ms} ms per request. Automatic uses compact at ${compactPack.trial.maxMs} ms or faster.`)
+      if (source !== 'saved' && result.installed) {
+        try { localStorage.setItem(preference, 'compact') } catch { /* Best effort. */ }
       }
-      if (!blob || (fromCache && mode === 'mini')) return
-      if (fromCache && mode === 'auto' && !canProbeCompact()) {
-        setMessage('Automatic kept MiniLM because hardware information is limited or below the trial threshold.')
-        return
-      }
-      worker = new CompactPreview()
-      await worker.load(blob)
-      if (!active()) return
-      if (fromCache && mode === 'auto') {
-        const ms = await worker.benchmark()
-        if (!active()) return
-        setMessage(`Local trial: ${ms} ms per request. Automatic uses compact at 200 ms or faster.`)
-        if (ms > 200) { worker.close(); return }
-      }
-      if (!fromCache && remember) {
-        try {
-          // Copy the file now so saved data does not depend on the original file handle.
-          await savePack(new Blob([await blob.arrayBuffer()]))
-          if (!active()) return
-          setInstalled(true)
-          try { localStorage.setItem(preference, 'compact') } catch { /* Best effort. */ }
-        } catch {
-          if (!active()) return
-          setMessage('Could not save the pack. It is available for this visit only.')
-        }
-      }
-      setModel(worker)
+      setModel(result.session ?? null)
     }
     void activate().catch(() => {
-      worker?.close()
       if (!active()) return
       setMessage(source === 'remove' ? 'Could not remove the saved pack.'
         : source === 'download' ? 'Could not download or verify this controller’s pack. Using bundled MiniLM.'
         : 'Could not verify or load this pack. Using bundled MiniLM.')
     }).finally(() => { if (active()) setBusy(false) })
-    return () => { abort.abort(); worker?.close() }
+    return () => abort.abort()
     // Persistence is an explicit choice made at import, not a trigger to reload a model.
   }, [mode, source, attempt])
 

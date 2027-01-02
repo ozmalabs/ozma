@@ -637,6 +637,19 @@ def main(root, selection_only=False):
         expect(page.get_by_text("Automatic kept MiniLM", exact=False)).to_be_visible(
             timeout=20000
         )
+        page.evaluate('''async () => {
+          const cache = await caches.open('ozma-intent-packs-v1')
+          const [key] = await cache.keys()
+          await cache.put(key, new Response('corrupt'))
+          sessionStorage.setItem('testMemory','8')
+        }''')
+        page.reload()
+        page.get_by_text("Local preview model:", exact=False).click()
+        expect(page.get_by_text("Saved pack failed verification", exact=False)).to_be_visible()
+        expect(page.get_by_text("Local preview model: Bundled MiniLM")).to_be_visible()
+        text.fill('Control Atlas')
+        expect(preview).to_contain_text('Local model preview')
+        assert not downloads
         page.get_by_role("button", name="Remove saved pack").click()
         expect(picker).to_be_enabled()
         assert not page.evaluate("caches.has('ozma-intent-packs-v1')")

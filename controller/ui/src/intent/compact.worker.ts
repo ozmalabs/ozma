@@ -1,6 +1,6 @@
 import { Tokenizer } from '@huggingface/tokenizers'
 import { unzipSync } from 'fflate'
-import { webInference } from '@ozma/sdk/inference-web'
+import { verifiedPack, webInference } from '@ozma/sdk/inference-web'
 import { compactPack } from './modelCatalog'
 
 // Verify the entire archive before decompression, parsing or model execution.
@@ -9,10 +9,7 @@ let labels: Record<string, string>
 let classifier: ReturnType<typeof webInference>
 
 async function load(file: Blob) {
-  if (file.size !== compactPack.bytes) throw Error('Unexpected pack size')
-  const bytes = await file.arrayBuffer()
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-  if (Array.from(hash, b => b.toString(16).padStart(2, '0')).join('') !== compactPack.sha256) throw Error('Incorrect pack')
+  const bytes = await verifiedPack(file, compactPack)
   const archive = unzipSync(new Uint8Array(bytes))
   const read = (key: string) => JSON.parse(new TextDecoder().decode(archive[key]))
   tokenizer = new Tokenizer(read('tokenizer.json'), {})
