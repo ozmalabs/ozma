@@ -657,6 +657,64 @@ async fn setup_controller_pair_to_native_quic() {
 }
 
 #[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires Xvfb, Python controller and OZMA_FEDERATION_VIEWER_BIN with window support"]
+async fn two_inboxes_to_native_viewers() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    tokio::time::timeout(Duration::from_secs(45), async {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut targets = Vec::new();
+        for name in ["alice", "carol"] {
+            let target = Target::paired();
+            let listener = tokio::net::TcpListener::bind((PEER, 0)).await.unwrap();
+            let origin = format!("http://{}", listener.local_addr().unwrap());
+            let router = target.scoped.clone();
+            tokio::spawn(async move {
+                axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
+                    .await.unwrap();
+            });
+            let path = dir.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let file = path.join("offer");
+            std::fs::write(&file, serde_json::to_vec(&serde_json::json!({
+                "origin":origin,"target":"target","recipient":"bob","client":"viewer",
+                "window":"fake0","camera":"fake1","credentials":[target.credential,target.partner],
+                "expires_at":target.expires_at,
+            })).unwrap()).unwrap();
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            targets.push(target);
+        }
+        let mut controller = tokio::process::Command::new("python3")
+            .arg("tests/support/two_inboxes.py").arg(dir.path())
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+        let mut lines = BufReader::new(controller.stdout.take().unwrap()).lines();
+        let mut input = controller.stdin.take().unwrap();
+        let mut ids = Vec::new();
+        for target in &targets {
+            let id = ozma_protocol::SessionId::new(lines.next_line().await.unwrap().unwrap());
+            assert_eq!(target.backend.get_session(&id).unwrap().state, SessionState::PendingConsent);
+            assert_eq!(target.local_post(&format!("/api/v1/local/consent/{id}/approve")).await, StatusCode::OK);
+            ids.push(id);
+        }
+        input.write_all(b"approved\n").await.unwrap();
+        for _ in &targets {
+            assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("decoded"));
+        }
+        for (i, target) in targets.iter().enumerate() {
+            assert!(!target.backend.get_session(&ids[i]).unwrap().state.is_terminal());
+            input.write_all(b"stop\n").await.unwrap();
+            assert_eq!(lines.next_line().await.unwrap().as_deref(), Some("stopped"));
+            assert!(target.backend.get_session(&ids[i]).unwrap().state.is_terminal());
+        }
+        assert!(controller.wait().await.unwrap().success());
+    }).await.expect("two-inbox test timed out");
+}
+
+#[cfg(unix)]
 async fn check_controller_pair(command: &str, reply: &str) {
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::process::Stdio;

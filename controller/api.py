@@ -20459,10 +20459,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
     )
 
     if __package__:
-        from .federation_pair import build_router as _pair_router
+        from .pair_delivery import install_receiving as _install_receiving
         from .pair_delivery import install as _install_pair_delivery
     else:
-        from federation_pair import build_router as _pair_router
+        from pair_delivery import install_receiving as _install_receiving
         from pair_delivery import install as _install_pair_delivery
 
     def _require_pair_admin(request: Request) -> None:
@@ -20470,10 +20470,10 @@ def build_app(state: AppState, scenarios: ScenarioManager, streams: StreamManage
         if not _auth.enabled or ctx.auth_method != "jwt":
             raise HTTPException(403, "Authenticated administrator required")
 
-    if os.getenv('OZMA_PAIR_DELIVERY_CONFIG') and not _auth.enabled:
+    if (os.getenv('OZMA_PAIR_DELIVERY_CONFIG') or os.getenv('OZMA_PAIR_INBOX_CONFIG')) and not _auth.enabled:
         raise ValueError('Pair delivery requires controller authentication')
     inbox = _install_pair_delivery(app, _require_pair_admin)
-    app.include_router(_pair_router(_require_pair_admin, inbox=inbox))
+    _install_receiving(app, _require_pair_admin, inbox)
 
     # Static files — mounted last so they don't shadow API routes
     static_dir = Path(__file__).parent / "static"

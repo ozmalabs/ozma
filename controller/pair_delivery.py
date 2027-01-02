@@ -1,4 +1,4 @@
-"""Opt-in delivery for one explicitly pinned peer and one local offer slot."""
+"""Opt-in delivery with an independent private inbox for each pinned sender."""
 
 import asyncio
 import http.client
@@ -65,6 +65,8 @@ class Delivery:
         self.incoming = config['role'] == 'receive'
         self.picker = not self.incoming and bool(os.getenv('OZMA_PAIR_PICKER_SOCKET'))
         self.registered = False
+        self.handoff = None
+        self.inbox_identity = config['peer_sha256']
         self.state = Path(str(self.slot) + ('.inbox' if self.incoming else '.delivery'))
 
     @classmethod
@@ -79,7 +81,7 @@ class Delivery:
         return cls._from_config(cfg)
 
     @classmethod
-    def _from_config(cls, cfg):
+    def _from_config(cls, cfg, *, slot=None):
         _check(set(cfg) == {'role', 'sender', 'recipient', 'target', 'origin', 'client',
                            'address', 'port', 'ca', 'cert', 'key', 'peer_sha256'})
         _check(cfg['role'] in ('send', 'receive') and cfg['sender'] != cfg['recipient'])
@@ -89,7 +91,8 @@ class Delivery:
         _check(pair._mesh_origin(cfg['origin']) and isinstance(cfg['address'], str)
                and ipaddress.IPv4Address(cfg['address']) in ipaddress.IPv4Network('10.0.0.0/8'))
         _check(type(cfg['port']) is int and 1024 <= cfg['port'] <= 65535)
-        slot = os.environ['OZMA_FEDERATION_PAIR_FILE' if cfg['role'] == 'receive' else 'OZMA_PAIR_OUTBOX']
+        if slot is None:
+            slot = os.environ['OZMA_FEDERATION_PAIR_FILE' if cfg['role'] == 'receive' else 'OZMA_PAIR_OUTBOX']
         with pair._open_private(cfg['key']):
             pass
         return cls(cfg, slot, Link(cfg['ca'], cfg['cert'], cfg['key'], cfg['peer_sha256']))
@@ -220,7 +223,7 @@ class Delivery:
         state = _state(self.state, {})
         return (self._valid(offer) and state.get('current') == offer['revision']
                 and state.get('revoking') != offer['revision']
-                and state.get('peer') == self.cfg['peer_sha256'])
+                and state.get('peer') == self.inbox_identity)
 
     def receive(self, msg):
         with self.lock:
@@ -234,8 +237,8 @@ class Delivery:
                 offer = pair.parse_offer(raw, pair._mesh_origin)
                 _check(self._valid(offer) and offer['revision'] == rev and offer['expires_at'] == expiry)
             _check(action in ('offer', 'withdraw', 'revoke') and msg == expected)
-            state = _state(self.state, {'peer': self.cfg['peer_sha256'], 'current': None, 'retired': []})
-            _check(state['peer'] == self.cfg['peer_sha256'])
+            state = _state(self.state, {'peer': self.inbox_identity, 'current': None, 'retired': []})
+            _check(state['peer'] == self.inbox_identity)
             if action == 'revoke':
                 if rev not in state.get('confirmed', []):
                     current = pair._load(pair._mesh_origin, self.slot)
@@ -248,7 +251,7 @@ class Delivery:
                     journal = Path(str(self.slot) + '.journal')
                     record = pair._read_journal(journal)
                     if record['revision'] == rev:
-                        pair._cleanup(record)
+                        pair._cleanup(record, handoff=self.handoff)
                         pair._save(journal, record)
                     _revoke_target(current)
                     state.setdefault('confirmed', []).append(rev)
@@ -296,7 +299,7 @@ class Delivery:
         record = pair._read_journal(journal)
         current = pair._load(pair._mesh_origin, self.slot, expired=True)
         if record['revision'] == revision:
-            pair._cleanup(record)
+            pair._cleanup(record, handoff=self.handoff)
             if stop and current and current['revision'] == revision and record['session_id'] and not record['ended']:
                 try:
                     pair._admit(current, 'stop', record['session_id'])
@@ -382,23 +385,105 @@ class SenderRegistry:
                 route.dispatch()
 
 
+def configured_inboxes():
+    path = os.getenv('OZMA_PAIR_INBOX_CONFIG')
+    if not path:
+        return {}
+    _check(Path(path).is_absolute() and not os.getenv('OZMA_FEDERATION_PAIR_FILE')
+           and not os.getenv('OZMA_FEDERATION_HANDOFF_FILE'))
+    cfg = json.loads(pair._private_bytes(path, 32768), object_pairs_hook=pair._unique)
+    _check(isinstance(cfg, dict) and set(cfg) == {
+        'recipient', 'address', 'ca', 'cert', 'key', 'directory', 'senders'})
+    entries = cfg.pop('senders')
+    root = Path(cfg.pop('directory'))
+    _check(root.is_absolute() and pair._private_parent(root / 'slot'))
+    if os.getenv('OZMA_PAIR_OUTBOX'):
+        _check(root.resolve() != Path(os.environ['OZMA_PAIR_OUTBOX']).parent.resolve())
+    _check(isinstance(entries, list) and 1 <= len(entries) <= 8)
+    services, pins, ports, origins = {}, set(), set(), set()
+    for entry in entries:
+        _check(isinstance(entry, dict) and set(entry) == {
+            'sender', 'target', 'origin', 'client', 'port', 'peer_sha256'})
+        name, pin, port = entry['sender'], entry['peer_sha256'], entry['port']
+        _check(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}', name))
+        _check(isinstance(pin, str) and re.fullmatch('[0-9a-f]{64}', pin))
+        _check(name not in services and pin not in pins and port not in ports
+               and entry['origin'] not in origins)
+        # Derive every path from the validated name, never the request URL.
+        settings = dict(cfg, **entry, role='receive')
+        service = Delivery._from_config(settings, slot=root / f'{name}.offer')
+        _check(pin != service.link.local_sha256)
+        service.handoff = root / f'{name}.handoff'
+        service.inbox_identity = [name, pin, cfg['recipient'], service.link.local_sha256,
+                                  entry['target'], entry['origin'], entry['client']]
+        saved = _state(service.state, None)
+        if saved is not None:
+            _check(isinstance(saved, dict) and saved.get('peer') == service.inbox_identity)
+        services[name] = service
+        pins.add(pin)
+        ports.add(port)
+        origins.add(entry['origin'])
+    return services
+
+
+def _install_listeners(app, services):
+    @app.on_event('startup')
+    async def listen():
+        bound = []
+        started = []
+        try:
+            for service in services:
+                service.server = service.link.server(service.address, service.receive)
+                bound.append(service)
+            for service in bound:
+                service.thread = threading.Thread(target=service.server.serve_forever,
+                                                  name='pair-inbox', daemon=True)
+                service.thread.start()
+                started.append(service)
+        except BaseException:
+            for service in started:
+                service.server.shutdown()
+                service.thread.join()
+            for service in bound:
+                service.server.server_close()
+            raise
+
+    @app.on_event('shutdown')
+    async def close():
+        def stop(service):
+            service.server.shutdown()
+            service.server.server_close()
+            service.thread.join()
+        await asyncio.gather(*(asyncio.to_thread(stop, s) for s in services))
+
+
+def install_receiving(app, require_admin, legacy=None, *, origin_allowed=pair._mesh_origin):
+    services = configured_inboxes()
+    if not services:
+        app.include_router(pair.build_router(require_admin, inbox=legacy, origin_allowed=origin_allowed))
+        return
+    _check(legacy is None)
+    prefix = '/api/v1/federation/pair'
+
+    @app.get(prefix)
+    async def list_inboxes(request: Request):
+        require_admin(request)
+        return JSONResponse({'available': False, 'inboxes': [{'sender': name} for name in services]},
+                            headers={'Cache-Control': 'private, no-store'})
+
+    for name, service in services.items():
+        app.include_router(pair.build_router(require_admin, inbox=service, slot=service.slot,
+                                            handoff=service.handoff, prefix=f'{prefix}/inbox/{name}',
+                                            origin_allowed=origin_allowed))
+    _install_listeners(app, list(services.values()))
+
+
 def install(app, require_admin):
     service = Delivery.configured()
     if not service:
         return None
     if service.incoming:
-        @app.on_event('startup')
-        async def listen():
-            server = service.link.server(service.address, service.receive)
-            service.server = server
-            service.thread = threading.Thread(target=server.serve_forever, name='pair-inbox', daemon=True)
-            service.thread.start()
-
-        @app.on_event('shutdown')
-        async def close():
-            await asyncio.to_thread(service.server.shutdown)
-            service.server.server_close()
-            await asyncio.to_thread(service.thread.join)
+        _install_listeners(app, [service])
         return service
 
     router = APIRouter(prefix='/api/v1/federation/share')

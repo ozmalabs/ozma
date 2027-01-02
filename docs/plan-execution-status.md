@@ -1,5 +1,7 @@
 # Plan execution status
 
+Receiving Setup supports [up to eight pinned incoming senders](matrix-lessons/pair-inboxes.md) with independent journals, controls and viewer handoffs. Two simultaneous native viewers decoded synthetic video from separate loopback targets under Xvfb. Controller reconstruction was tested separately with simulated admission.
+
 The Linux picker and sender now support a [trusted recipient registry](matrix-lessons/pair-recipients.md), with explicit certificate review and one active pair per picker target. Recipients are provisioned by operators. Three-identity TLS tests ran on loopback.
 
 Linux targets can [choose sources at runtime](matrix-lessons/pair-picker.md) for one configured receiving peer. The native chooser and node socket were exercised under Xvfb with synthetic providers. Physical camera qualification remains open.

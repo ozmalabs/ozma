@@ -27,6 +27,7 @@ Notification.requestPermission = () => { throw Error('Unexpected notification pe
 def run(page):
     url = 'http://receiver.test/api/v1/federation/pair'
     calls = []
+    responses = {}
     offer = dict(available=True, target='Studio', window='Slides', camera='Desk',
                  expires_at=int(time.time()) + 600, revision='rev1', state='offered')
 
@@ -34,7 +35,8 @@ def run(page):
         request = route.request
         assert request.headers['authorization'] == 'Bearer test-only'
         calls.append((request.method, request.url, request.post_data_json))
-        route.fulfill(status=code, json=data)
+        status, body = responses.get(request.url, (code, data))
+        route.fulfill(status=status, json=body)
 
     page.route(url + '**', respond)
     panel = page.get_by_role('region')
@@ -125,6 +127,51 @@ def run(page):
     expect(panel).to_have_count(0)
     with page.expect_response(url):
         page.clock.fast_forward(5100)
+    page.evaluate('unmount()')
+    calls.clear()
+    page.evaluate('hide(true); hide(false)')
+    page.clock.run_for(15000)
+    assert not calls
+
+    east = url + '/inbox/east'
+    west = url + '/inbox/west'
+    code, data = 200, {'available': False, 'inboxes': [{'sender': 'east'}, {'sender': 'west'}]}
+    responses[east] = 200, offer
+    responses[west] = 200, {'available': False}
+    with page.expect_response(west):
+        page.reload()
+    first = page.get_by_role('region', name='Receive from east (Studio)')
+    second = page.get_by_role('region', name='Receive from west (Studio)')
+    expect(first).to_be_visible()
+    expect(second).to_have_count(0)
+    expect(live).to_have_count(2)
+    page.evaluate('hide(true)')
+    page.clock.run_for(15000)
+    assert sorted(calls) == [('GET', path, None) for path in (url, east, west)]
+    calls.clear()
+    responses[west] = 200, dict(offer, revision='west1', state='active', can_launch=True)
+    page.evaluate('hide(false)')
+    expect(second).to_be_visible()
+    assert first.get_attribute('aria-labelledby') != second.get_attribute('aria-labelledby')
+    responses[east + '/request'] = 409, {}
+    first.get_by_role('button', name='Request view only for both').click()
+    expect(first).to_contain_text('Could not confirm')
+    responses[west + '/launch'] = 200, dict(offer, revision='west1', state='active', can_launch=False)
+    second.get_by_role('button', name='Open native viewer').click()
+    expect(second).to_contain_text('launch requested')
+    expect(first).to_contain_text('Could not confirm')
+    responses[east] = 404, {}
+    page.evaluate('hide(true)')
+    first.get_by_role('button', name='Refresh target consent').click()
+    expect(first).to_have_count(0)
+    with page.expect_response(east):
+        page.evaluate('hide(false)')
+    expect(second).to_contain_text('launch requested')
+    assert calls == [
+        ('GET', west, None), ('POST', east + '/request', {'revision': 'rev1'}),
+        ('POST', west + '/launch', {'revision': 'west1'}),
+        ('GET', east, None), ('GET', east, None),
+    ], calls
     page.evaluate('unmount()')
     calls.clear()
     page.evaluate('hide(true); hide(false)')

@@ -5,6 +5,7 @@ The [Linux source chooser](pair-picker.md) can prepare it on demand.
 Use one Linux process per controller with JWT admin authentication. This opt-in
 profile supports one named recipient or a [sender registry](pair-recipients.md)
 with one selected recipient per offer. Neither browser receives grant credentials.
+To receive from more than one sender, use [independent inboxes](pair-inboxes.md).
 
 ## Configure the link
 

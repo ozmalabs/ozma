@@ -1,4 +1,4 @@
-"""One operator-provisioned, view-only offline pair per controller process."""
+"""One operator-provisioned, view-only offline pair per router."""
 
 from contextlib import asynccontextmanager
 import hashlib
@@ -204,8 +204,15 @@ def _identity(path, info, raw):
     return hashlib.sha256(json.dumps(key).encode() + raw).hexdigest()
 
 
-def _verified_handoff(record):
+def _handoff_path(handoff):
+    if handoff is not None:
+        return handoff
     output = os.getenv("OZMA_FEDERATION_HANDOFF_FILE")
+    return Path(output) if output else None
+
+
+def _verified_handoff(record, *, handoff=None):
+    output = _handoff_path(handoff)
     if output and record["handoff"]:
         path = Path(output).absolute()
         if _private_parent(path) and stat.S_ISREG(path.lstat().st_mode):
@@ -218,7 +225,7 @@ def _verified_handoff(record):
     raise ValueError
 
 
-def _viewer(record, pair):
+def _viewer(record, pair, *, handoff=None):
     binary = Path(os.getenv("OZMA_FEDERATION_VIEWER_BIN", ""))
     if (sys.platform != "linux" or not binary.is_absolute()
             or binary.name != "ozma-receive" or not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))):
@@ -233,7 +240,7 @@ def _viewer(record, pair):
             if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid not in (0, os.geteuid())
                     or (directory.st_mode & 0o022 and not directory.st_mode & stat.S_ISVTX)):
                 return None
-        path, raw = _verified_handoff(record)
+        path, raw = _verified_handoff(record, handoff=handoff)
         offer = json.loads(raw)["offer"]
         expiry = offer["expires_at"]  # Receiver deadlines are Unix milliseconds.
         if (offer["session_id"] != record["session_id"] or type(expiry) is not int
@@ -288,13 +295,13 @@ def _spawn(identity, argv, deadline):
     return stop, worker
 
 
-def _cleanup(record):
+def _cleanup(record, *, handoff=None):
     with _children_lock:
         stop = _children.get(record["handoff"])
         if stop:
             stop.set()
     try:
-        path, _ = _verified_handoff(record)
+        path, _ = _verified_handoff(record, handoff=handoff)
         path.unlink()
     except (FileNotFoundError, ValueError):
         pass
@@ -318,7 +325,11 @@ def _publish(path, sid, data, journal, record):
         os.link(tmp.name, path)
 
 
-def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
+def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None,
+                 prefix="/api/v1/federation/pair", slot=None, handoff=None):
+    if slot is not None or handoff is not None:
+        if not all(isinstance(p, Path) and p.is_absolute() for p in (slot, handoff)):
+            raise ValueError("Explicit pair slot and handoff must both be absolute Paths")
     lock = inbox.lock if inbox else threading.Lock()
     observed = None
     viewer = None
@@ -333,17 +344,17 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
                 stop.set()
                 await run_in_threadpool(worker.join, 3)
 
-    router = APIRouter(prefix="/api/v1/federation/pair", lifespan=lifespan)
+    router = APIRouter(prefix=prefix, lifespan=lifespan)
 
     def reconcile_file(journal, record):
-        pair = _load(origin_allowed)
+        pair = _load(origin_allowed, slot)
         if inbox and pair and not inbox.accepted(pair):
             pair = None
         revision = pair["revision"] if pair else None
         if revision in record["retired"]:
             pair = revision = None
         if record["revision"] != revision:
-            _cleanup(record)
+            _cleanup(record, handoff=handoff)
             if record["revision"]:
                 record["retired"].append(record["revision"])
             record.update(revision=revision, session_id=None, ended=False, launched=False)
@@ -353,10 +364,10 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
     def update(action, expected):
         nonlocal observed, viewer
         with lock:
-            config = os.getenv("OZMA_FEDERATION_PAIR_FILE")
+            config = slot if slot is not None else os.getenv("OZMA_FEDERATION_PAIR_FILE")
             if not config:
                 return {"available": False}
-            journal = Path(config + ".journal")
+            journal = Path(f"{config}.journal")
             if not _private_parent(journal):
                 return {"available": False}
             record = _read_journal(journal)
@@ -376,11 +387,10 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
                            "stop": ("pending", "approved", "active"), "launch": ("active",)}
                 if expected != revision or state not in allowed[action]:
                     raise HTTPException(409, "Refresh pair status")
-                if action == "launch" and (record["launched"] or not _viewer(record, pair)):
+                if action == "launch" and (record["launched"] or not _viewer(record, pair, handoff=handoff)):
                     raise HTTPException(409, "Viewer unavailable")
-            output = os.getenv("OZMA_FEDERATION_HANDOFF_FILE") if action == "start" else None
-            if output:
-                path = Path(output)
+            path = _handoff_path(handoff) if action == "start" else None
+            if path:
                 if not _private_parent(path) or os.path.lexists(path):
                     raise HTTPException(409, "Private handoff unavailable")
             if action or (session_id and state != "ended"):
@@ -391,7 +401,7 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
                     record["ended"] = True
                     _save(journal, record)
                 if action == "stop":
-                    _cleanup(record)
+                    _cleanup(record, handoff=handoff)
                     _save(journal, record)
                 session_id, state, data = _admit(pair, None if action == "launch" else action, session_id)
                 # The operator may have rotated the file during network I/O.
@@ -401,21 +411,22 @@ def build_router(require_admin, *, origin_allowed=_mesh_origin, inbox=None):
                 if action == "request" or state == "ended":
                     record.update(session_id=session_id, ended=state == "ended")
                     _save(journal, record)
-                if output:
+                if path:
                     _publish(path, session_id, data, journal, record)
                 observed = revision, session_id, state
             if state == "ended" and record["handoff"]:
-                _cleanup(record)
+                _cleanup(record, handoff=handoff)
                 _save(journal, record)
             result = {k: pair[k] for k in ("target", "window", "camera", "expires_at", "revision")}
-            launch = _viewer(record, pair) if state == "active" and not record["launched"] else None
+            launch = (_viewer(record, pair, handoff=handoff)
+                      if state == "active" and not record["launched"] else None)
             if action == "launch":
                 if not launch:
                     raise HTTPException(409, "Viewer unavailable")
                 # Reserve durably before exec: even a crash cannot replay a launch.
                 record["launched"] = True
                 _save(journal, record)
-                if _viewer(record, pair) != launch:
+                if _viewer(record, pair, handoff=handoff) != launch:
                     raise HTTPException(409, "Viewer unavailable")
                 viewer = _spawn(record["handoff"], *launch)
             if state == "active" and (launch or record["launched"]):

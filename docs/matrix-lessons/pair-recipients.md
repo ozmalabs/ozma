@@ -2,8 +2,8 @@
 
 Alice can choose among 1–32 preconfigured installations when preparing a
 [Linux pair](pair-picker.md). One installation receives each offer. Alice
-must retire the current pair before sharing another. Each receiver still
-accepts one configured sender and maintains one inbox.
+must retire the current pair before sharing another. A receiver can configure
+[separate inboxes for up to eight senders](pair-inboxes.md).
 
 ## Provision identities
 
@@ -53,7 +53,7 @@ Alice's `OZMA_PAIR_DELIVERY_CONFIG` contains the shared sender settings:
 }
 ```
 
-On Bob and Carol, leave `OZMA_PAIR_RECIPIENTS` unset. Use the [single-peer
+For receive-only Bob and Carol, leave `OZMA_PAIR_RECIPIENTS` unset. Use the [single-peer
 receiver configuration](pair-delivery.md), with Alice's sender ID, target and
 origin, that receiver's own name, client, address, port, certificate and key,
 and **Alice's** fingerprint as `peer_sha256`. Upgrade all parties before

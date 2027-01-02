@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { apiFetch } from '../api/client'
 
 type Pair = {
@@ -20,18 +20,26 @@ const status = {
   ended: 'Receiver access has ended.',
   unconfirmed: 'The target may have received the request. Ask the target operator to revoke the pair before replacing it.',
 }
-const endpoint = '/api/v1/federation/pair'
+type Inbox = { sender: string }
+const pairEndpoint = '/api/v1/federation/pair'
 const discoveryInterval = 5000
 const button = 'rounded-lg border border-oz-border px-3 py-2 text-oz-text disabled:opacity-50'
 
-async function readPair(response: Response): Promise<Pair | null> {
-  if (response.status === 404) return null
+async function readStatus(response: Response): Promise<Pair | { available: false; inboxes?: Inbox[] }> {
+  if (response.status === 404) return { available: false }
   if (!response.ok) throw new Error('Pair status unavailable')
-  const data: Pair | { available: false } = await response.json()
-  return data.available ? data : null
+  return response.json()
 }
 
 export default function ReceivingPanel() {
+  const [inboxes, setInboxes] = useState<Inbox[] | null>(null)
+  if (!inboxes) return <ReceivingCard onInboxes={setInboxes} />
+  return <>{inboxes.map(({ sender }) => <ReceivingCard key={sender} sender={sender} />)}</>
+}
+
+function ReceivingCard({ sender, onInboxes }: { sender?: string; onInboxes?: (inboxes: Inbox[]) => void }) {
+  const headingId = useId()
+  const endpoint = sender ? `${pairEndpoint}/inbox/${encodeURIComponent(sender)}` : pairEndpoint
   const [pair, setPair] = useState<Pair | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -49,11 +57,15 @@ export default function ReceivingPanel() {
       request = controller
       nextCheck = Date.now() + discoveryInterval
       try {
-        const found = await readPair(await apiFetch(endpoint, { signal: controller.signal, cache: 'no-store' }))
+        const found = await readStatus(await apiFetch(endpoint, { signal: controller.signal, cache: 'no-store' }))
         if (controller.signal.aborted) return
-        if (found) {
+        if (found.available) {
           setNow(Date.now())
           setPair(found)
+          return
+        }
+        if (onInboxes && found.inboxes?.length) {
+          onInboxes(found.inboxes)
           return
         }
       } catch {
@@ -75,7 +87,7 @@ export default function ReceivingPanel() {
       window.clearTimeout(timer)
       request?.abort()
     }
-  }, [pair])
+  }, [pair, endpoint, onInboxes])
 
   const expiry = (pair?.expires_at ?? 0) * 1000
   const expired = now >= expiry
@@ -95,7 +107,8 @@ export default function ReceivingPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ revision: pair.revision }),
       }) : await apiFetch(endpoint, { cache: 'no-store' })
-      const next = await readPair(response)
+      const result = await readStatus(response)
+      const next = result.available ? result : null
       setLaunchRequested(next?.state === 'active' && next.revision === pair.revision &&
         next.can_launch === false && (action === 'launch' || launchRequested))
       setPair(next)
@@ -108,14 +121,15 @@ export default function ReceivingPanel() {
     }
   }
 
+  const source = sender ? `${sender} (${pair?.target})` : pair?.target
   const notification = (
     <div role="status" aria-live="polite" className="sr-only">
-      {pair?.state === 'offered' && !expired && `New view-only offer from ${pair.target}. Review both sources.`}
+      {pair?.state === 'offered' && !expired && `New view-only offer from ${source}. Review both sources.`}
     </div>
   )
   const panel = pair && (
-    <section aria-labelledby="receiving-heading" className="space-y-2 rounded-2xl border border-oz-border bg-oz-surface p-5 text-sm text-oz-muted">
-      <h2 id="receiving-heading" className="break-words text-lg font-medium text-oz-text">Receive from {pair.target}</h2>
+    <section aria-labelledby={headingId} className="space-y-2 rounded-2xl border border-oz-border bg-oz-surface p-5 text-sm text-oz-muted">
+      <h2 id={headingId} className="break-words text-lg font-medium text-oz-text">Receive from {source}</h2>
       <div className="grid gap-2 break-words text-oz-text sm:grid-cols-2">
         <p>Window: {pair.window}</p>
         <p>Camera: {pair.camera}</p>

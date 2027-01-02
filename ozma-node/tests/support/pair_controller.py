@@ -72,6 +72,7 @@ def launch_viewer(step):
     if children[0].stdout.readline().strip() != b'Decoded view-only video: 640x480':
         raise RuntimeError
     print('decoded', flush=True)
+    return children[0]
 
 
 def main(pair_file, handoff_file, resume=None, sid=None, revision=None):

@@ -1,4 +1,5 @@
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import time
 import socket
@@ -475,6 +476,135 @@ def test_receiver_checks_own_pin(directory, identities, tmp_path):
     with pytest.raises(ValueError):
         bob.receive(message)
     assert not bob.slot.exists()
+
+
+@pytest.fixture
+def inbox_config(tmp_path, identities, monkeypatch):
+    tmp_path.chmod(0o700)
+    root = identities.root
+    senders = [dict(sender=name, target=name+'-lab', origin=f'http://10.0.0.{i}:17385',
+                    client='bob-desk', port=17400+i, peer_sha256=identities.pins[name])
+               for i, name in enumerate(('alice', 'carol'), 2)]
+    config = dict(recipient='bob', address='10.0.0.1', ca=str(root/'ca.pem'),
+                  cert=str(root/'bob.pem'), key=str(root/'bob.key'), directory=str(tmp_path), senders=senders)
+    monkeypatch.setenv('OZMA_PAIR_INBOX_CONFIG', str(tmp_path/'config'))
+    delivery.pair._save(tmp_path/'config', config)
+    return config
+
+
+@pytest.mark.parametrize('field', ['sender', 'port', 'peer_sha256', 'origin', 'path', 'legacy', 'outbox'])
+def test_reject_ambiguous_inboxes(inbox_config, field, tmp_path, monkeypatch):
+    a, c = inbox_config['senders']
+    if field == 'path':
+        c['sender'] = '../alice'
+    elif field == 'legacy':
+        monkeypatch.setenv('OZMA_FEDERATION_PAIR_FILE', str(tmp_path/'legacy'))
+    elif field == 'outbox':
+        monkeypatch.setenv('OZMA_PAIR_OUTBOX', str(tmp_path/'alice.offer'))
+    else:
+        c[field] = a[field]
+    delivery.pair._save(tmp_path/'config', inbox_config)
+    with pytest.raises(ValueError):
+        delivery.configured_inboxes()
+
+
+def test_inbox_identity_change_requires_reprovisioning(inbox_config, tmp_path, identities):
+    service = delivery.configured_inboxes()['alice']
+    delivery.pair._save(service.state, {'peer':service.inbox_identity, 'current':None, 'retired':[]})
+    inbox_config['senders'][0]['peer_sha256'] = identities.pins['other']
+    delivery.pair._save(tmp_path/'config', inbox_config)
+    with pytest.raises(ValueError):
+        delivery.configured_inboxes()
+
+
+def test_partial_inbox_bind_failure_releases_listener(inbox_config, monkeypatch):
+    services = delivery.configured_inboxes()
+    alice, carol = services.values()
+    alice.address = ('127.0.0.1', 0)
+    monkeypatch.setattr(carol.link, 'server', Mock(side_effect=OSError('unavailable')))
+    monkeypatch.setattr(delivery, 'configured_inboxes', lambda: services)
+    app = FastAPI()
+    delivery.install_receiving(app, lambda _: None)
+    with pytest.raises(OSError, match='unavailable'), TestClient(app):
+        pytest.fail('Listener startup should fail')
+    assert alice.server.socket.fileno() == -1 and not hasattr(alice, 'thread')
+
+
+def test_simultaneous_pinned_inboxes(inbox_config, tmp_path, identities, monkeypatch):
+    from fastapi import Request
+
+    def admin(request: Request):
+        if request.headers.get('authorization') != 'Bearer admin':
+            raise HTTPException(403)
+
+    senders = {}
+    for entry in inbox_config['senders']:
+        name = entry['sender']
+        cfg = dict(entry, role='send', recipient='bob', address='127.0.0.1', peer_sha256=identities.pins['bob'])
+        sender = delivery.Delivery(cfg, tmp_path/(name+'.out'), identities(name, 'bob'))
+        delivery.pair._save(sender.slot, dict(registry_offer(cfg), origin=entry['origin'], target=entry['target']))
+        sender.registered = True
+        sender.status('send', sender.status()['revision'])
+        senders[name] = sender
+
+    load = delivery.configured_inboxes
+    base = '/api/v1/federation/pair'
+    urls = {n: f'{base}/inbox/{n}' for n in senders}
+    revisions = {n: {'revision': s.status()['revision']} for n, s in senders.items()}
+    active = set()
+
+    def admit(offer, action, sid):
+        target = offer['target']
+        if action == 'request':
+            return target, 'pending', {}
+        if action == 'start':
+            active.add(target)
+            return target, 'active', {'offer': {'session_id':target, 'token':'private'}, 'transport':{'type':'fixture'}}
+        if action == 'stop':
+            active.remove(target)
+            return target, 'ended', {}
+        return target, 'active' if target in active else 'approved', {}
+
+    monkeypatch.setattr(delivery.pair, '_admit', admit)
+    for restart in (False, True):
+        services = load()
+        for service in services.values():
+            service.address = ('127.0.0.1', 0)
+        monkeypatch.setattr(delivery, 'configured_inboxes', lambda: services)
+        app = FastAPI()
+        delivery.install_receiving(app, admin)
+        with TestClient(app) as client:
+            assert client.get(base).status_code == client.get(urls['alice']).status_code == 403
+            client.headers['authorization'] = 'Bearer admin'
+            assert client.get(base).json() == {'available':False, 'inboxes':[{'sender':n} for n in senders]}
+            assert client.post(base+'/request', json=revisions['alice']).status_code == 404
+            for name, sender in senders.items():
+                sender.address = services[name].server.server_address
+            if not restart:
+                # Alice's client certificate is not trusted on Carol's port.
+                with pytest.raises(OSError):
+                    senders['alice'].link.send(senders['carol'].address, {'action':'offer'})
+                with ThreadPoolExecutor(2) as pool:
+                    list(pool.map(lambda sender: sender.dispatch(), senders.values()))
+                assert client.post(urls['alice']+'/request', json=revisions['carol']).status_code == 409
+                for name, url in urls.items():
+                    assert client.get(url).json()['state'] == 'offered'
+                    assert client.post(url+'/request', json=revisions[name]).json()['state'] == 'pending'
+                    assert client.get(url).json()['state'] == 'approved'
+                    assert client.post(url+'/start', json=revisions[name]).json()['state'] == 'active'
+                assert all(s.handoff.exists() for s in services.values())
+            else:
+                for name, url in urls.items():
+                    assert client.get(url).json()['session_id'] == name+'-lab'
+                senders['alice'].status('withdraw', revisions['alice']['revision'])
+                senders['alice'].dispatch()
+                assert active == {'carol-lab'} and not services['alice'].handoff.exists()
+                assert not client.get(urls['alice']).json()['available']
+                assert services['carol'].handoff.exists()
+                assert client.get(urls['carol']).json()['state'] == 'active'
+                assert client.post(urls['carol']+'/stop', json=revisions['carol']).json()['state'] == 'ended'
+                assert not active and not services['carol'].handoff.exists()
+        assert all(not s.thread.is_alive() for s in services.values())
 
 
 def test_round_trip(identities):

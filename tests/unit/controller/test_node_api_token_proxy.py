@@ -290,10 +290,19 @@ def test_c5a_graph_projects_usb_instances_and_only_authorized_provider_evidence(
     assert len(fake_node.requests) == request_count
 
 
-def test_received_pair_requires_admin_even_on_trusted_mesh(tmp_path, monkeypatch):
+@pytest.mark.parametrize('multiple', [False, True])
+def test_received_pair_requires_admin_even_on_trusted_mesh(tmp_path, monkeypatch, multiple):
     from types import SimpleNamespace
+    import pair_delivery
 
     monkeypatch.delenv('OZMA_FEDERATION_PAIR_FILE', raising=False)
+    if multiple:
+        tmp_path.chmod(0o700)
+        monkeypatch.setenv('OZMA_PAIR_INBOX_CONFIG', str(tmp_path/'inboxes'))
+        service = SimpleNamespace(lock=threading.Lock(), slot=tmp_path/'alice.offer',
+                                  handoff=tmp_path/'alice.handoff')
+        monkeypatch.setattr(pair_delivery, 'configured_inboxes', lambda: {'alice': service})
+        monkeypatch.setattr(pair_delivery, '_install_listeners', lambda *_: None)
     monkeypatch.setattr(controller_api, 'is_wireguard_source', lambda *_: True)
     monkeypatch.setattr(controller_api, 'verify_jwt', lambda token, _: {
         'sub': 'fixture', 'scopes': ['read', 'write', 'admin'] if token == 'admin' else ['read']
@@ -306,7 +315,16 @@ def test_received_pair_requires_admin_even_on_trusted_mesh(tmp_path, monkeypatch
         assert client.get(endpoint, headers={'Authorization': 'Bearer reader'}).status_code == 403
         response = client.get(endpoint, headers={'Authorization': 'Bearer admin'})
         assert response.status_code == 200
-        assert response.json() == {'available': False}
+        if multiple:
+            assert response.json() == {'available': False, 'inboxes': [{'sender': 'alice'}]}
+            inbox = endpoint + '/inbox/alice'
+            for suffix in ('', '/request', '/start', '/launch', '/stop'):
+                request = client.post if suffix else client.get
+                assert request(inbox + suffix).status_code in (401, 403)
+                assert request(inbox + suffix, headers={'Authorization': 'Bearer reader'}).status_code == 403
+            assert client.get(inbox, headers={'Authorization': 'Bearer admin'}).json() == {'available': False}
+        else:
+            assert response.json() == {'available': False}
 
 
 def test_agent_control_and_schema_scopes(tmp_path, monkeypatch):

@@ -223,6 +223,80 @@ def test_explicit_launch_once(setup, desktop, caplog):
     assert not handoff.exists()
 
 
+def test_explicit_paths_must_be_absolute_and_paired(tmp_path):
+    for slot, handoff in [(tmp_path, None), (None, tmp_path),
+                          (tmp_path, tmp_path.relative_to(tmp_path.parent)),
+                          (tmp_path.relative_to(tmp_path.parent), tmp_path)]:
+        with pytest.raises(ValueError):
+            pair.build_router(lambda request: None, slot=slot, handoff=handoff)
+
+
+@pytest.mark.parametrize("finish", ["stop", "withdraw", "remove"])
+def test_concurrent_pair_routers(setup, desktop, monkeypatch, finish):
+    _, config, legacy_output, _ = setup
+    _, _, popen = desktop
+    legacy_journal = config.with_name("pair.json.journal")
+    before = legacy_journal.read_bytes()
+    app = FastAPI()
+    slots = [config.with_name(f"slot-{i}") for i in range(2)]
+    outputs = [config.with_name(f"handoff-{i}") for i in range(2)]
+    journals = [p.with_suffix(".journal") for p in slots]
+    for i, slot in enumerate(slots):
+        pair._save(slot, {**json.loads(config.read_text()), "target": str(i)})
+        app.include_router(pair.build_router(lambda request: None, prefix=f"/pairs/{i}",
+                                             slot=slot, handoff=outputs[i]))
+
+    states = {}
+
+    def admit(offer, action, sid):
+        target = offer["target"]
+        if action:
+            states[target] = {"request": "pending", "start": "active", "stop": "ended"}[action]
+        elif states[target] == "pending":
+            states[target] = "approved"
+        return "sess-1", states[target], json.loads(reply("streaming").read())
+
+    monkeypatch.setattr(pair, "_admit", admit)
+    children = {}
+
+    def capture(argv, **kwargs):
+        child = popen._mock_wraps(argv, **kwargs)
+        children[argv[2]] = child
+        return child
+
+    popen.side_effect = capture
+    with TestClient(app) as client:
+        def launch(i):
+            base = f"/pairs/{i}"
+            offered = client.get(base).json()
+            assert offered["target"] == str(i)
+            body = {"revision": offered["revision"]}
+            assert client.post(base + "/request", json=body).json()["state"] == "pending"
+            assert client.get(base).json()["state"] == "approved"
+            assert client.post(base + "/start", json=body).json()["can_launch"]
+            assert client.post(base + "/launch", json=body).json()["can_launch"] is False
+            return body
+
+        with ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(launch, range(2))
+        assert client.post("/pairs/0/stop", json=second).status_code == 409
+        other = journals[1].read_bytes(), outputs[1].read_bytes()
+        if finish == "stop":
+            assert client.post("/pairs/0/stop", json=first).json()["state"] == "ended"
+        elif finish == "withdraw":
+            pair._cleanup(pair._read_journal(journals[0]), handoff=outputs[0])
+        else:
+            slots[0].unlink()
+            assert client.get("/pairs/0").json() == {"available": False}
+        assert children[str(outputs[0])].wait(timeout=3) < 0
+        assert not outputs[0].exists()
+        assert children[str(outputs[1])].poll() is None
+        assert other == (journals[1].read_bytes(), outputs[1].read_bytes())
+    assert children[str(outputs[1])].returncode is not None
+    assert legacy_journal.read_bytes() == before
+    assert not legacy_output.exists()
+
+
 @pytest.mark.parametrize("change", ["relative", "missing", "writable", "nonexec", "symlink", "headless",
                                     "expired", "replaced", "public", "disabled", "ended", "timeout", "rotated"])
 def test_launch_fails_closed(setup, desktop, monkeypatch, change):
